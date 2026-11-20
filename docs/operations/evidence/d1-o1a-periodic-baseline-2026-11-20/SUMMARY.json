@@ -1,0 +1,87 @@
+{
+  "QA": {
+    "child": 314,
+    "outer": 49,
+    "scope": "Private subject unit/codec QA,2450artifact plus8QA-only files",
+    "status": "PASS"
+  },
+  "accepted_frame_count_or_partial_write_cause": "UNKNOWN",
+  "archives": {
+    "RAW": {
+      "members": 155,
+      "payload_bytes": 16510340,
+      "sha256": "266a65014e9af8473f93a0af6ee01f3345f7d944400d5a591ecb0b860b334280"
+    },
+    "SOURCE": {
+      "members": 218,
+      "payload_bytes": 4099631,
+      "sha256": "c1bf35313becdbc399755bba56bd446e9754f7363307400d51f8e5cedb5f5c39"
+    }
+  },
+  "attempt_id": "1682f7779e7d37decca879931934ed7f",
+  "capsule_binding": {
+    "attempt_id": "1682f7779e7d37decca879931934ed7f",
+    "profile_sha256": "28e76a342c9b28b8a2e1495f181f2463b35c04d64a268c705b55d789edd7791d",
+    "source_commit": "4fcc2f7245095fc43d2225f0f0065f4ce3b26113",
+    "workload": "periodic"
+  },
+  "compiled_source_manifest": "cc36ab960c7b7ff58c742f37825622768ab7f6e8c8cf24fbac2494df7189b3e3",
+  "current_enabled_candidate_runtime": "NOT_STARTED",
+  "first_leaf": "observer_full_send_finish_sender_false",
+  "functional_outcome": "GoFAIL480.64s",
+  "historical_97a9_2c751_30s_480s_same_inner_cause": "UNKNOWN",
+  "identical_repeat": false,
+  "lineage_claim": "Historical4fcc Off reference plus explicit reviewed fixture/meter/private diagnostic changes; not unmodified4fcc or enabled current PR6.",
+  "lineage_commit": "4fcc2f7245095fc43d2225f0f0065f4ce3b26113",
+  "measured_640_manifest": "2b36ebe55fc19a8c7d0eabf1bdc8f5cf4eabb417d1e083d6654448caa857abe3",
+  "metric_PASS": false,
+  "native": {
+    "ACK": "STOP_ONLY_COMPLETED",
+    "TERM_or_KILL": false,
+    "all_children_reaped": true,
+    "console_bytes": 6924555,
+    "native_bytes": 992,
+    "normal_export_exit": 0,
+    "normal_test_exit": 1,
+    "normal_worker_exit": 0,
+    "physical_XPC_resources": "UNKNOWN",
+    "stderr_bytes": 0,
+    "stop_ns": 482264205000,
+    "worker_reaped_ns": 482291468000
+  },
+  "no_binary_or_private_key_material": true,
+  "observer_reason": 31,
+  "prior_evidence": "../d1-zero-offer-native-2026-11-20",
+  "profile": {
+    "C_timeout_s": 570,
+    "Go_timeout_s": 540,
+    "begin_offset_s": 120,
+    "duration_s": 390,
+    "end_offset_s": 360,
+    "outer_s": 700,
+    "sha256": "28e76a342c9b28b8a2e1495f181f2463b35c04d64a268c705b55d789edd7791d",
+    "startup_lead_s": 90
+  },
+  "purpose": "O1A_INSTRUMENTED_PERIODIC_BASELINE",
+  "rates_Bps": "UNKNOWN",
+  "scope": "INSTRUMENTED_OFF_PERIODIC_BASELINE_FAILED_NO_METRIC_ACCEPTANCE",
+  "separate_code_defect": "Tagged enabled Native constructor rejects listener seed0 while original one-seed plan uses dialer10000/listener0. Not executed by this Off baseline; not its proven failure cause. Fix/review belongs to separate engineering slice.",
+  "separate_defect_source": {
+    "commit": "2bc7d8486b77e44865d0d873704994f67d4c79f2",
+    "not_this_baseline_entry": true,
+    "path": "internal/core/node/find_node_native_full_responder.go",
+    "sha256": "47d19a41bc3201e30a601ebb764d0e207d67bb379954746fdb8805c6f54dba3e"
+  },
+  "source_archive_origin": {
+    "bytes": 4922462,
+    "path": "/private/tmp/corsa-o1a-outbound-periodic-inputs-811365f1b7174cceb8bfa50cf6051014/guest-sources.tar.gz",
+    "portable_duplicate": false,
+    "portable_source_payloads": "Full1351-file native capsule in RAW/native/console.raw:1348 selected source payloads +2canonical manifests +failed record",
+    "retained_privately": true,
+    "sha256": "9e9ffb4553041acc92e24bd60bc9cb7c144717ff44301bbc043359ba2ab5d742"
+  },
+  "specific_producer_refusal_branch": "UNKNOWN",
+  "stand_708_manifest": "78d671b120e64887b7a7a7c827d3c114a4d03c0fa1f4aee861fbd3fa7ce3185e",
+  "transport_stage": 95,
+  "whole_D1_G2_512_K11_release_claim": false
+}

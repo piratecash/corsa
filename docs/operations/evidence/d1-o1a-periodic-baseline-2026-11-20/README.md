@@ -1,0 +1,13 @@
+# Instrumented periodic Off baseline — retained failure
+
+One original periodic attempt failed after 480.64 s at `observer_full_send_finish_sender_false` (observer31/transport95). This is the instrumented historical `4fcc2f7245095fc43d2225f0f0065f4ce3b26113` Off reference with reviewed fixture, meter and private diagnostic changes, not an unmodified binary or the current enabled PR6 candidate. The original profile remains390 s plus90 s startup, window offsets120–360 s,10000 routes, stable reciprocal session and unchanged strict byte/useful-work oracles.
+
+The exact producer refusal branch and B/s remain UNKNOWN. Native worker0 and guest exporter0 stopped normally; the original Go test exited1. Three actors accepted only stopped-process custody and the exact own lock ACK. Physical XPC resources remain UNKNOWN. The enabled candidate was NOT_STARTED; there was no identical repeat and no metric, whole-D1, G2,512,K11 or release PASS.
+
+`RAW.tar.xz` preserves every retained command stream, including the nested four-ELF build logs, the complete native console/capsule, actor receipts and ACK. `SOURCE.tar.xz` preserves the new production post, eight QA-only posts, source maps, exact controllers, helper parameter sources, build/input/pack/runtime manifests and reviews. Prior unchanged private meter/fixture source lineage is linked to the already committed [zero-offer packet](../d1-zero-offer-native-2026-11-20/README.md); actual compiled selected source bytes are in the current complete capsule.
+
+To avoid duplication, the4,922,462-byte `guest-sources.tar.gz` is not copied here. It remains at its private origin; `SUMMARY.json` records its exact SHA/size/path. All1348 selected source payloads and both canonical manifests remain recoverable from the full1351-file capsule in `RAW/native/console.raw` using archived `accepted-lineage/journal_capsule.py` and the exact `capsule_binding` in SUMMARY. The three small derived manifest/failure files are also archived. This is a retained-data provenance packet, not a standalone toolchain or binary distribution.
+
+`prepare_evidence.py` is a deterministic bounded data collector with fixed origins, canonical USTAR metadata and full archive readback. It runs no Git, compiler, application, VM or signals. `ORIGINS.json` maps every archive member to original bytes or explicit capsule derivation; member inventories and `SHA256SUMS` cover all output files. Original private inputs are not removed.
+
+The separate enabled-Native listener seed0 construction defect was found by source review. This Off baseline did not execute that entry, so the defect is not this failure's demonstrated cause. Its correction and authentic priority-source/product activation decisions remain separate engineering work.
