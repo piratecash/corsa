@@ -1,0 +1,117 @@
+{
+  "CLI_sha256": "77a15ad10d300cda03d059bb45bcc1dc30298568429365f94f9895016ced1466",
+  "QA": {
+    "artifact-bridge": {
+      "children": 0,
+      "outer": 1
+    },
+    "artifact-findnode": {
+      "children": 2,
+      "outer": 5
+    },
+    "artifact-node": {
+      "children": 111,
+      "outer": 25
+    },
+    "bare-base-app": {
+      "children": 0,
+      "outer": 1
+    },
+    "bare-base-node": {
+      "children": 0,
+      "outer": 4
+    }
+  },
+  "QA_subject": "Base5 controlfunctions separately; artifact13guardposts+1newsemantic test. ArtifactQA31functions,113children; no test-only overlay in CLI.",
+  "RAW_complete": true,
+  "Unknown_Nin_scope": "Original fresh Unknown startup selected by pinned sharedReady factory; not mature N-in, physical24h or active-priority qualification.",
+  "artifact_subject": "Signed875 + exactly5 privateposts; fresh2111 Go/module manifest, notold2498/role34",
+  "base_commit": "87528c0974497234235fa62df666cc8cc04cdeb5",
+  "build_source_archive_sha256_only_not_included": "53e92362799825cff3c83875692f026866c00f5b7f3929a43d07bc987deaf556",
+  "closure": "All66 recordedcommands0; both streams fullEOF/normal0;4owncontainers+3volumes removed/freshRootexactabsence; ownlockgone.",
+  "comparison_scope": "Two retained single observations; no old rerun, statistical result or causal N-in cost inference.",
+  "comparison_to_separate_old08c_artifact": {
+    "driver_inclusive_cpu_usec": {
+      "current": 1391631,
+      "difference": 54776,
+      "old": 1336855
+    },
+    "driver_peak_bytes": {
+      "current": 90869760,
+      "difference": -1425408,
+      "old": 92295168
+    },
+    "inclusive_group_cpu_usec": {
+      "current": 8928569,
+      "difference": 275503,
+      "old": 8653066
+    },
+    "service_peak_bytes": {
+      "current": 246235136,
+      "difference": 35287040,
+      "old": 210948096
+    }
+  },
+  "driver_measurement": {
+    "driver_exit_tail": "UNKNOWN",
+    "driver_inclusive_cpu_usec": 1391631,
+    "driver_peak_bytes": 90869760
+  },
+  "excluded": [
+    "ELF files",
+    "Caches",
+    "Whole Git/source archives",
+    "Foreign files"
+  ],
+  "final_intake": {
+    "Answered": 896,
+    "Committed": 896,
+    "Offered": 896,
+    "Refused": 0,
+    "Replaced": 0,
+    "Saturated": false,
+    "Taken": 896,
+    "Violations": 0
+  },
+  "historical_host_PID_PGID": "NOT_RECORDED_BY_REUSED_ENGINE; source indices are not PIDs. Rootterminal48434normal0 attestation retained.",
+  "measurement": {
+    "inclusive_group_cpu_usec": 8928569,
+    "keeper_exit_tail": "UNKNOWN",
+    "service_peak_bytes": 246235136,
+    "shared_page_attribution": "UNKNOWN"
+  },
+  "resource_profile": {
+    "driver": "1CPU/256MiB/32PID/noSwap",
+    "service": "1CPU/512000000B/64PID/noSwap",
+    "timers": "180+30s unchanged"
+  },
+  "runtime_RAW_bytes": 24329943,
+  "runtime_RAW_members": 140,
+  "runtime_result_sha256": "a8d458525269472a82eca924283318bb208066183f4cdd37d61a61cefc2a6bcf",
+  "samples": {
+    "count": 202,
+    "max_gap_ns": 542368334
+  },
+  "status": "SCOPED_SG512_RESOURCE_QUALIFIED",
+  "unproven": [
+    "processRSS",
+    "preparer/topologycost",
+    "keeper/driverlateexit_tail",
+    "sharedpageattribution",
+    "matureNin/physical24h",
+    "Nin_onlycausality",
+    "allD1workloads/O1a/P0/G2/publicactivation"
+  ],
+  "workload": {
+    "distinct_targets": 512,
+    "identities": 768,
+    "populations": [
+      512,
+      256,
+      512,
+      0
+    ],
+    "retained_original_and_fresh_replacement_ConnIDs": true,
+    "signed_answers": 896
+  }
+}

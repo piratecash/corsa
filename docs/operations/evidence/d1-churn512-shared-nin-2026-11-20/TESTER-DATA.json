@@ -1,0 +1,74 @@
+{
+  "CLI_sha256": "77a15ad10d300cda03d059bb45bcc1dc30298568429365f94f9895016ced1466",
+  "RAW_bytes": 24329943,
+  "RAW_members": 140,
+  "ROOT_FRESH_CLOSURE_sha256": "92bdcfa744d300ae615d95e2fddf4db5f5675e1e6e1d325269bddc23cf3a5446",
+  "all4_created_and_terminal_metadata_original_checks_PASS": true,
+  "all66_command_RAW_exact_exit0": true,
+  "both_streams_EOF_normal0": true,
+  "cleanup": "4owncontainers+3volumes removed; sourceclaim/knownclosure+freshRootexact7inspectabsence, no deletion by checker.",
+  "driver_measurement": {
+    "driver_exit_tail": "UNKNOWN",
+    "driver_inclusive_cpu_usec": 1391631,
+    "driver_peak_bytes": 90869760
+  },
+  "final_intake": {
+    "Answered": 896,
+    "Committed": 896,
+    "Offered": 896,
+    "Refused": 0,
+    "Replaced": 0,
+    "Saturated": false,
+    "Taken": 896,
+    "Violations": 0
+  },
+  "handoff_sha256": "0ecd4eacceeebbd8685e83a3584f9cbd1fa70b5131c00434d7a7f8e5bbe33985",
+  "host_historical_PID_PGID": "NOT_RECORDED; command child integers are capture indices, not OS PIDs. Root terminal48434exit0 and exactresourceabsence retained.",
+  "measurement": {
+    "inclusive_group_cpu_usec": 8928569,
+    "keeper_exit_tail": "UNKNOWN",
+    "service_peak_bytes": 246235136,
+    "shared_page_attribution": "UNKNOWN"
+  },
+  "membership_original_ConnID_and_complete_tail_checks": true,
+  "old8_rows_CODE_profile_image_exact": true,
+  "original_unmodified_verifiers_replayed": true,
+  "resource_execution_by_tester": false,
+  "result_sha256": "a8d458525269472a82eca924283318bb208066183f4cdd37d61a61cefc2a6bcf",
+  "role": "TESTER",
+  "samples": {
+    "all_ordinals_complete": true,
+    "count": 202,
+    "max_gap_ns": 542368334,
+    "original_two_second_gap_bound_preserved": true
+  },
+  "scope": "CURRENT875_PLUS5_CLOSED_F1_CHURN512_WITH_ORIGINAL_UNKNOWN_NIN_STARTUP",
+  "source_commit": "87528c0974497234235fa62df666cc8cc04cdeb5",
+  "status": "INDEPENDENT_TESTER_SCOPED_SG512_SHARED_NIN_DATA_ACCEPTED",
+  "unproven": [
+    "processRSS",
+    "preparer/topologycost",
+    "keeper/driverlateexit_tail",
+    "sharedpageattribution",
+    "matureNin/physical24h",
+    "Nin_only_causality_from_single_AB",
+    "O1a/wholeD1/publicactivation"
+  ],
+  "useful_work": {
+    "answers": {
+      "closed": 0,
+      "initial": 256,
+      "replacement": 512,
+      "survivors": 128
+    },
+    "distinct_identities": 768,
+    "distinct_targets": 512,
+    "populations": [
+      512,
+      256,
+      512,
+      0
+    ]
+  },
+  "work": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541"
+}

@@ -1,0 +1,2546 @@
+{
+  "RAW.tar.xz": {
+    "bytes": 200820,
+    "members": {
+      "QA/01-clean-base.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/01-clean-base.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "QA/01-clean-base.stdout": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/01-clean-base.stdout",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "QA/02-bare-base-node.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/02-bare-base-node.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "QA/02-bare-base-node.stdout": {
+        "bytes": 4308,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/02-bare-base-node.stdout",
+          "sha256": "01754e9c106faefc792fcece9453e2a7340aca07c15856932e4b93f09c5c0215"
+        },
+        "sha256": "01754e9c106faefc792fcece9453e2a7340aca07c15856932e4b93f09c5c0215"
+      },
+      "QA/03-bare-base-app.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/03-bare-base-app.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "QA/03-bare-base-app.stdout": {
+        "bytes": 1919,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/03-bare-base-app.stdout",
+          "sha256": "83c87f302d89941ec66406313413d78f2120b2d3c667c992d9595b48e03e840c"
+        },
+        "sha256": "83c87f302d89941ec66406313413d78f2120b2d3c667c992d9595b48e03e840c"
+      },
+      "QA/04-artifact-node.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/04-artifact-node.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "QA/04-artifact-node.stdout": {
+        "bytes": 130057,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/04-artifact-node.stdout",
+          "sha256": "2a39575457acb6dd673e69e5b1a5101d613faab83a1f50d59c67620ed6ce5295"
+        },
+        "sha256": "2a39575457acb6dd673e69e5b1a5101d613faab83a1f50d59c67620ed6ce5295"
+      },
+      "QA/05-artifact-findnode.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/05-artifact-findnode.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "QA/05-artifact-findnode.stdout": {
+        "bytes": 7453,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/05-artifact-findnode.stdout",
+          "sha256": "0ac7e7837db5ee2d53a54a577d4adc11b0322de6ad7125cfb186de71477d326a"
+        },
+        "sha256": "0ac7e7837db5ee2d53a54a577d4adc11b0322de6ad7125cfb186de71477d326a"
+      },
+      "QA/06-artifact-bridge.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/06-artifact-bridge.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "QA/06-artifact-bridge.stdout": {
+        "bytes": 1576,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/06-artifact-bridge.stdout",
+          "sha256": "4fb9c3c4247c2e8fe75da952301fe1a61bf7447ea85d6baa78d54f4000cf9e13"
+        },
+        "sha256": "4fb9c3c4247c2e8fe75da952301fe1a61bf7447ea85d6baa78d54f4000cf9e13"
+      },
+      "Root-controls/corsa-root-sg512-nin-preflight.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-root-sg512-nin-preflight.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "Root-controls/corsa-root-sg512-nin-preflight.stdout": {
+        "bytes": 65,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-root-sg512-nin-preflight.stdout",
+          "sha256": "dbc4df3db15964b684a8037a1ab66866bdc6ea56721033b27bc777f747969dbd"
+        },
+        "sha256": "dbc4df3db15964b684a8037a1ab66866bdc6ea56721033b27bc777f747969dbd"
+      },
+      "Root-controls/corsa-root-sg512-nin-runtime-launch.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-root-sg512-nin-runtime-launch.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "Root-controls/corsa-root-sg512-nin-runtime-launch.stdout": {
+        "bytes": 197,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-root-sg512-nin-runtime-launch.stdout",
+          "sha256": "4ecb5b6c8bb7c94c954ebb09e32457e8fcbb5cd75dfe4ba76c49501ddf25768e"
+        },
+        "sha256": "4ecb5b6c8bb7c94c954ebb09e32457e8fcbb5cd75dfe4ba76c49501ddf25768e"
+      },
+      "Root-controls/corsa-root-sg512-nin-runtime-pure.stderr": {
+        "bytes": 109,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-root-sg512-nin-runtime-pure.stderr",
+          "sha256": "69d3092e799b33eb7dca64bf94a3536ab4fa9fc5969f0629675edb863629b707"
+        },
+        "sha256": "69d3092e799b33eb7dca64bf94a3536ab4fa9fc5969f0629675edb863629b707"
+      },
+      "Root-controls/corsa-root-sg512-nin-runtime-pure.stdout": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-root-sg512-nin-runtime-pure.stdout",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "build/01-clean-archive.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/01-clean-archive.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "build/01-clean-archive.stdout": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/01-clean-archive.stdout",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "build/02-go-version.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/02-go-version.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "build/02-go-version.stdout": {
+        "bytes": 33,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/02-go-version.stdout",
+          "sha256": "c6f1c8d54aedc3afa72560d934397ad6c33b28f1b4d3546ec53176439b2397d5"
+        },
+        "sha256": "c6f1c8d54aedc3afa72560d934397ad6c33b28f1b4d3546ec53176439b2397d5"
+      },
+      "build/03-modules.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/03-modules.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "build/03-modules.stdout": {
+        "bytes": 21,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/03-modules.stdout",
+          "sha256": "b4537ed75f533f993f371954de47e42a793b8e5b0587577de7e27fb3e50696bd"
+        },
+        "sha256": "b4537ed75f533f993f371954de47e42a793b8e5b0587577de7e27fb3e50696bd"
+      },
+      "build/04-daemon-build.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/04-daemon-build.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "build/04-daemon-build.stdout": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/04-daemon-build.stdout",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "build/05-metadata.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/05-metadata.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "build/05-metadata.stdout": {
+        "bytes": 2373,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/05-metadata.stdout",
+          "sha256": "4466213e94e40cf8b8e83173b531e9cf5914845505ac87df3c5ee6420ba43e80"
+        },
+        "sha256": "4466213e94e40cf8b8e83173b531e9cf5914845505ac87df3c5ee6420ba43e80"
+      },
+      "runtime/child-0.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-0.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-0.out": {
+        "bytes": 1377,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-0.out",
+          "sha256": "648afa1395d663e47d72e804afe5f1cb8d413c5f9012199a01dc0a4544253d08"
+        },
+        "sha256": "648afa1395d663e47d72e804afe5f1cb8d413c5f9012199a01dc0a4544253d08"
+      },
+      "runtime/child-1.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-1.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-1.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-1.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-10.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-10.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-10.out": {
+        "bytes": 65,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-10.out",
+          "sha256": "4449f83325574923f3cc33ff3f670789b13814f904d749c886133d2d21e8a11f"
+        },
+        "sha256": "4449f83325574923f3cc33ff3f670789b13814f904d749c886133d2d21e8a11f"
+      },
+      "runtime/child-11.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-11.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-11.out": {
+        "bytes": 5472,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-11.out",
+          "sha256": "84f322888e4ea79ec5d54e70f024ae9b3cbd05e3f5232c2cedc25fc8f968efca"
+        },
+        "sha256": "84f322888e4ea79ec5d54e70f024ae9b3cbd05e3f5232c2cedc25fc8f968efca"
+      },
+      "runtime/child-12.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-12.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-12.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-12.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-13.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-13.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-13.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-13.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-14.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-14.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-14.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-14.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-15.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-15.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-15.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-15.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-16.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-16.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-16.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-16.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-17.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-17.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-17.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-17.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-18.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-18.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-18.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-18.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-19.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-19.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-19.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-19.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-2.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-2.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-2.out": {
+        "bytes": 54,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-2.out",
+          "sha256": "a8624855dc13888bfaa024855673ce2f1b29e0d1dea075a818d025c43444c127"
+        },
+        "sha256": "a8624855dc13888bfaa024855673ce2f1b29e0d1dea075a818d025c43444c127"
+      },
+      "runtime/child-20.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-20.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-20.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-20.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-21.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-21.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-21.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-21.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-22.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-22.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-22.out": {
+        "bytes": 1136,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-22.out",
+          "sha256": "631c1c59193d58f35259558f063089a5d5371184588af66b744eeda37f39247c"
+        },
+        "sha256": "631c1c59193d58f35259558f063089a5d5371184588af66b744eeda37f39247c"
+      },
+      "runtime/child-23.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-23.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-23.out": {
+        "bytes": 65,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-23.out",
+          "sha256": "debc9b5dea7a71dd663095dfcefa76c71deaee7639e16935bf3e0f68050bb76e"
+        },
+        "sha256": "debc9b5dea7a71dd663095dfcefa76c71deaee7639e16935bf3e0f68050bb76e"
+      },
+      "runtime/child-24.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-24.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-24.out": {
+        "bytes": 5629,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-24.out",
+          "sha256": "b232c6c743d4ef76f977a8ba587a754e03afc70b9bb20f6ea4b54b0ae39acd2a"
+        },
+        "sha256": "b232c6c743d4ef76f977a8ba587a754e03afc70b9bb20f6ea4b54b0ae39acd2a"
+      },
+      "runtime/child-25.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-25.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-25.out": {
+        "bytes": 24059850,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-25.out",
+          "sha256": "bf1b5d43663daab23729ea4d08e977a7c1de3d27651e73c49a4d31a77ddcf99f"
+        },
+        "sha256": "bf1b5d43663daab23729ea4d08e977a7c1de3d27651e73c49a4d31a77ddcf99f"
+      },
+      "runtime/child-26.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-26.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-26.out": {
+        "bytes": 5852,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-26.out",
+          "sha256": "fbeb0f93542fca36a6298069c0fba7a09e8784ea2caf0afc6c27fbf65d5aaf9a"
+        },
+        "sha256": "fbeb0f93542fca36a6298069c0fba7a09e8784ea2caf0afc6c27fbf65d5aaf9a"
+      },
+      "runtime/child-27.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-27.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-27.out": {
+        "bytes": 65,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-27.out",
+          "sha256": "4449f83325574923f3cc33ff3f670789b13814f904d749c886133d2d21e8a11f"
+        },
+        "sha256": "4449f83325574923f3cc33ff3f670789b13814f904d749c886133d2d21e8a11f"
+      },
+      "runtime/child-28.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-28.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-28.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-28.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-29.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-29.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-29.out": {
+        "bytes": 6167,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-29.out",
+          "sha256": "b8437d3a4d9523599e20baf1cbc215370ac7d00d29282be050ff6cdc66c9cd21"
+        },
+        "sha256": "b8437d3a4d9523599e20baf1cbc215370ac7d00d29282be050ff6cdc66c9cd21"
+      },
+      "runtime/child-3.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-3.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-3.out": {
+        "bytes": 339,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-3.out",
+          "sha256": "0695de35a82b693d27f914a4e95e658fecdd3f3fc6e0c4fd4dca0751e905f9f9"
+        },
+        "sha256": "0695de35a82b693d27f914a4e95e658fecdd3f3fc6e0c4fd4dca0751e905f9f9"
+      },
+      "runtime/child-30.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-30.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-30.out": {
+        "bytes": 65,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-30.out",
+          "sha256": "c7261b7fa9cbc83e6a7caf17987a946e74d4adf9f9f2f307de1f7ae73668bd1e"
+        },
+        "sha256": "c7261b7fa9cbc83e6a7caf17987a946e74d4adf9f9f2f307de1f7ae73668bd1e"
+      },
+      "runtime/child-31.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-31.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-31.out": {
+        "bytes": 4274,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-31.out",
+          "sha256": "92283357adc4915a59a6061264a8e06cb0e26b466cede29639fe994c8fc76c18"
+        },
+        "sha256": "92283357adc4915a59a6061264a8e06cb0e26b466cede29639fe994c8fc76c18"
+      },
+      "runtime/child-32.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-32.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-32.out": {
+        "bytes": 479,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-32.out",
+          "sha256": "2ee484bef4297507852218265d1c2e5dec9bf16715f3b20e689b4389f46a22fc"
+        },
+        "sha256": "2ee484bef4297507852218265d1c2e5dec9bf16715f3b20e689b4389f46a22fc"
+      },
+      "runtime/child-33.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-33.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-33.out": {
+        "bytes": 4592,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-33.out",
+          "sha256": "add51cb7c44b4572f7c1ae43be7d05c70d52e05cdce670c7d7d8a6591452aad7"
+        },
+        "sha256": "add51cb7c44b4572f7c1ae43be7d05c70d52e05cdce670c7d7d8a6591452aad7"
+      },
+      "runtime/child-34.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-34.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-34.out": {
+        "bytes": 65,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-34.out",
+          "sha256": "c7261b7fa9cbc83e6a7caf17987a946e74d4adf9f9f2f307de1f7ae73668bd1e"
+        },
+        "sha256": "c7261b7fa9cbc83e6a7caf17987a946e74d4adf9f9f2f307de1f7ae73668bd1e"
+      },
+      "runtime/child-35.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-35.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-35.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-35.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-36.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-36.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-36.out": {
+        "bytes": 6167,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-36.out",
+          "sha256": "b8437d3a4d9523599e20baf1cbc215370ac7d00d29282be050ff6cdc66c9cd21"
+        },
+        "sha256": "b8437d3a4d9523599e20baf1cbc215370ac7d00d29282be050ff6cdc66c9cd21"
+      },
+      "runtime/child-37.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-37.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-37.out": {
+        "bytes": 65,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-37.out",
+          "sha256": "2f902023bcbb81dedb9226cff42f9bb9688837ec93ac730404ba78ea498a9a9a"
+        },
+        "sha256": "2f902023bcbb81dedb9226cff42f9bb9688837ec93ac730404ba78ea498a9a9a"
+      },
+      "runtime/child-38.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-38.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-38.out": {
+        "bytes": 5109,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-38.out",
+          "sha256": "becdddde1d48264b9bbc3d7b7fa66fd7f1167118dea62f5c47a569b84a5ac9a6"
+        },
+        "sha256": "becdddde1d48264b9bbc3d7b7fa66fd7f1167118dea62f5c47a569b84a5ac9a6"
+      },
+      "runtime/child-39.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-39.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-39.out": {
+        "bytes": 197395,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-39.out",
+          "sha256": "e71a9f6262e11e5734d96937f8819fe2fcf6be1180ae2c2ec6c288bb8d629c5a"
+        },
+        "sha256": "e71a9f6262e11e5734d96937f8819fe2fcf6be1180ae2c2ec6c288bb8d629c5a"
+      },
+      "runtime/child-4.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-4.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-4.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-4.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-40.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-40.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-40.out": {
+        "bytes": 6011,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-40.out",
+          "sha256": "5ea70e42e31848b01a7ef3346a8e28519093c88a23431ed9174528712b577b87"
+        },
+        "sha256": "5ea70e42e31848b01a7ef3346a8e28519093c88a23431ed9174528712b577b87"
+      },
+      "runtime/child-41.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-41.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-41.out": {
+        "bytes": 5427,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-41.out",
+          "sha256": "48cde529fd1d8a913b25ce60ee2e967e7bb5c485810b298215e5b9de6731b28c"
+        },
+        "sha256": "48cde529fd1d8a913b25ce60ee2e967e7bb5c485810b298215e5b9de6731b28c"
+      },
+      "runtime/child-42.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-42.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-42.out": {
+        "bytes": 130,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-42.out",
+          "sha256": "d9b5233dfc424b693577750fb8e83d97b7d3b3a9aaebcd4327999d2feb8b04bc"
+        },
+        "sha256": "d9b5233dfc424b693577750fb8e83d97b7d3b3a9aaebcd4327999d2feb8b04bc"
+      },
+      "runtime/child-43.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-43.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-43.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-43.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-44.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-44.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-44.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-44.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-45.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-45.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-45.out": {
+        "bytes": 65,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-45.out",
+          "sha256": "debc9b5dea7a71dd663095dfcefa76c71deaee7639e16935bf3e0f68050bb76e"
+        },
+        "sha256": "debc9b5dea7a71dd663095dfcefa76c71deaee7639e16935bf3e0f68050bb76e"
+      },
+      "runtime/child-46.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-46.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-46.out": {
+        "bytes": 6011,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-46.out",
+          "sha256": "5ea70e42e31848b01a7ef3346a8e28519093c88a23431ed9174528712b577b87"
+        },
+        "sha256": "5ea70e42e31848b01a7ef3346a8e28519093c88a23431ed9174528712b577b87"
+      },
+      "runtime/child-47.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-47.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-47.out": {
+        "bytes": 65,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-47.out",
+          "sha256": "debc9b5dea7a71dd663095dfcefa76c71deaee7639e16935bf3e0f68050bb76e"
+        },
+        "sha256": "debc9b5dea7a71dd663095dfcefa76c71deaee7639e16935bf3e0f68050bb76e"
+      },
+      "runtime/child-48.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-48.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-48.out": {
+        "bytes": 65,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-48.out",
+          "sha256": "2f902023bcbb81dedb9226cff42f9bb9688837ec93ac730404ba78ea498a9a9a"
+        },
+        "sha256": "2f902023bcbb81dedb9226cff42f9bb9688837ec93ac730404ba78ea498a9a9a"
+      },
+      "runtime/child-49.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-49.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-49.out": {
+        "bytes": 5427,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-49.out",
+          "sha256": "48cde529fd1d8a913b25ce60ee2e967e7bb5c485810b298215e5b9de6731b28c"
+        },
+        "sha256": "48cde529fd1d8a913b25ce60ee2e967e7bb5c485810b298215e5b9de6731b28c"
+      },
+      "runtime/child-5.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-5.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-5.out": {
+        "bytes": 54,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-5.out",
+          "sha256": "6e51d853e78c99a0668edab6c600184d77c447612bc6ab38c87672673ce47d5c"
+        },
+        "sha256": "6e51d853e78c99a0668edab6c600184d77c447612bc6ab38c87672673ce47d5c"
+      },
+      "runtime/child-50.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-50.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-50.out": {
+        "bytes": 65,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-50.out",
+          "sha256": "2f902023bcbb81dedb9226cff42f9bb9688837ec93ac730404ba78ea498a9a9a"
+        },
+        "sha256": "2f902023bcbb81dedb9226cff42f9bb9688837ec93ac730404ba78ea498a9a9a"
+      },
+      "runtime/child-51.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-51.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-51.out": {
+        "bytes": 161,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-51.out",
+          "sha256": "c6d1ec7653b2b0f66e11c2981fece5cae4a0005c8149957ed27d5029d6dab4fc"
+        },
+        "sha256": "c6d1ec7653b2b0f66e11c2981fece5cae4a0005c8149957ed27d5029d6dab4fc"
+      },
+      "runtime/child-52.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-52.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-52.out": {
+        "bytes": 54,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-52.out",
+          "sha256": "a8624855dc13888bfaa024855673ce2f1b29e0d1dea075a818d025c43444c127"
+        },
+        "sha256": "a8624855dc13888bfaa024855673ce2f1b29e0d1dea075a818d025c43444c127"
+      },
+      "runtime/child-53.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-53.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-53.out": {
+        "bytes": 339,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-53.out",
+          "sha256": "0695de35a82b693d27f914a4e95e658fecdd3f3fc6e0c4fd4dca0751e905f9f9"
+        },
+        "sha256": "0695de35a82b693d27f914a4e95e658fecdd3f3fc6e0c4fd4dca0751e905f9f9"
+      },
+      "runtime/child-54.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-54.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-54.out": {
+        "bytes": 54,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-54.out",
+          "sha256": "a8624855dc13888bfaa024855673ce2f1b29e0d1dea075a818d025c43444c127"
+        },
+        "sha256": "a8624855dc13888bfaa024855673ce2f1b29e0d1dea075a818d025c43444c127"
+      },
+      "runtime/child-55.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-55.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-55.out": {
+        "bytes": 54,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-55.out",
+          "sha256": "6e51d853e78c99a0668edab6c600184d77c447612bc6ab38c87672673ce47d5c"
+        },
+        "sha256": "6e51d853e78c99a0668edab6c600184d77c447612bc6ab38c87672673ce47d5c"
+      },
+      "runtime/child-56.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-56.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-56.out": {
+        "bytes": 397,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-56.out",
+          "sha256": "6a13d20ba6097bab2992732ab1a3d4643d9baab38d0a72c3a2ae114a40a9e66b"
+        },
+        "sha256": "6a13d20ba6097bab2992732ab1a3d4643d9baab38d0a72c3a2ae114a40a9e66b"
+      },
+      "runtime/child-57.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-57.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-57.out": {
+        "bytes": 54,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-57.out",
+          "sha256": "6e51d853e78c99a0668edab6c600184d77c447612bc6ab38c87672673ce47d5c"
+        },
+        "sha256": "6e51d853e78c99a0668edab6c600184d77c447612bc6ab38c87672673ce47d5c"
+      },
+      "runtime/child-58.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-58.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-58.out": {
+        "bytes": 53,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-58.out",
+          "sha256": "d10144220c2aaf9d4377c452ab7d14e70356506c15c56c2963a3145cc3b83f83"
+        },
+        "sha256": "d10144220c2aaf9d4377c452ab7d14e70356506c15c56c2963a3145cc3b83f83"
+      },
+      "runtime/child-59.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-59.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-59.out": {
+        "bytes": 336,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-59.out",
+          "sha256": "7509a483d67d90f9ab14edc394690b36d35956b17cf12acb0206e7b9910246b2"
+        },
+        "sha256": "7509a483d67d90f9ab14edc394690b36d35956b17cf12acb0206e7b9910246b2"
+      },
+      "runtime/child-6.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-6.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-6.out": {
+        "bytes": 397,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-6.out",
+          "sha256": "6a13d20ba6097bab2992732ab1a3d4643d9baab38d0a72c3a2ae114a40a9e66b"
+        },
+        "sha256": "6a13d20ba6097bab2992732ab1a3d4643d9baab38d0a72c3a2ae114a40a9e66b"
+      },
+      "runtime/child-60.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-60.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-60.out": {
+        "bytes": 53,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-60.out",
+          "sha256": "d10144220c2aaf9d4377c452ab7d14e70356506c15c56c2963a3145cc3b83f83"
+        },
+        "sha256": "d10144220c2aaf9d4377c452ab7d14e70356506c15c56c2963a3145cc3b83f83"
+      },
+      "runtime/child-61.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-61.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-61.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-61.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-62.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-62.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-62.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-62.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-63.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-63.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-63.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-63.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-64.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-64.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-64.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-64.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-65.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-65.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-65.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-65.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-66.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-66.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-66.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-66.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-67.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-67.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-67.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-67.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-68.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-68.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-68.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-68.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-69.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-69.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-69.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-69.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-7.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-7.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-7.out": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-7.out",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-8.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-8.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-8.out": {
+        "bytes": 53,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-8.out",
+          "sha256": "d10144220c2aaf9d4377c452ab7d14e70356506c15c56c2963a3145cc3b83f83"
+        },
+        "sha256": "d10144220c2aaf9d4377c452ab7d14e70356506c15c56c2963a3145cc3b83f83"
+      },
+      "runtime/child-9.err": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-9.err",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "runtime/child-9.out": {
+        "bytes": 336,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/child-9.out",
+          "sha256": "7509a483d67d90f9ab14edc394690b36d35956b17cf12acb0206e7b9910246b2"
+        },
+        "sha256": "7509a483d67d90f9ab14edc394690b36d35956b17cf12acb0206e7b9910246b2"
+      }
+    },
+    "payload_bytes": 24478054,
+    "sha256": "abb73c2f13053aa82110a1f5e4ea2d553809eacfbfb57ea40d56ad1ef340fbef"
+  },
+  "SOURCE.tar.xz": {
+    "bytes": 268192,
+    "members": {
+      "QA-result/ARTIFACT-QA-SOURCE-AFTER.json": {
+        "bytes": 250947,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/ARTIFACT-QA-SOURCE-AFTER.json",
+          "sha256": "d46a19b012cadac5846e050a4f40c434b2a74cb436e9a27792a173f10128ff63"
+        },
+        "sha256": "d46a19b012cadac5846e050a4f40c434b2a74cb436e9a27792a173f10128ff63"
+      },
+      "QA-result/ARTIFACT-QA-SOURCE-BEFORE.json": {
+        "bytes": 250947,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/ARTIFACT-QA-SOURCE-BEFORE.json",
+          "sha256": "d46a19b012cadac5846e050a4f40c434b2a74cb436e9a27792a173f10128ff63"
+        },
+        "sha256": "d46a19b012cadac5846e050a4f40c434b2a74cb436e9a27792a173f10128ff63"
+      },
+      "QA-result/BASE-SOURCE-AFTER.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/BASE-SOURCE-AFTER.json",
+          "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+        },
+        "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+      },
+      "QA-result/BASE-SOURCE-BEFORE.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/BASE-SOURCE-BEFORE.json",
+          "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+        },
+        "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+      },
+      "QA-result/RESULT.json": {
+        "bytes": 9322,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/RESULT.json",
+          "sha256": "b379085a438baa44464afd21faeb767402df6c3329fe7f3c58fd54690b302a44"
+        },
+        "sha256": "b379085a438baa44464afd21faeb767402df6c3329fe7f3c58fd54690b302a44"
+      },
+      "QA-result/REVIEWER-DATA.json": {
+        "bytes": 5222,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/REVIEWER-DATA.json",
+          "sha256": "901b6fb8511db1cf12cdbc713504a6e17ba202b7935579919236f2d92faec607"
+        },
+        "sha256": "901b6fb8511db1cf12cdbc713504a6e17ba202b7935579919236f2d92faec607"
+      },
+      "QA-result/ROOT-DATA.json": {
+        "bytes": 652,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/ROOT-DATA.json",
+          "sha256": "2d404c15f50e0300d738a82961dc34f1124a33247ff3303c6ff557cbadc13914"
+        },
+        "sha256": "2d404c15f50e0300d738a82961dc34f1124a33247ff3303c6ff557cbadc13914"
+      },
+      "QA-result/ROOT-SOURCE-AFTER.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/ROOT-SOURCE-AFTER.json",
+          "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+        },
+        "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+      },
+      "QA-result/ROOT-SOURCE-BEFORE.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-shared-nin-artifact-qa-a9d5078a8c8c4e8c88efc13cfc181992/ROOT-SOURCE-BEFORE.json",
+          "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+        },
+        "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+      },
+      "QA-source/guards/GUARD-QA.diff": {
+        "bytes": 23319,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/GUARD-QA.diff",
+          "sha256": "28ee0a08ac6b141464265647f07d139aea6e1a30932c06152b1204789ee77fd0"
+        },
+        "sha256": "28ee0a08ac6b141464265647f07d139aea6e1a30932c06152b1204789ee77fd0"
+      },
+      "QA-source/guards/MANIFEST.json": {
+        "bytes": 4635,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/MANIFEST.json",
+          "sha256": "495477d6d29cf720f55a713debff57cc0df288f7aac75fbea7ce6ba07dd3c029"
+        },
+        "sha256": "495477d6d29cf720f55a713debff57cc0df288f7aac75fbea7ce6ba07dd3c029"
+      },
+      "QA-source/guards/README.md": {
+        "bytes": 1308,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/README.md",
+          "sha256": "443d8df95e17a921732d22f1dfe340559fb3315f557aa00f844f41ecc1df5c38"
+        },
+        "sha256": "443d8df95e17a921732d22f1dfe340559fb3315f557aa00f844f41ecc1df5c38"
+      },
+      "QA-source/guards/SELECTORS.json": {
+        "bytes": 2232,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/SELECTORS.json",
+          "sha256": "af6b401fc988c2c8a9d236c9e2355446c00964a76dca77ef67b3123c00ece30f"
+        },
+        "sha256": "af6b401fc988c2c8a9d236c9e2355446c00964a76dca77ef67b3123c00ece30f"
+      },
+      "QA-source/guards/SHA256SUMS": {
+        "bytes": 2234,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/SHA256SUMS",
+          "sha256": "93c1c5b68ec816d6a92e3b825f19aa4b250cf6baed1a84e2389625c86e8c738a"
+        },
+        "sha256": "93c1c5b68ec816d6a92e3b825f19aa4b250cf6baed1a84e2389625c86e8c738a"
+      },
+      "QA-source/guards/SOURCE-MANIFEST.QA.json": {
+        "bytes": 250947,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/SOURCE-MANIFEST.QA.json",
+          "sha256": "d46a19b012cadac5846e050a4f40c434b2a74cb436e9a27792a173f10128ff63"
+        },
+        "sha256": "d46a19b012cadac5846e050a4f40c434b2a74cb436e9a27792a173f10128ff63"
+      },
+      "QA-source/guards/SOURCE.json": {
+        "bytes": 3375,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/SOURCE.json",
+          "sha256": "cc69bea4b89bba1ea0b0c3d09e44ee1aef64edb2c644f1e33c2e77050531c119"
+        },
+        "sha256": "cc69bea4b89bba1ea0b0c3d09e44ee1aef64edb2c644f1e33c2e77050531c119"
+      },
+      "QA-source/guards/check_source.py": {
+        "bytes": 978,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/check_source.py",
+          "sha256": "d8b5358ad24849197f6d10642fcd667f2650f70de7fee35a69910517a42d40fd"
+        },
+        "sha256": "d8b5358ad24849197f6d10642fcd667f2650f70de7fee35a69910517a42d40fd"
+      },
+      "QA-source/guards/posts/internal/core/findnode/intake_call_guard_test.go": {
+        "bytes": 26784,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/findnode/intake_call_guard_test.go",
+          "sha256": "90b53cf854aa92c345d999900224beda1e2b3f6612ff602170c7b635c1211afc"
+        },
+        "sha256": "90b53cf854aa92c345d999900224beda1e2b3f6612ff602170c7b635c1211afc"
+      },
+      "QA-source/guards/posts/internal/core/findnodebridge/source_guard_test.go": {
+        "bytes": 26800,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/findnodebridge/source_guard_test.go",
+          "sha256": "1aed53032628439167e8389aa35d37144c00bdc16541eb4fc3d73fddcb6671b9"
+        },
+        "sha256": "1aed53032628439167e8389aa35d37144c00bdc16541eb4fc3d73fddcb6671b9"
+      },
+      "QA-source/guards/posts/internal/core/node/find_node_bridge_capture_guard_test.go": {
+        "bytes": 19629,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/node/find_node_bridge_capture_guard_test.go",
+          "sha256": "eaf5cd08775953fe66a4046a23f93dab07d8bd06d4e0a221c03295fb233ca435"
+        },
+        "sha256": "eaf5cd08775953fe66a4046a23f93dab07d8bd06d4e0a221c03295fb233ca435"
+      },
+      "QA-source/guards/posts/internal/core/node/find_node_degree_guard_test.go": {
+        "bytes": 44204,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/node/find_node_degree_guard_test.go",
+          "sha256": "81bfd208f13824ef19680f7889aa6bec8c16662719cab5f3d82a0f7297aa6301"
+        },
+        "sha256": "81bfd208f13824ef19680f7889aa6bec8c16662719cab5f3d82a0f7297aa6301"
+      },
+      "QA-source/guards/posts/internal/core/node/find_node_local_role_guard_test.go": {
+        "bytes": 4447,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/node/find_node_local_role_guard_test.go",
+          "sha256": "3773bd357a08effc344c45d65a3cd6a5bc8c1fc886a43d640b13aade348ab1a8"
+        },
+        "sha256": "3773bd357a08effc344c45d65a3cd6a5bc8c1fc886a43d640b13aade348ab1a8"
+      },
+      "QA-source/guards/posts/internal/core/node/find_node_membership_checkpoint_guard_test.go": {
+        "bytes": 6430,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/node/find_node_membership_checkpoint_guard_test.go",
+          "sha256": "dd3e117c09d5436c831ab9fa83132bb8aa59a3f3b67c166d95d465788d4394c6"
+        },
+        "sha256": "dd3e117c09d5436c831ab9fa83132bb8aa59a3f3b67c166d95d465788d4394c6"
+      },
+      "QA-source/guards/posts/internal/core/node/find_node_membership_checkpoint_test.go": {
+        "bytes": 9531,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/node/find_node_membership_checkpoint_test.go",
+          "sha256": "85c0222e322358c032643965a5aea421579ffe2de313f5896eaf7dc1253d5509"
+        },
+        "sha256": "85c0222e322358c032643965a5aea421579ffe2de313f5896eaf7dc1253d5509"
+      },
+      "QA-source/guards/posts/internal/core/node/find_node_owned_flow_guard_test.go": {
+        "bytes": 8002,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/node/find_node_owned_flow_guard_test.go",
+          "sha256": "a69476b43994150eaba029c077ed50dacbf5e2538eb47d26202ac2e3ad24ca98"
+        },
+        "sha256": "a69476b43994150eaba029c077ed50dacbf5e2538eb47d26202ac2e3ad24ca98"
+      },
+      "QA-source/guards/posts/internal/core/node/find_node_owned_local_target_guard_test.go": {
+        "bytes": 4913,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/node/find_node_owned_local_target_guard_test.go",
+          "sha256": "950c82ba79f84b7212ea33234dc16ec345c5edab76118a136c45a190ee26c83f"
+        },
+        "sha256": "950c82ba79f84b7212ea33234dc16ec345c5edab76118a136c45a190ee26c83f"
+      },
+      "QA-source/guards/posts/internal/core/node/find_node_priority_guard_test.go": {
+        "bytes": 7430,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/node/find_node_priority_guard_test.go",
+          "sha256": "c82b101bff781ec4ed5305addd8320c77f70cddfb427f8d2a79e74665a86eb8a"
+        },
+        "sha256": "c82b101bff781ec4ed5305addd8320c77f70cddfb427f8d2a79e74665a86eb8a"
+      },
+      "QA-source/guards/posts/internal/core/node/find_node_ready_construction_guard_test.go": {
+        "bytes": 35425,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/node/find_node_ready_construction_guard_test.go",
+          "sha256": "e9e50b067d51486700bd3cbd866a10a6a45111e9b23ee653d0f4b18a430b9e8e"
+        },
+        "sha256": "e9e50b067d51486700bd3cbd866a10a6a45111e9b23ee653d0f4b18a430b9e8e"
+      },
+      "QA-source/guards/posts/internal/core/node/find_node_resource_source_test.go": {
+        "bytes": 11501,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/node/find_node_resource_source_test.go",
+          "sha256": "24427b3ae85b86c7f38533c313efe620a0774ed5568789800431faec5d8736c6"
+        },
+        "sha256": "24427b3ae85b86c7f38533c313efe620a0774ed5568789800431faec5d8736c6"
+      },
+      "QA-source/guards/posts/internal/core/node/identity_pin_inbound_producer_guard_test.go": {
+        "bytes": 63246,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-guard-qa-v1/posts/internal/core/node/identity_pin_inbound_producer_guard_test.go",
+          "sha256": "ed17ec028683e94b17d1d02aef5ff441149f4d8240c3b9c62dfc0b015299622f"
+        },
+        "sha256": "ed17ec028683e94b17d1d02aef5ff441149f4d8240c3b9c62dfc0b015299622f"
+      },
+      "QA-source/semantic/MANIFEST.json": {
+        "bytes": 2121,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-semantic-qa-v1/MANIFEST.json",
+          "sha256": "0c40be8ecdc7092893be4c20dce28f637b6f21a4939bcc34414b1696736edb0e"
+        },
+        "sha256": "0c40be8ecdc7092893be4c20dce28f637b6f21a4939bcc34414b1696736edb0e"
+      },
+      "QA-source/semantic/README.md": {
+        "bytes": 880,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-semantic-qa-v1/README.md",
+          "sha256": "8705f41521cf3b4e989405c27dd718f9818cb581c158fa2aab7ab7e07836e07a"
+        },
+        "sha256": "8705f41521cf3b4e989405c27dd718f9818cb581c158fa2aab7ab7e07836e07a"
+      },
+      "QA-source/semantic/SHA256SUMS": {
+        "bytes": 369,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-semantic-qa-v1/SHA256SUMS",
+          "sha256": "a50728f2cd8887c594cf90336259d0d7dd72a388d2dac3dff03a4494c795f64c"
+        },
+        "sha256": "a50728f2cd8887c594cf90336259d0d7dd72a388d2dac3dff03a4494c795f64c"
+      },
+      "QA-source/semantic/SOURCE.json": {
+        "bytes": 578,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-semantic-qa-v1/SOURCE.json",
+          "sha256": "de27e6a538f5ff7a14dd37de984e68c0c8180cca2a2da633273fd2d16a4e30fd"
+        },
+        "sha256": "de27e6a538f5ff7a14dd37de984e68c0c8180cca2a2da633273fd2d16a4e30fd"
+      },
+      "QA-source/semantic/posts/internal/core/node/sg512_shared_ready_unknown_semantic_test.go": {
+        "bytes": 4358,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-semantic-qa-v1/posts/internal/core/node/sg512_shared_ready_unknown_semantic_test.go",
+          "sha256": "5aa2c54fd08d666326e042d472615290854d0af38fd85750b9ede081f36fbbd4"
+        },
+        "sha256": "5aa2c54fd08d666326e042d472615290854d0af38fd85750b9ede081f36fbbd4"
+      },
+      "Root-controls/corsa-root-sg512-nin-build-launch.json": {
+        "bytes": 4496,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-root-sg512-nin-build-launch.json",
+          "sha256": "bdcee597230559bea537432cf471fe8cf07c1e65cb86f01f286ae2a3927a81c7"
+        },
+        "sha256": "bdcee597230559bea537432cf471fe8cf07c1e65cb86f01f286ae2a3927a81c7"
+      },
+      "Root-controls/corsa-root-sg512-nin-qa-launch.json": {
+        "bytes": 8166,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-root-sg512-nin-qa-launch.json",
+          "sha256": "9145f527988bc2c1561f56e1bfc1674a1e11055479a0d2f7cd3bc9cce47efc4e"
+        },
+        "sha256": "9145f527988bc2c1561f56e1bfc1674a1e11055479a0d2f7cd3bc9cce47efc4e"
+      },
+      "Root-controls/corsa-root-sg512-nin-runtime-stage.json": {
+        "bytes": 2317,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-root-sg512-nin-runtime-stage.json",
+          "sha256": "b75722874f572d02037a99ffbaa1894ade186681d0138ff2d03e5bda3a4533a7"
+        },
+        "sha256": "b75722874f572d02037a99ffbaa1894ade186681d0138ff2d03e5bda3a4533a7"
+      },
+      "artifact-preimages/cmd/corsa-node/main.go": {
+        "bytes": 4533,
+        "origin": {
+          "archive_sha256": "53e92362799825cff3c83875692f026866c00f5b7f3929a43d07bc987deaf556",
+          "kind": "tar-member",
+          "member": "cmd/corsa-node/main.go",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/source.tar",
+          "sha256": "83bb8d81a90371a79b917348f554d1b7775161e9877430bb27f2d5a2a5a5655e"
+        },
+        "sha256": "83bb8d81a90371a79b917348f554d1b7775161e9877430bb27f2d5a2a5a5655e"
+      },
+      "artifact-preimages/internal/app/node/d1_membership_checkpoint.go": {
+        "bytes": 790,
+        "origin": {
+          "archive_sha256": "53e92362799825cff3c83875692f026866c00f5b7f3929a43d07bc987deaf556",
+          "kind": "tar-member",
+          "member": "internal/app/node/d1_membership_checkpoint.go",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/source.tar",
+          "sha256": "871774d6e716f9120db1da47684238fa0d2c90e5e9e8f85c3b1f8c6fe0e629dc"
+        },
+        "sha256": "871774d6e716f9120db1da47684238fa0d2c90e5e9e8f85c3b1f8c6fe0e629dc"
+      },
+      "artifact-preimages/internal/app/node/d1_resource_diagnostic.go": {
+        "bytes": 1818,
+        "origin": {
+          "archive_sha256": "53e92362799825cff3c83875692f026866c00f5b7f3929a43d07bc987deaf556",
+          "kind": "tar-member",
+          "member": "internal/app/node/d1_resource_diagnostic.go",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/source.tar",
+          "sha256": "ad89647006826542e67057dd0142b76b6f3fe82de3d8fa18b85981a6b90fb3ef"
+        },
+        "sha256": "ad89647006826542e67057dd0142b76b6f3fe82de3d8fa18b85981a6b90fb3ef"
+      },
+      "artifact-preimages/internal/core/node/find_node_membership_checkpoint.go": {
+        "bytes": 6165,
+        "origin": {
+          "archive_sha256": "53e92362799825cff3c83875692f026866c00f5b7f3929a43d07bc987deaf556",
+          "kind": "tar-member",
+          "member": "internal/core/node/find_node_membership_checkpoint.go",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/source.tar",
+          "sha256": "39209defff20031f7f093ec2bd86c2c956e105b3699fa70a8963b522290186d8"
+        },
+        "sha256": "39209defff20031f7f093ec2bd86c2c956e105b3699fa70a8963b522290186d8"
+      },
+      "artifact-preimages/internal/core/node/find_node_resource_diagnostic.go": {
+        "bytes": 6622,
+        "origin": {
+          "archive_sha256": "53e92362799825cff3c83875692f026866c00f5b7f3929a43d07bc987deaf556",
+          "kind": "tar-member",
+          "member": "internal/core/node/find_node_resource_diagnostic.go",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/source.tar",
+          "sha256": "e97c7f60a858b6380569d957646ab4338cc16a1bd638dcb25494924b66e91556"
+        },
+        "sha256": "e97c7f60a858b6380569d957646ab4338cc16a1bd638dcb25494924b66e91556"
+      },
+      "artifact-source/MANIFEST.json": {
+        "bytes": 8128,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/MANIFEST.json",
+          "sha256": "24854f6697b5c5ceffd9d56240b1740252613eb32febceb3138e7fd9e3577728"
+        },
+        "sha256": "24854f6697b5c5ceffd9d56240b1740252613eb32febceb3138e7fd9e3577728"
+      },
+      "artifact-source/OVERLAY.diff": {
+        "bytes": 8088,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/OVERLAY.diff",
+          "sha256": "5e081b988e52128e43d656647cf0301109a7a1dd2f26109c438d306a46f0b527"
+        },
+        "sha256": "5e081b988e52128e43d656647cf0301109a7a1dd2f26109c438d306a46f0b527"
+      },
+      "artifact-source/README.md": {
+        "bytes": 3139,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/README.md",
+          "sha256": "7d8244a545d49a0582298ee6a9f7ec020831e1681dc7828f0d061dd988689dec"
+        },
+        "sha256": "7d8244a545d49a0582298ee6a9f7ec020831e1681dc7828f0d061dd988689dec"
+      },
+      "artifact-source/SG512-CONSTRUCTION-ONLY.diff": {
+        "bytes": 1309,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/SG512-CONSTRUCTION-ONLY.diff",
+          "sha256": "fc775d8d2bcd3544a871b54eee94c7226fbee4e51b61a07a70d08c3cba79bf73"
+        },
+        "sha256": "fc775d8d2bcd3544a871b54eee94c7226fbee4e51b61a07a70d08c3cba79bf73"
+      },
+      "artifact-source/SHA256SUMS": {
+        "bytes": 1525,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/SHA256SUMS",
+          "sha256": "0bcb89d80e42c8b7959a0fdeed19933ad836ca1cb01fe6278ad1fc8b53c9195e"
+        },
+        "sha256": "0bcb89d80e42c8b7959a0fdeed19933ad836ca1cb01fe6278ad1fc8b53c9195e"
+      },
+      "artifact-source/SHARED-PREP-REFERENCE.txt": {
+        "bytes": 836,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/SHARED-PREP-REFERENCE.txt",
+          "sha256": "a0d922a6a2f68f40cfac9eb7999df4be0fa68626912ab9b38ed39c1eec71f782"
+        },
+        "sha256": "a0d922a6a2f68f40cfac9eb7999df4be0fa68626912ab9b38ed39c1eec71f782"
+      },
+      "artifact-source/SOURCE-CHECKS.json": {
+        "bytes": 411,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/SOURCE-CHECKS.json",
+          "sha256": "49797d2ca8eb9be7a7aa8f27c36fa09fff4beb045a6a8119a76c6d4295940556"
+        },
+        "sha256": "49797d2ca8eb9be7a7aa8f27c36fa09fff4beb045a6a8119a76c6d4295940556"
+      },
+      "artifact-source/SOURCE-MANIFEST.BASE.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/SOURCE-MANIFEST.BASE.json",
+          "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+        },
+        "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+      },
+      "artifact-source/SOURCE-MANIFEST.OVERLAY.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/SOURCE-MANIFEST.OVERLAY.json",
+          "sha256": "542528795f175b51832fde0956de1d492ce8321c437cf026e1d6b69f114678f9"
+        },
+        "sha256": "542528795f175b51832fde0956de1d492ce8321c437cf026e1d6b69f114678f9"
+      },
+      "artifact-source/SOURCE.json": {
+        "bytes": 2464,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/SOURCE.json",
+          "sha256": "ef84609030329133d21136b8044602e3b2aeea5949f4b748644ff7ca00825666"
+        },
+        "sha256": "ef84609030329133d21136b8044602e3b2aeea5949f4b748644ff7ca00825666"
+      },
+      "artifact-source/posts/cmd/corsa-node/main.go": {
+        "bytes": 5438,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/posts/cmd/corsa-node/main.go",
+          "sha256": "673d79a69ce8ad446f6e4574ad3d760aa1c6ddc700e0d063f77f3533aefeb59e"
+        },
+        "sha256": "673d79a69ce8ad446f6e4574ad3d760aa1c6ddc700e0d063f77f3533aefeb59e"
+      },
+      "artifact-source/posts/internal/app/node/d1_membership_checkpoint.go": {
+        "bytes": 792,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/posts/internal/app/node/d1_membership_checkpoint.go",
+          "sha256": "ba3e811ed0dfe5392d9645517ba60c079f021e39da780148e7639033ab053a94"
+        },
+        "sha256": "ba3e811ed0dfe5392d9645517ba60c079f021e39da780148e7639033ab053a94"
+      },
+      "artifact-source/posts/internal/app/node/d1_resource_diagnostic.go": {
+        "bytes": 1898,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/posts/internal/app/node/d1_resource_diagnostic.go",
+          "sha256": "cc062b80a6b3d1b029a52eaee0edb65a50c492cc747eec2dd7bc83a193a2c393"
+        },
+        "sha256": "cc062b80a6b3d1b029a52eaee0edb65a50c492cc747eec2dd7bc83a193a2c393"
+      },
+      "artifact-source/posts/internal/core/node/find_node_membership_checkpoint.go": {
+        "bytes": 6180,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/posts/internal/core/node/find_node_membership_checkpoint.go",
+          "sha256": "7bfde565fb9c6caea5d6a811d8e02653de62a30da1c7b3b063dc05bb7e416087"
+        },
+        "sha256": "7bfde565fb9c6caea5d6a811d8e02653de62a30da1c7b3b063dc05bb7e416087"
+      },
+      "artifact-source/posts/internal/core/node/find_node_resource_diagnostic.go": {
+        "bytes": 6224,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-source-draft-v1/posts/internal/core/node/find_node_resource_diagnostic.go",
+          "sha256": "a3f7133c09d2dcbdbb7dc9647ef277329615a033e75a206ebd8dd7130e7dc87c"
+        },
+        "sha256": "a3f7133c09d2dcbdbb7dc9647ef277329615a033e75a206ebd8dd7130e7dc87c"
+      },
+      "build-result/COMPILED-SOURCE-AFTER.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/COMPILED-SOURCE-AFTER.json",
+          "sha256": "542528795f175b51832fde0956de1d492ce8321c437cf026e1d6b69f114678f9"
+        },
+        "sha256": "542528795f175b51832fde0956de1d492ce8321c437cf026e1d6b69f114678f9"
+      },
+      "build-result/COMPILED-SOURCE-BEFORE.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/COMPILED-SOURCE-BEFORE.json",
+          "sha256": "542528795f175b51832fde0956de1d492ce8321c437cf026e1d6b69f114678f9"
+        },
+        "sha256": "542528795f175b51832fde0956de1d492ce8321c437cf026e1d6b69f114678f9"
+      },
+      "build-result/RESULT.json": {
+        "bytes": 5210,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/RESULT.json",
+          "sha256": "e0b960490929039ec36b29304c3ca014f2e09c78a6dd33265c3a8f3f2843cbaa"
+        },
+        "sha256": "e0b960490929039ec36b29304c3ca014f2e09c78a6dd33265c3a8f3f2843cbaa"
+      },
+      "build-result/REVIEWER-DATA.json": {
+        "bytes": 3377,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/REVIEWER-DATA.json",
+          "sha256": "5ee180a89c8fc5f394c1bae671d316fdd66b7b301af2f5fe24a09d50f476fd30"
+        },
+        "sha256": "5ee180a89c8fc5f394c1bae671d316fdd66b7b301af2f5fe24a09d50f476fd30"
+      },
+      "build-result/ROOT-DATA.json": {
+        "bytes": 2472,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/ROOT-DATA.json",
+          "sha256": "25befd947e399560efa3ebce7975dc58dedfb13eb73b712038a8f849a4f329b8"
+        },
+        "sha256": "25befd947e399560efa3ebce7975dc58dedfb13eb73b712038a8f849a4f329b8"
+      },
+      "build-result/ROOT-SOURCE-AFTER.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/ROOT-SOURCE-AFTER.json",
+          "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+        },
+        "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+      },
+      "build-result/ROOT-SOURCE-BEFORE.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-sg512-nin-daemon-build-24a0c148bd944a728c1f281b9b9dcea9/ROOT-SOURCE-BEFORE.json",
+          "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+        },
+        "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+      },
+      "controllers/common.py": {
+        "bytes": 6223,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-capexec-seccomp-build-v1/common.py",
+          "sha256": "5667d2772248c892b31bb4eb321f4ad72507f9f9556a34b562f6708fd496507d"
+        },
+        "sha256": "5667d2772248c892b31bb4eb321f4ad72507f9f9556a34b562f6708fd496507d"
+      },
+      "controllers/corsa-root-sg512-nin-runtime-data.py": {
+        "bytes": 4014,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-root-sg512-nin-runtime-data.py",
+          "sha256": "1ff8cb7a7b25f0fef7cb51db8007bd321c0086e46918a63389c8d93bcff0ee1a"
+        },
+        "sha256": "1ff8cb7a7b25f0fef7cb51db8007bd321c0086e46918a63389c8d93bcff0ee1a"
+      },
+      "controllers/corsa-sg512-nin-build.py": {
+        "bytes": 4771,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-sg512-nin-build.py",
+          "sha256": "5a093034a27025e22d021ea799732c42493b8d7cc57a6db5317452b4deb9294d"
+        },
+        "sha256": "5a093034a27025e22d021ea799732c42493b8d7cc57a6db5317452b4deb9294d"
+      },
+      "controllers/corsa-sg512-nin-cli-data-review.py": {
+        "bytes": 4686,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-sg512-nin-cli-data-review.py",
+          "sha256": "f29e057b23449ebf9ab496132eec627f042ab164c6a00a3502cda74d20eb67bc"
+        },
+        "sha256": "f29e057b23449ebf9ab496132eec627f042ab164c6a00a3502cda74d20eb67bc"
+      },
+      "controllers/corsa-sg512-nin-qa.py": {
+        "bytes": 5063,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-sg512-nin-qa.py",
+          "sha256": "b73909080321efd6a0846e322fa71a458e249105dc70b1a22ae50812b54b36dc"
+        },
+        "sha256": "b73909080321efd6a0846e322fa71a458e249105dc70b1a22ae50812b54b36dc"
+      },
+      "controllers/corsa-sg512-shared-nin-actual-tester.py": {
+        "bytes": 7875,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-sg512-shared-nin-actual-tester.py",
+          "sha256": "d33c27651657c44cce5cf9788d820728cc5f2e08e63530b81ab86e434c6db227"
+        },
+        "sha256": "d33c27651657c44cce5cf9788d820728cc5f2e08e63530b81ab86e434c6db227"
+      },
+      "previous-subject/HANDOFF.json": {
+        "bytes": 6201,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/operations/evidence/d1-churn512-current-2026-11-20/HANDOFF.json",
+          "sha256": "fc173967a28dd8291160e39d0ee6224b10eb925a35d10e1f003f40bdb54c5b4b"
+        },
+        "sha256": "fc173967a28dd8291160e39d0ee6224b10eb925a35d10e1f003f40bdb54c5b4b"
+      },
+      "previous-subject/result.json": {
+        "bytes": 61245,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/operations/evidence/d1-churn512-current-2026-11-20/result.json",
+          "sha256": "ec526f149dbf0a54808e0ea1f000ccb79872c945af652b6890ba5e316866dc74"
+        },
+        "sha256": "ec526f149dbf0a54808e0ea1f000ccb79872c945af652b6890ba5e316866dc74"
+      },
+      "reviews/ARCHITECT-BUILD.json": {
+        "bytes": 4875,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-cli-architect-data-v1/REVIEW.json",
+          "sha256": "b8f555e5643aa98821264b01946ec24aa2626cb2ab2db34e9177ae20235b88a8"
+        },
+        "sha256": "b8f555e5643aa98821264b01946ec24aa2626cb2ab2db34e9177ae20235b88a8"
+      },
+      "reviews/ARCHITECT-PREPARED.json": {
+        "bytes": 1009,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-architect-data-v1/REVIEW.json",
+          "sha256": "9418aaa8df7f6744fb8a828e83899aeda332cfac423043cb8d03e5db10d0c191"
+        },
+        "sha256": "9418aaa8df7f6744fb8a828e83899aeda332cfac423043cb8d03e5db10d0c191"
+      },
+      "reviews/REVIEWER-PREPARED.json": {
+        "bytes": 1595,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-critic-sg512-shared-nin-runtime-prepared-review.json",
+          "sha256": "002138bd09ab86e3118e78b5093cd021bb86c20e5637c03c0ba193f9db2338cb"
+        },
+        "sha256": "002138bd09ab86e3118e78b5093cd021bb86c20e5637c03c0ba193f9db2338cb"
+      },
+      "reviews/TESTER-BUILD.json": {
+        "bytes": 4057,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-build-actual-tester-v1/REVIEW.json",
+          "sha256": "64eba8bfc7115647c366c8f13c850e4b7a6af9a3d56a122db35eaed71001fa79"
+        },
+        "sha256": "64eba8bfc7115647c366c8f13c850e4b7a6af9a3d56a122db35eaed71001fa79"
+      },
+      "reviews/TESTER-RUNTIME.json": {
+        "bytes": 2618,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-actual-tester-v1/REVIEW.json",
+          "sha256": "9066313750c0d6c7fbec834b4d1c9c5505f0744b51fc55a7f6498f0d15e15f83"
+        },
+        "sha256": "9066313750c0d6c7fbec834b4d1c9c5505f0744b51fc55a7f6498f0d15e15f83"
+      },
+      "runtime-binding/ACTUAL-BUILD-DATA.json": {
+        "bytes": 1533,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/ACTUAL-BUILD-DATA.json",
+          "sha256": "bca7dd937b1494a0b3795041b2ee038abc6c18b9f3725ecb06b20c134d0a95e5"
+        },
+        "sha256": "bca7dd937b1494a0b3795041b2ee038abc6c18b9f3725ecb06b20c134d0a95e5"
+      },
+      "runtime-binding/HANDOFF.PENDING.json": {
+        "bytes": 5431,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/HANDOFF.PENDING.json",
+          "sha256": "49eaedee371121c3026f99f58ba487793ed9d1e33bbaa4d2f3cc2079e2ab111a"
+        },
+        "sha256": "49eaedee371121c3026f99f58ba487793ed9d1e33bbaa4d2f3cc2079e2ab111a"
+      },
+      "runtime-binding/HANDOFF.PREPARED.json": {
+        "bytes": 6616,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/HANDOFF.PREPARED.json",
+          "sha256": "8c19c86a684ea7e664601f63a27c9ee0da1d9414213443b7c622048d1e33cf57"
+        },
+        "sha256": "8c19c86a684ea7e664601f63a27c9ee0da1d9414213443b7c622048d1e33cf57"
+      },
+      "runtime-binding/HANDOFF.json": {
+        "bytes": 6613,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/HANDOFF.json",
+          "sha256": "0ecd4eacceeebbd8685e83a3584f9cbd1fa70b5131c00434d7a7f8e5bbe33985"
+        },
+        "sha256": "0ecd4eacceeebbd8685e83a3584f9cbd1fa70b5131c00434d7a7f8e5bbe33985"
+      },
+      "runtime-binding/ONE-ATTEMPT-CLAIM.json": {
+        "bytes": 129,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/ONE-ATTEMPT-CLAIM.json",
+          "sha256": "9917d325ed05306a25c10f72202ca6238f3155aa80937c68f359e784742ea4db"
+        },
+        "sha256": "9917d325ed05306a25c10f72202ca6238f3155aa80937c68f359e784742ea4db"
+      },
+      "runtime-binding/PINNED.PENDING.json": {
+        "bytes": 7090,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/PINNED.PENDING.json",
+          "sha256": "ba57a362a836182a21fdb208f32c9b9e81723d02a592706fae2b2ddf2f1ad25a"
+        },
+        "sha256": "ba57a362a836182a21fdb208f32c9b9e81723d02a592706fae2b2ddf2f1ad25a"
+      },
+      "runtime-binding/PINNED.json": {
+        "bytes": 7981,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/PINNED.json",
+          "sha256": "68693c326a8d0f2a670ff403539788e1abce949ff75a29b4aa211144ad627425"
+        },
+        "sha256": "68693c326a8d0f2a670ff403539788e1abce949ff75a29b4aa211144ad627425"
+      },
+      "runtime-binding/PREPARE-DELTA.diff": {
+        "bytes": 10058,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/PREPARE-DELTA.diff",
+          "sha256": "6f83370a8718809725e09c6e67fc54ce31d6c94cf452e517fc0357a70f12611b"
+        },
+        "sha256": "6f83370a8718809725e09c6e67fc54ce31d6c94cf452e517fc0357a70f12611b"
+      },
+      "runtime-binding/README.md": {
+        "bytes": 1908,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/README.md",
+          "sha256": "e8e09c674c6b419e9aea663832eda7ab831d9660da784687aed527dcfb9d6fc0"
+        },
+        "sha256": "e8e09c674c6b419e9aea663832eda7ab831d9660da784687aed527dcfb9d6fc0"
+      },
+      "runtime-binding/READONLY-PREFLIGHT.json": {
+        "bytes": 2621,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/READONLY-PREFLIGHT.json",
+          "sha256": "8ac87a3631f2b56e402cfd2f59736fa403656385fae45a986039ffef14176112"
+        },
+        "sha256": "8ac87a3631f2b56e402cfd2f59736fa403656385fae45a986039ffef14176112"
+      },
+      "runtime-binding/ROOT-PREPARED-DATA.json": {
+        "bytes": 1691,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/ROOT-PREPARED-DATA.json",
+          "sha256": "11d353d2855aca6de28abc81d5a19a5d1e17eeea18244c34e6613ed04990f61e"
+        },
+        "sha256": "11d353d2855aca6de28abc81d5a19a5d1e17eeea18244c34e6613ed04990f61e"
+      },
+      "runtime-binding/ROOT-READINESS.json": {
+        "bytes": 1121,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/ROOT-READINESS.json",
+          "sha256": "af35dbef77f31aae2782e77751d1ca0263bd984f1e6559d1cf5d345777c6a00e"
+        },
+        "sha256": "af35dbef77f31aae2782e77751d1ca0263bd984f1e6559d1cf5d345777c6a00e"
+      },
+      "runtime-binding/SHA256SUMS": {
+        "bytes": 823,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/SHA256SUMS",
+          "sha256": "adc67ef41c2103bccc6fdc5496f8c22e1586aa289e6f1c93fd64ccc17fe77416"
+        },
+        "sha256": "adc67ef41c2103bccc6fdc5496f8c22e1586aa289e6f1c93fd64ccc17fe77416"
+      },
+      "runtime-binding/SOURCE-CHECKS.json": {
+        "bytes": 553,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/SOURCE-CHECKS.json",
+          "sha256": "02103741364feeaf4aa08ea36b72b2f17d3941ec7600a80bbfebcb57102352b6"
+        },
+        "sha256": "02103741364feeaf4aa08ea36b72b2f17d3941ec7600a80bbfebcb57102352b6"
+      },
+      "runtime-binding/SOURCE.json": {
+        "bytes": 2847,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/SOURCE.json",
+          "sha256": "33d3f2a08dd3729f6d475fe223315cb0f3546b1896d2ddb17d0e36e95c5a094f"
+        },
+        "sha256": "33d3f2a08dd3729f6d475fe223315cb0f3546b1896d2ddb17d0e36e95c5a094f"
+      },
+      "runtime-binding/STAGING-DATA.json": {
+        "bytes": 1181,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/STAGING-DATA.json",
+          "sha256": "a15f206961432f4f99a9cd00e4224c56338d7acb342339681b420c0893b355e3"
+        },
+        "sha256": "a15f206961432f4f99a9cd00e4224c56338d7acb342339681b420c0893b355e3"
+      },
+      "runtime-binding/prepare.py": {
+        "bytes": 9790,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/prepare.py",
+          "sha256": "00d01e354615e545194095433c337e5d9293a7a9d874e5c22aee23d2f36f8e61"
+        },
+        "sha256": "00d01e354615e545194095433c337e5d9293a7a9d874e5c22aee23d2f36f8e61"
+      },
+      "runtime-binding/test_prepare.py": {
+        "bytes": 6656,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/test_prepare.py",
+          "sha256": "7bf9cfab4b3263d293bf2705f39dfdedabb285b1959557669c29ccbeb728d021"
+        },
+        "sha256": "7bf9cfab4b3263d293bf2705f39dfdedabb285b1959557669c29ccbeb728d021"
+      },
+      "runtime-result/REVIEWER-DATA.json": {
+        "bytes": 23633,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/REVIEWER-DATA.json",
+          "sha256": "0db828cfb6c7aeb1cb7dc1e3e15cb1393d70148ac80b669d8b8bc4b1e014bdb0"
+        },
+        "sha256": "0db828cfb6c7aeb1cb7dc1e3e15cb1393d70148ac80b669d8b8bc4b1e014bdb0"
+      },
+      "runtime-result/ROOT-DATA.json": {
+        "bytes": 20680,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/ROOT-DATA.json",
+          "sha256": "31543399f963eb6f04f6d1f7c17aa89297e510154f5d75624f86e758e1f7cc98"
+        },
+        "sha256": "31543399f963eb6f04f6d1f7c17aa89297e510154f5d75624f86e758e1f7cc98"
+      },
+      "runtime-result/ROOT-FRESH-CLOSURE.json": {
+        "bytes": 1458,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/ROOT-FRESH-CLOSURE.json",
+          "sha256": "92bdcfa744d300ae615d95e2fddf4db5f5675e1e6e1d325269bddc23cf3a5446"
+        },
+        "sha256": "92bdcfa744d300ae615d95e2fddf4db5f5675e1e6e1d325269bddc23cf3a5446"
+      },
+      "runtime-result/commands.json": {
+        "bytes": 94081,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/commands.json",
+          "sha256": "800c0c13e2c1726efaedeb746082b24cfb3209abff7fdbc5ad40908a268e6b24"
+        },
+        "sha256": "800c0c13e2c1726efaedeb746082b24cfb3209abff7fdbc5ad40908a268e6b24"
+      },
+      "runtime-result/inputs-manifest.json": {
+        "bytes": 1024,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/inputs-manifest.json",
+          "sha256": "838032f67a09cd175454ae89d3a7dbdc07810da17eca3e99615a8288368426e4"
+        },
+        "sha256": "838032f67a09cd175454ae89d3a7dbdc07810da17eca3e99615a8288368426e4"
+      },
+      "runtime-result/result.json": {
+        "bytes": 61245,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-sg512-shared-ready-nin-runtime-v1/runs/churn512-6e69e38f5a45b2a93c5a85c598700541/result.json",
+          "sha256": "a8d458525269472a82eca924283318bb208066183f4cdd37d61a61cefc2a6bcf"
+        },
+        "sha256": "a8d458525269472a82eca924283318bb208066183f4cdd37d61a61cefc2a6bcf"
+      },
+      "unchanged-runtime/canonical/clockprobe.py": {
+        "bytes": 13982,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-churn512-runtime-inert-v7/canonical/clockprobe.py",
+          "sha256": "c58fee4558ba4f4e5952be72ad581d1085382453ab9a914bb7fc5a931295f3f6"
+        },
+        "sha256": "c58fee4558ba4f4e5952be72ad581d1085382453ab9a914bb7fc5a931295f3f6"
+      },
+      "unchanged-runtime/canonical/sg32_common.py": {
+        "bytes": 28607,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-churn512-runtime-inert-v7/canonical/sg32_common.py",
+          "sha256": "2fa268e62081939cd4632b8a8deb59b2fe7d29e859b53769d59f552305a1ef33"
+        },
+        "sha256": "2fa268e62081939cd4632b8a8deb59b2fe7d29e859b53769d59f552305a1ef33"
+      },
+      "unchanged-runtime/canonical/sg32_host.py": {
+        "bytes": 32964,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-churn512-runtime-inert-v7/canonical/sg32_host.py",
+          "sha256": "184f597b8907a71e110f76c06a94aae06c742129b16913bfa636822de2879481"
+        },
+        "sha256": "184f597b8907a71e110f76c06a94aae06c742129b16913bfa636822de2879481"
+      },
+      "unchanged-runtime/canonical/sg32_service.py": {
+        "bytes": 51979,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-churn512-runtime-inert-v7/canonical/sg32_service.py",
+          "sha256": "a9ec6bf5a22b0764d3ddaf7866b7eafc893a86c438aba3dbe20a12e9de9d65ab"
+        },
+        "sha256": "a9ec6bf5a22b0764d3ddaf7866b7eafc893a86c438aba3dbe20a12e9de9d65ab"
+      },
+      "unchanged-runtime/host.py": {
+        "bytes": 29856,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-churn512-runtime-inert-v7/host.py",
+          "sha256": "16f004f26115235bf803e808bf846e2f1352165d57324d9e867e65a067b94010"
+        },
+        "sha256": "16f004f26115235bf803e808bf846e2f1352165d57324d9e867e65a067b94010"
+      },
+      "unchanged-runtime/netprofile.py": {
+        "bytes": 12161,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-churn512-runtime-inert-v7/netprofile.py",
+          "sha256": "0c53d153475fad6e1b6d1ed6defbe2691ef1bc89032999947b08d0a6d2a1da9e"
+        },
+        "sha256": "0c53d153475fad6e1b6d1ed6defbe2691ef1bc89032999947b08d0a6d2a1da9e"
+      },
+      "unchanged-runtime/network-profile.json": {
+        "bytes": 46783,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-churn512-runtime-inert-v7/network-profile.json",
+          "sha256": "b96b63e1ec5ce0a73e71320bf7e37bc458c0ca4407d40b2b81182ee5eb4981f0"
+        },
+        "sha256": "b96b63e1ec5ce0a73e71320bf7e37bc458c0ca4407d40b2b81182ee5eb4981f0"
+      },
+      "unchanged-runtime/run_host.py": {
+        "bytes": 340,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-churn512-runtime-inert-v7/run_host.py",
+          "sha256": "200a60a9bd1178f5befad614e47e97d2ad5395d17cfc43d7920c1fd92f929edc"
+        },
+        "sha256": "200a60a9bd1178f5befad614e47e97d2ad5395d17cfc43d7920c1fd92f929edc"
+      },
+      "unchanged-runtime/verify_churn.py": {
+        "bytes": 4489,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-churn512-runtime-inert-v7/verify_churn.py",
+          "sha256": "bb2b81189e338e663a269082962ee92eac6e65f502f72d8d5f364899a4db29a6"
+        },
+        "sha256": "bb2b81189e338e663a269082962ee92eac6e65f502f72d8d5f364899a4db29a6"
+      },
+      "unchanged-runtime/worker.py": {
+        "bytes": 20099,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-churn512-runtime-inert-v7/worker.py",
+          "sha256": "84b9fcbf63ecc2072c6f1124282fa4d724a060542ad002be40a3dbb0d9dc3a42"
+        },
+        "sha256": "84b9fcbf63ecc2072c6f1124282fa4d724a060542ad002be40a3dbb0d9dc3a42"
+      }
+    },
+    "payload_bytes": 4315529,
+    "sha256": "4f0b959e447d009dadc8a7d314a090d25e4a75ada90d8f6ceac80e8c7be204f7"
+  }
+}
