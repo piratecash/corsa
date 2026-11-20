@@ -655,6 +655,10 @@ func logSkippedAnnounceEntries(peerAddress domain.PeerAddress, routes []routing.
 // budget are dropped with announce_routes_entry_oversize_dropped and
 // excluded from the wire frames; remaining entries still ship.
 func (s *Service) SendAnnounceRoutes(ctx context.Context, peerAddress domain.PeerAddress, routes []routing.AnnounceEntry) bool {
+	return s.sendAnnounceRoutesTo(ctx, peerAddress, routes, nil)
+}
+
+func (s *Service) sendAnnounceRoutesTo(ctx context.Context, peerAddress domain.PeerAddress, routes []routing.AnnounceEntry, initial *outboundInitialFullSync) bool {
 	if len(routes) == 0 {
 		return true
 	}
@@ -662,7 +666,13 @@ func (s *Service) SendAnnounceRoutes(ctx context.Context, peerAddress domain.Pee
 	logSkippedAnnounceEntries(peerAddress, routes, skipped, "announce_routes")
 	for _, chunk := range chunks {
 		frame := buildAnnounceFrame(announceWireLegacy, chunk)
-		if !s.sendAnnouncePlaneFrame(ctx, peerAddress, frame) {
+		var sent bool
+		if initial == nil {
+			sent = s.sendAnnouncePlaneFrame(ctx, peerAddress, frame)
+		} else {
+			sent = initial.send(ctx, s, frame, nil, domain.CapMeshRoutingV1, domain.CapMeshRelayV1)
+		}
+		if !sent {
 			return false
 		}
 	}
@@ -1047,6 +1057,10 @@ func (s *Service) SendRouteAnnounceV3Full(ctx context.Context, peerAddress domai
 }
 
 func (s *Service) sendRouteAnnounceV3(ctx context.Context, peerAddress domain.PeerAddress, kind string, epoch uint64, entries []routing.AnnounceEntry, source domain.RouteWireFullSource) (sentAll bool) {
+	return s.sendRouteAnnounceV3To(ctx, peerAddress, kind, epoch, entries, source, nil)
+}
+
+func (s *Service) sendRouteAnnounceV3To(ctx context.Context, peerAddress domain.PeerAddress, kind string, epoch uint64, entries []routing.AnnounceEntry, source domain.RouteWireFullSource, initial *outboundInitialFullSync) (sentAll bool) {
 	if len(entries) == 0 {
 		return true
 	}
@@ -1087,11 +1101,13 @@ func (s *Service) sendRouteAnnounceV3(ctx context.Context, peerAddress domain.Pe
 				Msg("route_announce_v3_build_failed")
 			return false
 		}
-		if !s.dispatchAnnouncePlaneFrame(ctx, peerAddress, frame, pass,
-			domain.CapMeshRoutingV1,
-			domain.CapMeshRoutingV3,
-			domain.CapMeshRelayV1,
-		) {
+		var sent bool
+		if initial == nil {
+			sent = s.dispatchAnnouncePlaneFrame(ctx, peerAddress, frame, pass, domain.CapMeshRoutingV1, domain.CapMeshRoutingV3, domain.CapMeshRelayV1)
+		} else {
+			sent = initial.send(ctx, s, frame, pass, domain.CapMeshRoutingV1, domain.CapMeshRoutingV3, domain.CapMeshRelayV1)
+		}
+		if !sent {
 			log.Debug().
 				Str("peer_address", string(peerAddress)).
 				Str("kind", kind).
@@ -1837,6 +1853,9 @@ func (s *Service) routingCapablePeers() []routing.AnnounceTarget {
 	// Outbound sessions — one announce per identity, even if multiple
 	// sessions exist for the same peer.
 	for address, session := range s.sessions {
+		if session.initialFullSync != nil && !session.initialFullSync.completed() {
+			continue // THIS transport only; other original transports may qualify.
+		}
 		if session.peerIdentity.IsZero() {
 			continue
 		}
@@ -1932,19 +1951,6 @@ func (s *Service) sendFullTableSyncToInbound(ctx context.Context, id domain.Conn
 	log.Trace().Uint64("conn_id", uint64(id)).Msg("send_full_table_sync_inbound_end")
 }
 
-// sendOutboundFullTableSync sends the current routing table to an outbound
-// peer and updates the per-peer announce cache on success. This is the
-// outbound-path counterpart of sendFullTableSyncToInbound. Both paths
-// delegate to sendConnectTimeFullSync which builds a canonical snapshot
-// so that subsequent announce cycles can compute meaningful deltas.
-//
-// ctx is threaded through so that caller-scope cancellation (session
-// teardown, service shutdown) interrupts the send instead of blocking
-// for the full syncFlushTimeout on a stuck writer.
-func (s *Service) sendOutboundFullTableSync(ctx context.Context, peerIdentity domain.PeerIdentity, address domain.PeerAddress) {
-	s.sendConnectTimeFullSync(ctx, peerIdentity, address)
-}
-
 // sendConnectTimeFullSync is the shared core for inbound and outbound
 // connect-time full table sync. It builds a canonical snapshot of routes
 // visible to the peer (split horizon applied), dispatches to the
@@ -1976,6 +1982,13 @@ func (s *Service) sendOutboundFullTableSync(ctx context.Context, peerIdentity do
 // sendFrameBytesViaNetworkSync; cancelling ctx aborts the inbound
 // sync-flush wait rather than waiting for the internal syncFlushTimeout.
 func (s *Service) sendConnectTimeFullSync(ctx context.Context, peerIdentity domain.PeerIdentity, address domain.PeerAddress) {
+	s.sendConnectTimeFullSyncTo(ctx, peerIdentity, address, nil)
+}
+
+func (s *Service) sendConnectTimeFullSyncTo(ctx context.Context, peerIdentity domain.PeerIdentity, address domain.PeerAddress, initial *outboundInitialFullSync) {
+	if initial != nil && !initial.bound(ctx, s) {
+		return
+	}
 	log.Trace().Str("peer_identity", peerIdentity.String()).Str("address", string(address)).Msg("connect_time_full_sync_begin")
 	// AnnounceToWithChangeHead captures the Phase 3 change-journal head atomic
 	// with the projection, so the cursor committed below belongs to the very
@@ -2001,7 +2014,11 @@ func (s *Service) sendConnectTimeFullSync(ctx context.Context, peerIdentity doma
 		// announce_routes frame nor the v2 routes_update frame.
 		// Phase 3: an empty-baseline full sync reconciles the peer to the whole
 		// (empty) table; snapHead is committed atomically with the baseline mark.
-		peerState.RecordFullSyncSuccess(snapHead, now)
+		if initial == nil {
+			peerState.RecordFullSyncSuccess(snapHead, now)
+		} else if !initial.commit(ctx, s, peerState, snapHead, now, false, false) {
+			return
+		}
 		log.Debug().
 			Str("peer", peerIdentity.String()).
 			Str("address", string(address)).
@@ -2027,7 +2044,13 @@ func (s *Service) sendConnectTimeFullSync(ctx context.Context, peerIdentity doma
 	// telemetry cannot describe a choice the send did not make. No live
 	// transport is recorded as "unknown" rather than as a missing capability:
 	// there was no advertisement to be missing.
-	caps, haveTransport := s.peerRoutingCapabilities(address)
+	var caps []domain.Capability
+	var haveTransport bool
+	if initial == nil {
+		caps, haveTransport = s.peerRoutingCapabilities(address)
+	} else {
+		caps, haveTransport = initial.capabilities, initial.bound(ctx, s)
+	}
 	fullMode, fullReason := routing.ClassifyFullSyncMode(s.localRoutingCapabilities(), caps)
 	if !haveTransport {
 		fullMode, fullReason = routing.AnnounceModeV1, routing.ModeReasonUnknown
@@ -2037,9 +2060,9 @@ func (s *Service) sendConnectTimeFullSync(ctx context.Context, peerIdentity doma
 	v3 := fullMode == routing.AnnounceModeV3
 	var sendOk bool
 	if v3 {
-		sendOk = s.SendRouteAnnounceV3Full(ctx, address, s.routingTable.Epoch(), snapshot.Entries, domain.RouteWireFullConnect)
+		sendOk = s.sendRouteAnnounceV3To(ctx, address, protocol.RouteAnnounceV3KindFull, s.routingTable.Epoch(), snapshot.Entries, domain.RouteWireFullConnect, initial)
 	} else {
-		sendOk = s.SendAnnounceRoutes(ctx, address, snapshot.Entries)
+		sendOk = s.sendAnnounceRoutesTo(ctx, address, snapshot.Entries, initial)
 	}
 	log.Trace().Str("peer_identity", peerIdentity.String()).Str("address", string(address)).Bool("sent", sendOk).Bool("v3", v3).Msg("connect_time_full_sync_after_send")
 	if !sendOk {
@@ -2060,16 +2083,22 @@ func (s *Service) sendConnectTimeFullSync(ctx context.Context, peerIdentity doma
 	// branch above intentionally does NOT flip either flag — it
 	// records a local baseline without emitting any wire frame, so the
 	// peer never observed one.
-	if v3 {
-		peerState.MarkWireBaselineV3Sent()
+	if initial != nil {
+		if !initial.commit(ctx, s, peerState, snapHead, now, true, v3) {
+			return
+		}
 	} else {
-		peerState.MarkWireBaselineSent()
+		if v3 {
+			peerState.MarkWireBaselineV3Sent()
+		} else {
+			peerState.MarkWireBaselineSent()
+		}
+		peerState.RecordFullSyncSuccess(snapHead, now)
 	}
 	// Phase 3: the peer is now reconciled to the whole table — snapHead is
 	// committed atomically with the baseline mark inside RecordFullSyncSuccess
 	// (only on this success path; a failed send returned above without touching
 	// either).
-	peerState.RecordFullSyncSuccess(snapHead, now)
 	log.Trace().Str("peer_identity", peerIdentity.String()).Str("address", string(address)).Msg("connect_time_full_sync_end")
 }
 

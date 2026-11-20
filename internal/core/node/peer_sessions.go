@@ -1490,6 +1490,8 @@ func (s *Service) publishAndServeCMSession(session *peerSession, slotAddress dom
 		return
 	}
 
+	// Fix the initial-sync owner and completion gate before map publication.
+	session.initialFullSync = newOutboundInitialFullSync(s, session, slotGeneration)
 	if !s.registerCMSession(session, slotAddress) {
 		session.firstContact.recordPublication(session.connID, "registration_refused", 0, false)
 		s.abortLocallyEvictedCMSession(session, slotAddress, nil)
@@ -1534,13 +1536,9 @@ func (s *Service) publishAndServeCMSession(session *peerSession, slotAddress dom
 	// order.
 	s.onPeerSessionEstablished(session.peerIdentity, session.capabilities)
 
-	// Send full table sync to the new peer (Phase 1.2).
-	if !session.peerIdentity.IsZero() && s.sessionHasCapability(session, domain.CapMeshRoutingV1) && s.sessionHasCapability(session, domain.CapMeshRelayV1) {
-		s.sendOutboundFullTableSync(s.runCtx, session.peerIdentity, dialAddress)
-	}
-
-	// --- Phase 3: main session loop ---
-	err := s.servePeerSession(s.runCtx, session)
+	// The serve owner reads inbox/sendCh while its captured initial sync uses
+	// the managed writer. It cancels and joins that child before withdrawal.
+	err := s.servePeerSessionWithInitialFullSync(session)
 	// Close before withdrawing, for the same reason as after a failed
 	// setup: the withdrawal reads who closed the session first. Every
 	// exit of the serve loop leaves the session dead, so closing it here

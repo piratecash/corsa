@@ -1,0 +1,45 @@
+{
+  "all_archives_read_back_byte_exact": true,
+  "all_origins": 254,
+  "final_actual_reviews": [
+    {
+      "path": "/private/tmp/corsa-d1-o1a-initial-fullsync-release-suite-environment-corrected-661ae6a77a7a4fc785752a6e2753fbe4/ROOT-DATA.json",
+      "sha256": "4c3ae600d2630ec99d9cbe1a94feb868e594b406dc4410f0d27228a76d51ae53"
+    },
+    {
+      "path": "/private/tmp/corsa-d1-o1a-initial-fullsync-release-suite-environment-corrected-661ae6a77a7a4fc785752a6e2753fbe4/TESTER-DATA.json",
+      "sha256": "1aff425c013947d747718bd47dc50e722c78ed933865aecf81287ccc8430b793"
+    },
+    {
+      "path": "/private/tmp/corsa-d1-o1a-initial-fullsync-release-suite-environment-corrected-661ae6a77a7a4fc785752a6e2753fbe4/REVIEWER-DATA.json",
+      "sha256": "c66da504680d041e014025aed077c707dcb09bd6ee2a4b609c47a3a1f70aaa28"
+    }
+  ],
+  "final_cleanup": {
+    "RESULT_sha256": "7c6b0ad8c05275a14a1d56392a6922b0f1414c54ede44eeb19ade9db086cf4f8",
+    "TESTER_DATA_sha256": "49af53cf624edfc639d50d2b6050149cdd35124107d30356a688fb53b3b62e1b",
+    "actual_tests": {
+      "children": 16,
+      "outer": 12
+    },
+    "delta_path": "/private/tmp/corsa-d1-o1a-initial-fullsync-final-dead-wrapper-qa-225f031d84cd4819930a043f126d89c1/FINAL-DELTA.json",
+    "delta_sha256": "8d82e5cee1460bf43696a72322b0f88548dd8460f4614c35825a53d8659cca9a",
+    "knownclosure": true,
+    "normal_final_lint": "PENDING_COMMIT_HOOK",
+    "prior_V2race_not_relabelled": true,
+    "prior_lint_failure_RESULT_sha256": "1bd420dd29945d068954b63f9fa4210fccfe0f5a7ea0a25f06f40ee2c9bb5f8d",
+    "prior_lint_failure_work": "/private/tmp/corsa-d1-o1a-initial-fullsync-lifecycle-fix-commit-b282b40f7e754628be56aea323a4deb8",
+    "prior_release73_not_relabelled": true,
+    "sole_source_delta": {
+      "after_sha256": "51ffb4fcdf9f0f6d9be2d6ef91aef6441523144ad424d5c8e6ab413044d267c7",
+      "before_sha256": "e866a4147f24ddd86e8b519606f8e100ccb8b0ca1b2dfc4728f6043f7c64480c",
+      "behavior_change": false,
+      "path": "internal/core/node/routing_announce.go",
+      "reason": "normal lint unused; zero Go callers after initial sync owner integration",
+      "removed_utf8": "// sendOutboundFullTableSync sends the current routing table to an outbound\n// peer and updates the per-peer announce cache on success. This is the\n// outbound-path counterpart of sendFullTableSyncToInbound. Both paths\n// delegate to sendConnectTimeFullSync which builds a canonical snapshot\n// so that subsequent announce cycles can compute meaningful deltas.\n//\n// ctx is threaded through so that caller-scope cancellation (session\n// teardown, service shutdown) interrupts the send instead of blocking\n// for the full syncFlushTimeout on a stuck writer.\nfunc (s *Service) sendOutboundFullTableSync(ctx context.Context, peerIdentity domain.PeerIdentity, address domain.PeerAddress) {\n\ts.sendConnectTimeFullSync(ctx, peerIdentity, address)\n}\n\n"
+    },
+    "work": "/private/tmp/corsa-d1-o1a-initial-fullsync-final-dead-wrapper-qa-225f031d84cd4819930a043f126d89c1"
+  },
+  "scope": "No new test or resource execution; actual test DATA reviews retained separately.",
+  "status": "PORTABLE_BYTES_AND_ORIGINS_VERIFIED"
+}

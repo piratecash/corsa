@@ -1,0 +1,81 @@
+{
+  "O1a_metric": "NOT_ACCEPTED_BY_THIS_CHECKPOINT",
+  "V2_functional_regression_race": "PASS_ON_EXACT_V2_SUBJECT",
+  "V2_targeted_executions": {
+    "driver-source": {
+      "children": 0,
+      "outer": 1
+    },
+    "new-functional": {
+      "children": 16,
+      "outer": 9
+    },
+    "new-race": {
+      "children": 16,
+      "outer": 9
+    },
+    "node-regressions": {
+      "children": 47,
+      "outer": 25
+    }
+  },
+  "V3_all_posts": 15,
+  "V3_known_regression_parents": 9,
+  "V3_release_packages": {
+    "no_test_files": 22,
+    "selected": 73,
+    "tested_PASS": 51
+  },
+  "V3_release_status": "INITIAL_FULLSYNC_RELEASE_PACKAGE_SET_PASS",
+  "archives": {
+    "RAW": {
+      "bytes": 19552,
+      "payload_bytes": 474588,
+      "sha256": "507dfdaef61ef7f6ea380c0a7cd28c52e5e9ca8efcfbea49be69c1443766f396"
+    },
+    "SOURCE": {
+      "bytes": 358176,
+      "payload_bytes": 13535223,
+      "sha256": "dae8a88bb0f0612f57525d4d2f43c6290984af16dc798bbd4842e7af344b5a67"
+    }
+  },
+  "base_commit": "ac61d97fb96ec981dec28bc031fc38237df2c3d1",
+  "environment": {
+    "Go_dependencies": "local offline only",
+    "artifact_parent_umask": "077",
+    "network_sandbox_at_parent": false,
+    "outer_Seatbelt": "NONE; product-owned inner sandbox unchanged",
+    "test_child_umask": "022"
+  },
+  "final_cleanup": {
+    "RESULT_sha256": "7c6b0ad8c05275a14a1d56392a6922b0f1414c54ede44eeb19ade9db086cf4f8",
+    "TESTER_DATA_sha256": "49af53cf624edfc639d50d2b6050149cdd35124107d30356a688fb53b3b62e1b",
+    "archived_delta": "SOURCE/final-cleanup/FINAL-DELTA.json",
+    "behavior_change": false,
+    "delta_path": "/private/tmp/corsa-d1-o1a-initial-fullsync-final-dead-wrapper-qa-225f031d84cd4819930a043f126d89c1/FINAL-DELTA.json",
+    "delta_sha256": "8d82e5cee1460bf43696a72322b0f88548dd8460f4614c35825a53d8659cca9a",
+    "normal_commands": 2,
+    "normal_final_lint": "PENDING_COMMIT_HOOK",
+    "prior_V2race_not_relabelled": true,
+    "prior_lint_failure_RESULT_sha256": "1bd420dd29945d068954b63f9fa4210fccfe0f5a7ea0a25f06f40ee2c9bb5f8d",
+    "prior_lint_failure_work": "/private/tmp/corsa-d1-o1a-initial-fullsync-lifecycle-fix-commit-b282b40f7e754628be56aea323a4deb8",
+    "prior_release73_not_relabelled": true,
+    "raw_bytes": 28753,
+    "source_records": 2114,
+    "tests": {
+      "children": 16,
+      "outer": 12
+    },
+    "work": "/private/tmp/corsa-d1-o1a-initial-fullsync-final-dead-wrapper-qa-225f031d84cd4819930a043f126d89c1"
+  },
+  "historical_senderfalse31_95_unique_cause": "UNKNOWN",
+  "new_SG512_peak": "NOT_MEASURED",
+  "only_script_deferral": "overlaysim: DEFERRED_NOT_PASS",
+  "prior_environment_and_fixture_failures_preserved": true,
+  "production_files": 4,
+  "public_activation": "OFF_UNCHANGED",
+  "scope": "INITIAL_OUTBOUND_FULLSYNC_LIFECYCLE_REPAIR_ONLY",
+  "source_records": 2114,
+  "third_DATA_review": "ACTUAL_REVIEWER_INCLUDED_BEFORE_FREEZE_NOT_REQUIRED_AS_GO_TRIPLE_ACK_GATE",
+  "v3_manifest_sha256": "9d88f2d32bd3ebe14b93801bbb54558a72da8e05105eb2cf24dea92ea8112e2f"
+}

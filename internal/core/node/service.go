@@ -1548,7 +1548,10 @@ type peerSession struct {
 	inboxCh          chan protocol.Frame
 	inboxObservation *sessionInboxObservation // immutable after the queue is published
 	queueLifetime    *sessionQueueLifetime    // immutable optional lifetime binding
-	errCh            chan error
+	// Installed before this session is visible in s.sessions; completion gates
+	// announce discovery for THIS transport, not other sessions of its identity.
+	initialFullSync *outboundInitialFullSync
+	errCh           chan error
 
 	// admission is the response-plane per-neighbour budget, entitlement state
 	// and violation ledger this session's reader applies to every line BEFORE

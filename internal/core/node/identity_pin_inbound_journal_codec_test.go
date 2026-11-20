@@ -299,7 +299,7 @@ func ninReferenceErrors(sources map[string][]byte) []string {
 	expected := map[string]map[site]int{
 		"stageInboundPin": {{"identity_pin_inbound_lifecycle.go", "attempt"}: 1}, "ninInstallFixture": {}, "ninInstallVirginFixture": {}, "ninInstallUnknownFixture": {}, "ninProofFixture": {}, "ninProofForFixture": {},
 		"ninJournalFromImage":             {{"secure_session_store.go", "loadFile"}: 1},
-		"installUnknownInboundPinJournal": {{"identity_pin_inbound_lifecycle.go", "newUnknownInboundPinCandidateService"}: 1},
+		"installUnknownInboundPinJournal": {{"identity_pin_inbound_lifecycle.go", "installAndAttachUnknownInboundCandidate"}: 1},
 		"matureInboundWitness":            {{"conn_registry.go", "selectInboundPinAfterLocked"}: 1, {"identity_pin_inbound.go", "<package>"}: 1, {"identity_pin_inbound_lifecycle.go", "attempt"}: 1, {"proof_transport_lifetime.go", "<package>"}: 1, {"session_secure.go", "acceptSecureInbound"}: 1},
 	}
 	actual := make(map[string]map[site]int)
@@ -362,6 +362,20 @@ func TestInboundN0ExactClosedAuthorityReferences(t *testing.T) {
 	if errors := ninReferenceErrors(sources); len(errors) != 0 {
 		t.Fatal(errors)
 	}
+	// The reviewed relocation changes the exact function, never the allowed
+	// multiplicity: a second call at that same allowed site must still refuse.
+	lifecyclePath := "identity_pin_inbound_lifecycle.go"
+	originalLifecycle := sources[lifecyclePath]
+	installCall := []byte("result, err = store.installUnknownInboundPinJournal(s.runCtx, files)")
+	if bytes.Count(originalLifecycle, installCall) != 1 {
+		t.Fatal("reviewed Unknown install mutation anchor changed")
+	}
+	duplicateCall := append(append(append([]byte(nil), installCall...), '\n'), installCall...)
+	sources[lifecyclePath] = bytes.Replace(originalLifecycle, installCall, duplicateCall, 1)
+	if got := ninReferenceErrors(sources); len(got) != 1 || got[0] != "installUnknownInboundPinJournal reference multiset changed" {
+		t.Fatal("duplicate at exact allowed Unknown install site accepted or misclassified", got)
+	}
+	sources[lifecyclePath] = originalLifecycle
 	for _, src := range []string{`func bad(s *secureSessionStore){s.stageInboundPin(nil,nil,nil)}`, `var escaped=(*secureSessionStore).stageInboundPin`, `func bad(){_ = ninJournalFromImage}`, `func ninInstallFixture(){}`, `func bad(){_=new(matureInboundWitness)}`, `var escaped=(*secureSessionStore).installUnknownInboundPinJournal`} {
 		compileSource := "package fixture; type secureSessionStore struct{}; func (*secureSessionStore) stageInboundPin(any,any,any){}; func (*secureSessionStore) installUnknownInboundPinJournal(any,any){}; type matureInboundWitness struct{}; func ninJournalFromImage(){};" + src
 		fs := token.NewFileSet()
