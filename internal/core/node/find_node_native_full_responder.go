@@ -23,7 +23,7 @@ func NewD1NativeFullResponderWithRouteWireCensus(cfg config.Node, id *identity.I
 		a, err := netip.ParseAddrPort(raw)
 		return err == nil && a.String() == raw && a.Port() != 0 && a.Addr().Is4() && netip.MustParsePrefix("240.0.0.0/4").Contains(a.Addr())
 	}
-	if cfg.Type != config.NodeTypeFull || !cfg.DisableDirectMessages || !cfg.EffectiveListenerEnabled() || !cfg.AllowPrivatePeers || !canonical(cfg.ListenAddress) || cfg.ProxyAddress != "" || cfg.ConnectOnly != "" || len(cfg.BootstrapPeers) != 1 || !canonical(cfg.BootstrapPeers[0]) || maxEndpoints <= 0 || maxEndpoints > k3RegisteredMaxOwners || maxEndpoints > k3RegisteredMaxHistory/2 || window == ([32]byte{}) || seedRoutes != domain.RouteWireFullMaxDestinations || (dialRole != domain.RouteWireDialer && dialRole != domain.RouteWireListener) {
+	if cfg.Type != config.NodeTypeFull || !cfg.DisableDirectMessages || !cfg.EffectiveListenerEnabled() || !cfg.AllowPrivatePeers || !canonical(cfg.ListenAddress) || cfg.ProxyAddress != "" || cfg.ConnectOnly != "" || len(cfg.BootstrapPeers) != 1 || !canonical(cfg.BootstrapPeers[0]) || maxEndpoints <= 0 || maxEndpoints > k3RegisteredMaxOwners || maxEndpoints > k3RegisteredMaxHistory/2 || window == ([32]byte{}) || (dialRole == domain.RouteWireDialer && seedRoutes != domain.RouteWireFullMaxDestinations || dialRole == domain.RouteWireListener && seedRoutes != 0) || (dialRole != domain.RouteWireDialer && dialRole != domain.RouteWireListener) {
 		return nil, nil, nil, nil, findnode.ErrInvalid
 	}
 	// Same reviewed SG512 allocation, not the SG512 connection-slot overlay.
@@ -52,10 +52,12 @@ func NewD1NativeFullResponderWithRouteWireCensus(cfg config.Node, id *identity.I
 	} else {
 		s.connManager.config.MaxSlotsFn = func() int { return 0 }
 	}
-	if err = seedLoadstandRouteWireTable(s.routingTable, domain.PeerIdentityFromWire(id.Address), seedRoutes); err != nil {
-		cleanup()
-		s.WaitBackground()
-		return nil, nil, nil, nil, err
+	if seedRoutes != 0 {
+		if err = seedLoadstandRouteWireTable(s.routingTable, domain.PeerIdentityFromWire(id.Address), seedRoutes); err != nil {
+			cleanup()
+			s.WaitBackground()
+			return nil, nil, nil, nil, err
+		}
 	}
 	census := &RegisteredProvenV2Observation{service: s, source: s.k3Registered, identity: domain.PeerIdentityFromWire(id.Address), key: RegisteredProvenV2ObservationKey{Instance: tuple.Instance}}
 	readout := &D1NativeFullResponderReadout{ready: r, service: s, census: census, source: s.k3Registered, identity: id, address: id.Address, done: s.runCtx.Done(), maxEndpoints: maxEndpoints}

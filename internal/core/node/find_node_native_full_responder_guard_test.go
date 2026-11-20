@@ -19,7 +19,7 @@ func TestNativeFullResponderTaggedFactorySourceClosure(t *testing.T) {
 	pins := map[string]string{"internal/core/node/find_node_ready_construction.go": "79872a3bf79626c6ca5071ae2dbfc8cd6451d955a3d7eeaeeb45d20b92c17db5",
 		"internal/core/node/service.go":                                        "7f3a84af24a53296b4ddbb8331f653a1eed05adc3af2a4968e827d33ec597aa4",
 		"internal/core/node/find_node_connection.go":                           "149ae30e487317e1d895786b704b151e22e2fa6062831ece31ead0788024a55a",
-		"internal/core/node/find_node_native_full_responder.go":                "47d19a41bc3201e30a601ebb764d0e207d67bb379954746fdb8805c6f54dba3e",
+		"internal/core/node/find_node_native_full_responder.go":                "7bcb2b89502c3fa44e10129768baf027b641a6163d87e6e4765291e5d1b9a97a",
 		"internal/testutil/loadstand/fullnode/main.go":                         "7bebd79ba4f3cad76487f694d3b392122c94aa141622943d576967c6b7fe5eec",
 		"internal/testutil/loadstand/fullnode/route_wire_factory_stock.go":     "2402c39d8be8a7ee9af1c0b022bfbec404023c472a24211a92734dbf7fecaa42",
 		"internal/testutil/loadstand/fullnode/route_wire_factory_responder.go": "965dbb9338ffb3e827ddb103635d4e266393bfa9b2f1bb282bb12a6ca6ebc139"}

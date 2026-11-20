@@ -1,0 +1,590 @@
+{
+  "RAW.tar.xz": {
+    "bytes": 9140,
+    "members": {
+      "clean/01-clean-git-archive.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/01-clean-git-archive.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "clean/01-clean-git-archive.stdout": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/01-clean-git-archive.stdout",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "clean/02-node.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/02-node.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "clean/02-node.stdout": {
+        "bytes": 53315,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/02-node.stdout",
+          "sha256": "df9674909d1ceeb333f6eb1433a6f25e0bfb63a4082d1079a1c7472bd52b03a9"
+        },
+        "sha256": "df9674909d1ceeb333f6eb1433a6f25e0bfb63a4082d1079a1c7472bd52b03a9"
+      },
+      "clean/03-findnode.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/03-findnode.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "clean/03-findnode.stdout": {
+        "bytes": 7443,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/03-findnode.stdout",
+          "sha256": "abfbbe5c035241982f0874e0b2bc4811b6c800a1842442005629452afe5f263c"
+        },
+        "sha256": "abfbbe5c035241982f0874e0b2bc4811b6c800a1842442005629452afe5f263c"
+      },
+      "clean/04-native-race.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/04-native-race.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "clean/04-native-race.stdout": {
+        "bytes": 30660,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/04-native-race.stdout",
+          "sha256": "8a1ab1e200325bc42dab30a144c938af7db3205400153ba4d6815b373b402af4"
+        },
+        "sha256": "8a1ab1e200325bc42dab30a144c938af7db3205400153ba4d6815b373b402af4"
+      },
+      "red/01-expected-red.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a/01-expected-red.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "red/01-expected-red.stdout": {
+        "bytes": 3976,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a/01-expected-red.stdout",
+          "sha256": "f460e9997db962a3984155b84755b13f2f8119fbac5b2f820afbd5de3713cad8"
+        },
+        "sha256": "f460e9997db962a3984155b84755b13f2f8119fbac5b2f820afbd5de3713cad8"
+      },
+      "worktree-failure/01-node.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/01-node.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "worktree-failure/01-node.stdout": {
+        "bytes": 53321,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/01-node.stdout",
+          "sha256": "0f37cdadf9d320f1aec2792861de44f4337de65842d5f5e204276bf6e4b6a665"
+        },
+        "sha256": "0f37cdadf9d320f1aec2792861de44f4337de65842d5f5e204276bf6e4b6a665"
+      },
+      "worktree-failure/02-findnode.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/02-findnode.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "worktree-failure/02-findnode.stdout": {
+        "bytes": 69291,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/02-findnode.stdout",
+          "sha256": "8ef865cb5b4a886579debb43f9fbbf03d9e10b54df700970e2ac1e9d52e8816d"
+        },
+        "sha256": "8ef865cb5b4a886579debb43f9fbbf03d9e10b54df700970e2ac1e9d52e8816d"
+      }
+    },
+    "payload_bytes": 218006,
+    "sha256": "e684508c8153ef42ab7d334412a7c52365f0b5d96c03289b75afe4cf061cd768"
+  },
+  "SOURCE.tar.xz": {
+    "bytes": 128160,
+    "members": {
+      "controllers/common.py": {
+        "bytes": 6223,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-capexec-seccomp-build-v1/common.py",
+          "sha256": "5667d2772248c892b31bb4eb321f4ad72507f9f9556a34b562f6708fd496507d"
+        },
+        "sha256": "5667d2772248c892b31bb4eb321f4ad72507f9f9556a34b562f6708fd496507d"
+      },
+      "controllers/corsa-native-seed-matrix-clean-green-race.py": {
+        "bytes": 4968,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-native-seed-matrix-clean-green-race.py",
+          "sha256": "010103b8dcf305e9294ae871db111539fa303d427c86f8dccd932dd4e2cda14a"
+        },
+        "sha256": "010103b8dcf305e9294ae871db111539fa303d427c86f8dccd932dd4e2cda14a"
+      },
+      "controllers/corsa-native-seed-matrix-green-race.py": {
+        "bytes": 3526,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-native-seed-matrix-green-race.py",
+          "sha256": "96610eb8a7388b08e94e935cc04bb9c4a66a187ba561dca607ae208cbbb8d0dd"
+        },
+        "sha256": "96610eb8a7388b08e94e935cc04bb9c4a66a187ba561dca607ae208cbbb8d0dd"
+      },
+      "controllers/corsa-native-seed-matrix-red.py": {
+        "bytes": 3837,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-native-seed-matrix-red.py",
+          "sha256": "134e0cccf4b81628b4695b232e8f1f0eafb87138a1f925306d6e95a8a66f4d95"
+        },
+        "sha256": "134e0cccf4b81628b4695b232e8f1f0eafb87138a1f925306d6e95a8a66f4d95"
+      },
+      "frozen-source/CHANGE.diff": {
+        "bytes": 11072,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/CHANGE.diff",
+          "sha256": "da1d519a1ad88fccf01ffdc448e1371cfd881d0469872a0c479081b345a68b09"
+        },
+        "sha256": "da1d519a1ad88fccf01ffdc448e1371cfd881d0469872a0c479081b345a68b09"
+      },
+      "frozen-source/MANIFEST.json": {
+        "bytes": 3347,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/MANIFEST.json",
+          "sha256": "75ce5b4dbb39f112a80892a5e050c11701141935439c66f72bc690f104455d62"
+        },
+        "sha256": "75ce5b4dbb39f112a80892a5e050c11701141935439c66f72bc690f104455d62"
+      },
+      "frozen-source/README.md": {
+        "bytes": 2106,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/README.md",
+          "sha256": "2259c7e5526b6d039ec31a2b658831396c60bb8213a9f043d8d1008ff7713ecd"
+        },
+        "sha256": "2259c7e5526b6d039ec31a2b658831396c60bb8213a9f043d8d1008ff7713ecd"
+      },
+      "frozen-source/RED-GREEN-PLAN.json": {
+        "bytes": 2325,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/RED-GREEN-PLAN.json",
+          "sha256": "c74dff520f3741621eed0fa8fbfd6ec03b9ea8637843257914e63b093039e1c0"
+        },
+        "sha256": "c74dff520f3741621eed0fa8fbfd6ec03b9ea8637843257914e63b093039e1c0"
+      },
+      "frozen-source/SHA256SUMS": {
+        "bytes": 1258,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/SHA256SUMS",
+          "sha256": "f2aa4fa50af9eb88a76f867e3bdecf10b3c824b04dbf86b80a844c3b84c9922a"
+        },
+        "sha256": "f2aa4fa50af9eb88a76f867e3bdecf10b3c824b04dbf86b80a844c3b84c9922a"
+      },
+      "frozen-source/SOURCE-CHECKS.json": {
+        "bytes": 631,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/SOURCE-CHECKS.json",
+          "sha256": "71d7a6ed26d7815bc05dc081deb093523e3ebff763e5c2eeb74477a68a1567ef"
+        },
+        "sha256": "71d7a6ed26d7815bc05dc081deb093523e3ebff763e5c2eeb74477a68a1567ef"
+      },
+      "frozen-source/SOURCE.json": {
+        "bytes": 1969,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/SOURCE.json",
+          "sha256": "62edee1a45040fa5ddda3ef42e62fb29dcb9367a99a2879119a72ff1caf9749e"
+        },
+        "sha256": "62edee1a45040fa5ddda3ef42e62fb29dcb9367a99a2879119a72ff1caf9749e"
+      },
+      "posts/internal/core/findnode/intake_call_guard_test.go": {
+        "bytes": 26784,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/posts/internal/core/findnode/intake_call_guard_test.go",
+          "sha256": "c4b4c6e4e3c0e6020249b5c3f50c144632b4017f73fa018aebd1cf620053e44b"
+        },
+        "sha256": "c4b4c6e4e3c0e6020249b5c3f50c144632b4017f73fa018aebd1cf620053e44b"
+      },
+      "posts/internal/core/node/find_node_local_role_guard_test.go": {
+        "bytes": 4447,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/posts/internal/core/node/find_node_local_role_guard_test.go",
+          "sha256": "90addd4eac938f91578d7c0aa17619621c20024b5e86a7d0a34047323ce599ed"
+        },
+        "sha256": "90addd4eac938f91578d7c0aa17619621c20024b5e86a7d0a34047323ce599ed"
+      },
+      "posts/internal/core/node/find_node_native_full_responder.go": {
+        "bytes": 7156,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/posts/internal/core/node/find_node_native_full_responder.go",
+          "sha256": "7bcb2b89502c3fa44e10129768baf027b641a6163d87e6e4765291e5d1b9a97a"
+        },
+        "sha256": "7bcb2b89502c3fa44e10129768baf027b641a6163d87e6e4765291e5d1b9a97a"
+      },
+      "posts/internal/core/node/find_node_native_full_responder_guard_test.go": {
+        "bytes": 4626,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/posts/internal/core/node/find_node_native_full_responder_guard_test.go",
+          "sha256": "9adc8ca580dfbf0f10256d1e019dfaf102273f6da0aa96330d2e3a9cafd7fc0d"
+        },
+        "sha256": "9adc8ca580dfbf0f10256d1e019dfaf102273f6da0aa96330d2e3a9cafd7fc0d"
+      },
+      "posts/internal/core/node/find_node_native_full_responder_test.go": {
+        "bytes": 8090,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/posts/internal/core/node/find_node_native_full_responder_test.go",
+          "sha256": "139ee9775a0773bf6ee2105b854ff1af54b98a0ce701d07fbb4a972e4eeeb879"
+        },
+        "sha256": "139ee9775a0773bf6ee2105b854ff1af54b98a0ce701d07fbb4a972e4eeeb879"
+      },
+      "posts/internal/core/node/find_node_ready_construction_guard_test.go": {
+        "bytes": 33916,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-r-seed-matrix-source-v1/posts/internal/core/node/find_node_ready_construction_guard_test.go",
+          "sha256": "97f76e677a276c8fc56f5614459712678692687e0ad270baa5b7d62946eaf96a"
+        },
+        "sha256": "97f76e677a276c8fc56f5614459712678692687e0ad270baa5b7d62946eaf96a"
+      },
+      "preimages/internal/core/findnode/intake_call_guard_test.go": {
+        "bytes": 26784,
+        "origin": {
+          "archive_sha256": "cb69636266da7d96425b315e6e27c1cfb663d72b201cb6da270d94ec39173b5e",
+          "kind": "tar-member",
+          "member": "internal/core/findnode/intake_call_guard_test.go",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/source.tar",
+          "sha256": "c77dedd300d8e30d62bd6026c2275f7b910c943c650d4e1f01d1edea50b0508a"
+        },
+        "sha256": "c77dedd300d8e30d62bd6026c2275f7b910c943c650d4e1f01d1edea50b0508a"
+      },
+      "preimages/internal/core/node/find_node_local_role_guard_test.go": {
+        "bytes": 4447,
+        "origin": {
+          "archive_sha256": "cb69636266da7d96425b315e6e27c1cfb663d72b201cb6da270d94ec39173b5e",
+          "kind": "tar-member",
+          "member": "internal/core/node/find_node_local_role_guard_test.go",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/source.tar",
+          "sha256": "eb2a909f6accb2e283f4910f1de4149d824145f82863d743fa5d047633a9c943"
+        },
+        "sha256": "eb2a909f6accb2e283f4910f1de4149d824145f82863d743fa5d047633a9c943"
+      },
+      "preimages/internal/core/node/find_node_native_full_responder.go": {
+        "bytes": 7027,
+        "origin": {
+          "archive_sha256": "cb69636266da7d96425b315e6e27c1cfb663d72b201cb6da270d94ec39173b5e",
+          "kind": "tar-member",
+          "member": "internal/core/node/find_node_native_full_responder.go",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/source.tar",
+          "sha256": "47d19a41bc3201e30a601ebb764d0e207d67bb379954746fdb8805c6f54dba3e"
+        },
+        "sha256": "47d19a41bc3201e30a601ebb764d0e207d67bb379954746fdb8805c6f54dba3e"
+      },
+      "preimages/internal/core/node/find_node_native_full_responder_guard_test.go": {
+        "bytes": 4626,
+        "origin": {
+          "archive_sha256": "cb69636266da7d96425b315e6e27c1cfb663d72b201cb6da270d94ec39173b5e",
+          "kind": "tar-member",
+          "member": "internal/core/node/find_node_native_full_responder_guard_test.go",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/source.tar",
+          "sha256": "ca7df29c4e50200be12ed365ecd7bb74b1bd9ec4e6b3026b4bcdc3fcfae45894"
+        },
+        "sha256": "ca7df29c4e50200be12ed365ecd7bb74b1bd9ec4e6b3026b4bcdc3fcfae45894"
+      },
+      "preimages/internal/core/node/find_node_native_full_responder_test.go": {
+        "bytes": 6369,
+        "origin": {
+          "archive_sha256": "cb69636266da7d96425b315e6e27c1cfb663d72b201cb6da270d94ec39173b5e",
+          "kind": "tar-member",
+          "member": "internal/core/node/find_node_native_full_responder_test.go",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/source.tar",
+          "sha256": "4e21909e8ad7913e98c66c64629f0cc8b7b043b50d501386dded9d524de180fc"
+        },
+        "sha256": "4e21909e8ad7913e98c66c64629f0cc8b7b043b50d501386dded9d524de180fc"
+      },
+      "preimages/internal/core/node/find_node_ready_construction_guard_test.go": {
+        "bytes": 33916,
+        "origin": {
+          "archive_sha256": "cb69636266da7d96425b315e6e27c1cfb663d72b201cb6da270d94ec39173b5e",
+          "kind": "tar-member",
+          "member": "internal/core/node/find_node_ready_construction_guard_test.go",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/source.tar",
+          "sha256": "bfc8352b314a05a7071c25448be08581958bc4cf012ad412c914670a9d94d81e"
+        },
+        "sha256": "bfc8352b314a05a7071c25448be08581958bc4cf012ad412c914670a9d94d81e"
+      },
+      "readback/corsa-critic-native-seed-data-review.py": {
+        "bytes": 7321,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-critic-native-seed-data-review.py",
+          "sha256": "4121bb539c20825e35ebbd54ad065b5b02f4817627c81bb3951a04ffc5dfe268"
+        },
+        "sha256": "4121bb539c20825e35ebbd54ad065b5b02f4817627c81bb3951a04ffc5dfe268"
+      },
+      "readback/corsa-native-seed-matrix-data-review.py": {
+        "bytes": 5108,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-native-seed-matrix-data-review.py",
+          "sha256": "ef18dd6890ca220fefb5ff23bfcf25e59662de83fa5d18c63754d19041230f25"
+        },
+        "sha256": "ef18dd6890ca220fefb5ff23bfcf25e59662de83fa5d18c63754d19041230f25"
+      },
+      "reviews/TESTER-DATA.json": {
+        "bytes": 1383,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-native-seed-matrix-actual-tester-v1/REVIEW.json",
+          "sha256": "dd9a73d5e4b4363b0feabf5f40c2bc047b7a4410e08e8c82c009afa05ceaf7d2"
+        },
+        "sha256": "dd9a73d5e4b4363b0feabf5f40c2bc047b7a4410e08e8c82c009afa05ceaf7d2"
+      },
+      "runs/clean/01-clean-git-archive.json": {
+        "bytes": 662,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/01-clean-git-archive.json",
+          "sha256": "6fdc287dd4a3d01e5ac219f7e20a0a39bba0a68bbed59d0eeb40d8e3d6c5ffc8"
+        },
+        "sha256": "6fdc287dd4a3d01e5ac219f7e20a0a39bba0a68bbed59d0eeb40d8e3d6c5ffc8"
+      },
+      "runs/clean/02-node.json": {
+        "bytes": 1520,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/02-node.json",
+          "sha256": "d9a2feb945c60e1fba504f6ce54f9e90b34ef679be41748c3ccd3cfdeac31d2a"
+        },
+        "sha256": "d9a2feb945c60e1fba504f6ce54f9e90b34ef679be41748c3ccd3cfdeac31d2a"
+      },
+      "runs/clean/03-findnode.json": {
+        "bytes": 1258,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/03-findnode.json",
+          "sha256": "297f21d076324bc2595b919c0981322bbb8e954af05deea1a20f2df7aa47a1cd"
+        },
+        "sha256": "297f21d076324bc2595b919c0981322bbb8e954af05deea1a20f2df7aa47a1cd"
+      },
+      "runs/clean/04-native-race.json": {
+        "bytes": 1428,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/04-native-race.json",
+          "sha256": "44f9808e84c21dd509b6e66ef8c91985a3d40dd23ece4cf663fb8a4938083d52"
+        },
+        "sha256": "44f9808e84c21dd509b6e66ef8c91985a3d40dd23ece4cf663fb8a4938083d52"
+      },
+      "runs/clean/CLEAN-SOURCE-AFTER.json": {
+        "bytes": 250679,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/CLEAN-SOURCE-AFTER.json",
+          "sha256": "a47a95e253dffd80370edd2df7072ed858857a9bcd718411a4200fb33bfc04d1"
+        },
+        "sha256": "a47a95e253dffd80370edd2df7072ed858857a9bcd718411a4200fb33bfc04d1"
+      },
+      "runs/clean/CLEAN-SOURCE-BEFORE.json": {
+        "bytes": 250679,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/CLEAN-SOURCE-BEFORE.json",
+          "sha256": "a47a95e253dffd80370edd2df7072ed858857a9bcd718411a4200fb33bfc04d1"
+        },
+        "sha256": "a47a95e253dffd80370edd2df7072ed858857a9bcd718411a4200fb33bfc04d1"
+      },
+      "runs/clean/RESULT.json": {
+        "bytes": 6531,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/RESULT.json",
+          "sha256": "182a56960f39d30839306d0e70af96be85fe8e1bd14b84394dfc58f04f1c8e69"
+        },
+        "sha256": "182a56960f39d30839306d0e70af96be85fe8e1bd14b84394dfc58f04f1c8e69"
+      },
+      "runs/clean/REVIEWER-DATA.json": {
+        "bytes": 6024,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/REVIEWER-DATA.json",
+          "sha256": "34fc306f320eca275c5e2dee2d7f0873e71bba6417163f07e5fae49c53870f3b"
+        },
+        "sha256": "34fc306f320eca275c5e2dee2d7f0873e71bba6417163f07e5fae49c53870f3b"
+      },
+      "runs/clean/ROOT-DATA.json": {
+        "bytes": 2613,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/ROOT-DATA.json",
+          "sha256": "6646cf6941fc04f3c52e67658fe236bac384b9b782424f39841ba8003f0e2442"
+        },
+        "sha256": "6646cf6941fc04f3c52e67658fe236bac384b9b782424f39841ba8003f0e2442"
+      },
+      "runs/clean/SOURCE-AFTER.json": {
+        "bytes": 250679,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/SOURCE-AFTER.json",
+          "sha256": "a47a95e253dffd80370edd2df7072ed858857a9bcd718411a4200fb33bfc04d1"
+        },
+        "sha256": "a47a95e253dffd80370edd2df7072ed858857a9bcd718411a4200fb33bfc04d1"
+      },
+      "runs/clean/SOURCE-BEFORE.json": {
+        "bytes": 250679,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/SOURCE-BEFORE.json",
+          "sha256": "a47a95e253dffd80370edd2df7072ed858857a9bcd718411a4200fb33bfc04d1"
+        },
+        "sha256": "a47a95e253dffd80370edd2df7072ed858857a9bcd718411a4200fb33bfc04d1"
+      },
+      "runs/red/01-expected-red.json": {
+        "bytes": 927,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a/01-expected-red.json",
+          "sha256": "93219554b991e3bd4cf5bbf2fce2d5d98fdfe492a784e98faa8c76ccdbe03bfd"
+        },
+        "sha256": "93219554b991e3bd4cf5bbf2fce2d5d98fdfe492a784e98faa8c76ccdbe03bfd"
+      },
+      "runs/red/RESULT.json": {
+        "bytes": 1742,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a/RESULT.json",
+          "sha256": "b77b36d963f3a5245d4e9f82178613867f79456af7782be8bce49a6a67821b24"
+        },
+        "sha256": "b77b36d963f3a5245d4e9f82178613867f79456af7782be8bce49a6a67821b24"
+      },
+      "runs/red/SOURCE-AFTER.json": {
+        "bytes": 250679,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a/SOURCE-AFTER.json",
+          "sha256": "16232f988199cdb6004f57bd7d40d801719fb5f230c748940bddcafccc7a2c5f"
+        },
+        "sha256": "16232f988199cdb6004f57bd7d40d801719fb5f230c748940bddcafccc7a2c5f"
+      },
+      "runs/red/SOURCE-BEFORE.json": {
+        "bytes": 250679,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a/SOURCE-BEFORE.json",
+          "sha256": "16232f988199cdb6004f57bd7d40d801719fb5f230c748940bddcafccc7a2c5f"
+        },
+        "sha256": "16232f988199cdb6004f57bd7d40d801719fb5f230c748940bddcafccc7a2c5f"
+      },
+      "runs/red/overlay.json": {
+        "bytes": 291,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a/overlay.json",
+          "sha256": "f898606847cf1483ead02b7230ed389172b93150251a03d748596d9e6d0a3199"
+        },
+        "sha256": "f898606847cf1483ead02b7230ed389172b93150251a03d748596d9e6d0a3199"
+      },
+      "runs/worktree-failure/01-node.json": {
+        "bytes": 1374,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/01-node.json",
+          "sha256": "8b9f2fb1143e3f1038d31d58581adb41c0e7355f3e67c2b89350e6d10326988f"
+        },
+        "sha256": "8b9f2fb1143e3f1038d31d58581adb41c0e7355f3e67c2b89350e6d10326988f"
+      },
+      "runs/worktree-failure/02-findnode.json": {
+        "bytes": 1112,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/02-findnode.json",
+          "sha256": "13ac94485c10f00115f524d23466410bf0c34e50764071ff7c818bd3f94b2a2f"
+        },
+        "sha256": "13ac94485c10f00115f524d23466410bf0c34e50764071ff7c818bd3f94b2a2f"
+      },
+      "runs/worktree-failure/RESULT.json": {
+        "bytes": 3586,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/RESULT.json",
+          "sha256": "45ad66ffd5ecdfb87657013679be48fb35055746969fbb7a242d22d78936886b"
+        },
+        "sha256": "45ad66ffd5ecdfb87657013679be48fb35055746969fbb7a242d22d78936886b"
+      },
+      "runs/worktree-failure/SOURCE-BEFORE.json": {
+        "bytes": 250679,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/SOURCE-BEFORE.json",
+          "sha256": "a47a95e253dffd80370edd2df7072ed858857a9bcd718411a4200fb33bfc04d1"
+        },
+        "sha256": "a47a95e253dffd80370edd2df7072ed858857a9bcd718411a4200fb33bfc04d1"
+      },
+      "unchanged-contract/internal/core/node/loadstand_linux_executor_linux_test.go": {
+        "bytes": 47178,
+        "origin": {
+          "archive_sha256": "cb69636266da7d96425b315e6e27c1cfb663d72b201cb6da270d94ec39173b5e",
+          "kind": "tar-member",
+          "member": "internal/core/node/loadstand_linux_executor_linux_test.go",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/source.tar",
+          "sha256": "ff3c61c06f0dd2e9e1d498be3e9ad71d20fbee5604273e428f6fd2b9e3c267d8"
+        },
+        "sha256": "ff3c61c06f0dd2e9e1d498be3e9ad71d20fbee5604273e428f6fd2b9e3c267d8"
+      },
+      "unchanged-contract/internal/core/node/loadstand_route_wire_seed.go": {
+        "bytes": 1598,
+        "origin": {
+          "archive_sha256": "cb69636266da7d96425b315e6e27c1cfb663d72b201cb6da270d94ec39173b5e",
+          "kind": "tar-member",
+          "member": "internal/core/node/loadstand_route_wire_seed.go",
+          "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/source.tar",
+          "sha256": "01a3b076b6770af622ea2b97b2397d4a5706fb0a8418ca009b90a57143115981"
+        },
+        "sha256": "01a3b076b6770af622ea2b97b2397d4a5706fb0a8418ca009b90a57143115981"
+      }
+    },
+    "payload_bytes": 2055859,
+    "sha256": "7061449f04ec5a2bc38e80f774795f1e9a2cd869ac078adc24f13332e124acaf"
+  }
+}

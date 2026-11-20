@@ -19,7 +19,7 @@ func nativeResponderFixture(t *testing.T) (*Service, *RegisteredProvenV2Observat
 	cfg.ListenerSet = true
 	cfg.ListenerEnabled = true
 	cfg.AllowPrivatePeers = true
-	s, c, r, cleanup, err := NewD1NativeFullResponderWithRouteWireCensus(cfg, id, nil, 4, [32]byte{9}, 10000, domain.RouteWireListener)
+	s, c, r, cleanup, err := NewD1NativeFullResponderWithRouteWireCensus(cfg, id, nil, 4, [32]byte{9}, 0, domain.RouteWireListener)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,11 +141,13 @@ func TestNativeFullResponderRejectsForeignNativePlanBeforeConstruction(t *testin
 	cfg.DisableDirectMessages = true
 	cfg.ListenerSet = true
 	cfg.ListenerEnabled = true
-	for _, mode := range []string{"loopback", "public", "client", "DM", "proxy", "bootstrap", "zero-window", "no-10k"} {
+	cfg.AllowPrivatePeers = true
+	for _, mode := range []string{"loopback", "public", "client", "DM", "proxy", "bootstrap", "zero-window", "listener-seeded", "listener-partial", "dialer-empty", "dialer-partial", "unknown-role"} {
 		t.Run(mode, func(t *testing.T) {
 			bad := cfg
 			window := [32]byte{9}
-			seed := 10000
+			seed := 0
+			role := domain.RouteWireListener
 			switch mode {
 			case "loopback":
 				bad.ListenAddress = "127.0.0.1:64646"
@@ -161,12 +163,55 @@ func TestNativeFullResponderRejectsForeignNativePlanBeforeConstruction(t *testin
 				bad.BootstrapPeers = []string{"127.0.0.1:64646"}
 			case "zero-window":
 				window = [32]byte{}
-			case "no-10k":
-				seed = 0
+			case "listener-seeded":
+				seed = 10000
+			case "listener-partial":
+				seed = 1
+			case "dialer-empty":
+				role = domain.RouteWireDialer
+			case "dialer-partial":
+				role, seed = domain.RouteWireDialer, 9999
+			case "unknown-role":
+				role = domain.RouteWireDialRole("unknown")
 			}
-			s, c, r, cleanup, err := NewD1NativeFullResponderWithRouteWireCensus(bad, id, nil, 4, window, seed, domain.RouteWireListener)
+			s, c, r, cleanup, err := NewD1NativeFullResponderWithRouteWireCensus(bad, id, nil, 4, window, seed, role)
 			if err == nil || s != nil || c != nil || r != nil || cleanup != nil {
 				t.Fatal("foreign native plan constructed", mode, err)
+			}
+		})
+	}
+}
+
+func TestNativeFullResponderOriginalSingleInitiatorSeedMatrix(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		role domain.RouteWireDialRole
+		seed int
+		slots int
+	}{{"dialer", domain.RouteWireDialer, 10000, 1}, {"listener", domain.RouteWireListener, 0, 0}} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg, id := readyTestInputs(t)
+			cfg.ListenAddress = "240.70.1.2:64646"
+			cfg.BootstrapPeers = []string{"240.70.2.2:64646"}
+			cfg.DisableDirectMessages = true
+			cfg.ListenerSet, cfg.ListenerEnabled, cfg.AllowPrivatePeers = true, true, true
+			s, census, readout, cleanup, err := NewD1NativeFullResponderWithRouteWireCensus(cfg, id, nil, 4, [32]byte{9}, test.seed, test.role)
+			if err != nil {
+				t.Fatal("original single-initiator tuple refused", err)
+			}
+			defer func() { cleanup(); s.WaitBackground() }()
+			if census == nil || readout == nil || !readout.boundTo(s) || s.connManager.config.MaxSlotsFn() != test.slots {
+				t.Fatal("original role/Ready/census/dial binding missing")
+			}
+			count := 0
+			snapshot := s.routingTable.Snapshot()
+			for i := 1; i <= 10000; i++ {
+				if _, found := snapshot.Routes[loadstandRouteWireSeedIdentity(uint32(i))]; found {
+					count++
+				}
+			}
+			if count != test.seed {
+				t.Fatal("receiver was preseeded or sender lost its original routes", count, test.seed)
 			}
 		})
 	}

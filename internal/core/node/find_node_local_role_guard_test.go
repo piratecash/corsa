@@ -23,7 +23,7 @@ func findNodeLocalRoleSourceErrors(sources map[string][]byte) []string {
 		"find_node_owned_receive.go":       "90106224706f71d3a660a2e5d3ef6a77ae5357c1f38e4a110e938cc02b695e51",
 		"find_node_resource_diagnostic.go": "e97c7f60a858b6380569d957646ab4338cc16a1bd638dcb25494924b66e91556",
 	}
-	pins["find_node_native_full_responder.go"] = "47d19a41bc3201e30a601ebb764d0e207d67bb379954746fdb8805c6f54dba3e"
+	pins["find_node_native_full_responder.go"] = "7bcb2b89502c3fa44e10129768baf027b641a6163d87e6e4765291e5d1b9a97a"
 	tracked := map[string]bool{"findNodeLocalRole": true, "findNodeRoleOff": true, "findNodeRoleTarget": true, "findNodeRoleResponder": true, "localFindNodeRole": true, "LocalRole": true, "localRole": true, "originalLocalRole": true}
 	var failures []string
 	for path, want := range pins {

@@ -1,0 +1,40 @@
+{
+  "NativeR_app_runtime": "NOT_STARTED",
+  "RAW_bytes": {
+    "clean_green": 91418,
+    "red": 3976,
+    "worktree_failure": 122612
+  },
+  "Root_and_clean_source_before_after_equal_records": 2110,
+  "all_2110_applied_Root_clean_payloads_rehashed": true,
+  "all_stderr_empty": true,
+  "clean_archive": {
+    "Go_module_payloads_exact_old_2bc_map": 2110,
+    "bytes": 123217920,
+    "not_copied_to_portable": true,
+    "sha256": "cb69636266da7d96425b315e6e27c1cfb663d72b201cb6da270d94ec39173b5e"
+  },
+  "clean_commands_exit0_EOF_groups_absent": 4,
+  "clean_result_sha256": "182a56960f39d30839306d0e70af96be85fe8e1bd14b84394dfc58f04f1c8e69",
+  "first_worktree_failure_preserved": "Historical ignored checkouts and malformed dependency testdata were scanned; no global source-after snapshot recorded for failed run. No guard waiver or deletion.",
+  "metrics_or_prior_periodic_failure_acceptance": false,
+  "red_expected_parent_listener_FAIL_dialer_PASS": true,
+  "role": "TESTER",
+  "six_post_delta_exact": true,
+  "source_manifest_sha256": "75ce5b4dbb39f112a80892a5e050c11701141935439c66f72bc690f104455d62",
+  "status": "ACCEPTED_SEMANTIC_RED_AND_CLEAN_GREEN_RACE_DATA",
+  "tests_PASS": {
+    "findnode": {
+      "children": 2,
+      "outer": 5
+    },
+    "native-race": {
+      "children": 22,
+      "outer": 7
+    },
+    "node": {
+      "children": 43,
+      "outer": 11
+    }
+  }
+}

@@ -1,0 +1,253 @@
+{
+  "clean": {
+    "attempt_id": "77c330de8b2a4c56bd646fbe20f6d096",
+    "clean_archive_sha256": "cb69636266da7d96425b315e6e27c1cfb663d72b201cb6da270d94ec39173b5e",
+    "error": null,
+    "lock_retained": false,
+    "manifest_sha256": "75ce5b4dbb39f112a80892a5e050c11701141935439c66f72bc690f104455d62",
+    "original_RED": {
+      "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a/RESULT.json",
+      "sha256": "b77b36d963f3a5245d4e9f82178613867f79456af7782be8bce49a6a67821b24"
+    },
+    "prior_worktree_guard_failure_preserved": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/RESULT.json",
+    "raw_bytes": 91418,
+    "reused_own_cache": "/private/tmp/corsa-d1-o1a-outbound-admission-unit-2de968d3c4c5429f82895d71ef9a31ec/cache",
+    "scope": "CLEAN_COMMIT_PLUS_EXACT6POSTS_NO_GUARD_WAIVER_NO_APP_OR_LINUX_ELF",
+    "source_files": 2110,
+    "status": "NATIVE_SEED_MATRIX_GREEN_RACE_PASS",
+    "steps": [
+      {
+        "argv": [
+          "/usr/bin/git",
+          "archive",
+          "--format=tar",
+          "--output=/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/source.tar",
+          "2bc7d8486b77e44865d0d873704994f67d4c79f2"
+        ],
+        "exit": 0,
+        "owned_group_absent": true,
+        "phase": "clean-git-archive",
+        "pid": 25893,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/01-clean-git-archive.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/01-clean-git-archive.stdout"
+      },
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(allow network-inbound (local ip \"localhost:*\"))(allow network-outbound (remote ip \"localhost:*\"))(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))(deny file-write* (subpath \"/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/source\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-tags=d1_o1a_native_responder",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=180s",
+          "-json",
+          "./internal/core/node",
+          "-run=^(TestNativeFullResponderOriginalSingleInitiatorSeedMatrix|TestNativeFullResponderOriginalReadyProfileAndDefaults|TestNativeFullResponderGuardGenuineF1NoPeerRAndRetirement|TestNativeFullResponderGuardRejectsForeignOriginalBindings|TestNativeFullResponderGuardNoNegotiatedF1IsUnavailable|TestNativeFullResponderRejectsForeignNativePlanBeforeConstruction|TestNativeFullResponderTaggedFactorySourceClosure|TestFindNodeLocalRoleClosedSource|TestFindNodeLocalRoleSourceControls|TestOwnedReadyClosedSource|TestOwnedReadySourceControls)$"
+        ],
+        "exit": 0,
+        "owned_group_absent": true,
+        "phase": "node",
+        "pid": 25894,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/02-node.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/02-node.stdout"
+      },
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(allow network-inbound (local ip \"localhost:*\"))(allow network-outbound (remote ip \"localhost:*\"))(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))(deny file-write* (subpath \"/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/source\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-tags=d1_o1a_native_responder",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=180s",
+          "-json",
+          "./internal/core/findnode",
+          "-run=^(TestCandidateInactiveCallGraphAndInventories|TestCandidateSourceCompanionClosedRoots|TestCandidateSourceTypeReferencesAndDeclarations|TestCandidateCapacityClosedRootsAndLogicalBoundary|TestCandidateCapacityGuardRejectsActivationAndMissingFinalCheck)$"
+        ],
+        "exit": 0,
+        "owned_group_absent": true,
+        "phase": "findnode",
+        "pid": 26131,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/03-findnode.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/03-findnode.stdout"
+      },
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(allow network-inbound (local ip \"localhost:*\"))(allow network-outbound (remote ip \"localhost:*\"))(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))(deny file-write* (subpath \"/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/source\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-tags=d1_o1a_native_responder",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=180s",
+          "-json",
+          "-race",
+          "./internal/core/node",
+          "-run=^(TestNativeFullResponderOriginalSingleInitiatorSeedMatrix|TestNativeFullResponderOriginalReadyProfileAndDefaults|TestNativeFullResponderGuardGenuineF1NoPeerRAndRetirement|TestNativeFullResponderGuardRejectsForeignOriginalBindings|TestNativeFullResponderGuardNoNegotiatedF1IsUnavailable|TestNativeFullResponderRejectsForeignNativePlanBeforeConstruction|TestNativeFullResponderTaggedFactorySourceClosure)$"
+        ],
+        "exit": 0,
+        "owned_group_absent": true,
+        "phase": "native-race",
+        "pid": 26141,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/04-native-race.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096/04-native-race.stdout"
+      }
+    ],
+    "tests": {
+      "findnode": {
+        "children": 2,
+        "outer": 5
+      },
+      "native-race": {
+        "children": 22,
+        "outer": 7
+      },
+      "node": {
+        "children": 43,
+        "outer": 11
+      }
+    },
+    "unknown": false,
+    "work": "/private/tmp/corsa-d1-o1a-native-seed-matrix-clean-green-race-77c330de8b2a4c56bd646fbe20f6d096"
+  },
+  "red": {
+    "Root_source_changed": false,
+    "app_or_Linux_ELF_executed": false,
+    "attempt_id": "c2734f3ce7664610b6310ddbec9ff72a",
+    "base": "2bc7d8486b77e44865d0d873704994f67d4c79f2",
+    "error": null,
+    "lock_retained": false,
+    "manifest_sha256": "75ce5b4dbb39f112a80892a5e050c11701141935439c66f72bc690f104455d62",
+    "raw_bytes": 3976,
+    "scope": "OLD_NATIVE_FACTORY_REFUSES_ORIGINAL_LISTENER_ZERO_SEED",
+    "status": "EXPECTED_NATIVE_LISTENER_SEED_RED_CONFIRMED",
+    "steps": [
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-tags=d1_o1a_native_responder",
+          "-overlay=/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a/overlay.json",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=90s",
+          "-json",
+          "./internal/core/node",
+          "-run",
+          "^TestNativeFullResponderOriginalSingleInitiatorSeedMatrix$"
+        ],
+        "exit": 1,
+        "owned_group_absent": true,
+        "phase": "expected-red",
+        "pid": 24858,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a/01-expected-red.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a/01-expected-red.stdout"
+      }
+    ],
+    "tests": {
+      "expected_failed_child": 1,
+      "expected_failed_parent": 1,
+      "positive_dialer_child": 1
+    },
+    "unknown": false,
+    "work": "/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a"
+  },
+  "worktree-failure": {
+    "attempt_id": "3329a2c207b841a0b36790f1d7d0329c",
+    "error": "command failed: findnode",
+    "lock_retained": false,
+    "manifest_sha256": "75ce5b4dbb39f112a80892a5e050c11701141935439c66f72bc690f104455d62",
+    "original_RED": {
+      "path": "/private/tmp/corsa-d1-o1a-native-seed-matrix-red-c2734f3ce7664610b6310ddbec9ff72a/RESULT.json",
+      "sha256": "b77b36d963f3a5245d4e9f82178613867f79456af7782be8bce49a6a67821b24"
+    },
+    "raw_bytes": 122612,
+    "reused_own_cache": "/private/tmp/corsa-d1-o1a-outbound-admission-unit-2de968d3c4c5429f82895d71ef9a31ec/cache",
+    "scope": "HOST_CONSTRUCTOR_AND_SOURCE_GUARDS_ONLY_NO_APP_OR_LINUX_ELF",
+    "source_files": 2110,
+    "status": "FAILED",
+    "steps": [
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(allow network-inbound (local ip \"localhost:*\"))(allow network-outbound (remote ip \"localhost:*\"))(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-tags=d1_o1a_native_responder",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=180s",
+          "-json",
+          "./internal/core/node",
+          "-run=^(TestNativeFullResponderOriginalSingleInitiatorSeedMatrix|TestNativeFullResponderOriginalReadyProfileAndDefaults|TestNativeFullResponderGuardGenuineF1NoPeerRAndRetirement|TestNativeFullResponderGuardRejectsForeignOriginalBindings|TestNativeFullResponderGuardNoNegotiatedF1IsUnavailable|TestNativeFullResponderRejectsForeignNativePlanBeforeConstruction|TestNativeFullResponderTaggedFactorySourceClosure|TestFindNodeLocalRoleClosedSource|TestFindNodeLocalRoleSourceControls|TestOwnedReadyClosedSource|TestOwnedReadySourceControls)$"
+        ],
+        "exit": 0,
+        "owned_group_absent": true,
+        "phase": "node",
+        "pid": 25456,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/01-node.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/01-node.stdout"
+      },
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(allow network-inbound (local ip \"localhost:*\"))(allow network-outbound (remote ip \"localhost:*\"))(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-tags=d1_o1a_native_responder",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=180s",
+          "-json",
+          "./internal/core/findnode",
+          "-run=^(TestCandidateInactiveCallGraphAndInventories|TestCandidateSourceCompanionClosedRoots|TestCandidateSourceTypeReferencesAndDeclarations|TestCandidateCapacityClosedRootsAndLogicalBoundary|TestCandidateCapacityGuardRejectsActivationAndMissingFinalCheck)$"
+        ],
+        "exit": 1,
+        "owned_group_absent": true,
+        "phase": "findnode",
+        "pid": 25601,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/02-findnode.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c/02-findnode.stdout"
+      }
+    ],
+    "tests": {
+      "node": {
+        "children": 43,
+        "outer": 11
+      }
+    },
+    "unknown": false,
+    "work": "/private/tmp/corsa-d1-o1a-native-seed-matrix-green-race-3329a2c207b841a0b36790f1d7d0329c"
+  }
+}

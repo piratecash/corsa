@@ -1,0 +1,55 @@
+{
+  "NativeR_app_runtime": "NOT_STARTED",
+  "RAW": {
+    "clean": 91418,
+    "red": 3976,
+    "worktree-failure": 122612
+  },
+  "base_commit": "2bc7d8486b77e44865d0d873704994f67d4c79f2",
+  "closure": "All recorded command groups absent and capture complete; no retained lock/UNKNOWN in results.",
+  "excluded": [
+    "Whole source archive",
+    "ELF artifacts",
+    "Caches",
+    "Foreign untracked files"
+  ],
+  "metrics": "NOT_MEASURED_OR_ACCEPTED",
+  "original_frozen_metadata": "Preserved verbatim, including then-pending archive fields; actual clean archive proof is in runs/clean and this summary.",
+  "outcomes": {
+    "clean": {
+      "findnode": {
+        "children": 2,
+        "outer": 5
+      },
+      "native-race": {
+        "children": 22,
+        "outer": 7
+      },
+      "node": {
+        "children": 43,
+        "outer": 11
+      }
+    },
+    "red": "Original factory refuses listener0; genuine dialer10000 construction passes.",
+    "worktree-failure": "Node11/43 passes; unchanged findnode guard scans ignored historical checkouts and malformed dependency fixture. Failure preserved."
+  },
+  "prior_periodic_sender_failure_cause": "UNKNOWN; stock-Off historical entry is a different subject.",
+  "production_changed": [
+    "internal/core/node/find_node_native_full_responder.go"
+  ],
+  "scope": "CLOSED_NATIVE_RESPONDER_ORIGINAL_SINGLE_INITIATOR_ENTRY_FIDELITY",
+  "seed_matrix": {
+    "dialer": 10000,
+    "listener": 0
+  },
+  "six_post_manifest_sha256": "75ce5b4dbb39f112a80892a5e050c11701141935439c66f72bc690f104455d62",
+  "source": {
+    "Root_and_clean_before_after": "Four byte-identical maps, 2110 Go/module entries each.",
+    "clean_commit_archive_bytes": 123217920,
+    "clean_commit_archive_sha256": "cb69636266da7d96425b315e6e27c1cfb663d72b201cb6da270d94ec39173b5e",
+    "red_before_after": "Two byte-identical old2bc maps, 2110 entries each.",
+    "whole_archive_included": false,
+    "worktree_failure_after": "NOT_RECORDED"
+  },
+  "test_changes": "One constructor test file and four exact Native file SHA repins; scanners unchanged."
+}
