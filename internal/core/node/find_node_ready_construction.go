@@ -2,6 +2,8 @@ package node
 
 import (
 	"context"
+	"time"
+
 	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/ebus"
@@ -27,6 +29,7 @@ type findNodeReadyOptions struct {
 	registered            *findNodeReadyRegistered
 	ownDM                 *ownDMRuntimeConstruction
 	loadedInbound         bool
+	ensureUnknownInbound  bool
 	contactReconciliation bool
 	signingGate           *ownedFindNodeSigningTestGate
 }
@@ -142,6 +145,24 @@ func prepareFindNodeReadyConstruction(cfg config.Node, id *identity.Identity, pr
 
 // Sole new coherent private root. Every error/panic cancels the original
 // lifecycle and joins any callback-started background work before unwinding.
+// Closed production-shaped D1 entry. P0 remains an inactive hypothesis, not a
+// shipped deployment default. This selects only immutable local Responder and
+// original Unknown N-in startup. K2, charged-R/R2, registered census, signing
+// gates and ordinary product roots remain unselected; cfg is never rewritten.
+func newFindNodeReadyFullResponderCandidateService(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*Service, error) {
+	profile := findNodeBridgeProfile{LocalRole: findNodeRoleResponder,
+		Capture: findNodeOwnedCaptureProfile{Degree: degreeProfile{MaxActive: 512}, Priority: findNodePriorityProfile{MaxMembers: 512, MaxRegistryVisits: 1024}},
+		Intake:  findnode.DormantIntakeProfile{Timing: findnode.TimingProfile{Target: 2 * time.Second, Network: 2 * time.Second, Runtime: time.Second}, Round: 100 * time.Millisecond, Slack: 100 * time.Millisecond, InitialTokens: 4},
+	}
+	r, err := prepareFindNodeReadyConstruction(cfg, id, profile,
+		findnode.SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: 8},
+		findnode.OwnedTargetTimingProfile{ServiceBound: 2 * time.Second, RuntimeReserve: 500 * time.Millisecond})
+	if err != nil {
+		return nil, err
+	}
+	return r.buildWithOptions(cfg, id, bus, productionDatagramConstructor{}, findNodeReadyOptions{loadedInbound: true, ensureUnknownInbound: true})
+}
+
 func newFindNodeReadyCandidateService(cfg config.Node, id *identity.Identity, bus *ebus.Bus, profile findNodeBridgeProfile, signing findnode.SigningProfile) (*Service, error) {
 	r, err := prepareFindNodeReadyConstruction(cfg, id, profile, signing)
 	if err != nil {
@@ -186,6 +207,9 @@ func (r *findNodeReadyConstruction) buildWithOptions(cfg config.Node, id *identi
 			r.cleanup()
 		}
 	}()
+	if options.ensureUnknownInbound && !options.loadedInbound {
+		return nil, findnode.ErrInvalid
+	}
 	if options.contactReconciliation && (!options.loadedInbound || options.ownDM != nil) {
 		return nil, findnode.ErrInvalid
 	}
@@ -396,8 +420,9 @@ func (r *findNodeReadyConstruction) installOwnDM(s *Service) {
 }
 
 // All store/files/lifecycle checks finish here BEFORE the final Ready check,
-// statistic coverage sample and exclusive Seal. Loaded format3 may retain an
-// unconfirmed strict obligation for the existing original Run worker.
+// statistic coverage sample and exclusive Seal. Loaded-only format3 may retain
+// a strict obligation for Run. Explicit Unknown installation instead confirms
+// the original journal before publishing the same constructor-owned producer.
 func (r *findNodeReadyConstruction) installLoadedInbound(s *Service) error {
 	if r.options != r.originalOptions {
 		return findnode.ErrNotReady
@@ -411,7 +436,11 @@ func (r *findNodeReadyConstruction) installLoadedInbound(s *Service) error {
 	if err := r.originalContext.Err(); err != nil {
 		return err
 	}
-	if err := attachInboundPinCandidate(s, nil); err != nil {
+	if r.originalOptions.ensureUnknownInbound {
+		if _, err := installAndAttachUnknownInboundCandidate(s); err != nil {
+			return err
+		}
+	} else if err := attachInboundPinCandidate(s, nil); err != nil {
 		return err
 	}
 	p := s.inboundPins

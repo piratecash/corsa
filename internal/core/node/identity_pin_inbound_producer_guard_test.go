@@ -111,17 +111,22 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 		},
 		"newUnknownInboundPinCandidateService": {},
 		"attachInboundPinCandidate": {
-			"identity_pin_inbound_lifecycle.go:newInboundPinCandidateService":        1,
-			"identity_pin_inbound_lifecycle.go:newUnknownInboundPinCandidateService": 1,
+			"identity_pin_inbound_lifecycle.go:newInboundPinCandidateService":           1,
+			"identity_pin_inbound_lifecycle.go:installAndAttachUnknownInboundCandidate": 1,
 		},
 		"installUnknownInboundPinJournal": {
-			"identity_pin_inbound_lifecycle.go:newUnknownInboundPinCandidateService": 1,
+			"identity_pin_inbound_lifecycle.go:installAndAttachUnknownInboundCandidate": 1,
 		},
 		"ninInstallResult": {
-			"identity_pin_inbound_install.go:<package>":                              1,
-			"identity_pin_inbound_install.go:installUnknownInboundPinJournal":        2,
-			"identity_pin_inbound_lifecycle.go:newUnknownInboundPinCandidateService": 2,
-			"identity_pin_inbound_lifecycle.go:attachInboundPinCandidate":            1,
+			"identity_pin_inbound_install.go:<package>":                                 1,
+			"identity_pin_inbound_install.go:installUnknownInboundPinJournal":           2,
+			"identity_pin_inbound_lifecycle.go:newUnknownInboundPinCandidateService":    1,
+			"identity_pin_inbound_lifecycle.go:installAndAttachUnknownInboundCandidate": 2,
+			"identity_pin_inbound_lifecycle.go:attachInboundPinCandidate":               1,
+		},
+		"installAndAttachUnknownInboundCandidate": {
+			"identity_pin_inbound_lifecycle.go:newUnknownInboundPinCandidateService": 1,
+			"find_node_ready_construction.go:installLoadedInbound":                   1,
 		},
 		"stageInboundPin": {
 			"identity_pin_inbound_lifecycle.go:attempt": 1,
@@ -585,7 +590,7 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 	expected["findNode"]["find_node_ready_construction.go:prepareFindNodeReadyConstruction"] = 2
 	expected["findnode"]["find_node_ready_construction.go:prepareFindNodeReadyConstruction"] = 7
 	expected["findnode"]["find_node_ready_construction.go:newFindNodeReadyCandidateService"] = 1
-	expected["findnode"]["find_node_ready_construction.go:buildWithOptions"] = 6
+	expected["findnode"]["find_node_ready_construction.go:buildWithOptions"] = 7
 	expected["findnode"]["find_node_ready_construction.go:installLoadedInbound"] = 3
 	expected["findnode"]["find_node_ready_construction.go:newFindNodeReadyLoadedInboundCandidateService"] = 1
 	expected["findnode"]["find_node_ready_construction.go:newFindNodeReadyLoadedContactReconciliationCandidateService"] = 1
@@ -609,6 +614,7 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 	expected["proofTransportLifetime"]["find_node_membership_checkpoint.go:<package>"] = 1
 	expected["findNode"]["find_node_membership_checkpoint.go:CheckpointForService"] = 3
 	expected["findnode"]["find_node_membership_checkpoint.go:CheckpointForService"] = 8
+	expected["findnode"]["find_node_ready_construction.go:newFindNodeReadyFullResponderCandidateService"] = 4
 	actual := map[string]map[string]int{}
 	made := map[string]map[string]int{}
 	ends := map[string]int{}
@@ -643,7 +649,7 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 		"k5_interval_reduce.go:reduceK5UTCday:attempt":                 2,
 	}
 	dataRoles, scalarFields, traceFields := map[string]int{}, map[string]int{}, map[string]int{}
-	directOnly := map[string]bool{"runWithFiles": true, "selectInboundSend": true, "selectInboundClose": true, "bindInboundLeafLocked": true, "inboundTerminalForWire": true, "transportTerminalLocked": true, "selectInboundPinAfterLocked": true, "endInboundLeavesLocked": true, "staleInboundTerminalsLocked": true, "condemnInboundSelected": true, "stageInboundPin": true, "publishInboundLifetime": true, "acceptedTransportArrivalContext": true, "transportArrivalOwner": true, "newServiceWithDatagramConstructor": true, "newInboundPinCandidateService": true, "newUnknownInboundPinCandidateService": true, "attachInboundPinCandidate": true, "installUnknownInboundPinJournal": true, "newFindNodeCandidateService": true, "newFindNodeInboundCandidateService": true, "captureFindNodeSeed": true, "publishFindNodeLocked": true, "publishAcceptedProofTransport": true, "prepareFindNodeCMAcceptedLocked": true, "publishFindNodeCM": true, "findNodeMembers": true, "bindProofTransportLocked": true, "bindProofTransport": true, "endProofTransportIO": true, "endProofTransport": true, "ownerLocked": true, "captureSessionTransportOwner": true, "sessionTransportArrivalContext": true, "matchesTransportLocked": true, "PrepareSession": true, "Bind": true, "End": true, "NewSession": true}
+	directOnly := map[string]bool{"runWithFiles": true, "selectInboundSend": true, "selectInboundClose": true, "bindInboundLeafLocked": true, "inboundTerminalForWire": true, "transportTerminalLocked": true, "selectInboundPinAfterLocked": true, "endInboundLeavesLocked": true, "staleInboundTerminalsLocked": true, "condemnInboundSelected": true, "stageInboundPin": true, "publishInboundLifetime": true, "acceptedTransportArrivalContext": true, "transportArrivalOwner": true, "newServiceWithDatagramConstructor": true, "newInboundPinCandidateService": true, "newUnknownInboundPinCandidateService": true, "installAndAttachUnknownInboundCandidate": true, "attachInboundPinCandidate": true, "installUnknownInboundPinJournal": true, "newFindNodeCandidateService": true, "newFindNodeInboundCandidateService": true, "captureFindNodeSeed": true, "publishFindNodeLocked": true, "publishAcceptedProofTransport": true, "prepareFindNodeCMAcceptedLocked": true, "publishFindNodeCM": true, "findNodeMembers": true, "bindProofTransportLocked": true, "bindProofTransport": true, "endProofTransportIO": true, "endProofTransport": true, "ownerLocked": true, "captureSessionTransportOwner": true, "sessionTransportArrivalContext": true, "matchesTransportLocked": true, "PrepareSession": true, "Bind": true, "End": true, "NewSession": true}
 	for path, raw := range sources {
 		f, err := parser.ParseFile(token.NewFileSet(), path, raw, 0)
 		if err != nil {
@@ -828,6 +834,7 @@ func TestInboundN1ClosedOriginalOwnerAuthorityInventory(t *testing.T) {
 	for _, extra := range []string{
 		`var alias=newInboundPinCandidateService`,
 		`var unknownAlias=newUnknownInboundPinCandidateService`,
+		`var ensureAlias=installAndAttachUnknownInboundCandidate`,
 		`var attachAlias=attachInboundPinCandidate`,
 		`var installAlias=(*secureSessionStore).installUnknownInboundPinJournal`,
 		`type ResultAlias = ninInstallResult`,
@@ -843,7 +850,7 @@ func TestInboundN1ClosedOriginalOwnerAuthorityInventory(t *testing.T) {
 		`func extra(selected inboundSendSelection){_=selected.sendCapturedInbound}`,
 		`func extra(selected inboundCloseSelection){_=selected.closeCapturedInbound}`,
 	} {
-		shim := `package fixture;type secureSessionStore struct{};func(*secureSessionStore)stageInboundPin(){};func(*secureSessionStore)installUnknownInboundPinJournal(){};type ninInstallResult struct{};type Service struct{};func(*Service)publishInboundLifetime(){};type matureInboundWitness struct{};type proofTransportOwner struct{};type proofTransportArrivalKey struct{};type inboundPinClock struct{};type inboundPinProducer struct{};func(*inboundPinProducer)attempt(){};func(*inboundPinProducer)runWithFiles(){};type inboundSendSelection struct{};func(inboundSendSelection)sendCapturedInbound(){};type inboundCloseSelection struct{};func(inboundCloseSelection)closeCapturedInbound(){};func newInboundPinCandidateService(){};func newUnknownInboundPinCandidateService(){};func attachInboundPinCandidate(){};` + extra
+		shim := `package fixture;type secureSessionStore struct{};func(*secureSessionStore)stageInboundPin(){};func(*secureSessionStore)installUnknownInboundPinJournal(){};type ninInstallResult struct{};type Service struct{};func(*Service)publishInboundLifetime(){};type matureInboundWitness struct{};type proofTransportOwner struct{};type proofTransportArrivalKey struct{};type inboundPinClock struct{};type inboundPinProducer struct{};func(*inboundPinProducer)attempt(){};func(*inboundPinProducer)runWithFiles(){};type inboundSendSelection struct{};func(inboundSendSelection)sendCapturedInbound(){};type inboundCloseSelection struct{};func(inboundCloseSelection)closeCapturedInbound(){};func newInboundPinCandidateService(){};func newUnknownInboundPinCandidateService(){};func installAndAttachUnknownInboundCandidate(){};func attachInboundPinCandidate(){};` + extra
 		fs := token.NewFileSet()
 		parsed, err := parser.ParseFile(fs, "valid-escape.go", shim, 0)
 		if err != nil {

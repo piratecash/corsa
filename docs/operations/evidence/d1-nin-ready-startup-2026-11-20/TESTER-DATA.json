@@ -1,0 +1,159 @@
+{
+  "RAW": {
+    "corrected": [
+      {
+        "bytes": 0,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/01-clean-git-archive.stdout",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/01-clean-git-archive.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 214690,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/02-node.stdout",
+        "sha256": "7d1f4e2c0845e4673879c30b47a702e3593ca79af04e3d310c8bfa89c4337626"
+      },
+      {
+        "bytes": 0,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/02-node.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 7445,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/03-findnode.stdout",
+        "sha256": "6c6915ef0c835b4c9e804f070f7bdd46c6ee989279227069e8499292ef20c685"
+      },
+      {
+        "bytes": 0,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/03-findnode.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 23743,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/04-nin-race.stdout",
+        "sha256": "e6af1a61afece13532a6437ada94685635901ce044a1ebf93653b4f718ac5b69"
+      },
+      {
+        "bytes": 0,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/04-nin-race.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "initial-failure": [
+      {
+        "bytes": 0,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-clean-green-race-49281ea5b2ec41f892cb330db40dd72e/01-clean-git-archive.stdout",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-clean-green-race-49281ea5b2ec41f892cb330db40dd72e/01-clean-git-archive.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 215413,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-clean-green-race-49281ea5b2ec41f892cb330db40dd72e/02-node.stdout",
+        "sha256": "2f14361052c71d3f1b4d30c1881df0bd98ebebc6d3533939f5aeb8ec46f3d08e"
+      },
+      {
+        "bytes": 0,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-clean-green-race-49281ea5b2ec41f892cb330db40dd72e/02-node.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "red": [
+      {
+        "bytes": 4882,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-startup-red-0d22e7df90084aa79da57a6900b5c333/01-expected-red.stdout",
+        "sha256": "314a4a18f4a35ddfb2c9effca555a3217389b566193125504d75babaf06734d2"
+      },
+      {
+        "bytes": 0,
+        "path": "/private/tmp/corsa-d1-o1a-nin-ready-startup-red-0d22e7df90084aa79da57a6900b5c333/01-expected-red.stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ]
+  },
+  "RED_fresh_format2_FAIL_format3_PASS": true,
+  "Root_and_clean_all_four_source_maps_equal": 2111,
+  "all2111_actual_payloads_rehashed": true,
+  "all_four_commands_normal0_EOF_groups_absent": true,
+  "clean_archive": {
+    "Go_module_entries_exact_seed_commit": 2110,
+    "bytes": 129525760,
+    "full_archive_excluded_from_portable": true,
+    "sha256": "d35f716d954386e425ee05ec76890c0d95dd0485a96b46dd09e13cbe96b62132"
+  },
+  "fresh_all7_PID_PGID": {
+    "35306PGID": "ESRCH",
+    "35306PID": "ESRCH",
+    "36999PGID": "ESRCH",
+    "36999PID": "ESRCH",
+    "37003PGID": "ESRCH",
+    "37003PID": "ESRCH",
+    "39374PGID": "ESRCH",
+    "39374PID": "ESRCH",
+    "39375PGID": "ESRCH",
+    "39375PID": "ESRCH",
+    "39644PGID": "ESRCH",
+    "39644PID": "ESRCH",
+    "39656PGID": "ESRCH",
+    "39656PID": "ESRCH"
+  },
+  "initial_failure_preserved": {
+    "findnode_race": "NOT_STARTED",
+    "localized_review": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-pr6-nin-ready-initial-failure-actual-tester-v1/REVIEW.json",
+    "result_sha256": "4ce940499315c78464d9859be08369b0e99135c59623a01ed31da02344d1a44c",
+    "source_after": "NOT_RECORDED"
+  },
+  "manifest_sha256": "18be6e7a1179dfbb00e5c61deac2048aeaf619c5b856175199ad19ec19a287dd",
+  "production_v2_v3_byte_identical": true,
+  "resource_jobs_by_tester": false,
+  "result_sha256": "dfef05b87ee148dd3377e6f0859b02e81377ea13ddec672fec06d568df9d0aca",
+  "role": "TESTER",
+  "scope": {
+    "K2_R1b_R2": "UNSELECTED",
+    "NativeR_and_new_Ready_factory_unification": "NOT_DONE",
+    "NativeR_app_runtime": "NOT_STARTED",
+    "P0": "NOT_ADMITTED",
+    "age_predicate": "UNCHANGED",
+    "genuine_TLS_original_Run_local_signed_answer": "TESTED",
+    "historical_O1a_sender_cause": "UNKNOWN",
+    "memory_512_VM_metrics": "NOT_MEASURED",
+    "physical24h": "NOT_PROVEN",
+    "public_activation": "OFF",
+    "startup_and_logical_history": "TESTED"
+  },
+  "source_subject": {
+    "base": "0203ffb83d94f0f98294eef658c240bdde8edf86",
+    "existing_preimages": 13,
+    "new_test_files": 1,
+    "posts": 14,
+    "production_changed_files": [
+      "internal/core/node/find_node_ready_construction.go",
+      "internal/core/node/identity_pin_inbound_lifecycle.go"
+    ]
+  },
+  "status": "ACCEPTED_CLOSED_NIN_READY_SEMANTIC_RED_CORRECTED_GREEN_RACE_DATA",
+  "tests_PASS": {
+    "findnode": {
+      "children": 2,
+      "outer": 5
+    },
+    "nin-race": {
+      "children": 15,
+      "outer": 8
+    },
+    "node": {
+      "children": 150,
+      "outer": 68
+    }
+  },
+  "v2_to_v3_only_test_fixture_delta": [
+    "internal/core/node/find_node_ready_unknown_inbound_test.go"
+  ],
+  "work": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b"
+}

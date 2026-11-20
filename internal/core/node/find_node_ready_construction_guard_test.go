@@ -46,7 +46,7 @@ func ownedReadySources(t *testing.T) map[string][]byte {
 	return sources
 }
 func ownedReadySourceErrors(sources map[string][]byte) []string {
-	pins := map[string]string{"internal/core/node/find_node_owned_local_target.go": "3f72673fd435bb363ff434ef5fb728d61fc151e06f85b72a9e1a303599983915", "internal/core/node/find_node_ready_target_timing.go": "515455541e482579332a42535b4ed58ddab7633a8ef52a50e0c23138285d7667", "internal/core/node/identity_pin_own_dm_runtime.go": "39b178ddcdeb0ee8979a264484dd2f5eea37e3f9a869e9568a768a965a194abb", "internal/core/findnode/owned_bridge.go": "b88656fb08a5dd33b0f2bdb7b9e52f636eb1b320291e1a390c2c9b683a593f57", "internal/core/findnode/owned_bridge_bootstrap.go": "2ee7f6b13d859326bbd2fb00e487c9530737a2f722359d762202710d1a1cd827", "internal/core/node/find_node_bridge_construction.go": "8aea4067463cb259a8829b41d6bd18e58c920927f90f84fb2a0187c5d03762be", "internal/core/node/find_node_ready_construction.go": "79872a3bf79626c6ca5071ae2dbfc8cd6451d955a3d7eeaeeb45d20b92c17db5", "internal/core/node/service.go": "7f3a84af24a53296b4ddbb8331f653a1eed05adc3af2a4968e827d33ec597aa4"}
+	pins := map[string]string{"internal/core/node/find_node_owned_local_target.go": "3f72673fd435bb363ff434ef5fb728d61fc151e06f85b72a9e1a303599983915", "internal/core/node/find_node_ready_target_timing.go": "515455541e482579332a42535b4ed58ddab7633a8ef52a50e0c23138285d7667", "internal/core/node/identity_pin_own_dm_runtime.go": "39b178ddcdeb0ee8979a264484dd2f5eea37e3f9a869e9568a768a965a194abb", "internal/core/findnode/owned_bridge.go": "b88656fb08a5dd33b0f2bdb7b9e52f636eb1b320291e1a390c2c9b683a593f57", "internal/core/findnode/owned_bridge_bootstrap.go": "2ee7f6b13d859326bbd2fb00e487c9530737a2f722359d762202710d1a1cd827", "internal/core/node/find_node_bridge_construction.go": "8aea4067463cb259a8829b41d6bd18e58c920927f90f84fb2a0187c5d03762be", "internal/core/node/find_node_ready_construction.go": "b98df1286c16ecce9b0ac36e1fddb951f5ec7151f1bf093013e10f1dbc95f0be", "internal/core/node/service.go": "7f3a84af24a53296b4ddbb8331f653a1eed05adc3af2a4968e827d33ec597aa4"}
 	pins["internal/core/node/s6_handshake_construction.go"] = "a9a411fedcafa9fc55636d028c56eec33f7ce10946b5661d25454881aeb80cd8"
 	pins["internal/core/node/s6_terminal_construction.go"] = "15b8372ad55d93cb1140952d09e6a38d984d71ce73050e8422add519403c1a34"
 	pins["internal/core/node/handshake_node_full_observation.go"] = "4278f2e98fcf9016c2db2602eab3daf618b1def9a6e888943c0721bb3d85c258"
@@ -122,6 +122,8 @@ func ownedReadySourceErrors(sources map[string][]byte) []string {
 		closed[name] = true
 	}
 	tracked["captureRegisteredSource"], tracked["registeredBindings"], tracked["NewD1NativeFullResponderWithRouteWireCensus"] = true, true, true
+	closed["ensureUnknownInbound"], closed["newFindNodeReadyFullResponderCandidateService"] = true, true
+	tracked["newFindNodeReadyFullResponderCandidateService"] = true
 	calls := map[string]int{}
 	declarations := map[string]string{}
 	var failures []string
@@ -206,6 +208,8 @@ func ownedReadySourceErrors(sources map[string][]byte) []string {
 	wantCalls["captureRegisteredSource:internal/core/node/service.go:newServiceWithConstruction"] = 1
 	wantCalls["registeredBindings:internal/core/node/find_node_ready_construction.go:captureRegisteredSource"] = 1
 	wantCalls["registeredBindings:internal/core/node/find_node_ready_construction.go:bindings"] = 1
+	wantCalls["prepareFindNodeReadyConstruction:internal/core/node/find_node_ready_construction.go:newFindNodeReadyFullResponderCandidateService"] = 1
+	wantCalls["buildWithOptions:internal/core/node/find_node_ready_construction.go:newFindNodeReadyFullResponderCandidateService"] = 1
 	wantDeclarations := map[string]string{
 		"newFindNodeReadyLoadedContactReconciliationCandidateService": "internal/core/node/find_node_ready_construction.go:newFindNodeReadyLoadedContactReconciliationCandidateService",
 		"captureContactReconciliationResolver":                        "internal/core/node/find_node_ready_construction.go:captureContactReconciliationResolver",
@@ -220,6 +224,7 @@ func ownedReadySourceErrors(sources map[string][]byte) []string {
 		"NewExecutingBootstrapIntake":                   "internal/core/findnode/owned_bridge_bootstrap.go:NewExecutingBootstrapIntake",
 		"newDormantIntakeAt":                            "internal/core/findnode/owned_bridge.go:newDormantIntakeAt",
 	}
+	wantDeclarations["newFindNodeReadyFullResponderCandidateService"] = "internal/core/node/find_node_ready_construction.go:newFindNodeReadyFullResponderCandidateService"
 	wantDeclarations["captureRegisteredSource"] = "internal/core/node/find_node_ready_construction.go:captureRegisteredSource"
 	wantDeclarations["registeredBindings"] = "internal/core/node/find_node_ready_construction.go:registeredBindings"
 	wantDeclarations["NewD1NativeFullResponderWithRouteWireCensus"] = "internal/core/node/find_node_native_full_responder.go:NewD1NativeFullResponderWithRouteWireCensus"
@@ -288,6 +293,8 @@ func TestOwnedReadySourceControls(t *testing.T) {
 		t.Fatal("Ready Source controls require a clean baseline", failures)
 	}
 	for _, tc := range []struct{ name, path, before, after string }{
+		{"ensure-without-loaded", "internal/core/node/find_node_ready_construction.go", "options.ensureUnknownInbound && !options.loadedInbound", "false"},
+		{"skip-Unknown-install", "internal/core/node/find_node_ready_construction.go", "installAndAttachUnknownInboundCandidate(s)", "ninInstallResult{}, nil"},
 		{"lost-contact-source", "internal/core/node/find_node_ready_construction.go", "admission.kSource != contactRecordReconciliationSource", "false"},
 		{"lost-contact-wake", "internal/core/node/find_node_ready_construction.go", "producer.wake != r.originalContactWake", "false"},
 		{"late-contact-capture", "internal/core/node/service.go", "construction.ready.captureContactReconciliationResolver(svc)", "_ = svc"},

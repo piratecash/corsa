@@ -40,24 +40,37 @@ func newInboundPinCandidateService(cfg config.Node, id *identity.Identity, bus *
 // existing irreversible store marker as well as its closed constructor roots.
 func newUnknownInboundPinCandidateService(cfg config.Node, id *identity.Identity, bus *ebus.Bus, clock inboundPinClock) (*Service, ninInstallResult, error) {
 	s := newServiceWithDatagramConstructor(cfg, id, bus, nil, productionDatagramConstructor{}, clock)
+	result, err := installAndAttachUnknownInboundCandidate(s)
+	return s, result, err
+}
+
+// One exact constructor-only Unknown/strict-confirm/attach sequence, shared by
+// the old caller-owned candidate and the closed Ready-owned composition.
+// The typed result belongs to this original store; Close succeeds before any
+// producer publication. Failure retains conservative journal state, never
+// falling back to format2 or manufacturing KnownEmpty/earned N-in authority.
+func installAndAttachUnknownInboundCandidate(s *Service) (ninInstallResult, error) {
 	var result ninInstallResult
+	if s == nil {
+		return result, domain.InboundQuotaNotInstalled
+	}
 	store := s.localContactPinStore()
 	if store == nil {
-		return s, result, domain.InboundQuotaNotInstalled
+		return result, domain.InboundQuotaNotInstalled
 	}
 	files, err := store.openIdentityPinFiles()
 	if err != nil {
-		return s, result, err
+		return result, err
 	}
 	result, err = store.installUnknownInboundPinJournal(s.runCtx, files)
 	err = errors.Join(err, files.Close())
 	if err != nil {
-		return s, result, err
+		return result, err
 	}
 	if err := attachInboundPinCandidate(s, &result); err != nil {
-		return s, result, err
+		return result, err
 	}
-	return s, result, nil
+	return result, nil
 }
 
 // Exact constructor-only shared tail. nil keeps the old loaded-only behavior:

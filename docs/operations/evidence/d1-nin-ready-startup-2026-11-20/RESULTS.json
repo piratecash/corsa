@@ -1,0 +1,240 @@
+{
+  "corrected": {
+    "attempt_id": "7c7dfc473abd400eb53c28250b44145b",
+    "clean_archive_sha256": "d35f716d954386e425ee05ec76890c0d95dd0485a96b46dd09e13cbe96b62132",
+    "error": null,
+    "initial_failure_preserved": "/private/tmp/corsa-d1-o1a-nin-ready-clean-green-race-49281ea5b2ec41f892cb330db40dd72e/RESULT.json",
+    "lock_retained": false,
+    "manifest_sha256": "18be6e7a1179dfbb00e5c61deac2048aeaf619c5b856175199ad19ec19a287dd",
+    "original_RED": {
+      "path": "/private/tmp/corsa-d1-o1a-nin-ready-startup-red-0d22e7df90084aa79da57a6900b5c333/RESULT.json",
+      "sha256": "d85ee10699cf49a5236f08238b8d7c3b6df14230fc2b252e1b05c81cb74f7d66"
+    },
+    "raw_bytes": 245878,
+    "reused_own_cache": "/private/tmp/corsa-d1-o1a-outbound-admission-unit-2de968d3c4c5429f82895d71ef9a31ec/cache",
+    "scope": "CLEAN_SEED_COMMIT_PLUS_EXACT14POSTS_CLOSED_NIN_ONLY_NO_PUBLIC_ACTIVATION",
+    "source_files": 2111,
+    "status": "NIN_READY_COMPOSITION_GREEN_RACE_PASS",
+    "steps": [
+      {
+        "argv": [
+          "/usr/bin/git",
+          "archive",
+          "--format=tar",
+          "--output=/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/source.tar",
+          "0203ffb83d94f0f98294eef658c240bdde8edf86"
+        ],
+        "exit": 0,
+        "owned_group_absent": true,
+        "phase": "clean-git-archive",
+        "pid": 39374,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/01-clean-git-archive.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/01-clean-git-archive.stdout"
+      },
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(allow network-inbound (local ip \"localhost:*\"))(allow network-outbound (remote ip \"localhost:*\"))(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))(deny file-write* (subpath \"/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/source\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-tags=d1_o1a_native_responder",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=180s",
+          "-json",
+          "./internal/core/node",
+          "-run=^(TestDegreeClosedOriginalWitnessAndDefaultRoots|TestDegreeGuardRejectsLateSetterAliasAndTerminalRemoval|TestDegreeStatisticActualPartialExpiryDoesNotRenewPrior|TestDegreeStatisticActualPartialFailureRetryKeepsOriginalAt|TestDegreeStatisticClosedProducerClockProjectionAndWriter|TestDegreeStatisticConstructorGraphCannotEscapeBeforeOwner|TestDegreeStatisticGuardRejectsEarlyOverwriteAndClockEscape|TestDegreeStatisticOrdinaryOldDegreeAndC5RootsStayInactive|TestDegreeStatisticPureActiveDuplicateCountsOnce|TestDegreeStatisticPureCompleteZeroReplacesNonzeroWithoutMax|TestDegreeStatisticPureCoverageExcludesConstructionAndExact600|TestDegreeStatisticPureProjectionClipsRankWithoutInventingHistory|TestDegreeStatisticPureProjectionHistoryUnchangedAndCurrentBasis|TestDegreeStatisticPureRefusalsNeverBecomeZero|TestDegreeStatisticRequiredProfileAndCopiedBound|TestDegreeStatisticRuntimeClockRejectsFixtureAndRecordsBeforeUnknown|TestDegreeStatisticRuntimePartialPreservesPriorWithGenuineP1|TestDegreeStatisticRuntimeRegressionPoisonsWithoutOriginRewrite|TestDegreeStatisticShortRestartsNeverRefreshOriginalAt|TestDegreeStatisticUnavailableExpiredAndFutureNeverRefreshAt|TestDegreeWitnessOriginGuardRejectsCrossFileWriteAndAliases|TestDegreeWitnessOriginGuardRejectsOmissionNilAndLateRewrite|TestFindNodeC5ClosedReferencesAndBounds|TestFindNodeC5GuardRejectsEscapeAndUnboundedPort|TestFindNodeLocalRoleClosedSource|TestFindNodeLocalRoleSourceControls|TestInboundN1ArrivalAndBackgroundOwnerEdgesStayClosed|TestInboundN1ClosedOriginalOwnerAuthorityInventory|TestInboundN1HandlerEndDeferPrecedesActualHeartbeatJoin|TestInboundN1SelectionWrappersAndNilRuntimePortsStayExact|TestInboundN2ActualRunOwnsInstalledProducerAndJoinsWriterWait|TestInboundN2AttachmentDrainsOldWriterAndC3KeepsFormatThree|TestInboundN2CancelledLockWaitCannotAttach|TestInboundN2HelperRejectsStaleResultAndLateRunAttachment|TestInboundN2InitialElapsedIsAnchorAndArenaStaysLazy|TestInboundN2ObservedUnknownReopenThenActualIncomingAllocation|TestInboundN2OlderStrictImagePreservesSuffixAndCurrentReadiness|TestInboundN2ParkedStrictReturnNeverPublishesProducer|TestInboundN2PublicDefaultsAndUnavailableFactoryRemainOrdinary|TestInboundN2StrictOutcomesRetainAttachedJournalAndOrdinaryService|TestInboundN2UnknownInstallPreservesLegacyWholeSnapshot|TestInboundN2UnsupportedAndPreattachmentRefusalsHaveNoEffects|TestNativeFullResponderGuardGenuineF1NoPeerRAndRetirement|TestNativeFullResponderGuardNoNegotiatedF1IsUnavailable|TestNativeFullResponderGuardRejectsForeignOriginalBindings|TestNativeFullResponderOriginalReadyProfileAndDefaults|TestNativeFullResponderOriginalSingleInitiatorSeedMatrix|TestNativeFullResponderRejectsForeignNativePlanBeforeConstruction|TestNativeFullResponderTaggedFactorySourceClosure|TestOwnDMRuntimeClosedOriginalComposition|TestOwnDMRuntimeRejectsDefaultActivationAndAlternateMint|TestOwnedFlowClosedSource|TestOwnedFlowSourceControls|TestOwnedLocalNodeClosedSource|TestOwnedLocalNodeSourceControls|TestOwnedNodeObservationClosedSource|TestOwnedNodeObservationSourceControls|TestOwnedReadyCancellationAndPanicJoinOriginalLifecycle|TestOwnedReadyClosedSource|TestOwnedReadyDecodedHintPreservesOriginalDateAndNoSecondRead|TestOwnedReadyOriginalStoreAndFinalizationOrderStayExact|TestOwnedReadyRuntimeFinalizationAndOriginalGenuineCut|TestOwnedReadySourceControls|TestOwnedReadyUnknownInboundCancellationBeforeSeal|TestOwnedReadyUnknownInboundOptionsDefaultsAndOriginalFailure|TestOwnedReadyUnknownInboundOriginalEarnedClass|TestOwnedReadyUnknownInboundReloadAnchorAndOriginalTuple|TestOwnedReadyUnknownInboundStartupComposition)$"
+        ],
+        "exit": 0,
+        "owned_group_absent": true,
+        "phase": "node",
+        "pid": 39375,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/02-node.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/02-node.stdout"
+      },
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(allow network-inbound (local ip \"localhost:*\"))(allow network-outbound (remote ip \"localhost:*\"))(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))(deny file-write* (subpath \"/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/source\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-tags=d1_o1a_native_responder",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=180s",
+          "-json",
+          "./internal/core/findnode",
+          "-run=^(TestCandidateInactiveCallGraphAndInventories|TestCandidateSourceCompanionClosedRoots|TestCandidateSourceTypeReferencesAndDeclarations|TestCandidateCapacityClosedRootsAndLogicalBoundary|TestCandidateCapacityGuardRejectsActivationAndMissingFinalCheck)$"
+        ],
+        "exit": 0,
+        "owned_group_absent": true,
+        "phase": "findnode",
+        "pid": 39644,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/03-findnode.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/03-findnode.stdout"
+      },
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(allow network-inbound (local ip \"localhost:*\"))(allow network-outbound (remote ip \"localhost:*\"))(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))(deny file-write* (subpath \"/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/source\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-tags=d1_o1a_native_responder",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=180s",
+          "-json",
+          "-race",
+          "./internal/core/node",
+          "-run=^(TestOwnedReadyUnknownInboundStartupComposition|TestOwnedReadyUnknownInboundOptionsDefaultsAndOriginalFailure|TestOwnedReadyUnknownInboundCancellationBeforeSeal|TestOwnedReadyUnknownInboundOriginalEarnedClass|TestOwnedReadyUnknownInboundReloadAnchorAndOriginalTuple|TestInboundN2StrictOutcomesRetainAttachedJournalAndOrdinaryService|TestInboundN2CancelledLockWaitCannotAttach|TestInboundN2ActualRunOwnsInstalledProducerAndJoinsWriterWait)$"
+        ],
+        "exit": 0,
+        "owned_group_absent": true,
+        "phase": "nin-race",
+        "pid": 39656,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/04-nin-race.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b/04-nin-race.stdout"
+      }
+    ],
+    "tests": {
+      "findnode": {
+        "children": 2,
+        "outer": 5
+      },
+      "nin-race": {
+        "children": 15,
+        "outer": 8
+      },
+      "node": {
+        "children": 150,
+        "outer": 68
+      }
+    },
+    "unknown": false,
+    "work": "/private/tmp/corsa-d1-o1a-nin-ready-corrected-clean-green-race-7c7dfc473abd400eb53c28250b44145b"
+  },
+  "initial-failure": {
+    "attempt_id": "49281ea5b2ec41f892cb330db40dd72e",
+    "clean_archive_sha256": "d35f716d954386e425ee05ec76890c0d95dd0485a96b46dd09e13cbe96b62132",
+    "error": "command failed: node",
+    "lock_retained": false,
+    "manifest_sha256": "b7043918334c6f34bf8eabe5a2ce552fdcade6f76b54fab9042433869bf81bf6",
+    "original_RED": {
+      "path": "/private/tmp/corsa-d1-o1a-nin-ready-startup-red-0d22e7df90084aa79da57a6900b5c333/RESULT.json",
+      "sha256": "d85ee10699cf49a5236f08238b8d7c3b6df14230fc2b252e1b05c81cb74f7d66"
+    },
+    "raw_bytes": 215413,
+    "reused_own_cache": "/private/tmp/corsa-d1-o1a-outbound-admission-unit-2de968d3c4c5429f82895d71ef9a31ec/cache",
+    "scope": "CLEAN_SEED_COMMIT_PLUS_EXACT14POSTS_CLOSED_NIN_ONLY_NO_PUBLIC_ACTIVATION",
+    "source_files": 2111,
+    "status": "FAILED",
+    "steps": [
+      {
+        "argv": [
+          "/usr/bin/git",
+          "archive",
+          "--format=tar",
+          "--output=/private/tmp/corsa-d1-o1a-nin-ready-clean-green-race-49281ea5b2ec41f892cb330db40dd72e/source.tar",
+          "0203ffb83d94f0f98294eef658c240bdde8edf86"
+        ],
+        "exit": 0,
+        "owned_group_absent": true,
+        "phase": "clean-git-archive",
+        "pid": 36999,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-nin-ready-clean-green-race-49281ea5b2ec41f892cb330db40dd72e/01-clean-git-archive.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-nin-ready-clean-green-race-49281ea5b2ec41f892cb330db40dd72e/01-clean-git-archive.stdout"
+      },
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(allow network-inbound (local ip \"localhost:*\"))(allow network-outbound (remote ip \"localhost:*\"))(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))(deny file-write* (subpath \"/private/tmp/corsa-d1-o1a-nin-ready-clean-green-race-49281ea5b2ec41f892cb330db40dd72e/source\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-tags=d1_o1a_native_responder",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=180s",
+          "-json",
+          "./internal/core/node",
+          "-run=^(TestDegreeClosedOriginalWitnessAndDefaultRoots|TestDegreeGuardRejectsLateSetterAliasAndTerminalRemoval|TestDegreeStatisticActualPartialExpiryDoesNotRenewPrior|TestDegreeStatisticActualPartialFailureRetryKeepsOriginalAt|TestDegreeStatisticClosedProducerClockProjectionAndWriter|TestDegreeStatisticConstructorGraphCannotEscapeBeforeOwner|TestDegreeStatisticGuardRejectsEarlyOverwriteAndClockEscape|TestDegreeStatisticOrdinaryOldDegreeAndC5RootsStayInactive|TestDegreeStatisticPureActiveDuplicateCountsOnce|TestDegreeStatisticPureCompleteZeroReplacesNonzeroWithoutMax|TestDegreeStatisticPureCoverageExcludesConstructionAndExact600|TestDegreeStatisticPureProjectionClipsRankWithoutInventingHistory|TestDegreeStatisticPureProjectionHistoryUnchangedAndCurrentBasis|TestDegreeStatisticPureRefusalsNeverBecomeZero|TestDegreeStatisticRequiredProfileAndCopiedBound|TestDegreeStatisticRuntimeClockRejectsFixtureAndRecordsBeforeUnknown|TestDegreeStatisticRuntimePartialPreservesPriorWithGenuineP1|TestDegreeStatisticRuntimeRegressionPoisonsWithoutOriginRewrite|TestDegreeStatisticShortRestartsNeverRefreshOriginalAt|TestDegreeStatisticUnavailableExpiredAndFutureNeverRefreshAt|TestDegreeWitnessOriginGuardRejectsCrossFileWriteAndAliases|TestDegreeWitnessOriginGuardRejectsOmissionNilAndLateRewrite|TestFindNodeC5ClosedReferencesAndBounds|TestFindNodeC5GuardRejectsEscapeAndUnboundedPort|TestFindNodeLocalRoleClosedSource|TestFindNodeLocalRoleSourceControls|TestInboundN1ArrivalAndBackgroundOwnerEdgesStayClosed|TestInboundN1ClosedOriginalOwnerAuthorityInventory|TestInboundN1HandlerEndDeferPrecedesActualHeartbeatJoin|TestInboundN1SelectionWrappersAndNilRuntimePortsStayExact|TestInboundN2ActualRunOwnsInstalledProducerAndJoinsWriterWait|TestInboundN2AttachmentDrainsOldWriterAndC3KeepsFormatThree|TestInboundN2CancelledLockWaitCannotAttach|TestInboundN2HelperRejectsStaleResultAndLateRunAttachment|TestInboundN2InitialElapsedIsAnchorAndArenaStaysLazy|TestInboundN2ObservedUnknownReopenThenActualIncomingAllocation|TestInboundN2OlderStrictImagePreservesSuffixAndCurrentReadiness|TestInboundN2ParkedStrictReturnNeverPublishesProducer|TestInboundN2PublicDefaultsAndUnavailableFactoryRemainOrdinary|TestInboundN2StrictOutcomesRetainAttachedJournalAndOrdinaryService|TestInboundN2UnknownInstallPreservesLegacyWholeSnapshot|TestInboundN2UnsupportedAndPreattachmentRefusalsHaveNoEffects|TestNativeFullResponderGuardGenuineF1NoPeerRAndRetirement|TestNativeFullResponderGuardNoNegotiatedF1IsUnavailable|TestNativeFullResponderGuardRejectsForeignOriginalBindings|TestNativeFullResponderOriginalReadyProfileAndDefaults|TestNativeFullResponderOriginalSingleInitiatorSeedMatrix|TestNativeFullResponderRejectsForeignNativePlanBeforeConstruction|TestNativeFullResponderTaggedFactorySourceClosure|TestOwnDMRuntimeClosedOriginalComposition|TestOwnDMRuntimeRejectsDefaultActivationAndAlternateMint|TestOwnedFlowClosedSource|TestOwnedFlowSourceControls|TestOwnedLocalNodeClosedSource|TestOwnedLocalNodeSourceControls|TestOwnedNodeObservationClosedSource|TestOwnedNodeObservationSourceControls|TestOwnedReadyCancellationAndPanicJoinOriginalLifecycle|TestOwnedReadyClosedSource|TestOwnedReadyDecodedHintPreservesOriginalDateAndNoSecondRead|TestOwnedReadyOriginalStoreAndFinalizationOrderStayExact|TestOwnedReadyRuntimeFinalizationAndOriginalGenuineCut|TestOwnedReadySourceControls|TestOwnedReadyUnknownInboundCancellationBeforeSeal|TestOwnedReadyUnknownInboundOptionsDefaultsAndOriginalFailure|TestOwnedReadyUnknownInboundOriginalEarnedClass|TestOwnedReadyUnknownInboundReloadAnchorAndOriginalTuple|TestOwnedReadyUnknownInboundStartupComposition)$"
+        ],
+        "exit": 1,
+        "owned_group_absent": true,
+        "phase": "node",
+        "pid": 37003,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-nin-ready-clean-green-race-49281ea5b2ec41f892cb330db40dd72e/02-node.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-nin-ready-clean-green-race-49281ea5b2ec41f892cb330db40dd72e/02-node.stdout"
+      }
+    ],
+    "tests": {},
+    "unknown": false,
+    "work": "/private/tmp/corsa-d1-o1a-nin-ready-clean-green-race-49281ea5b2ec41f892cb330db40dd72e"
+  },
+  "red": {
+    "Root_source_changed": false,
+    "app_or_Linux_ELF_executed": false,
+    "attempt_id": "0d22e7df90084aa79da57a6900b5c333",
+    "base": "0203ffb83d94f0f98294eef658c240bdde8edf86",
+    "error": null,
+    "lock_retained": false,
+    "raw_bytes": 4882,
+    "red_sha256": "0721d4200a14e042e77ee7978b1bce7ed06f1a4234888388437f23acb3646b49",
+    "scope": "OLD_LOADED_ONLY_READY_REFUSES_FRESH_AND_FORMAT2",
+    "status": "EXPECTED_NIN_STARTUP_RED_CONFIRMED",
+    "steps": [
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-overlay=/private/tmp/corsa-d1-o1a-nin-ready-startup-red-0d22e7df90084aa79da57a6900b5c333/overlay.json",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=90s",
+          "-json",
+          "./internal/core/node",
+          "-run",
+          "^TestOwnedReadyUnknownInboundStartupRED$"
+        ],
+        "exit": 1,
+        "owned_group_absent": true,
+        "phase": "expected-red",
+        "pid": 35306,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-nin-ready-startup-red-0d22e7df90084aa79da57a6900b5c333/01-expected-red.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-nin-ready-startup-red-0d22e7df90084aa79da57a6900b5c333/01-expected-red.stdout"
+      }
+    ],
+    "tests": {
+      "expected_failed_children": 2,
+      "expected_failed_parent": 1,
+      "positive_format3_child": 1
+    },
+    "unknown": false,
+    "work": "/private/tmp/corsa-d1-o1a-nin-ready-startup-red-0d22e7df90084aa79da57a6900b5c333"
+  }
+}

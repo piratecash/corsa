@@ -77,6 +77,8 @@ func ownedNodeObservationSourceErrors(sources map[string][]byte) []string {
 	expected["findNodeBridgeCaptureContext"]["find_node_resource_diagnostic.go:<package>"] = 2
 	expected["findNodeBridgeProfile"]["find_node_native_full_responder.go:NewD1NativeFullResponderWithRouteWireCensus"] = 1
 	expected["findNodeOwnedCaptureProfile"]["find_node_native_full_responder.go:NewD1NativeFullResponderWithRouteWireCensus"] = 1
+	expected["findNodeBridgeProfile"]["find_node_ready_construction.go:newFindNodeReadyFullResponderCandidateService"] = 1
+	expected["findNodeOwnedCaptureProfile"]["find_node_ready_construction.go:newFindNodeReadyFullResponderCandidateService"] = 1
 	actual := map[string]map[string]int{}
 	for name := range expected {
 		actual[name] = map[string]int{}

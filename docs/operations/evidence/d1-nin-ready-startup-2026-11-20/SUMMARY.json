@@ -1,0 +1,68 @@
+{
+  "ELF_cache_full_archive_included": false,
+  "NativeR_app_runtime": "NOT_STARTED",
+  "RAW_bytes": {
+    "corrected": 245878,
+    "initial-failure": 215413,
+    "red": 4882
+  },
+  "V1_V2_V3": "All original revisions retained verbatim; V2 rebases exact guard pins/import grouping onto signed seed commit; V3 changes only two assumptions in one test file.",
+  "V3_manifest_sha256": "18be6e7a1179dfbb00e5c61deac2048aeaf619c5b856175199ad19ec19a287dd",
+  "base_commit": "0203ffb83d94f0f98294eef658c240bdde8edf86",
+  "closure": "Normal recorded command closure/EOF; no UNKNOWN or retained lock.",
+  "frozen_source_metadata": "Original SOURCE_ONLY/status and pending-plan fields remain historical; actual V3 outcome is separately recorded in RESULTS and this summary.",
+  "initial_failure_source_after": "NOT_RECORDED",
+  "initial_findnode_and_race": "NOT_STARTED",
+  "not_proven": [
+    "Physical24h",
+    "512-load or memory bounds",
+    "P0 admission",
+    "Public activation",
+    "Unification with separate tagged NativeR entry",
+    "Historical O1a sender-failure cause"
+  ],
+  "outcomes": {
+    "corrected": {
+      "findnode": {
+        "children": 2,
+        "outer": 5
+      },
+      "nin-race": {
+        "children": 15,
+        "outer": 8
+      },
+      "node": {
+        "children": 150,
+        "outer": 68
+      }
+    },
+    "initial-failure": "67 outer/148 child pass; one parent and two fixture children fail. Preserve explicit prior Ready role; requested 0644 was masked by 0077. Actual old file mode was not captured.",
+    "red": "Old loaded-only Ready refuses fresh and format2; format3 passes."
+  },
+  "scope": "CLOSED_FULLRESPONDER_READY_ORIGINAL_UNKNOWN_NIN_STARTUP",
+  "source": {
+    "Root_clean_before_after_equal_Go_module_entries": 2111,
+    "clean_commit_archive_bytes": 129525760,
+    "clean_commit_archive_sha256": "d35f716d954386e425ee05ec76890c0d95dd0485a96b46dd09e13cbe96b62132",
+    "existing_preimages": 13,
+    "new_test_files": 1,
+    "posts": 14,
+    "production_files": [
+      "internal/core/node/find_node_ready_construction.go",
+      "internal/core/node/identity_pin_inbound_lifecycle.go"
+    ],
+    "whole_archive_included": false
+  },
+  "tested": [
+    "fresh/format2/format3 journal startup",
+    "original lifecycle and producer ownership",
+    "logical history and no downtime credit",
+    "genuine F1/Run earned-class/local signed-answer fixture"
+  ],
+  "unchanged": [
+    "ordinary factories Off",
+    "K2/R1b/R2 unselected",
+    "age predicate",
+    "original installer and wire contract"
+  ]
+}
