@@ -1,0 +1,107 @@
+{
+  "queue-pressure": {
+    "Root_source_files": 2111,
+    "attempt_id": "301bce4bbc91466b929f73e15f2012ec",
+    "base_commit": "87528c0974497234235fa62df666cc8cc04cdeb5",
+    "clean_source_files": 2113,
+    "error": null,
+    "facts": {
+      "characterization": {
+        "expected_failed": [],
+        "facts": [
+          "routing_announce_v3_queue_pressure_test.go:143: MECHANISM_ONLY chunks=100 capacity=64 retries=3 distinct_queued_routes=6400 complete_routes=10000 socket_writes=NOT_EXERCISED saved_failure_cause=UNKNOWN",
+          "routing_announce_v3_queue_pressure_test.go:147: MECHANISM_ONLY chunks=100 capacity=64 retries=3 distinct_queued_routes=10000 socket_writes=NOT_EXERCISED"
+        ],
+        "passed": [
+          "TestRouteAnnounceV3TenThousandQueuePressureCharacterization",
+          "TestRouteAnnounceV3TenThousandQueuePressureCharacterization/finite-pause-three-retries-repeat-prefix",
+          "TestRouteAnnounceV3TenThousandQueuePressureCharacterization/interleaved-consumer-completes-same-snapshot"
+        ]
+      },
+      "design-claim-red": {
+        "expected_failed": [
+          "TestRouteAnnounceV3TenThousandThreeRetryConvergenceDesignClaim"
+        ],
+        "facts": [
+          "routing_announce_v3_queue_pressure_claim_test.go:14: convergence design claim not met: three finite-pause retries queued 6400 distinct routes of 10000 (chunks=100 capacity=64); API makes no three-retry promise; saved native cause UNKNOWN"
+        ],
+        "passed": []
+      }
+    },
+    "lock_retained": false,
+    "manifest_sha256": "76b30e381063eeef035c500313887e63210bc096b5b97bb90975ef9ab2977033",
+    "raw_bytes": 7037,
+    "scope": "QUEUE_ADMISSION_SCHEDULE_ONLY_NO_SOCKET_WRITER_OR_SAVED_FAILURE_CAUSE_OR_O1A_PASS",
+    "status": "QUEUE_PRESSURE_CHARACTERIZED_AND_DESIGN_CLAIM_RED",
+    "steps": [
+      {
+        "argv": [
+          "/usr/bin/git",
+          "archive",
+          "--format=tar",
+          "--output=/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/source.tar",
+          "87528c0974497234235fa62df666cc8cc04cdeb5"
+        ],
+        "exit": 0,
+        "owned_group_absent": true,
+        "phase": "clean-base",
+        "pid": 51119,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/01-clean-base.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/01-clean-base.stdout"
+      },
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))(deny file-write* (subpath \"/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/source\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=90s",
+          "-json",
+          "./internal/core/node",
+          "-run=^TestRouteAnnounceV3TenThousandQueuePressureCharacterization$"
+        ],
+        "exit": 0,
+        "owned_group_absent": true,
+        "phase": "characterization",
+        "pid": 51121,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/02-characterization.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/02-characterization.stdout"
+      },
+      {
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)(allow default)(deny network*)(deny file-write* (subpath \"/Users/hades/Documents/repos/corsa\"))(deny file-write* (subpath \"/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/source\"))",
+          "/usr/local/go/bin/go",
+          "test",
+          "-tags=d1_queue_pressure_convergence_claim",
+          "-mod=readonly",
+          "-p=1",
+          "-count=1",
+          "-timeout=90s",
+          "-json",
+          "./internal/core/node",
+          "-run=^TestRouteAnnounceV3TenThousandThreeRetryConvergenceDesignClaim$"
+        ],
+        "exit": 1,
+        "owned_group_absent": true,
+        "phase": "design-claim-red",
+        "pid": 51288,
+        "pipe_threads_finished": true,
+        "reason": null,
+        "stderr": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/03-design-claim-red.stderr",
+        "stdout": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/03-design-claim-red.stdout"
+      }
+    ],
+    "unknown": false,
+    "work": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec"
+  }
+}

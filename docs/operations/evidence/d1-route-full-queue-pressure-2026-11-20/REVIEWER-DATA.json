@@ -1,0 +1,84 @@
+{
+  "RAW": {
+    "01-clean-base.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "01-clean-base.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "02-characterization.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "02-characterization.stdout": {
+      "bytes": 4937,
+      "sha256": "393a549d133c546d6d10d12008840b551bc5ddd580ca119fafcc2ac36182a616"
+    },
+    "03-design-claim-red.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "03-design-claim-red.stdout": {
+      "bytes": 2100,
+      "sha256": "254695795c47707fa5db678b64dd898b536336fa6407db74d0f94824c9c93a19"
+    }
+  },
+  "actual": {
+    "characterization": {
+      "attempts_per_schedule": 3,
+      "children_PASS": 2,
+      "chunks": 100,
+      "interleaved_consumer_identity_union": 10000,
+      "outer_PASS": 1,
+      "paused_retry_identity_union": 6400,
+      "queue_capacity": 64
+    },
+    "command_exits": [
+      0,
+      0,
+      1
+    ],
+    "design_claim": {
+      "exact_message_checked": true,
+      "not_existing_API_promise": true,
+      "outer_expected_FAIL": 1
+    },
+    "raw_bytes": 7037
+  },
+  "controller": {
+    "path": "/private/tmp/corsa-queue-pressure-unit.py",
+    "sha256": "9b7f17dcd9d6fa4a37b9ff5e4c485b9fdef3f69539afb1e294fd3e091e3c3c36"
+  },
+  "fresh_closure": {
+    "PGID:51119": "ESRCH",
+    "PGID:51121": "ESRCH",
+    "PGID:51288": "ESRCH",
+    "PID:51119": "ESRCH",
+    "PID:51121": "ESRCH",
+    "PID:51288": "ESRCH"
+  },
+  "result": {
+    "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/RESULT.json",
+    "sha256": "c863a11f5b0933a4ee7b0ba6949b2cba686f3de634e7f59b7e37d96f015fabc4"
+  },
+  "scope": {
+    "AnnounceLoop_retry_or_cursor_execution": "NOT_EXERCISED_DIRECT_ORIGINAL_SENDER_REPEATS",
+    "Core_or_Root_changes_by_reviewer": false,
+    "D1_or_O1a_acceptance": "NOT_ESTABLISHED",
+    "resource_jobs_by_reviewer": false,
+    "saved_native_failure_cause": "UNKNOWN",
+    "socket_writes": "NOT_EXERCISED"
+  },
+  "source": {
+    "MANIFEST_sha256": "76b30e381063eeef035c500313887e63210bc096b5b97bb90975ef9ab2977033",
+    "SOURCE_sha256": "25a0a1468a8c6229420486e20a8296fa252da5a8ec90228c28683f1ad3b733d7",
+    "all_archive_base_source_bytes_equal": true,
+    "base_commit": "87528c0974497234235fa62df666cc8cc04cdeb5",
+    "clean_before_after_actual_files": 2113,
+    "delta": "EXACT_TWO_NEW_PRIVATE_TEST_FILES",
+    "root_before_after_current_files": 2111
+  },
+  "status": "ACCEPTED_QUEUE_MECHANISM_CHARACTERIZATION_AND_EXPECTED_DESIGN_RED"
+}

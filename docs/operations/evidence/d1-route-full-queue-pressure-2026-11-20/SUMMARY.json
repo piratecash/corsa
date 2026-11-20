@@ -1,0 +1,60 @@
+{
+  "actual": {
+    "RAW_bytes": 7037,
+    "attempts_per_schedule": 3,
+    "characterization": {
+      "child_PASS": 2,
+      "outer_PASS": 1
+    },
+    "chunks": 100,
+    "command_exits": [
+      0,
+      0,
+      1
+    ],
+    "interleaved_identity_union": 10000,
+    "original_routes": 10000,
+    "paused_identity_union": 6400,
+    "queue_capacity": 64,
+    "separate_tagged_design_claim": {
+      "not_existing_API_promise": true,
+      "outer_expected_FAIL": 1
+    }
+  },
+  "archive_origin_policy": "Finite frozen SOURCE inventory, exact three command RAW pairs, four maps and original records/controllers. No full Git archive, cache or ELF.",
+  "archives": {
+    "RAW.tar.xz": {
+      "bytes": 1136,
+      "payload_bytes": 7037,
+      "sha256": "fabcddbfb5dd98cda98a641e6379093cf38b1c32ab94126d1240ad1bdc632b63"
+    },
+    "SOURCE.tar.xz": {
+      "bytes": 315320,
+      "payload_bytes": 2262406,
+      "sha256": "ca0f2985ba44b3aedefbf9cb6e77fda2e0dce72a6e2e12d3184f268df5974f80"
+    }
+  },
+  "base_commit": "87528c0974497234235fa62df666cc8cc04cdeb5",
+  "limits": [
+    "No socket writer/read/remote receipt executed by these tests.",
+    "Queue admission and identity union are not successful wire delivery.",
+    "Tagged RED proposes a three-retry progress property; existing API makes no such guarantee.",
+    "No AnnounceLoop scheduler/cache/cursor executed; test repeats identical real snapshots directly.",
+    "Saved periodic 31/95 cause remains UNKNOWN.",
+    "No convergence fix, O1a useful10k/budget PASS, resource result, G2 or public activation claim."
+  ],
+  "manifest_sha256": "76b30e381063eeef035c500313887e63210bc096b5b97bb90975ef9ab2977033",
+  "result_sha256": "c863a11f5b0933a4ee7b0ba6949b2cba686f3de634e7f59b7e37d96f015fabc4",
+  "reviewer_origin": {
+    "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/REVIEWER-DATA.json",
+    "sha256": "27f1caab9ec46743b70167ac51239e4d92b68eec0f5e015f0c6aad9e1fe86631"
+  },
+  "scope": "ORIGINAL_FULL_SENDER_QUEUE_ADMISSION_MECHANISM_ONLY",
+  "source_applicability": "In pinned875 peer_sessions.go sendOutboundFullTableSync precedes servePeerSession; sendCh has only the serve owner as consumer. This is a concrete finite consumer-pause boundary, not proof of a saved periodic failure.",
+  "source_maps": {
+    "Root_before_after": 2111,
+    "clean_before_after": 2113,
+    "delta": "TWO_NEW_PRIVATE_TEST_FILES_ONLY"
+  },
+  "source_sha256": "25a0a1468a8c6229420486e20a8296fa252da5a8ec90228c28683f1ad3b733d7"
+}

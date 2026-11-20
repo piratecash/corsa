@@ -1,0 +1,358 @@
+{
+  "RAW.tar.xz": {
+    "bytes": 1136,
+    "members": {
+      "actual/01-clean-base.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/01-clean-base.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "actual/01-clean-base.stdout": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/01-clean-base.stdout",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "actual/02-characterization.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/02-characterization.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "actual/02-characterization.stdout": {
+        "bytes": 4937,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/02-characterization.stdout",
+          "sha256": "393a549d133c546d6d10d12008840b551bc5ddd580ca119fafcc2ac36182a616"
+        },
+        "sha256": "393a549d133c546d6d10d12008840b551bc5ddd580ca119fafcc2ac36182a616"
+      },
+      "actual/03-design-claim-red.stderr": {
+        "bytes": 0,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/03-design-claim-red.stderr",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "actual/03-design-claim-red.stdout": {
+        "bytes": 2100,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/03-design-claim-red.stdout",
+          "sha256": "254695795c47707fa5db678b64dd898b536336fa6407db74d0f94824c9c93a19"
+        },
+        "sha256": "254695795c47707fa5db678b64dd898b536336fa6407db74d0f94824c9c93a19"
+      }
+    },
+    "payload_bytes": 7037,
+    "sha256": "fabcddbfb5dd98cda98a641e6379093cf38b1c32ab94126d1240ad1bdc632b63"
+  },
+  "SOURCE.tar.xz": {
+    "bytes": 315320,
+    "members": {
+      "actual/01-clean-base.json": {
+        "bytes": 629,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/01-clean-base.json",
+          "sha256": "3ba15bcb4ca7c579971cca6546b3cee529c1d29ddb57c15997fc97a6ad7b5860"
+        },
+        "sha256": "3ba15bcb4ca7c579971cca6546b3cee529c1d29ddb57c15997fc97a6ad7b5860"
+      },
+      "actual/02-characterization.json": {
+        "bytes": 935,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/02-characterization.json",
+          "sha256": "9ec1eb3c959a257ddc070b716ba56deb069eafe760335d759d67ecedc5eefd8b"
+        },
+        "sha256": "9ec1eb3c959a257ddc070b716ba56deb069eafe760335d759d67ecedc5eefd8b"
+      },
+      "actual/03-design-claim-red.json": {
+        "bytes": 987,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/03-design-claim-red.json",
+          "sha256": "724e22565989f67bc835899076d2b8a6ee8bbb658fc258848f3e899a2b6c0d00"
+        },
+        "sha256": "724e22565989f67bc835899076d2b8a6ee8bbb658fc258848f3e899a2b6c0d00"
+      },
+      "actual/CLEAN-SOURCE-AFTER.json": {
+        "bytes": 251087,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/CLEAN-SOURCE-AFTER.json",
+          "sha256": "c0334328077192f0c5b76ead8d777ea9cf725233274b930f002bed4b0b1a93cf"
+        },
+        "sha256": "c0334328077192f0c5b76ead8d777ea9cf725233274b930f002bed4b0b1a93cf"
+      },
+      "actual/CLEAN-SOURCE-BEFORE.json": {
+        "bytes": 251087,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/CLEAN-SOURCE-BEFORE.json",
+          "sha256": "c0334328077192f0c5b76ead8d777ea9cf725233274b930f002bed4b0b1a93cf"
+        },
+        "sha256": "c0334328077192f0c5b76ead8d777ea9cf725233274b930f002bed4b0b1a93cf"
+      },
+      "actual/RESULT.json": {
+        "bytes": 4688,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/RESULT.json",
+          "sha256": "c863a11f5b0933a4ee7b0ba6949b2cba686f3de634e7f59b7e37d96f015fabc4"
+        },
+        "sha256": "c863a11f5b0933a4ee7b0ba6949b2cba686f3de634e7f59b7e37d96f015fabc4"
+      },
+      "actual/ROOT-SOURCE-AFTER.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/ROOT-SOURCE-AFTER.json",
+          "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+        },
+        "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+      },
+      "actual/ROOT-SOURCE-BEFORE.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-d1-o1a-queue-pressure-characterization-301bce4bbc91466b929f73e15f2012ec/ROOT-SOURCE-BEFORE.json",
+          "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+        },
+        "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+      },
+      "controllers/common.py": {
+        "bytes": 6223,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-capexec-seccomp-build-v1/common.py",
+          "sha256": "5667d2772248c892b31bb4eb321f4ad72507f9f9556a34b562f6708fd496507d"
+        },
+        "sha256": "5667d2772248c892b31bb4eb321f4ad72507f9f9556a34b562f6708fd496507d"
+      },
+      "controllers/corsa-queue-pressure-unit.py": {
+        "bytes": 4500,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-queue-pressure-unit.py",
+          "sha256": "9b7f17dcd9d6fa4a37b9ff5e4c485b9fdef3f69539afb1e294fd3e091e3c3c36"
+        },
+        "sha256": "9b7f17dcd9d6fa4a37b9ff5e4c485b9fdef3f69539afb1e294fd3e091e3c3c36"
+      },
+      "frozen/BASE-GO-SOURCE.json": {
+        "bytes": 250811,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/BASE-GO-SOURCE.json",
+          "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+        },
+        "sha256": "fab75f4185eb3c2eeee65402e6539568f11ca00f5102f65e650db9a9c0944e96"
+      },
+      "frozen/MANIFEST.json": {
+        "bytes": 4727,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/MANIFEST.json",
+          "sha256": "76b30e381063eeef035c500313887e63210bc096b5b97bb90975ef9ab2977033"
+        },
+        "sha256": "76b30e381063eeef035c500313887e63210bc096b5b97bb90975ef9ab2977033"
+      },
+      "frozen/README.md": {
+        "bytes": 3710,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/README.md",
+          "sha256": "4fa6628119ae1814811d5f545145ae6933116de09ff84db43bc45217fddbda4c"
+        },
+        "sha256": "4fa6628119ae1814811d5f545145ae6933116de09ff84db43bc45217fddbda4c"
+      },
+      "frozen/SHA256SUMS": {
+        "bytes": 2107,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/SHA256SUMS",
+          "sha256": "d4f06f7284578c863fedb04f028b1b4fa2d616fedad0beb3d849b3e228990096"
+        },
+        "sha256": "d4f06f7284578c863fedb04f028b1b4fa2d616fedad0beb3d849b3e228990096"
+      },
+      "frozen/SOURCE-CHECKS.json": {
+        "bytes": 403,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/SOURCE-CHECKS.json",
+          "sha256": "fedc92d6a7ad94416674a56dbe824d24a84b5a8086a18c651d5f83841ae4af08"
+        },
+        "sha256": "fedc92d6a7ad94416674a56dbe824d24a84b5a8086a18c651d5f83841ae4af08"
+      },
+      "frozen/SOURCE.json": {
+        "bytes": 3204,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/SOURCE.json",
+          "sha256": "25a0a1468a8c6229420486e20a8296fa252da5a8ec90228c28683f1ad3b733d7"
+        },
+        "sha256": "25a0a1468a8c6229420486e20a8296fa252da5a8ec90228c28683f1ad3b733d7"
+      },
+      "frozen/UNIT.diff": {
+        "bytes": 7502,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/UNIT.diff",
+          "sha256": "3122c7c87f65d62252d57a34fcd25ba6e708cc05fc87cf23214f9b47998840a5"
+        },
+        "sha256": "3122c7c87f65d62252d57a34fcd25ba6e708cc05fc87cf23214f9b47998840a5"
+      },
+      "frozen/check_source.py": {
+        "bytes": 1902,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/check_source.py",
+          "sha256": "5dcb3ca83b16fbea9cd455a3081ec8318f25fd769fd4d4786c039fa8eb7dfcc6"
+        },
+        "sha256": "5dcb3ca83b16fbea9cd455a3081ec8318f25fd769fd4d4786c039fa8eb7dfcc6"
+      },
+      "frozen/posts/internal/core/node/routing_announce_v3_queue_pressure_claim_test.go": {
+        "bytes": 814,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/posts/internal/core/node/routing_announce_v3_queue_pressure_claim_test.go",
+          "sha256": "18ffab8007ddb0610f64f0f81290cdb1a40871b9600fb870efad1dc4f324191b"
+        },
+        "sha256": "18ffab8007ddb0610f64f0f81290cdb1a40871b9600fb870efad1dc4f324191b"
+      },
+      "frozen/posts/internal/core/node/routing_announce_v3_queue_pressure_test.go": {
+        "bytes": 6318,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/posts/internal/core/node/routing_announce_v3_queue_pressure_test.go",
+          "sha256": "665583fb9f5832d73a2780a531a6395707de4252b0b5cd53c99804a708afcbae"
+        },
+        "sha256": "665583fb9f5832d73a2780a531a6395707de4252b0b5cd53c99804a708afcbae"
+      },
+      "frozen/reference/internal/core/node/loadstand_route_wire_seed.go": {
+        "bytes": 1598,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/reference/internal/core/node/loadstand_route_wire_seed.go",
+          "sha256": "01a3b076b6770af622ea2b97b2397d4a5706fb0a8418ca009b90a57143115981"
+        },
+        "sha256": "01a3b076b6770af622ea2b97b2397d4a5706fb0a8418ca009b90a57143115981"
+      },
+      "frozen/reference/internal/core/node/peer_management.go": {
+        "bytes": 324154,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/reference/internal/core/node/peer_management.go",
+          "sha256": "0a51dcad1a8ec6f55e4498f68909a26bc53380cfa5212e731935d8afb8721be2"
+        },
+        "sha256": "0a51dcad1a8ec6f55e4498f68909a26bc53380cfa5212e731935d8afb8721be2"
+      },
+      "frozen/reference/internal/core/node/peer_send_queue.go": {
+        "bytes": 12220,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/reference/internal/core/node/peer_send_queue.go",
+          "sha256": "7d37c98d500e69eeb242209e96505562302b9ebc8fc6f287873ec2947a2fd159"
+        },
+        "sha256": "7d37c98d500e69eeb242209e96505562302b9ebc8fc6f287873ec2947a2fd159"
+      },
+      "frozen/reference/internal/core/node/peer_sessions.go": {
+        "bytes": 88485,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/reference/internal/core/node/peer_sessions.go",
+          "sha256": "deec3ad9d1c1c47b76206e69116429c4227943e0819a6cd6bf4c153ad99947f1"
+        },
+        "sha256": "deec3ad9d1c1c47b76206e69116429c4227943e0819a6cd6bf4c153ad99947f1"
+      },
+      "frozen/reference/internal/core/node/routing_announce.go": {
+        "bytes": 150602,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/reference/internal/core/node/routing_announce.go",
+          "sha256": "402162b77f342e38f83179e5b64ea018433bb44f106548b930f0409047fd19d3"
+        },
+        "sha256": "402162b77f342e38f83179e5b64ea018433bb44f106548b930f0409047fd19d3"
+      },
+      "frozen/reference/internal/core/node/routing_integration_test.go": {
+        "bytes": 147588,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/reference/internal/core/node/routing_integration_test.go",
+          "sha256": "045d18cdee479baad1c03330d7f7cb0767ede065d4276c41c785417a23ea9155"
+        },
+        "sha256": "045d18cdee479baad1c03330d7f7cb0767ede065d4276c41c785417a23ea9155"
+      },
+      "frozen/reference/internal/core/protocol/frame_route_announce_v3.go": {
+        "bytes": 11023,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/reference/internal/core/protocol/frame_route_announce_v3.go",
+          "sha256": "e1112610cf6001a4ae5210947d821119418c8d8716e53d65914eea283e9697ef"
+        },
+        "sha256": "e1112610cf6001a4ae5210947d821119418c8d8716e53d65914eea283e9697ef"
+      },
+      "frozen/reference/internal/core/routing/announce.go": {
+        "bytes": 103215,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/reference/internal/core/routing/announce.go",
+          "sha256": "b42221e9fbe0674771b726fed1da696dce935c148a203094e4a0dbdf030a4423"
+        },
+        "sha256": "b42221e9fbe0674771b726fed1da696dce935c148a203094e4a0dbdf030a4423"
+      },
+      "frozen/reference/internal/core/routing/announce_builder.go": {
+        "bytes": 39399,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/reference/internal/core/routing/announce_builder.go",
+          "sha256": "7a3ff05ee5da6ff65cdca196c8697fcbf8c64dd5bf550ed73848b15239580eb1"
+        },
+        "sha256": "7a3ff05ee5da6ff65cdca196c8697fcbf8c64dd5bf550ed73848b15239580eb1"
+      },
+      "frozen/reference/internal/core/routing/table.go": {
+        "bytes": 29992,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/reference/internal/core/routing/table.go",
+          "sha256": "cb214405323d3ebbf8883337c0c4b5d0105e8b57ee5f0f6eaf8a1d99e0b7a49c"
+        },
+        "sha256": "cb214405323d3ebbf8883337c0c4b5d0105e8b57ee5f0f6eaf8a1d99e0b7a49c"
+      },
+      "frozen/reference/internal/core/routing/types.go": {
+        "bytes": 46125,
+        "origin": {
+          "kind": "file",
+          "path": "/Users/hades/Documents/repos/corsa/docs/_internal/d1-artifacts/2026-11-20/d1-o1a-full-send-queue-pressure-unit-v1/reference/internal/core/routing/types.go",
+          "sha256": "7f2b48a4b91fdb8052a9db13541700b736f5ffe3d4c5eede7a36550534b8af6a"
+        },
+        "sha256": "7f2b48a4b91fdb8052a9db13541700b736f5ffe3d4c5eede7a36550534b8af6a"
+      },
+      "readback/corsa-critic-queue-pressure-data-review.py": {
+        "bytes": 4749,
+        "origin": {
+          "kind": "file",
+          "path": "/private/tmp/corsa-critic-queue-pressure-data-review.py",
+          "sha256": "b865d8509f1fe6e339e12934dbc8425d861a4ee640373aeda71d2c8fe1319eb4"
+        },
+        "sha256": "b865d8509f1fe6e339e12934dbc8425d861a4ee640373aeda71d2c8fe1319eb4"
+      }
+    },
+    "payload_bytes": 2262406,
+    "sha256": "ca0f2985ba44b3aedefbf9cb6e77fda2e0dce72a6e2e12d3184f268df5974f80"
+  }
+}
