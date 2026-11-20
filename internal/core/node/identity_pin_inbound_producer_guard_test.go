@@ -581,7 +581,7 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 
 	// Closed native candidate: exact read-only diagnostic and pre-callback sites.
 	expected["findnode"]["find_node_ready_construction.go:captureRegisteredSource"] = 4
-	expected["findnode"]["find_node_native_full_responder.go:NewD1NativeFullResponderWithRouteWireCensus"] = 6
+	expected["findnode"]["find_node_native_full_responder.go:NewD1NativeFullResponderWithRouteWireCensus"] = 2
 	expected["findnode"]["find_node_native_full_responder.go:GuardCurrentForService"] = 8
 	expected["proofToken"]["find_node_native_full_responder.go:GuardCurrentForService"] = 1
 	expected["findNode"]["find_node_native_full_responder.go:GuardCurrentForService"] = 1
@@ -614,7 +614,7 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 	expected["proofTransportLifetime"]["find_node_membership_checkpoint.go:<package>"] = 1
 	expected["findNode"]["find_node_membership_checkpoint.go:CheckpointForService"] = 3
 	expected["findnode"]["find_node_membership_checkpoint.go:CheckpointForService"] = 8
-	expected["findnode"]["find_node_ready_construction.go:newFindNodeReadyFullResponderCandidateService"] = 4
+	expected["findnode"]["find_node_ready_construction.go:prepareFindNodeReadyFullResponderConstruction"] = 4
 	actual := map[string]map[string]int{}
 	made := map[string]map[string]int{}
 	ends := map[string]int{}

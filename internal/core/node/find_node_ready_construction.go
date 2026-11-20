@@ -143,20 +143,23 @@ func prepareFindNodeReadyConstruction(cfg config.Node, id *identity.Identity, pr
 	return r, nil
 }
 
-// Sole new coherent private root. Every error/panic cancels the original
-// lifecycle and joins any callback-started background work before unwinding.
-// Closed production-shaped D1 entry. P0 remains an inactive hypothesis, not a
-// shipped deployment default. This selects only immutable local Responder and
-// original Unknown N-in startup. K2, charged-R/R2, registered census, signing
-// gates and ordinary product roots remain unselected; cfg is never rewritten.
-func newFindNodeReadyFullResponderCandidateService(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*Service, error) {
+// One fixed inactive P0 preparation for both closed FullResponder entries.
+// This mints the same original Runtime/Ready before the first Service; no
+// product selection, alternate profile, test gate or construction callback.
+func prepareFindNodeReadyFullResponderConstruction(cfg config.Node, id *identity.Identity) (*findNodeReadyConstruction, error) {
 	profile := findNodeBridgeProfile{LocalRole: findNodeRoleResponder,
 		Capture: findNodeOwnedCaptureProfile{Degree: degreeProfile{MaxActive: 512}, Priority: findNodePriorityProfile{MaxMembers: 512, MaxRegistryVisits: 1024}},
 		Intake:  findnode.DormantIntakeProfile{Timing: findnode.TimingProfile{Target: 2 * time.Second, Network: 2 * time.Second, Runtime: time.Second}, Round: 100 * time.Millisecond, Slack: 100 * time.Millisecond, InitialTokens: 4},
 	}
-	r, err := prepareFindNodeReadyConstruction(cfg, id, profile,
+	return prepareFindNodeReadyConstruction(cfg, id, profile,
 		findnode.SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: 8},
 		findnode.OwnedTargetTimingProfile{ServiceBound: 2 * time.Second, RuntimeReserve: 500 * time.Millisecond})
+}
+
+// Closed production-shaped D1 entry. Unknown N-in startup is selected before
+// the first Service, with no census, K2, charged-R/R2 or ordinary activation.
+func newFindNodeReadyFullResponderCandidateService(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*Service, error) {
+	r, err := prepareFindNodeReadyFullResponderConstruction(cfg, id)
 	if err != nil {
 		return nil, err
 	}

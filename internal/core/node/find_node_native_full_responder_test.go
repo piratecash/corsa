@@ -184,9 +184,9 @@ func TestNativeFullResponderRejectsForeignNativePlanBeforeConstruction(t *testin
 
 func TestNativeFullResponderOriginalSingleInitiatorSeedMatrix(t *testing.T) {
 	for _, test := range []struct {
-		name string
-		role domain.RouteWireDialRole
-		seed int
+		name  string
+		role  domain.RouteWireDialRole
+		seed  int
 		slots int
 	}{{"dialer", domain.RouteWireDialer, 10000, 1}, {"listener", domain.RouteWireListener, 0, 0}} {
 		t.Run(test.name, func(t *testing.T) {
@@ -214,5 +214,39 @@ func TestNativeFullResponderOriginalSingleInitiatorSeedMatrix(t *testing.T) {
 				t.Fatal("receiver was preseeded or sender lost its original routes", count, test.seed)
 			}
 		})
+	}
+}
+
+// The Native fixture must select the same original N-in construction BEFORE
+// building its one Service, not merely report the same Responder/P0 scalars.
+func TestNativeFullResponderOriginalUnknownInboundComposition(t *testing.T) {
+	s, census, readout := nativeResponderFixture(t)
+	r := readout.ready
+	store := s.localContactPinStore()
+	if !readout.boundTo(s) || !r.checked || !r.finalized || !r.bindings(s) || !r.registeredBindings(s) || census.source != s.k3Registered || r.originalRegisteredSource != census.source || r.originalRegisteredService != s {
+		t.Fatal("Native lost original Ready/census construction binding")
+	}
+	producer := s.inboundPins
+	if producer == nil || producer != r.originalInbound || producer.service != s || producer.store != store || store != r.store || producer.wake != r.originalInboundWake || producer.wake == nil || cap(producer.wake) != 1 {
+		t.Fatal("Native has no original Unknown producer/store/wake")
+	}
+	if !r.originalOptions.loadedInbound || !r.originalOptions.ensureUnknownInbound || r.originalOptions.registered == nil || r.originalOptions.ownDM != nil || r.originalOptions.contactReconciliation || r.originalOptions.signingGate != nil {
+		t.Fatal("Native selected an incomplete or unrelated construction")
+	}
+	store.mu.Lock()
+	journal := store.ninJournal
+	valid := store.ninFormat3 && journal != nil && journal.strictConfirmed() && journal.phase == ninUnknown && journal.rows == 1 && journal.arena == nil && store.inboundAllocations == 0 && store.inboundConfirmed == 0
+	store.mu.Unlock()
+	if !valid {
+		t.Fatal("Native startup did not preserve strict Unknown/no-earned-class state")
+	}
+	if s.r2OwnDMOwner != nil || s.identityResolver.recordAdmission != nil {
+		t.Fatal("Native N-in construction activated K2 or charged R/R2")
+	}
+	cfg, id := readyTestInputs(t)
+	ordinary := NewService(cfg, id, nil)
+	n2OwnedServiceCleanup(t, ordinary)
+	if ordinary.localFindNodeRole != findNodeRoleOff || ordinary.inboundPins != nil || ordinary.k3Registered != nil || ordinary.localContactPinStore().ninFormat3 {
+		t.Fatal("ordinary construction inherited Native N-in/Responder/census")
 	}
 }

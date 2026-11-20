@@ -26,7 +26,7 @@ func candidateDiagnosticImporter(rel string, raw []byte) bool {
 	case "internal/core/node/find_node_membership_checkpoint.go":
 		want = "39209defff20031f7f093ec2bd86c2c956e105b3699fa70a8963b522290186d8"
 	case "internal/core/node/find_node_native_full_responder.go":
-		want = "7bcb2b89502c3fa44e10129768baf027b641a6163d87e6e4765291e5d1b9a97a"
+		want = "899ff68356f0fdca3d37905e634c1fe886f58f1e766d585a558b50f641bf30eb"
 		tag = "d1_o1a_native_responder"
 	default:
 		return false

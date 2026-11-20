@@ -26,18 +26,15 @@ func NewD1NativeFullResponderWithRouteWireCensus(cfg config.Node, id *identity.I
 	if cfg.Type != config.NodeTypeFull || !cfg.DisableDirectMessages || !cfg.EffectiveListenerEnabled() || !cfg.AllowPrivatePeers || !canonical(cfg.ListenAddress) || cfg.ProxyAddress != "" || cfg.ConnectOnly != "" || len(cfg.BootstrapPeers) != 1 || !canonical(cfg.BootstrapPeers[0]) || maxEndpoints <= 0 || maxEndpoints > k3RegisteredMaxOwners || maxEndpoints > k3RegisteredMaxHistory/2 || window == ([32]byte{}) || (dialRole == domain.RouteWireDialer && seedRoutes != domain.RouteWireFullMaxDestinations || dialRole == domain.RouteWireListener && seedRoutes != 0) || (dialRole != domain.RouteWireDialer && dialRole != domain.RouteWireListener) {
 		return nil, nil, nil, nil, findnode.ErrInvalid
 	}
-	// Same reviewed SG512 allocation, not the SG512 connection-slot overlay.
-	profile := findNodeBridgeProfile{LocalRole: findNodeRoleResponder,
-		Capture: findNodeOwnedCaptureProfile{Degree: degreeProfile{MaxActive: 512}, Priority: findNodePriorityProfile{MaxMembers: 512, MaxRegistryVisits: 1024}},
-		Intake:  findnode.DormantIntakeProfile{Timing: findnode.TimingProfile{Target: 2 * time.Second, Network: 2 * time.Second, Runtime: time.Second}, Round: 100 * time.Millisecond, Slack: 100 * time.Millisecond, InitialTokens: 4},
-	}
-	r, err := prepareFindNodeReadyConstruction(cfg, id, profile, findnode.SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: 8}, findnode.OwnedTargetTimingProfile{ServiceBound: 2 * time.Second, RuntimeReserve: 500 * time.Millisecond})
+	// Same fixed P0 Runtime/Ready and Unknown N-in startup as the closed
+	// production-shaped entry; fixture inputs grant no constructor authority.
+	r, err := prepareFindNodeReadyFullResponderConstruction(cfg, id)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
 	digest := sha256.Sum256(window[:])
 	tuple := findNodeReadyRegistered{OwnerCapacity: maxEndpoints, HistoryCapacity: 2 * maxEndpoints, Instance: [16]byte(digest[:16]), Window: window}
-	s, err := r.buildWithOptions(cfg, id, bus, productionDatagramConstructor{}, findNodeReadyOptions{registered: &tuple})
+	s, err := r.buildWithOptions(cfg, id, bus, productionDatagramConstructor{}, findNodeReadyOptions{registered: &tuple, loadedInbound: true, ensureUnknownInbound: true})
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}

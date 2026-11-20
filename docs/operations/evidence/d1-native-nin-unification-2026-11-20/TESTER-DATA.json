@@ -1,0 +1,85 @@
+{
+  "2111_Git_base_plus15posts_clean_Root_exact": true,
+  "RAW": {
+    "01-clean-git-archive.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "01-clean-git-archive.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "02-node.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "02-node.stdout": {
+      "bytes": 215660,
+      "sha256": "02d1851e9087abe66477229587ecd72e79c8734f865f9739d28e03fafc357fa9"
+    },
+    "03-findnode.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "03-findnode.stdout": {
+      "bytes": 7451,
+      "sha256": "09f7fe556b52f676916620703ce69d5e1d1f0452db8b8f2dfa74580bd6549a7c"
+    },
+    "04-nin-race.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "04-nin-race.stdout": {
+      "bytes": 53851,
+      "sha256": "997a58c4590f024bae3d029a91ce67c7fbee31791023fbb896ec18637c6243a9"
+    }
+  },
+  "RAW_bytes": 276962,
+  "actual_counts": {
+    "findnode": {
+      "children": 2,
+      "outer": 5
+    },
+    "nin-race": {
+      "children": 37,
+      "outer": 15
+    },
+    "node": {
+      "children": 150,
+      "outer": 69
+    }
+  },
+  "all_source_maps_before_after_equal": true,
+  "auditor_resource_actions": false,
+  "base_commit": "a73cfe9f0dc8ce68e39b8fb74b57c6e291a39675",
+  "commands_normal_exit0": 4,
+  "fresh_own_PID_PGID_absent": [
+    45043,
+    45044,
+    45223,
+    45250
+  ],
+  "frozen_source_sha256": "66ed28ebc93a78aa19be898234cdea0018cbfe759e3b5bb2fb924012a53b3d87",
+  "lock_absent_at_review": true,
+  "manifest_sha256": "4cf0133e0de4117c12415c3d1865c120d39acf0f7406236118f59b1a2ac0ecba",
+  "public_On_or_runtime_metric_or_mature_Nin_or512claim": false,
+  "result_sha256": "a23472a2f4c4792c78930141c7cf2dd11c7b2437e1d6ec51993eeaf60953ee40",
+  "semantic_RED_preserved_and_ceaa_metadata_recovered": true,
+  "status": "ACCEPTED_SCOPED_NATIVE_NIN_COMPOSITION_GREEN_RACE_DATA",
+  "summary_count_discrepancy": {
+    "actual": {
+      "children": 2,
+      "outer": 5
+    },
+    "each_unique_passed_exactly_once": true,
+    "kind": "DUPLICATED_SELECTOR_LIST_COUNT_ONLY",
+    "reported": {
+      "children": 2,
+      "outer": 10
+    },
+    "result_and_controller_unchanged": true,
+    "selected_list_entries": 10,
+    "unique_intended": 5
+  },
+  "work": "/private/tmp/corsa-d1-o1a-native-nin-composition-clean-green-race-3cd1419a2c9948949013af2ea6d233bc"
+}

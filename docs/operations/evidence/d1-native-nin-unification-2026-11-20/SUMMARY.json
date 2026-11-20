@@ -1,0 +1,73 @@
+{
+  "ELF_cache_full_Git_archive_included": false,
+  "RAW_bytes": {
+    "green": 276962,
+    "red": 1933
+  },
+  "SG512": "Historical private SG512 root still needs the same explicit composition for any future full-Nin cost claim; no resource run/relabel here.",
+  "actual_green_counts": {
+    "findnode": {
+      "children": 2,
+      "outer": 5
+    },
+    "nin-race": {
+      "children": 37,
+      "outer": 15
+    },
+    "node": {
+      "children": 150,
+      "outer": 69
+    }
+  },
+  "actual_red_finish_manifest_sha256": "ceaa9a5e47033ac6366e5279c2e4f18bc58a2b138b5bbe94a3cae4b4ccf422b1",
+  "all_Root_clean_source_before_after_equal": true,
+  "base_commit": "a73cfe9f0dc8ce68e39b8fb74b57c6e291a39675",
+  "frozen_manifest_sha256": "4cf0133e0de4117c12415c3d1865c120d39acf0f7406236118f59b1a2ac0ecba",
+  "frozen_source_sha256": "66ed28ebc93a78aa19be898234cdea0018cbfe759e3b5bb2fb924012a53b3d87",
+  "green_result_sha256": "a23472a2f4c4792c78930141c7cf2dd11c7b2437e1d6ec51993eeaf60953ee40",
+  "historic_source_status_fields": "Prepared SOURCE_ONLY and PENDING metadata are retained verbatim; actual outcomes are separate RESULTS/SUMMARY.",
+  "host": "darwin/arm64; ordinary CGO0, race CGO1; local Go, readonly source and loopback-only child policy",
+  "new_Go_paths": 0,
+  "not_proven": [
+    "matureNin or physical24h",
+    "resource512MB or SG512currentNin applicability",
+    "P0 physical timing or guarantee",
+    "O1a/Bps/currentcandidate runtime",
+    "G2/publicactivation/release"
+  ],
+  "posts": 15,
+  "preserved_green_reported_counts": {
+    "findnode": {
+      "children": 2,
+      "outer": 10
+    },
+    "nin-race": {
+      "children": 37,
+      "outer": 15
+    },
+    "node": {
+      "children": 150,
+      "outer": 69
+    }
+  },
+  "production_changed_files": [
+    "internal/core/node/find_node_ready_construction.go",
+    "internal/core/node/find_node_native_full_responder.go"
+  ],
+  "red_metadata_difference": "Recovered ceaa changes only GREEN_focus.Node prose and external CODE_review receipt; all15code/RED/base identical to frozen4cf.",
+  "scope": "SHARED_FIXED_P0_READY_NATIVE_ORIGINAL_UNKNOWN_NIN_COMPOSITION",
+  "seed_and_slots": "Original one-seed Dialer10000/Listener0 and slots1/0 unchanged.",
+  "semantic_red": "Original Native returns Ready/census but has no original Unknown producer/store/wake; expected single test FAIL, normal exit1.",
+  "semantic_red_result_sha256": "135213cc5955b2b9d0e227295d739e9ba4e86067027e80f8c0b51fa3dae5d65e",
+  "shared_values": "active512/members512/registry1024; R2/2/1s, round/slack100/100ms, initial4, signer250ms/8, target2s/reserve500ms",
+  "source_entries": 2111,
+  "summary_count_discrepancy": "Findnode selector list duplicates five function names. RESULT outer10 is the list length; RAW proves5 unique outer/2 child PASS exactly once. No unique test is missing. RESULT/controller stay unchanged; no rerun.",
+  "unchanged": [
+    "ordinary products Off",
+    "K2/R1b/R2 unselected",
+    "age predicate",
+    "strict original Unknown installer",
+    "original census/session/role/wire contract",
+    "tracked small2 resource entry"
+  ]
+}
