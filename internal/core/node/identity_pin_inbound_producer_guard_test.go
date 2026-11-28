@@ -533,7 +533,7 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 	expected["findnode"]["find_node_owned_receive.go:recordOwnedFindNodeReceive"] = 3
 	expected["findnode"]["find_node_owned_receive.go:takeOwnedFindNodeReceive"] = 5
 	expected["findnode"]["find_node_owned_receive.go:recordOwnedFindNodeLine"] = 2
-	expected["findnode"]["find_node_owned_receive.go:dispatchOwnedFindNodeReceive"] = 6
+	expected["findnode"]["find_node_owned_receive.go:dispatchOwnedFindNodeReceive"] = 7
 	expected["findnode"]["peer_management.go:readPeerSession"] = 1
 	expected["findnode"]["find_node_bridge_capture.go:captureOwnedFindNodeCut"] = 2
 	expected["findnode"]["find_node_bridge_capture.go:sealOwnedFindNodeObservation"] = 9
@@ -615,6 +615,8 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 	expected["findNode"]["find_node_membership_checkpoint.go:CheckpointForService"] = 3
 	expected["findnode"]["find_node_membership_checkpoint.go:CheckpointForService"] = 8
 	expected["findnode"]["find_node_ready_construction.go:prepareFindNodeReadyFullResponderConstruction"] = 4
+	expected["proofTransportLifetime"]["d2_local_lookup.go:<package>"] = 1
+	expected["proofTransportLifetime"]["d2_local_lookup.go:accept"] = 1
 	expected["findNode"]["find_node_raw_admission.go:admitOwnedFindNodeRaw"] = 4
 	expected["findnode"]["find_node_raw_admission.go:admitOwnedFindNodeRaw"] = 6
 	expected["matchesTransportLocked"]["find_node_raw_admission.go:admitOwnedFindNodeRaw"] = 1

@@ -137,6 +137,13 @@ func (s *Service) dispatchOwnedFindNodeReceive(receipt ownedFindNodeReceive) err
 	if err != nil {
 		return err
 	}
+	var localSource localD2Link
+	if s.localD2 != nil {
+		localSource = s.d2LocalLink(ingress.source.Identity(), ingress.source.ConnID())
+		if localSource.core == nil || localSource.life != ingress.transport.life {
+			return findnode.ErrUnauthenticated
+		}
+	}
 	selfTarget := s.identity != nil && ingress.request.Target == domain.PeerIdentityFromWire(s.identity.Address)
 	// Refuse non-Responder forwarding before the full registry/capture scan.
 	// Peer R is deliberately irrelevant: F1-only clients may ask and answer.
@@ -159,12 +166,17 @@ func (s *Service) dispatchOwnedFindNodeReceive(receipt ownedFindNodeReceive) err
 	target := findnode.Session{}
 	for _, original := range observation.facts.allOriginal {
 		if original != ingress.source && original.Identity() == ingress.request.Target && (target == (findnode.Session{}) || original.ConnID() < target.ConnID()) {
-			target = original
+			if s.localD2 == nil || s.d2LocalLink(original.Identity(), original.ConnID()).core != nil {
+				target = original
+			}
 		}
 	}
-	// D1 forwards only to a known exact original neighbor. Unknown targets
-	// remain silent; this path does not perform D2 recursive discovery.
+	// D1 forwards directly. The closed D2 constructor can continue through
+	// a closer authenticated neighbor when no original matches the target.
 	if target == (findnode.Session{}) {
+		if s.localD2 != nil {
+			return s.relayLocalD2(ingress.source.Identity(), localSource.core, ingress.request)
+		}
 		return findnode.ErrNotReady
 	}
 	cut, err := sealOwnedFindNodeObservation(observation)

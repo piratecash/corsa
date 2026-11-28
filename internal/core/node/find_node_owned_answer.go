@@ -48,6 +48,9 @@ func (s *Service) dispatchOwnedFindNodeAnswer(receipt ownedFindNodeReceive) erro
 	if !found || target.ConnID() != cell.transport.id {
 		return findnode.ErrUnauthenticated
 	}
+	if s.localD2 != nil && s.localD2.accept(cell.transport.life, cell.wire) {
+		return nil
+	}
 	input, err := cell.capture.sink.SealAnswer(cell.stamp, cell.received, target, []byte(cell.wire))
 	if err != nil {
 		return err

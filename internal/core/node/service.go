@@ -96,10 +96,11 @@ type receiptSignaturePolicy interface {
 }
 
 type Service struct {
-	directDMV2WakeSeq       uint64        // deliveryMu
-	directDMV2BeforeArmTest func()        // installed by the overlay test
-	directDMV2WriteSlots    chan struct{} // bounded overlay writer jobs
-	directDMV2ListenerTest  bool          // overlay activation only
+	localD2                 *localD2Lookup // set only by the explicit loopback constructor before Run
+	directDMV2WakeSeq       uint64         // deliveryMu
+	directDMV2BeforeArmTest func()         // installed by the overlay test
+	directDMV2WriteSlots    chan struct{}  // bounded overlay writer jobs
+	directDMV2ListenerTest  bool           // overlay activation only
 	loadstandRouteWire      atomic.Pointer[LoadstandRouteWireObservation]
 	r2OwnDMOwner            *ownDMProvenanceOwner // immutable before candidate constructor returns; ordinary nil
 	// Immutable constructor/private-factory composition; no ordinary activation.

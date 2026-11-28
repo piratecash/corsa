@@ -37,6 +37,7 @@ func ownedRawF1SourceErrors(sources map[string][]byte) []string {
 	}
 	expected["collectOwnedFindNodeRawMemberLocked"]["find_node_membership_checkpoint.go:CheckpointForService"] = 1
 	expected["collectOwnedFindNodeRawMemberLocked"]["find_node_native_full_responder.go:GuardCurrentForService"] = 1
+	expected["collectOwnedFindNodeRawMemberLocked"]["d2_local_lookup.go:d2Neighbor"] = 1
 	expected["collectOwnedFindNodeRawMemberLocked"]["find_node_raw_admission.go:admitOwnedFindNodeRaw"] = 1
 	functions := map[string]bool{"collectOwnedFindNodeRawFacts": true, "collectOwnedFindNodeRawMemberLocked": true, "collectOwnedFindNodeRawClasses": true, "findNodePriorityClassLocked": true}
 	actual := map[string]map[string]int{}
