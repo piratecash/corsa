@@ -1,5 +1,11 @@
 # Closed FindNode resource diagnostic construction
 
+## 2026-11-28 · FIND_NODE under 512 MB
+
+The closed Linux arm64 build of `6af75213` with five diagnostic changes completed **512 → 256 → 512 → 0** connections. The driver verified 896 signed answers from 512 distinct targets in 102.94 seconds. The workload used 768 identities with an aggregate driver ceiling of 20 requests per second. All 896 admitted requests reached an answer.
+
+The service cgroup, including the daemon and its measurement helpers, peaked at **165,519,360 of 512,000,000 bytes** with one CPU and swap disabled. The group used 10.100063 CPU seconds and recorded zero memory-limit or OOM events. The driver peaked separately at 70,516,736 bytes. The measurement covers this local forwarding workload. Both the node revision and request pacing changed since November 20. [Run result and connection membership](evidence/d1-churn512-h1-2026-11-28/result.json) · [Original streams, run inputs, driver and diagnostic patch](evidence/d1-churn512-h1-2026-11-28/run.tar.xz)
+
 Signed `87528c0` plus five private posts completed the unchanged Churn512 workload under the shared 512,000,000-byte service limit, with a qualified 246,235,136-byte peak and 896 verified answers. The shared Ready/Unknown N-in section below identifies this exact closed subject and its limits.
 
 The closed Linux arm64 churn32 run on November 17 confirmed 32 → 16 → 32 → 0 TLSv2/F1 sessions, 48 distinct identities and 56 verified signed answers. The daemon and keeper peaked at 42,528,768 bytes under a 512,000,000-byte cgroup limit with swap disabled and no memory-limit or OOM events. The stock CLI keeps FIND_NODE off. [Detailed churn32 results](d1-findnode-resource-diagnostic.ru.md#churn32--восстановление-после-смены-16-соединений).
