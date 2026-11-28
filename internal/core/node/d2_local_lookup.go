@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"math/bits"
 	"net/netip"
 	"slices"
 	"sync"
@@ -21,7 +22,7 @@ var (
 )
 
 type localD2Lookup struct {
-	neighbors []domain.PeerIdentity
+	allowlist []domain.PeerIdentity
 	mu        sync.Mutex
 	pending   map[domain.FindNodeRequestID]*localD2Request
 	starts    [3]time.Time
@@ -51,9 +52,13 @@ func d2Closer(a, b, target domain.PeerIdentity) bool {
 	return false
 }
 
-// d2LocalLink restricts the closed lookup to provisioned identities on loopback.
+func (d *localD2Lookup) permits(id domain.PeerIdentity) bool {
+	return !id.IsZero() && (len(d.allowlist) == 0 || slices.Contains(d.allowlist, id))
+}
+
+// Callers provide the identity and connection from the same captured F1 session.
 func (s *Service) d2LocalLink(id domain.PeerIdentity, connID domain.ConnID) localD2Link {
-	if !slices.Contains(s.localD2.neighbors, id) {
+	if !s.localD2.permits(id) {
 		return localD2Link{}
 	}
 	s.peerMu.RLock()
@@ -65,60 +70,131 @@ func (s *Service) d2LocalLink(id domain.PeerIdentity, connID domain.ConnID) loca
 	return localD2Link{entry.common, entry.core}
 }
 
-func (s *Service) d2Neighbor(id domain.PeerIdentity) (localD2Link, bool) {
+// Non-identical identities share a bucket when their first differing bit
+// relative to self is the same. Each local bucket retains two distinct peers.
+func d2Bucket(self, peer domain.PeerIdentity) int {
+	for i := range self {
+		if delta := self[i] ^ peer[i]; delta != 0 {
+			return 8*i + bits.LeadingZeros8(delta)
+		}
+	}
+	return -1
+}
+
+type d2Peer struct {
+	id   domain.PeerIdentity
+	link localD2Link
+}
+
+type d2BucketPeers [2]d2Peer
+
+func (b *d2BucketPeers) offer(peer d2Peer, self domain.PeerIdentity) {
+	for i, current := range b {
+		if current.id == peer.id {
+			// Pick the same original connection regardless of registry order.
+			if peer.link.core.ConnID() < current.link.core.ConnID() {
+				b[i] = peer
+			}
+			return
+		}
+		if current.id.IsZero() || d2Closer(peer.id, current.id, self) {
+			copy(b[i+1:], b[i:])
+			b[i] = peer
+			return
+		}
+	}
+}
+
+// peerMu is held throughout the selection. A registry row alone does not
+// establish eligibility: require the published original and its signed R bit.
+func (s *Service) d2Neighbor(info connInfo, now time.Time) (localD2Link, bool) {
+	if !d2Loopback(info.remoteAddr) || !s.localD2.permits(info.identity) || !info.HasCapability(domain.CapOverlayResponderV1) ||
+		!s.peerHealthAcceptsOutboundFramesLocked(s.health[s.resolveHealthAddress(info.address)], now) {
+		return localD2Link{}, false
+	}
+	entry := s.connEntryByIDLocked(info.id)
+	select {
+	case <-entry.core.WriterDone():
+		return localD2Link{}, false
+	default:
+	}
+	if info.dir == netcore.Outbound {
+		peer := s.sessions[info.address]
+		if peer == nil || peer.netCore != entry.core {
+			return localD2Link{}, false
+		}
+		if _, ok := peer.provenIdentity(); !ok || !slices.Contains(peer.proven.Intro.Capabilities, string(domain.CapOverlayResponderV1)) {
+			return localD2Link{}, false
+		}
+	} else {
+		auth := entry.core.Auth()
+		if auth == nil || !s.connProvenLocked(info.id) || !slices.Contains(auth.Hello.Capabilities, string(domain.CapOverlayResponderV1)) {
+			return localD2Link{}, false
+		}
+	}
+	member, ok, err := s.collectOwnedFindNodeRawMemberLocked(s.runCtx, info.id)
+	if err != nil || !ok || member.Identity() != info.identity {
+		return localD2Link{}, false
+	}
+	return localD2Link{entry.common, entry.core}, true
+}
+
+// Build the occupied buckets from current links on demand. Losing a connection
+// frees its slot on the next lookup without a second registry or a repair timer.
+func (s *Service) d2NextHop(from, target domain.PeerIdentity) d2Peer {
+	self := domain.PeerIdentityFromWire(s.identity.Address)
+	buckets := make(map[int]d2BucketPeers)
+	var exact d2Peer
 	s.peerMu.RLock()
 	defer s.peerMu.RUnlock()
-	for _, candidate := range s.peerSendableConnectionsLocked(id, domain.CapOverlayResponderV1, time.Now()) {
-		if !candidate.proven {
-			continue
+	now := time.Now()
+	s.forEachConnLocked(func(info connInfo) bool {
+		index := d2Bucket(self, info.identity)
+		if index < 0 {
+			return true
 		}
-		connID := candidate.inboundID
-		if candidate.outbound != nil {
-			connID = candidate.outbound.connID
+		link, ok := s.d2Neighbor(info, now)
+		if !ok {
+			return true
 		}
-		entry := s.connEntryByIDLocked(connID)
-		if entry == nil || entry.core == nil || !d2Loopback(entry.core.RemoteAddr()) {
-			continue
-		}
-		member, ok, err := s.collectOwnedFindNodeRawMemberLocked(s.runCtx, connID)
-		if err != nil || !ok || member.Identity() != id {
-			continue
-		}
-		// F1 publication proves identity. R must also be in this original
-		// peer's authenticated introduction, including on the inbound path.
-		if peer := candidate.outbound; peer != nil {
-			if peer.proven == nil || peer.netCore != entry.core || !slices.Contains(peer.proven.Intro.Capabilities, string(domain.CapOverlayResponderV1)) {
-				continue
+		peer := d2Peer{info.identity, link}
+		if peer.id == target && peer.id != from {
+			if exact.id.IsZero() || info.id < exact.link.core.ConnID() {
+				exact = peer
 			}
-		} else {
-			auth := entry.core.Auth()
-			if auth == nil || !slices.Contains(auth.Hello.Capabilities, string(domain.CapOverlayResponderV1)) {
-				continue
-			}
+			return true
 		}
-		return localD2Link{entry.common, entry.core}, true
+		bucket := buckets[index]
+		bucket.offer(peer, self)
+		buckets[index] = bucket
+		return true
+	})
+	if !exact.id.IsZero() {
+		return exact
 	}
-	return localD2Link{}, false
+	var best d2Peer
+	for _, bucket := range buckets {
+		for _, peer := range bucket {
+			if peer.id.IsZero() || peer.id == from || (!from.IsZero() && !d2Closer(peer.id, self, target)) {
+				continue
+			}
+			if best.id.IsZero() || d2Closer(peer.id, best.id, target) {
+				best = peer
+			}
+		}
+	}
+	return best
 }
 
 func (s *Service) startLocalD2(ctx context.Context, from domain.PeerIdentity, request protocol.FindNodeRequest) (*localD2Request, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	var best domain.PeerIdentity
-	var next localD2Link
-	self := domain.PeerIdentityFromWire(s.identity.Address)
-	for _, peer := range s.localD2.neighbors {
-		if peer == from || (!from.IsZero() && !d2Closer(peer, self, request.Target)) || (!best.IsZero() && !d2Closer(peer, best, request.Target)) {
-			continue
-		}
-		if link, ok := s.d2Neighbor(peer); ok {
-			best, next = peer, link
-		}
-	}
-	if best.IsZero() {
+	neighbor := s.d2NextHop(from, request.Target)
+	if neighbor.id.IsZero() {
 		return nil, errD2NoNeighbor
 	}
+	next := neighbor.link
 	// A fresh envelope ID at every hop. The challenge and target stay intact.
 	var alias [8]byte
 	if _, err := rand.Read(alias[:]); err != nil {

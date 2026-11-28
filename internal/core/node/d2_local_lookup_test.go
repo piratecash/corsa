@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ func TestLocalD2FourNodeLookup(t *testing.T) {
 	waitFor(t, 10*time.Second, "three authenticated loopback links", func() bool {
 		for i, s := range nodes {
 			for _, id := range neighbors[i] {
-				if _, ok := s.d2Neighbor(id); !ok {
+				if s.d2NextHop(domain.PeerIdentity{}, id).id != id {
 					return false
 				}
 			}
@@ -71,8 +72,8 @@ func TestLocalD2FourNodeLookup(t *testing.T) {
 				t.Fatalf("node %d has %d live F1 sessions, want %d", i, len(members), len(neighbors[i]))
 			}
 			for _, id := range neighbors[i] {
-				if _, ok := s.d2Neighbor(id); !ok {
-					t.Fatalf("node %d lost configured neighbor %s", i, id)
+				if s.d2NextHop(domain.PeerIdentity{}, id).id != id {
+					t.Fatalf("node %d lost expected neighbor %s", i, id)
 				}
 			}
 		}
@@ -105,6 +106,143 @@ func TestLocalD2FourNodeLookup(t *testing.T) {
 	if _, err := nodes[0].LookupLocalD2(t.Context(), ids[3]); err != nil {
 		t.Fatalf("lookup after cancellation: %v", err)
 	}
+}
+
+// Only the physical links are provisioned. None of the five Services is
+// configured with its neighbors' identities or with a route to T.
+func TestLocalD2XORNeighborReplacement(t *testing.T) {
+	const (
+		a = iota
+		r1
+		r2
+		r3
+		target
+		count
+	)
+	var keys [count]*identity.Identity
+	var ids [count]domain.PeerIdentity
+	var addresses [count]string
+	var nodes [count]*Service
+	// In R1's first bucket A and R2 are closer to R1 than R3. R3 is
+	// already authenticated but can enter that bucket only after the cut.
+	// The two high bits below are expressed relative to T's identity.
+	prefix := [count]byte{a: 0x00, r1: 0x80, r2: 0x00, r3: 0x40}
+	for _, i := range []int{target, a, r1, r2, r3} {
+		for {
+			key, err := identity.Generate()
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := domain.PeerIdentityFromWire(key.Address)
+			delta := id[0] ^ ids[target][0]
+			if i != target && delta&0xc0 != prefix[i] {
+				continue
+			}
+			keys[i], ids[i] = key, id
+			break
+		}
+		addresses[i] = freeAddress(t)
+	}
+	// A → R1 and R1 → R2 → T → R3 → R1 are dial directions only.
+	// Hold R1's first dial until R2 listens, then cut only that edge.
+	dest := [count]int{r1, r2, target, r1, r3}
+	r2Ready := make(chan struct{})
+	var cut atomic.Bool
+	for _, i := range []int{r1, r3, target, r2, a} {
+		cfg, _ := readyTestInputs(t)
+		cfg.ListenAddress = addresses[i]
+		cfg = deriveTestAdvertisePort(cfg)
+		cfg.ListenerSet, cfg.ListenerEnabled, cfg.EnableDatagramV1 = true, true, true
+		cfg.ConnectOnly = addresses[dest[i]]
+		cfg.BootstrapPeers = []string{cfg.ConnectOnly}
+		s, err := NewLocalD2Service(cfg, keys[i], nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == r1 {
+			dial := s.connManager.config.DialFn
+			s.connManager.config.DialFn = func(ctx context.Context, addrs []domain.PeerAddress) (DialResult, error) {
+				select {
+				case <-ctx.Done():
+					return DialResult{}, ctx.Err()
+				case <-r2Ready:
+				}
+				if cut.Load() {
+					return DialResult{}, errors.New("test: R1–R2 link down")
+				}
+				return dial(ctx, addrs)
+			}
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		_, stop := startTestService(t, ctx, cancel, s)
+		t.Cleanup(stop)
+		nodes[i] = s
+		if i == r2 {
+			close(r2Ready)
+		}
+	}
+	adjacent := [count][]int{{r1}, {a, r2, r3}, {r1, target}, {r1, target}, {r2, r3}}
+	topology := func() bool {
+		for i, expected := range adjacent {
+			if len(f1Members(t, nodes[i]).sessions) != len(expected) {
+				return false
+			}
+			for _, peer := range expected {
+				if nodes[i].d2NextHop(domain.PeerIdentity{}, ids[peer]).id != ids[peer] {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	waitFor(t, 15*time.Second, "five authenticated edges", topology)
+	lookup := func() LocalD2Result {
+		t.Helper()
+		result, err := nodes[a].LookupLocalD2(t.Context(), ids[target])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Request.Target != ids[target] || result.Answer.PublicKey.Fingerprint() != ids[target].String() {
+			t.Fatal("unexpected FIND_NODE target or signer")
+		}
+		if err := protocol.VerifyFindNodeAnswer(result.Answer, result.Request, domain.NetworkID(networkName)); err != nil {
+			t.Fatalf("A rejected T signature: %v", err)
+		}
+		return result
+	}
+	forwarded := func(i int) uint64 { return nodes[i].bridgeCapture.intake.ResourceSnapshot().Intake.Answered }
+	// A nearby (non-exact) key would select R3 immediately if the table
+	// were simply forwarding to any live peer. It selects R2 until repair.
+	nearR3 := ids[r3]
+	nearR3[len(nearR3)-1] ^= 1
+	if got := nodes[r1].d2NextHop(ids[a], nearR3).id; got != ids[r2] {
+		t.Fatalf("before cut: R1 chose %s for a key near R3, want R2", got)
+	}
+	before := lookup()
+	if forwarded(r2) != 1 || forwarded(r3) != 0 {
+		t.Fatalf("before cut: R2/R3 forwarded %d/%d, want 1/0", forwarded(r2), forwarded(r3))
+	}
+	cut.Store(true)
+	old := nodes[r1].d2NextHop(ids[a], ids[target])
+	if old.id != ids[r2] {
+		t.Fatal("R1 did not prefer R2")
+	}
+	old.link.core.Close()
+	adjacent[r1], adjacent[r2] = []int{a, r3}, []int{target}
+	waitFor(t, 10*time.Second, "only R1–R2 disconnected", topology)
+	if got := nodes[r1].d2NextHop(ids[a], nearR3).id; got != ids[r3] {
+		t.Fatalf("after cut: R1 chose %s for the same key, want R3", got)
+	}
+	after := lookup()
+	replay := before.Answer
+	replay.ID = after.Request.ID
+	if after.Request.Challenge == before.Request.Challenge || protocol.VerifyFindNodeAnswer(replay, after.Request, domain.NetworkID(networkName)) == nil {
+		t.Fatal("A accepted the old proof for its new lookup")
+	}
+	if forwarded(r2) != 1 || forwarded(r3) != 1 || nodes[target].bridgeCapture.intake.ResourceSnapshot().Local.Local.Completed != 2 || !topology() {
+		t.Fatalf("after cut: R2/R3 forwarded %d/%d, want 1/1 and two T signatures on the surviving links", forwarded(r2), forwarded(r3))
+	}
+	t.Log("A verified T via R1–R2 before the cut and R1–R3 after it")
 }
 
 func TestLocalD2RejectsUnboundAnswer(t *testing.T) {
