@@ -143,6 +143,9 @@ func (s *Service) dispatchOwnedFindNodeReceive(receipt ownedFindNodeReceive) err
 	if s.localFindNodeRole == findNodeRoleOff || (!selfTarget && s.localFindNodeRole != findNodeRoleResponder) {
 		return findnode.ErrUnauthenticated
 	}
+	if err := s.admitOwnedFindNodeRaw(ingress); err != nil {
+		return err
+	}
 	observation, err := s.captureOwnedFindNodeObservation(s.runCtx)
 	if err != nil {
 		return err

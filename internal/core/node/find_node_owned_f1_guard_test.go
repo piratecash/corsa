@@ -63,7 +63,7 @@ func ownedF1SourceErrors(sources map[string][]byte) []string {
 	if !reflect.DeepEqual(refs, map[string]int{"find_node_connection.go:<package>": 2, "find_node_bridge_construction.go:newFindNodeOwnedF1CandidateService": 1, "find_node_bridge_construction.go:prepareFindNodeOwnedCaptureConstruction": 1}) {
 		failures = append(failures, "owned F1 exact adapter roles changed")
 	}
-	if !reflect.DeepEqual(owned, map[string]int{"find_node_resource_diagnostic.go:boundTo": 5, "find_node_ready_construction.go:prepareFindNodeReadyConstruction": 2, "find_node_ready_construction.go:bindings": 5, "find_node_owned_local_target.go:prepareFindNodeOwnedLocalTargetConstruction": 1, "find_node_connection.go:publishFindNodeLocked": 1, "find_node_connection.go:findNodePrioritySnapshot": 1, "find_node_connection.go:collectOwnedFindNodeRawFacts": 2, "find_node_bridge_construction.go:claim": 3, "find_node_bridge_capture.go:captureOwnedFindNodeObservation": 2, "find_node_connection.go:captureFindNodeSeed": 3, "find_node_owned_round_loop.go:prepareFindNodeOwnedRoundConstruction": 1}) {
+	if !reflect.DeepEqual(owned, map[string]int{"find_node_raw_admission.go:admitOwnedFindNodeRaw": 2, "find_node_resource_diagnostic.go:boundTo": 5, "find_node_ready_construction.go:prepareFindNodeReadyConstruction": 2, "find_node_ready_construction.go:bindings": 5, "find_node_owned_local_target.go:prepareFindNodeOwnedLocalTargetConstruction": 1, "find_node_connection.go:publishFindNodeLocked": 1, "find_node_connection.go:findNodePrioritySnapshot": 1, "find_node_connection.go:collectOwnedFindNodeRawFacts": 2, "find_node_bridge_construction.go:claim": 3, "find_node_bridge_capture.go:captureOwnedFindNodeObservation": 2, "find_node_connection.go:captureFindNodeSeed": 3, "find_node_owned_round_loop.go:prepareFindNodeOwnedRoundConstruction": 1}) {
 		failures = append(failures, "owned F1 field alias/role escape")
 	}
 	if !reflect.DeepEqual(literals, map[string]int{"find_node_bridge_construction.go:newFindNodeOwnedF1CandidateService": 1, "find_node_bridge_construction.go:prepareFindNodeOwnedCaptureConstruction": 1}) {
@@ -99,6 +99,7 @@ func ownedF1SourceErrors(sources map[string][]byte) []string {
 			publication.Complete()
 			return false
 		}
+		b.rawRequests.at = point.Elapsed()
 		b.session, b.published, b.seed = session, true, findnode.SessionSeed{}
 		publication.Complete()
 		return true
@@ -111,6 +112,7 @@ func ownedF1SourceErrors(sources map[string][]byte) []string {
 	if err != nil {
 		return false
 	}
+	b.rawRequests.at = elapsed
 	b.session = session
 	b.published = true
 	b.seed = findnode.SessionSeed{}

@@ -531,7 +531,7 @@ func degreeStatisticConstructionPins() map[string]string {
 	return map[string]string{
 		"internal/core/node/find_node_ready_construction.go": "9f7896557fae01bc33e7c211e9c1811f0e4b9cbb9f7bf5240de9be9c7510338e", "internal/core/findnode/owned_bridge_bootstrap.go": "2ee7f6b13d859326bbd2fb00e487c9530737a2f722359d762202710d1a1cd827", "internal/core/findnode/owned_bridge.go": "b88656fb08a5dd33b0f2bdb7b9e52f636eb1b320291e1a390c2c9b683a593f57",
 		"internal/core/findnode/session.go":                         "8968f6d526239bc11510c4f091539dda84bed91c345d74a4606b397ddd525dc1",
-		"internal/core/node/find_node_connection.go":                "149ae30e487317e1d895786b704b151e22e2fa6062831ece31ead0788024a55a",
+		"internal/core/node/find_node_connection.go":                "38304b96fa0839f33efb9d8f06540ceecf83322a2a8246140f4df006e8807f00",
 		"internal/core/findnodebridge/clock.go":                     "d948de0986c528473672deee23aef2735793fbf1e6d4f70f7ac5768005ee2558",
 		"internal/core/findnodebridge/domain.go":                    "65baaa7284945055fb4a2967035baaa3f1567a2b9e4e5310029b877350d22a24",
 		"internal/core/node/peer_state_owned_degree_statistic.go":   "d6fdf8fc431fcaa5b7645a353459ca385687174e9b0e6977c310776a13bc78ca",

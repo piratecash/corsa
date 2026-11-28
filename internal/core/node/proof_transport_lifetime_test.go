@@ -242,9 +242,9 @@ func f1ShapeErrors(path string, raw []byte) []string {
 		},
 		"find_node_connection.go": {
 			"findNodeAdapter":           `type findNodeAdapter struct{origin time.Time;owned *findNodeOwnedAdapter}`,
-			"findNodeOwnedAdapter":      `type findNodeOwnedAdapter struct{terminal *findNodeBridgeTerminal;done <-chan struct{};retirement findnode.DormantIntake;localRetirement findnode.OwnedLocalTarget}`,
+			"findNodeOwnedAdapter":      `type findNodeOwnedAdapter struct{rawRequests findNodeRawAdmission;terminal *findNodeBridgeTerminal;done <-chan struct{};retirement findnode.DormantIntake;localRetirement findnode.OwnedLocalTarget}`,
 			"findNodeCMReceipt":         `type findNodeCMReceipt struct{peer *peerSession;common *proofTransportLifetime;address domain.PeerAddress;generation uint64}`,
-			"findNodeConnectionBinding": `type findNodeConnectionBinding struct{seed findnode.SessionSeed;session findnode.Session;published bool;group domain.SourceGroup;identity domain.PeerIdentity;retirement findnode.DormantIntake;localRetirement findnode.OwnedLocalTarget}`,
+			"findNodeConnectionBinding": `type findNodeConnectionBinding struct{rawRequests findNodeRawBucket;seed findnode.SessionSeed;session findnode.Session;published bool;group domain.SourceGroup;identity domain.PeerIdentity;retirement findnode.DormantIntake;localRetirement findnode.OwnedLocalTarget}`,
 		},
 	}
 	file, err := parser.ParseFile(token.NewFileSet(), path, raw, 0)

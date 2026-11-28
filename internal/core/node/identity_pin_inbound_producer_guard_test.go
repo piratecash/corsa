@@ -615,6 +615,9 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 	expected["findNode"]["find_node_membership_checkpoint.go:CheckpointForService"] = 3
 	expected["findnode"]["find_node_membership_checkpoint.go:CheckpointForService"] = 8
 	expected["findnode"]["find_node_ready_construction.go:prepareFindNodeReadyFullResponderConstruction"] = 4
+	expected["findNode"]["find_node_raw_admission.go:admitOwnedFindNodeRaw"] = 4
+	expected["findnode"]["find_node_raw_admission.go:admitOwnedFindNodeRaw"] = 6
+	expected["matchesTransportLocked"]["find_node_raw_admission.go:admitOwnedFindNodeRaw"] = 1
 	actual := map[string]map[string]int{}
 	made := map[string]map[string]int{}
 	ends := map[string]int{}

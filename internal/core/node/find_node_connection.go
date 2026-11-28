@@ -16,18 +16,20 @@ import (
 
 // Sole node/findnode import. No handlers, admission, signing or packet writer.
 // Ordinary constructors leave this nil. Legacy origin is independent of N-in.
-// The optional owned adapter is immutable before the first Service literal.
+// The owned adapter is bound to one service before it starts.
 type findNodeAdapter struct {
 	origin time.Time
 	owned  *findNodeOwnedAdapter
 }
 type findNodeOwnedAdapter struct {
+	rawRequests     findNodeRawAdmission
 	terminal        *findNodeBridgeTerminal
 	done            <-chan struct{}
 	retirement      findnode.DormantIntake
 	localRetirement findnode.OwnedLocalTarget
 }
 type findNodeConnectionBinding struct {
+	rawRequests     findNodeRawBucket
 	seed            findnode.SessionSeed
 	session         findnode.Session
 	published       bool
@@ -113,6 +115,7 @@ func (s *Service) publishFindNodeLocked(l *proofTransportLifetime) bool {
 			publication.Complete()
 			return false
 		}
+		b.rawRequests.at = point.Elapsed() // original F1 not-before; no new sample
 		b.session, b.published, b.seed = session, true, findnode.SessionSeed{}
 		publication.Complete()
 		return true
@@ -125,6 +128,7 @@ func (s *Service) publishFindNodeLocked(l *proofTransportLifetime) bool {
 	if err != nil {
 		return false
 	}
+	b.rawRequests.at = elapsed // original legacy F1 not-before
 	b.session = session
 	b.published = true
 	b.seed = findnode.SessionSeed{}

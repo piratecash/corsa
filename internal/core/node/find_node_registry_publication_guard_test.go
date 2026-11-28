@@ -29,7 +29,7 @@ func registryPublicationBodyPins() map[string]string {
 		"connection_manager.go:tearDownSession":                   "610654b3b56e7214b2cb5bee40ea6d7c55fce5a2fbc58649e63dac1eab42d6f6",
 		"find_node_connection.go:prepareFindNodeCMAcceptedLocked": "967a726272bc0ad15f3fc5204b377c636cb5d2039704b080b70962586677ddf0",
 		"find_node_connection.go:publishFindNodeCM":               "fb26ab47369e1d4e2b8600821acb6c5422a1c2f2ff0dbe9226dbdc2cbed8ebb1",
-		"find_node_connection.go:publishFindNodeLocked":           "7320628cd8080ffb5cb220eeaf6ee7e8e207209ac77d2d68177e138d551f251b",
+		"find_node_connection.go:publishFindNodeLocked":           "c6af0db5743d313dab84dbbe4f10af0cc139e2a690bd1cf303da84946516f28e",
 		"find_node_degree_terminal_bridge.go:endBridgeLocked":     "9041c5822dd74678779831771eb89168f94faf027e30f1c822bc5ab5936c94aa",
 		"peer_sessions.go:finishPeerSessionForCM":                 "5d364e2ac337d197e78499c407bcf30cd9351ef5e07173f63119fca95baf57a6",
 		"peer_sessions.go:markSessionHandshakeComplete":           "e2b420d83dd3323649516ee3a96811b7d1104b7a86b9dc008ed0e45c073544db",

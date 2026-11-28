@@ -20,10 +20,11 @@ func findNodeLocalRoleSourceErrors(sources map[string][]byte) []string {
 		"find_node_ready_construction.go":  "9f7896557fae01bc33e7c211e9c1811f0e4b9cbb9f7bf5240de9be9c7510338e",
 		"service.go":                       "148015b50847397c46689f2aa1f1b285e23e7732328ee5109685d34230effeb4",
 		"capabilities.go":                  "78d8d37d7afa6fb5ca4cc1b77cd45b9ee306d1c1f05991aa1ea3aa152fff8137",
-		"find_node_owned_receive.go":       "90106224706f71d3a660a2e5d3ef6a77ae5357c1f38e4a110e938cc02b695e51",
+		"find_node_owned_receive.go":       "594ad6bd1e17b6f9ad05dda5b0793c6724cfefa3e42070ec26d506186d9e4b5e",
 		"find_node_resource_diagnostic.go": "e97c7f60a858b6380569d957646ab4338cc16a1bd638dcb25494924b66e91556",
 	}
 	pins["find_node_native_full_responder.go"] = "899ff68356f0fdca3d37905e634c1fe886f58f1e766d585a558b50f641bf30eb"
+	pins["find_node_raw_admission.go"] = "1bf679effe7ddf81bb02a9ca2c42a7e8643d3e2d62b6b095539a78580427c694"
 	tracked := map[string]bool{"findNodeLocalRole": true, "findNodeRoleOff": true, "findNodeRoleTarget": true, "findNodeRoleResponder": true, "localFindNodeRole": true, "LocalRole": true, "localRole": true, "originalLocalRole": true}
 	var failures []string
 	for path, want := range pins {
