@@ -22,6 +22,7 @@ var (
 )
 
 type localD2Lookup struct {
+	discovery d2Discovery
 	allowlist []domain.PeerIdentity
 	mu        sync.Mutex
 	pending   map[domain.FindNodeRequestID]*localD2Request

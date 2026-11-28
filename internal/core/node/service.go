@@ -4317,6 +4317,11 @@ func (s *Service) dispatchNetworkFrameOwned(connID domain.ConnID, wire string, o
 		return false
 	}
 
+	if s.localD2 != nil && frame.Type == d2SampleRequest {
+		s.answerLocalD2Sample(connID, frame)
+		return true
+	}
+
 	// Setup requests can arrive before the peer is published as active. Their
 	// authority comes from this connection, including when it is closing.
 	if (frame.Type == "get_peers" || frame.Type == "fetch_contacts") && !s.inboundRoutingSender(connID).receiveReady() {

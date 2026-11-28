@@ -835,12 +835,14 @@ func (s *Service) publishPeerDisconnected(address domain.PeerAddress, charge pee
 	address = s.resolveHealthAddress(address)
 	health := s.ensurePeerHealthLocked(address)
 	now := time.Now().UTC()
+	wasConnected := health.Connected
 	health.Connected = false
 	health.Direction = ""
 	s.updatePeerStateLocked(health, peerStateReconnecting)
 	health.LastDisconnectedAt = now
 	charge.applyLocked(health)
-	peerID := s.peerIDs.identityOf(address)
+	binding := s.peerIDs[address]
+	peerID := binding.identity
 	if !peerID.IsZero() {
 		// observedAddrs is IP/advertise-domain state; nest s.ipStateMu
 		// inside the already-held s.peerMu per the canonical peerMu →
@@ -881,6 +883,9 @@ func (s *Service) publishPeerDisconnected(address domain.PeerAddress, charge pee
 	// TopicAggregateStatusChanged and TopicPeerHealthChanged are already
 	// emitted by updatePeerStateLocked (called above).
 	ebus.PublishPeerDisconnected(s.eventBus, address, peerID)
+	if s.localD2 != nil && wasConnected && binding.origin == domain.PeerIdentityProvenV2 && d2Loopback(string(address)) {
+		s.discoverLocalD2(peerID)
+	}
 }
 
 // openPeerSessionForCM opens a TCP connection, performs the protocol
