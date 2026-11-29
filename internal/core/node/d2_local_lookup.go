@@ -65,7 +65,8 @@ func (s *Service) d2LocalLink(id domain.PeerIdentity, connID domain.ConnID) loca
 	s.peerMu.RLock()
 	defer s.peerMu.RUnlock()
 	entry := s.connEntryByIDLocked(connID)
-	if entry == nil || entry.core == nil || !d2Loopback(entry.core.RemoteAddr()) {
+	info, ok := snapshotEntryLocked(connID, entry)
+	if !ok || info.identity != id || !d2Loopback(info.remoteAddr) {
 		return localD2Link{}
 	}
 	return localD2Link{entry.common, entry.core}
@@ -113,31 +114,15 @@ func (s *Service) d2Neighbor(info connInfo, now time.Time) (localD2Link, bool) {
 		!s.peerHealthAcceptsOutboundFramesLocked(s.health[s.resolveHealthAddress(info.address)], now) {
 		return localD2Link{}, false
 	}
-	entry := s.connEntryByIDLocked(info.id)
-	select {
-	case <-entry.core.WriterDone():
+	link := s.localD2ResponderLinkLocked(info)
+	if link.core == nil {
 		return localD2Link{}, false
-	default:
-	}
-	if info.dir == netcore.Outbound {
-		peer := s.sessions[info.address]
-		if peer == nil || peer.netCore != entry.core {
-			return localD2Link{}, false
-		}
-		if _, ok := peer.provenIdentity(); !ok || !slices.Contains(peer.proven.Intro.Capabilities, string(domain.CapOverlayResponderV1)) {
-			return localD2Link{}, false
-		}
-	} else {
-		auth := entry.core.Auth()
-		if auth == nil || !s.connProvenLocked(info.id) || !slices.Contains(auth.Hello.Capabilities, string(domain.CapOverlayResponderV1)) {
-			return localD2Link{}, false
-		}
 	}
 	member, ok, err := s.collectOwnedFindNodeRawMemberLocked(s.runCtx, info.id)
 	if err != nil || !ok || member.Identity() != info.identity {
 		return localD2Link{}, false
 	}
-	return localD2Link{entry.common, entry.core}, true
+	return link, true
 }
 
 // Build the occupied buckets from current links on demand. Losing a connection
@@ -312,7 +297,7 @@ func (s *Service) relayLocalD2(from domain.PeerIdentity, upstream *netcore.NetCo
 		cancel()
 		return err
 	}
-	if !s.goBackground(func() {
+	if !s.goOwnedRunWorker(s.runCtx.Done(), func() {
 		defer cancel()
 		answer, err := s.awaitLocalD2(ctx, q, upstream.WriterDone())
 		if err != nil {

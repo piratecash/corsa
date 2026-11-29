@@ -3,13 +3,15 @@ package node
 import (
 	"context"
 	"errors"
-	"github.com/piratecash/corsa/internal/core/domain"
-	"github.com/piratecash/corsa/internal/core/findnode"
-	"github.com/piratecash/corsa/internal/core/protocol"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/piratecash/corsa/internal/core/domain"
+	"github.com/piratecash/corsa/internal/core/findnode"
+	"github.com/piratecash/corsa/internal/core/protocol"
 )
 
 func readyTimedTargetForTest(t *testing.T, arrived chan struct{}, release <-chan struct{}) (*findNodeReadyConstruction, *Service, *ninFixtureClock) {
@@ -217,7 +219,20 @@ func TestOwnedReadyTargetTimingFourGenuineSources(t *testing.T) {
 		}
 		return true
 	})
+	var receivedTimes [4]int64
 	for i, x := range chains {
+		select {
+		case receivedTimes[i] = <-x.receivedTimes:
+		case <-time.After(2 * time.Second):
+			t.Fatal("missing actual original receive-time observation")
+		}
+	}
+	// Raw admission debits in ingress-time order. Independent relay workers
+	// can reach T in any order, regardless of the initiator's index.
+	order := []int{0, 1, 2, 3}
+	sort.SliceStable(order, func(i, j int) bool { return receivedTimes[order[i]] < receivedTimes[order[j]] })
+	for position, i := range order {
+		x := chains[i]
 		// Dispatch originals serially AFTER relay collection has completed. The
 		// previous call returns/releases its Try* leases before the next starts.
 		// The first actual signer reaches its existing post-T gate before #2.
@@ -233,7 +248,7 @@ func TestOwnedReadyTargetTimingFourGenuineSources(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatalf("source %d original target dispatch did not return", i)
 		}
-		if i == 0 {
+		if position == 0 {
 			// Take returned and released its original clock before the worker
 			// entered this existing gate under mandatory Complete cleanup.
 			select {
@@ -269,14 +284,6 @@ func TestOwnedReadyTargetTimingFourGenuineSources(t *testing.T) {
 	accepted := int(held.Local.Local.Reserved)
 	if accepted < 1 || accepted > 3 || held.Local.Local.Consumed != 1 || held.Local.Local.Completed != 0 || held.Local.CalendarPending != accepted-1 || held.Local.AliasPending != accepted-1 || len(target.bridgeCapture.localLoop.slots) != accepted {
 		t.Fatal("actual pre/post projected/actual debit custody", before, held)
-	}
-	var receivedTimes [4]int64
-	for i, x := range chains {
-		select {
-		case receivedTimes[i] = <-x.receivedTimes:
-		case <-time.After(2 * time.Second):
-			t.Fatal("missing actual original receive-time observation")
-		}
 	}
 	lo, hi := receivedTimes[0], receivedTimes[0]
 	for _, at := range receivedTimes {

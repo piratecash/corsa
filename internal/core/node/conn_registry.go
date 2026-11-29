@@ -3,6 +3,7 @@ package node
 import (
 	"net"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/connauth"
@@ -318,6 +319,43 @@ func (s *Service) isInboundTrackedByIDLocked(id domain.ConnID) bool {
 // The caller must hold s.peerMu.
 func (s *Service) connEntryByIDLocked(id domain.ConnID) *connEntry {
 	return s.conns[id]
+}
+
+// localD2ResponderLinkLocked captures the writer and lifetime together. The
+// caller holds peerMu from the registry snapshot through this proof check.
+func (s *Service) localD2ResponderLinkLocked(info connInfo) localD2Link {
+	entry := s.connEntryByIDLocked(info.id)
+	if entry == nil || entry.common == nil || entry.core == nil {
+		return localD2Link{}
+	}
+	select {
+	case <-entry.core.WriterDone():
+		return localD2Link{}
+	default:
+	}
+	var proof sessionv2.ProvenIdentity
+	var proven bool
+	var signedCaps []string
+	if info.dir == netcore.Outbound {
+		peer := s.sessions[info.address]
+		if peer == nil || peer.netCore != entry.core || peer.proven == nil {
+			return localD2Link{}
+		}
+		proof, proven = peer.provenIdentity()
+		signedCaps = peer.proven.Intro.Capabilities
+	} else {
+		auth := entry.core.Auth()
+		if auth == nil {
+			return localD2Link{}
+		}
+		proof, proven = auth.ProvenIdentity()
+		signedCaps = auth.Hello.Capabilities
+	}
+	id, ok := proof.Identity()
+	if !proven || !ok || id != info.identity || !slices.Contains(signedCaps, string(domain.CapOverlayResponderV1)) {
+		return localD2Link{}
+	}
+	return localD2Link{entry.common, entry.core}
 }
 
 // directDMV2ListenerLocked selects the listener-side authority. The caller
