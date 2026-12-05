@@ -1,14 +1,14 @@
 # D1: joint 18a / 21a-min review record / Совместная сверка 18a / 21a-min
 
-## Current D1 scope / Текущая область D1 — 2026-11-18
+## Current D1 scope / Текущая область D1 — 2026-12-05
 
 The S6 baseline is the released v2.6.72. Closed D1 development and resource checks proceed alongside S6 observation. Observation results feed the public PR-6 activation decision. G2 remains a separate design decision. The earlier records below retain their original source and measurement scopes. [Release notes](../release-notes/RELEASE-v2.6.72.md)
 
-The closed churn32 scenario completed 32 → 16 → 32 → 0 original TLSv2/F1 sessions and 56 verified signed answers under a 512,000,000-byte cgroup limit. Full512 coverage, O-1a on the S6 baseline and final PR-6, and final-candidate timing and coexistence evidence remain open. The elapsed-duration identity in the P0 section below allows the combined network and target tail to be evaluated after qualifying clock errors. [Churn32 result](../operations/d1-findnode-resource-diagnostic.ru.md#churn32--восстановление-после-смены-16-соединений)
+Full512 passed on a diagnostic Linux build based on `5a4713c1`. Two runs checked recovery at 512 → 513 → 512 active sessions and 1024 → 1025 → 1024 registry entries. A separate daemon build based on `6af75213` completed churn512 under a 512,000,000-byte service-group limit with 896 verified signatures. Review applicability against the final PR-6 build. O-1a on the S6 baseline and final PR-6, final-candidate timing and coexistence evidence remain open. The P0 duration calculation still requires qualified clock errors. [Full512 results](../operations/evidence/d1-full512-2026-11-20/RESULT.json) · [Daemon workload](../operations/d1-findnode-resource-diagnostic.md)
 
 База S6 — выпущенная v2.6.72. Закрытая разработка и ресурсные проверки D1 идут параллельно с наблюдением S6. Результаты наблюдения нужны для решения о публичном включении PR-6. G2 остаётся отдельным проектным решением. Предыдущие записи ниже сохраняют собственные срезы исходников и области замеров. [Описание выпуска](../release-notes/RELEASE-v2.6.72.md)
 
-Закрытый churn32 завершил 32 → 16 → 32 → 0 исходных TLSv2/F1-сессий и 56 проверенных подписанных ответов под cgroup-лимитом 512 000 000 байт. Открыты Full512, О-1а на базе S6 и финальном PR-6, а также время и совместная работа механизмов на финальном кандидате. Равенство локальных длительностей в разделе P0 ниже позволяет оценить сумму сети и хвоста цели после проверки погрешностей часов. [Результат churn32](../operations/d1-findnode-resource-diagnostic.ru.md#churn32--восстановление-после-смены-16-соединений)
+Full512 пройден на диагностической Linux-сборке на базе `5a4713c1`. Два сценария проверили восстановление при 512 → 513 → 512 активных сессиях и 1024 → 1025 → 1024 записях реестра. Отдельная сборка демона на базе `6af75213` прошла churn512 под лимитом 512 000 000 байт для сервисной группы. Драйвер проверил 896 подписей. Для финальной сборки PR-6 предстоит сверить применимость этих результатов. Остаются учёт трафика О-1а на базе S6 и финальном PR-6, проверка времени и совместной работы на кандидате. Для расчёта длительностей P0 требуется оценка погрешностей часов. [Результаты Full512](../operations/evidence/d1-full512-2026-11-20/RESULT.json) · [Нагрузка на демон](../operations/d1-findnode-resource-diagnostic.ru.md)
 
 ## Historical S6 verification scope / Историческая область S6 — 2026-10-23
 

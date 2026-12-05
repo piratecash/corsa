@@ -63,19 +63,47 @@ func TestNativeFullResponderGuardGenuineF1NoPeerRAndRetirement(t *testing.T) {
 	if err := r.GuardCurrentForService(s, rows, begin, end); err != nil {
 		t.Fatal("genuine live F1/immutable Ready R rejected", err)
 	}
-	old := rows[0]
-	old.ConnID += 1000
-	old.Interval.EndBefore = end - time.Nanosecond
-	old.Interval.EndAfter = end - time.Nanosecond
-	if err := r.GuardCurrentForService(s, []RouteWireCensusEndpoint{old, rows[0]}, begin, end); err != nil {
-		t.Fatal("historical census endpoint incorrectly required current F1", err)
+	// Start the reconnect window with the original session already established.
+	first := rows[0]
+	begin = end
+	if !pair.fixtureOwner.stopAndJoin(t) {
+		t.Fatal("original TLS transport did not stop")
 	}
-	if r.GuardCurrentForService(s, []RouteWireCensusEndpoint{old}, begin, end) == nil {
-		t.Fatal("historical-only guard claimed positive live evidence")
+	censusNow := func() ([]RouteWireCensusEndpoint, time.Duration) {
+		t.Helper()
+		at, err := trustedclock.SinceBoot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		current, err := c.RouteWireCensus(begin, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return current, at
 	}
-	pair.inbound.end()
-	if r.GuardCurrentForService(s, rows, begin, end) == nil {
-		t.Fatal("retired original lifetime supplied live evidence")
+	closed, gapEnd := censusNow()
+	if len(closed) != 1 || closed[0].SessionID != first.SessionID || closed[0].Interval.EndAfter >= gapEnd || r.GuardCurrentForService(s, closed, begin, gapEnd) == nil {
+		t.Fatal("disconnected census supplied live F1 evidence", closed)
+	}
+
+	replacement := localRolePair(t, s, peer)
+	localRolePeerDeclaration(t, replacement.dialedProof, true)
+	current, end := censusNow()
+	if len(current) != 2 {
+		t.Fatalf("reconnect census has %d sessions, want original and replacement", len(current))
+	}
+	old, live := current[0], current[1] // census is ordered by ConnID
+	if old != closed[0] || old.ConnID != first.ConnID || old.Peer != live.Peer ||
+		live.ConnID != replacement.inbound.id || live.ConnID == old.ConnID || live.SessionID == old.SessionID ||
+		old.Interval.EndAfter > live.Interval.BeginBefore || live.Interval.EndBefore != end {
+		t.Fatal("census did not separate the two lifetimes of the same peer", current)
+	}
+	if err := r.GuardCurrentForService(s, current, begin, end); err != nil {
+		t.Fatal("original census rejected the live replacement", err)
+	}
+	replacement.inbound.end()
+	if r.GuardCurrentForService(s, current, begin, end) == nil {
+		t.Fatal("retired replacement supplied live evidence")
 	}
 }
 func TestNativeFullResponderGuardRejectsForeignOriginalBindings(t *testing.T) {

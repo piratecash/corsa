@@ -438,6 +438,9 @@ func (e *loadStandExecutor) run(ctx context.Context) (report loadStandExecutionR
 			e.diagnosticStage = "cleanup_reconcile_or_report"
 			e.diagnosticActionIndex = nil
 		}
+		if err != nil && e.routeWire != nil {
+			err = fmt.Errorf("route-wire stage %s: %w", e.diagnosticStage, err)
+		}
 		e.report.FunctionalLifecycleComplete = err == nil
 		report = e.report
 	}()

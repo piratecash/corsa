@@ -3,8 +3,10 @@ package node
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,8 +124,8 @@ func TestLoadStandRouteWireCapturesAllOriginalLivesAfterClose(t *testing.T) {
 		t.Fatalf("capture %v, requests %v, error %v", got, fixture.requests, err)
 	}
 	delete(fixture.replies, second)
-	if got, err := window.capture(t.Context(), starts); !errors.Is(err, loadstand.ErrFinalAccountingUnavailable) || got != nil {
-		t.Fatalf("returned partial census: %v, %v", got, err)
+	if got, err := window.capture(t.Context(), starts); got != nil || !errors.Is(err, loadstand.ErrFinalAccountingUnavailable) || !strings.Contains(err.Error(), second) {
+		t.Fatalf("expected a refusal for %s and no partial census: %v, %v", second, got, err)
 	}
 	census.Bounds.End++
 	fixture.replies[second] = census
@@ -216,7 +218,7 @@ func (w *loadStandRouteWireWindow) capture(ctx context.Context, starts map[loadS
 		id := loadstand.MemberID(m.id)
 		census, err := w.port.CaptureRouteWireCensus(ctx, id)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("capture route-wire census for %s: %w", id, err)
 		}
 		if census.Window != w.nonce || census.Bounds != w.bounds || census.Count < 0 || census.Count > m.limit || census.SHA256 == (loadstand.LaunchFingerprint{}) {
 			return nil, loadstand.ErrFinalReportInvalid
