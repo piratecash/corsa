@@ -67,7 +67,11 @@ func runNode() (exitCode int) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	app := node.New()
+	app, err := node.NewFromEnvironment()
+	if err != nil {
+		log.Error().Err(err).Msg("cannot initialize corsa-node")
+		return 1
+	}
 	if supervision.enabled {
 		var offline bool
 		supervised, offline, err = app.PrepareSupervisedStartup(ctx, os.NewFile(3, "startup-fence"), supervision.launcher, supervision.store)

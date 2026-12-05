@@ -119,6 +119,7 @@ For public or VPS nodes, the practical network settings are:
 - `CORSA_TRUST_STORE_PATH` — local pinned-contact trust database
 - `CORSA_SECURE_SESSION_STORE_PATH` — downgrade protection of the secure session v2; default `secure-sessions-<port>.json` next to the peers file
 - `CORSA_NODE_TYPE` — `full` or `client`
+- `CORSA_D1_ROLE` — startup role for the headless `corsa-node`. The default is `off`. Set `responder` on a full node to handle D1 FIND_NODE over authenticated v2 sessions. To roll back, set `off` and restart the node.
 - `CORSA_MAX_OUTGOING_PEERS` — max outbound peer sessions, default `8`
 - `CORSA_RESERVED_PIN_PEERS` — exact 40-character lowercase peer identities, separated by commas or whitespace, that the operator approves to use reserved permanent pin capacity. Each peer still needs a verified TLS identity proof.
   Для оператора нужны точные identity из 40 строчных шестнадцатеричных символов, разделённые запятыми или пробелами. Использование резерва требует успешного TLS proof.
@@ -357,6 +358,7 @@ CORSA_LISTEN_ADDRESS=127.0.0.1:64647 CORSA_ADVERTISE_PORT=64647 CORSA_BOOTSTRAP_
 - `CORSA_TRUST_STORE_PATH` — локальная база pinned-контактов
 - `CORSA_SECURE_SESSION_STORE_PATH` — защита от понижения защищённой сессии v2; по умолчанию `secure-sessions-<port>.json` рядом с файлом пиров
 - `CORSA_NODE_TYPE` — `full` или `client`
+- `CORSA_D1_ROLE` — роль при запуске консольного `corsa-node`. По умолчанию действует `off`. Значение `responder` на полном узле включает обработку D1 FIND_NODE по аутентифицированным v2-сессиям. Для отката укажите `off` и перезапустите узел.
 - `CORSA_MAX_OUTGOING_PEERS` — максимум исходящих peer-session, по умолчанию `8`
 - `CORSA_MAX_INCOMING_PEERS` — опциональный лимит на входящие peer-соединения; `0` означает без app-level лимита
 - `CORSA_PENDING_RING_SIZE` — ёмкость in-memory пер-пирового кольца pending (фреймы в очереди для временно-офлайн пира), по умолчанию `200`. Жёсткий лимит памяти: при переполнении вытесняется самый старый фрейм этого пира (кольцо), на диск ничего не сбрасывается — pending-очередь живёт только в памяти и не переживает рестарт. Увеличение позволяет переподключившемуся пиру получить больше пропущенных фреймов ценой RAM.

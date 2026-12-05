@@ -3,6 +3,8 @@ package node
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -32,11 +34,23 @@ type App struct {
 }
 
 func New() *App {
-	a, err := newApp(nil)
+	a, err := NewFromEnvironment()
 	if err != nil {
 		panic(err)
 	}
 	return a
+}
+
+// NewFromEnvironment selects the headless node's D1 role before constructing its service.
+func NewFromEnvironment() (*App, error) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("CORSA_D1_ROLE"))) {
+	case "", "off":
+		return newApp(nil)
+	case "responder":
+		return newHeadlessApp(node.ObservationOptions{}, true)
+	default:
+		return nil, fmt.Errorf("CORSA_D1_ROLE must be off or responder")
+	}
 }
 
 // NewWithAdvertisedConnectionObservation selects only the original typed
@@ -192,6 +206,10 @@ func newApp(key *node.PendingObservationKey) (*App, error) {
 
 // One fixed construction envelope; no public combination-factory family.
 func newAppWithObservations(options node.ObservationOptions) (*App, error) {
+	return newHeadlessApp(options, false)
+}
+
+func newHeadlessApp(options node.ObservationOptions, responder bool) (*App, error) {
 	// Freeze before config/identity I/O; only scalar values are retained.
 	if options.AdvertisedConnections != nil {
 		request := *options.AdvertisedConnections
@@ -225,7 +243,13 @@ func newAppWithObservations(options node.ObservationOptions) (*App, error) {
 		return nil, err
 	}
 	bus := ebus.New()
-	service, readouts, err := node.NewServiceWithObservations(cfg.Node, id, bus, options)
+	var service *node.Service
+	var readouts node.ObservationReadouts
+	if responder {
+		service, err = node.NewD1ResponderService(cfg.Node, id, bus)
+	} else {
+		service, readouts, err = node.NewServiceWithObservations(cfg.Node, id, bus, options)
+	}
 	if err != nil {
 		bus.Shutdown()
 		return nil, err

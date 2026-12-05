@@ -169,6 +169,15 @@ func dialOwnedBareV2PilotClientFrom(t *testing.T, s *Service, address string, ca
 
 func dialOwnedBareV2PilotWire(t *testing.T, s *Service, address string, capability bool, dialer net.Dialer, quota *full512AppQuota) (*identity.Identity, net.Conn) {
 	t.Helper()
+	id, wire := dialPinnedD1PilotWire(t, dialer, address, domain.PeerIdentityFromWire(s.identity.Address), capability, false)
+	if quota != nil {
+		wire = full512AppConn{Conn: wire, quota: quota}
+	}
+	return id, wire
+}
+
+func dialPinnedD1PilotWire(t *testing.T, dialer net.Dialer, address string, relay domain.PeerIdentity, capability, requireResponder bool) (*identity.Identity, net.Conn) {
+	t.Helper()
 	id, err := identity.Generate()
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +188,7 @@ func dialOwnedBareV2PilotWire(t *testing.T, s *Service, address string, capabili
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	raw, err := dialer.DialContext(ctx, "tcp4", address)
+	raw, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,29 +202,30 @@ func dialOwnedBareV2PilotWire(t *testing.T, s *Service, address string, capabili
 	if capability {
 		hello.Capabilities = []string{string(domain.CapOverlayFindNodeV1)}
 	}
-	proof, err := sessionv2.Dial(ctx, raw, local, hello, sessionv2.ExpectPeer(domain.PeerIdentityFromWire(s.identity.Address)), sessionv2.DefaultTimeouts)
+	proof, err := sessionv2.Dial(ctx, raw, local, hello, sessionv2.ExpectPeer(relay), sessionv2.DefaultTimeouts)
 	if err != nil {
 		t.Fatal("genuine original listener TLS/proof refused", err)
 	}
 	peer, err := proof.Peer()
-	if err != nil || peer.Identity != domain.PeerIdentityFromWire(s.identity.Address) {
+	if err != nil || peer.Identity != relay {
 		t.Fatal("client did not prove exact original R", err)
 	}
+	hasResponder := false
 	seen := 0
 	for _, name := range peer.Intro.Capabilities {
+		if name == string(domain.CapOverlayResponderV1) {
+			hasResponder = true
+		}
 		if name == string(domain.CapOverlayFindNodeV1) {
 			seen++
 		}
 	}
-	if seen != 1 {
+	if seen != 1 || (requireResponder && !hasResponder) {
 		t.Fatal("original authenticated welcome did not carry exact test selection", peer.Intro.Capabilities)
 	}
 	wire, err := proof.Conn()
 	if err != nil {
 		t.Fatal(err)
-	}
-	if quota != nil {
-		wire = full512AppConn{Conn: wire, quota: quota}
 	}
 	transferred = true
 	return id, wire
