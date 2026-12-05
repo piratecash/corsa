@@ -14,11 +14,12 @@ import (
 )
 
 // These frames are confined to the explicit loopback D2 service. A repair
-// asks a connected bootstrap for one endpoint in a missing peer's XOR range.
+// asks a connected bootstrap for a bounded sample in a missing peer's XOR range.
 // It carries neither the lookup target nor a list of the requester's peers.
 const (
 	d2SampleRequest  = "local_d2_sample"
 	d2SampleReply    = "local_d2_sample_reply"
+	d2SampleLimit    = 2
 	d2SampleInterval = 5 * time.Second
 )
 
@@ -99,7 +100,7 @@ func (s *Service) discoverLocalD2(lost domain.PeerIdentity) {
 	d.requested = now
 	d.witness = witness.core.ConnID()
 	d.nonce = nonce
-	if witness.core.Send(protocol.Frame{Type: d2SampleRequest, ID: nonce, Count: bucket + 1}) != netcore.SendOK {
+	if witness.core.Send(protocol.Frame{Type: d2SampleRequest, ID: nonce, Count: bucket + 1, Limit: d2SampleLimit}) != netcore.SendOK {
 		d.nonce = ""
 	}
 }
@@ -108,7 +109,7 @@ func (s *Service) discoverLocalD2(lost domain.PeerIdentity) {
 // authenticated. An inbound socket's ephemeral source port is never offered.
 func (s *Service) answerLocalD2Sample(source domain.ConnID, frame protocol.Frame) {
 	bucket := frame.Count - 1
-	if bucket < 0 || bucket >= 160 || len(frame.ID) != 32 {
+	if bucket < 0 || bucket >= 160 || len(frame.ID) != 32 || frame.Limit < 0 || frame.Limit > d2SampleLimit {
 		return
 	}
 	if _, err := hex.DecodeString(frame.ID); err != nil {
@@ -133,46 +134,78 @@ func (s *Service) answerLocalD2Sample(source domain.ConnID, frame protocol.Frame
 	}
 	d.answered = now
 	d.mu.Unlock()
-	var hint string
-	var best domain.PeerIdentity
+	// Older requesters omit Limit and only accept a single endpoint.
+	limit := max(1, frame.Limit)
+	type candidate struct {
+		id   domain.PeerIdentity
+		addr domain.PeerAddress
+	}
+	var best [d2SampleLimit]candidate
 	s.forEachConnLocked(func(other connInfo) bool {
 		if other.dir != netcore.Outbound || d2Bucket(info.identity, other.identity) != bucket || !d2Loopback(string(other.address)) {
 			return true
 		}
-		if _, eligible := s.d2Neighbor(other, now); eligible && (best.IsZero() || d2Closer(other.identity, best, info.identity) || (other.identity == best && string(other.address) < hint)) {
-			best, hint = other.identity, string(other.address)
+		if _, eligible := s.d2Neighbor(other, now); !eligible {
+			return true
+		}
+		for i, current := range best[:limit] {
+			if other.identity == current.id {
+				if other.address < current.addr {
+					best[i].addr = other.address
+				}
+				break
+			}
+			if current.id.IsZero() || d2Closer(other.identity, current.id, info.identity) {
+				copy(best[i+1:limit], best[i:limit-1])
+				best[i] = candidate{other.identity, other.address}
+				break
+			}
 		}
 		return true
 	})
-	if hint != "" {
-		in.core.Send(protocol.Frame{Type: d2SampleReply, ID: frame.ID, Peers: []string{hint}})
+	var peers []string
+	for _, peer := range best[:limit] {
+		if !peer.id.IsZero() {
+			peers = append(peers, string(peer.addr))
+		}
+	}
+	if len(peers) > 0 {
+		in.core.Send(protocol.Frame{Type: d2SampleReply, ID: frame.ID, Peers: peers})
 	}
 }
 
-// Consume at most one numeric loopback endpoint on the original request.
-func (d *d2Discovery) takeHint(connID domain.ConnID, frame protocol.Frame, now time.Time) (domain.PeerAddress, bool) {
-	if len(frame.Peers) != 1 {
-		return "", false
+// Validate the whole sample before consuming its single-use request.
+func (d *d2Discovery) takeHints(connID domain.ConnID, frame protocol.Frame, now time.Time) []domain.PeerAddress {
+	if len(frame.Peers) == 0 || len(frame.Peers) > d2SampleLimit {
+		return nil
 	}
-	endpoint, err := netip.ParseAddrPort(frame.Peers[0])
-	if err != nil || !endpoint.Addr().IsLoopback() || endpoint.Addr().Zone() != "" || endpoint.Port() == 0 {
-		return "", false
+	var hints []domain.PeerAddress
+	for _, raw := range frame.Peers {
+		endpoint, err := netip.ParseAddrPort(raw)
+		if err != nil || !endpoint.Addr().IsLoopback() || endpoint.Addr().Zone() != "" || endpoint.Port() == 0 {
+			return nil
+		}
+		address := domain.PeerAddress(netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port()).String())
+		if slices.Contains(hints, address) {
+			return nil
+		}
+		hints = append(hints, address)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.nonce == "" || frame.ID != d.nonce || connID != d.witness || !now.Before(d.requested.Add(d2SampleInterval)) {
-		return "", false
+		return nil
 	}
 	d.nonce = ""
-	return domain.PeerAddress(endpoint.String()), true
+	return hints
 }
 
 func (s *Service) acceptLocalD2Sample(session *peerSession, frame protocol.Frame) {
 	if session == nil || session.netCore == nil || !slices.Contains(s.cfg.BootstrapPeers, string(session.address)) || !s.outboundControlFrameAllowed(session) {
 		return
 	}
-	endpoint, ok := s.localD2.discovery.takeHint(session.connID, frame, time.Now())
-	if !ok {
+	hints := s.localD2.discovery.takeHints(session.connID, frame, time.Now())
+	if len(hints) == 0 {
 		return
 	}
 	if _, pinned := s.connectOnlyTarget(); pinned {
@@ -188,7 +221,16 @@ func (s *Service) acceptLocalD2Sample(session *peerSession, frame protocol.Frame
 		live = ok && link.core == session.netCore
 	}
 	s.peerMu.RUnlock()
-	if live && s.addPeerAddress(endpoint, "", domain.PeerIdentity{}) {
-		s.connManager.EmitHint(NewPeersDiscovered{Count: 1})
+	if !live {
+		return
+	}
+	admitted := 0
+	for _, endpoint := range hints {
+		if s.addPeerAddress(endpoint, "", domain.PeerIdentity{}) {
+			admitted++
+		}
+	}
+	if admitted > 0 {
+		s.connManager.EmitHint(NewPeersDiscovered{Count: admitted})
 	}
 }

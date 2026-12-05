@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net"
+	"runtime"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +17,20 @@ import (
 )
 
 func TestLocalD2DiscoversAndConnectsReplacement(t *testing.T) {
+	testLocalD2DiscoversReplacement(t, false)
+}
+
+func TestLocalD2DiscoveryUsesSecondCandidateAfterDialFailure(t *testing.T) {
+	// Linux routes all of 127/8 to lo. Three independent candidate IPs keep
+	// the ordinary one-address-per-IP admission and dial limits in force.
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux 127/8 loopback routing")
+	}
+	testLocalD2DiscoversReplacement(t, true)
+}
+
+func testLocalD2DiscoversReplacement(t *testing.T, failFirst bool) {
+	t.Helper()
 	const (
 		a = iota
 		r1
@@ -55,6 +71,17 @@ func TestLocalD2DiscoversAndConnectsReplacement(t *testing.T) {
 	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if failFirst {
+		listener, err := net.Listen("tcp4", "127.0.0.2:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addresses[target] = listener.Addr().String()
+		if err := listener.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var failedDirect atomic.Bool
 	dest := [count]int{r1, seed, r1, target, r2, r3}
 	r1Ready := make(chan struct{})
 	var cut atomic.Bool
@@ -64,7 +91,11 @@ func TestLocalD2DiscoversAndConnectsReplacement(t *testing.T) {
 		cfg = deriveTestAdvertisePort(cfg)
 		cfg.ListenerSet, cfg.ListenerEnabled, cfg.EnableDatagramV1 = true, true, true
 		cfg.BootstrapPeers = []string{addresses[dest[i]]}
-		if i != r1 {
+		if failFirst && i == seed {
+			// W has authenticated both T (first by XOR) and R3.
+			cfg.BootstrapPeers = []string{addresses[target], addresses[r3]}
+			cfg.MaxOutgoingPeers = 2
+		} else if i != r1 {
 			cfg.ConnectOnly = addresses[dest[i]]
 		} else {
 			cfg.MaxOutgoingPeers = 2
@@ -72,6 +103,20 @@ func TestLocalD2DiscoversAndConnectsReplacement(t *testing.T) {
 		s, err := NewLocalD2Service(cfg, keys[i], nil)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if i == r1 && failFirst {
+			dial := s.connManager.config.DialFn
+			s.connManager.config.DialFn = func(ctx context.Context, addrs []domain.PeerAddress) (DialResult, error) {
+				if len(addrs) > 0 && addrs[0] == domain.PeerAddress(addresses[target]) {
+					failedDirect.Store(true)
+					return DialResult{}, errors.New("test: direct R1–T dial refused")
+				}
+				if len(addrs) > 0 && addrs[0] == domain.PeerAddress(addresses[r3]) && !failedDirect.Load() {
+					t.Error("R1 dialed R3 before trying the first candidate")
+				}
+				return dial(ctx, addrs)
+			}
+			s.connManager.config.BackoffFn = func(int) time.Duration { return 50 * time.Millisecond }
 		}
 		if i == r2 {
 			dial := s.connManager.config.DialFn
@@ -96,6 +141,10 @@ func TestLocalD2DiscoversAndConnectsReplacement(t *testing.T) {
 		}
 	}
 	adjacent := [count][]int{{r1}, {a, r2, seed}, {r1, target}, {seed, target}, {r2, r3}, {r1, r3}}
+	if failFirst {
+		adjacent[seed] = append(adjacent[seed], target)
+		adjacent[target] = append(adjacent[target], seed)
+	}
 	topology := func() bool {
 		for i, expected := range adjacent {
 			if len(f1Members(t, nodes[i]).sessions) != len(expected) {
@@ -137,6 +186,9 @@ func TestLocalD2DiscoversAndConnectsReplacement(t *testing.T) {
 	if nodes[r1].peerProvider.KnownPeerStatic(r3addr) != nil || !topology() {
 		t.Fatal("R1 already knew R3 or the initial topology changed before the cut")
 	}
+	if failFirst && (failedDirect.Load() || nodes[r1].peerProvider.KnownPeerStatic(domain.PeerAddress(addresses[target])) != nil) {
+		t.Fatal("R1 already knew the first candidate before the cut")
+	}
 	cut.Store(true)
 	primary.link.core.Close()
 	adjacent[r1], adjacent[r2], adjacent[r3] = []int{a, seed, r3}, []int{target}, []int{seed, target, r1}
@@ -152,6 +204,9 @@ func TestLocalD2DiscoversAndConnectsReplacement(t *testing.T) {
 	repair.mu.Unlock()
 	if !fromSeed || nodes[r1].peerProvider.KnownPeerStatic(r3addr) == nil {
 		t.Fatal("missing completed sample from R1's bootstrap or admitted R3 endpoint")
+	}
+	if failFirst && !failedDirect.Load() {
+		t.Fatal("R1 reached the replacement without attempting the unavailable candidate")
 	}
 	after := verify()
 	replay := before.Answer
@@ -179,17 +234,20 @@ func TestLocalD2DiscoveryHintBinding(t *testing.T) {
 		{17, "request", []string{"203.0.113.1:1234"}, now},
 		{17, "request", []string{"localhost:1234"}, now},
 		{17, "request", []string{"[::1]:0"}, now},
-		{17, "request", []string{"127.0.0.1:1234", "[::1]:4321"}, now},
+		{17, "request", []string{"127.0.0.1:1234", "[::1]:4321", "127.0.0.2:1"}, now},
+		{17, "request", []string{"127.0.0.1:1234", "203.0.113.1:1234"}, now},
+		{17, "request", []string{"[::1]:4321", "[0:0:0:0:0:0:0:1]:4321"}, now},
+		{17, "request", []string{"127.0.0.1:1234", "[::ffff:127.0.0.1]:1234"}, now},
 	} {
-		if _, ok := d.takeHint(test.session, protocol.Frame{ID: test.nonce, Peers: test.endpoints}, test.at); ok {
+		if hints := d.takeHints(test.session, protocol.Frame{ID: test.nonce, Peers: test.endpoints}, test.at); len(hints) != 0 {
 			t.Fatalf("invalid hint accepted: %+v", test)
 		}
 	}
-	reply := protocol.Frame{ID: "request", Peers: []string{"[::1]:1234"}}
-	if address, ok := d.takeHint(17, reply, now); !ok || address != "[::1]:1234" {
+	reply := protocol.Frame{ID: "request", Peers: []string{"[::1]:1234", "127.0.0.1:4321"}}
+	if hints := d.takeHints(17, reply, now); !slices.Equal(hints, []domain.PeerAddress{"[::1]:1234", "127.0.0.1:4321"}) {
 		t.Fatal("original hint rejected")
 	}
-	if _, ok := d.takeHint(17, reply, now); ok {
+	if hints := d.takeHints(17, reply, now); len(hints) != 0 {
 		t.Fatal("replayed hint accepted")
 	}
 }
