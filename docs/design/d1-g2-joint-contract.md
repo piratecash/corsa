@@ -1,12 +1,16 @@
 # D1: joint 18a / 21a-min review record / Совместная сверка 18a / 21a-min
 
-## Current D1 scope / Текущая область D1 — 2026-12-05
+## Current D1 scope / Текущая область D1 — 2026-12-06
 
-The S6 baseline is the released v2.6.72. Closed D1 development and resource checks proceed alongside S6 observation. Observation results feed the public PR-6 activation decision. G2 remains a separate design decision. The earlier records below retain their original source and measurement scopes. [Release notes](../release-notes/RELEASE-v2.6.72.md)
+**G2 approved by the owner on 2026-12-06.** D1 uses the v1 request and signed answer defined below. Relay R sees the target identity. A future anonymous route requires a separate version or negotiated capability. P0 remains a timing hypothesis without a six-second response guarantee. The default role is Off. Pilot preparation is authorised. Enabling Responder on live nodes requires a separate owner decision. [Pilot preparation](d1-test-initiator.md#network-pilot-handoff)
+
+**Владелец согласовал G2 6 декабря 2026 года.** Для D1 приняты запрос и подписанный ответ v1. Посредник R видит идентичность цели. Для будущего анонимного поиска потребуется отдельная версия или согласуемая возможность. P0 остаётся временной гипотезой без гарантии ответа за шесть секунд. Роль по умолчанию — Off. Разрешена подготовка пилота. Включение Responder в сети требует отдельного решения владельца. [Подготовка пилота](d1-test-initiator.ru.md#подготовка-сетевого-пилота)
+
+The S6 baseline is the released v2.6.72. Closed D1 development and resource checks proceed alongside S6 observation. Observation results feed the public PR-6 activation decision. The earlier records below retain their original source and measurement scopes. [Release notes](../release-notes/RELEASE-v2.6.72.md)
 
 Full512 passed on a diagnostic Linux build based on `5a4713c1`. Two runs checked recovery at 512 → 513 → 512 active sessions and 1024 → 1025 → 1024 registry entries. A separate daemon build based on `6af75213` completed churn512 under a 512,000,000-byte service-group limit with 896 verified signatures. Review applicability against the final PR-6 build. O-1a on the S6 baseline and final PR-6, final-candidate timing and coexistence evidence remain open. The P0 duration calculation still requires qualified clock errors. [Full512 results](../operations/evidence/d1-full512-2026-11-20/RESULT.json) · [Daemon workload](../operations/d1-findnode-resource-diagnostic.md)
 
-База S6 — выпущенная v2.6.72. Закрытая разработка и ресурсные проверки D1 идут параллельно с наблюдением S6. Результаты наблюдения нужны для решения о публичном включении PR-6. G2 остаётся отдельным проектным решением. Предыдущие записи ниже сохраняют собственные срезы исходников и области замеров. [Описание выпуска](../release-notes/RELEASE-v2.6.72.md)
+База S6 — выпущенная v2.6.72. Закрытая разработка и ресурсные проверки D1 идут параллельно с наблюдением S6. Результаты наблюдения нужны для решения о публичном включении PR-6. Предыдущие записи ниже сохраняют собственные срезы исходников и области замеров. [Описание выпуска](../release-notes/RELEASE-v2.6.72.md)
 
 Full512 пройден на диагностической Linux-сборке на базе `5a4713c1`. Два сценария проверили восстановление при 512 → 513 → 512 активных сессиях и 1024 → 1025 → 1024 записях реестра. Отдельная сборка демона на базе `6af75213` прошла churn512 под лимитом 512 000 000 байт для сервисной группы. Драйвер проверил 896 подписей. Для финальной сборки PR-6 предстоит сверить применимость этих результатов. Остаются учёт трафика О-1а на базе S6 и финальном PR-6, проверка времени и совместной работы на кандидате. Для расчёта длительностей P0 требуется оценка погрешностей часов. [Результаты Full512](../operations/evidence/d1-full512-2026-11-20/RESULT.json) · [Нагрузка на демон](../operations/d1-findnode-resource-diagnostic.ru.md)
 
@@ -177,7 +181,7 @@ The 512-active/512-member/1024-registry-visit envelope has **not** been exercise
 
 ## English
 
-### Status and authority
+### Historical review status on 2026-10-23
 
 **Review draft, 2026-10-23. G2: OPEN. Deployment profiles: UNSELECTED. Activation: NOT AUTHORISED.**
 
@@ -306,7 +310,7 @@ The concrete pre-G2 checklist is: reconcile the superseded promises; supply one 
 
 ## Русский
 
-### Статус и основание
+### Статус на момент сверки 23 октября 2026 года
 
 **Проект на ревью от2026-10-23. G2: ОТКРЫТ. Профили эксплуатации: UNSELECTED. Активация: НЕ РАЗРЕШЕНА.**
 
