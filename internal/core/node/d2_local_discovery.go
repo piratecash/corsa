@@ -14,7 +14,7 @@ import (
 )
 
 // These frames are confined to the explicit loopback D2 service. A repair
-// asks a connected bootstrap for a bounded sample in a missing peer's XOR range.
+// asks a connected peer for a bounded sample in a missing peer's XOR range.
 // It carries neither the lookup target nor a list of the requester's peers.
 const (
 	d2SampleRequest  = "local_d2_sample"
@@ -81,6 +81,20 @@ func (s *Service) discoverLocalD2(lost domain.PeerIdentity) {
 			witness = link
 			break
 		}
+	}
+	// Prefer configured bootstraps. If none are available, ask one live
+	// peer we dialled ourselves, choosing the one closest to the lost ID.
+	if witness.core == nil {
+		var closest d2BucketPeers
+		s.forEachConnLocked(func(info connInfo) bool {
+			if info.dir == netcore.Outbound && info.identity != lost && info.identity != self {
+				if link, ok := s.d2Neighbor(info, now); ok {
+					closest.offer(d2Peer{info.identity, link}, lost)
+				}
+			}
+			return true
+		})
+		witness = closest[0].link
 	}
 	s.peerMu.RUnlock()
 	if witness.core == nil {
@@ -201,7 +215,7 @@ func (d *d2Discovery) takeHints(connID domain.ConnID, frame protocol.Frame, now 
 }
 
 func (s *Service) acceptLocalD2Sample(session *peerSession, frame protocol.Frame) {
-	if session == nil || session.netCore == nil || !slices.Contains(s.cfg.BootstrapPeers, string(session.address)) || !s.outboundControlFrameAllowed(session) {
+	if session == nil || session.netCore == nil || !s.outboundControlFrameAllowed(session) {
 		return
 	}
 	hints := s.localD2.discovery.takeHints(session.connID, frame, time.Now())

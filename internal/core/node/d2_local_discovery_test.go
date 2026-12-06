@@ -17,7 +17,7 @@ import (
 )
 
 func TestLocalD2DiscoversAndConnectsReplacement(t *testing.T) {
-	testLocalD2DiscoversReplacement(t, false)
+	testLocalD2DiscoversReplacement(t, d2RepairFromSeed)
 }
 
 func TestLocalD2DiscoveryUsesSecondCandidateAfterDialFailure(t *testing.T) {
@@ -26,10 +26,25 @@ func TestLocalD2DiscoveryUsesSecondCandidateAfterDialFailure(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("requires Linux 127/8 loopback routing")
 	}
-	testLocalD2DiscoversReplacement(t, true)
+	testLocalD2DiscoversReplacement(t, d2FirstDialFails)
 }
 
-func testLocalD2DiscoversReplacement(t *testing.T, failFirst bool) {
+func TestLocalD2DiscoveryAfterBootstrapLoss(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux 127/8 loopback routing")
+	}
+	testLocalD2DiscoversReplacement(t, d2BootstrapLost)
+}
+
+type d2RepairScenario int
+
+const (
+	d2RepairFromSeed d2RepairScenario = iota
+	d2FirstDialFails
+	d2BootstrapLost
+)
+
+func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 	t.Helper()
 	const (
 		a = iota
@@ -71,12 +86,16 @@ func testLocalD2DiscoversReplacement(t *testing.T, failFirst bool) {
 	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if failFirst {
+	if scenario != d2RepairFromSeed {
 		listener, err := net.Listen("tcp4", "127.0.0.2:0")
 		if err != nil {
 			t.Fatal(err)
 		}
-		addresses[target] = listener.Addr().String()
+		if scenario == d2BootstrapLost {
+			addresses[r2] = listener.Addr().String()
+		} else {
+			addresses[target] = listener.Addr().String()
+		}
 		if err := listener.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -91,20 +110,26 @@ func testLocalD2DiscoversReplacement(t *testing.T, failFirst bool) {
 		cfg = deriveTestAdvertisePort(cfg)
 		cfg.ListenerSet, cfg.ListenerEnabled, cfg.EnableDatagramV1 = true, true, true
 		cfg.BootstrapPeers = []string{addresses[dest[i]]}
-		if failFirst && i == seed {
+		if scenario == d2FirstDialFails && i == seed {
 			// W has authenticated both T (first by XOR) and R3.
 			cfg.BootstrapPeers = []string{addresses[target], addresses[r3]}
 			cfg.MaxOutgoingPeers = 2
+		} else if scenario == d2BootstrapLost && i == r2 {
+			// R1 and T both dial R2 in this topology.
+			cfg.BootstrapPeers = nil
 		} else if i != r1 {
 			cfg.ConnectOnly = addresses[dest[i]]
 		} else {
 			cfg.MaxOutgoingPeers = 2
+			if scenario == d2BootstrapLost {
+				cfg.BootstrapPeers = []string{addresses[r2]}
+			}
 		}
 		s, err := NewLocalD2Service(cfg, keys[i], nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i == r1 && failFirst {
+		if i == r1 && scenario == d2FirstDialFails {
 			dial := s.connManager.config.DialFn
 			s.connManager.config.DialFn = func(ctx context.Context, addrs []domain.PeerAddress) (DialResult, error) {
 				if len(addrs) > 0 && addrs[0] == domain.PeerAddress(addresses[target]) {
@@ -116,6 +141,26 @@ func testLocalD2DiscoversReplacement(t *testing.T, failFirst bool) {
 				}
 				return dial(ctx, addrs)
 			}
+		}
+		if scenario == d2BootstrapLost && i == r1 {
+			// W is an ordinary known outbound peer. R2 is the only seed.
+			if !s.addPeerAddress(domain.PeerAddress(addresses[seed]), "", domain.PeerIdentity{}) {
+				t.Fatal("could not add the independent witness")
+			}
+			dial := s.connManager.config.DialFn
+			s.connManager.config.DialFn = func(ctx context.Context, addrs []domain.PeerAddress) (DialResult, error) {
+				if cut.Load() {
+					addrs = slices.DeleteFunc(slices.Clone(addrs), func(addr domain.PeerAddress) bool {
+						return addr == domain.PeerAddress(addresses[r2])
+					})
+					if len(addrs) == 0 {
+						return DialResult{}, errors.New("test: bootstrap unavailable")
+					}
+				}
+				return dial(ctx, addrs)
+			}
+		}
+		if i == r1 && scenario != d2RepairFromSeed {
 			s.connManager.config.BackoffFn = func(int) time.Duration { return 50 * time.Millisecond }
 		}
 		if i == r2 {
@@ -126,8 +171,8 @@ func testLocalD2DiscoversReplacement(t *testing.T, failFirst bool) {
 					return DialResult{}, ctx.Err()
 				case <-r1Ready:
 				}
-				if cut.Load() {
-					return DialResult{}, errors.New("test: R2–R1 link down")
+				if cut.Load() || scenario == d2BootstrapLost {
+					return DialResult{}, errors.New("test: R2–R1 dial unavailable")
 				}
 				return dial(ctx, addrs)
 			}
@@ -141,7 +186,7 @@ func testLocalD2DiscoversReplacement(t *testing.T, failFirst bool) {
 		}
 	}
 	adjacent := [count][]int{{r1}, {a, r2, seed}, {r1, target}, {seed, target}, {r2, r3}, {r1, r3}}
-	if failFirst {
+	if scenario == d2FirstDialFails {
 		adjacent[seed] = append(adjacent[seed], target)
 		adjacent[target] = append(adjacent[target], seed)
 	}
@@ -186,7 +231,7 @@ func testLocalD2DiscoversReplacement(t *testing.T, failFirst bool) {
 	if nodes[r1].peerProvider.KnownPeerStatic(r3addr) != nil || !topology() {
 		t.Fatal("R1 already knew R3 or the initial topology changed before the cut")
 	}
-	if failFirst && (failedDirect.Load() || nodes[r1].peerProvider.KnownPeerStatic(domain.PeerAddress(addresses[target])) != nil) {
+	if scenario == d2FirstDialFails && (failedDirect.Load() || nodes[r1].peerProvider.KnownPeerStatic(domain.PeerAddress(addresses[target])) != nil) {
 		t.Fatal("R1 already knew the first candidate before the cut")
 	}
 	cut.Store(true)
@@ -197,15 +242,15 @@ func testLocalD2DiscoversReplacement(t *testing.T, failFirst bool) {
 	if replacement.id != ids[r3] || replacement.link.core.Dir() != netcore.Outbound || replacement.link.core.RemoteAddr() != addresses[r3] {
 		t.Fatal("R1 did not dial the discovered R3 endpoint")
 	}
-	bootstrap := nodes[r1].d2NextHop(ids[a], ids[seed])
+	witness := nodes[r1].d2NextHop(ids[a], ids[seed])
 	repair := &nodes[r1].localD2.discovery
 	repair.mu.Lock()
-	fromSeed := bootstrap.id == ids[seed] && repair.witness == bootstrap.link.core.ConnID() && repair.nonce == ""
+	fromWitness := witness.id == ids[seed] && repair.witness == witness.link.core.ConnID() && repair.nonce == ""
 	repair.mu.Unlock()
-	if !fromSeed || nodes[r1].peerProvider.KnownPeerStatic(r3addr) == nil {
-		t.Fatal("missing completed sample from R1's bootstrap or admitted R3 endpoint")
+	if !fromWitness || nodes[r1].peerProvider.KnownPeerStatic(r3addr) == nil {
+		t.Fatal("missing completed sample from the expected witness or admitted R3 endpoint")
 	}
-	if failFirst && !failedDirect.Load() {
+	if scenario == d2FirstDialFails && !failedDirect.Load() {
 		t.Fatal("R1 reached the replacement without attempting the unavailable candidate")
 	}
 	after := verify()
