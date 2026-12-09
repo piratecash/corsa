@@ -26,6 +26,8 @@ const (
 type d2Discovery struct {
 	mu                  sync.Mutex
 	requested, answered time.Time
+	nextRequest         time.Time
+	pending             []domain.PeerIdentity
 	nonce               string
 	witness             domain.ConnID
 }
@@ -45,14 +47,53 @@ func (s *Service) discoverLocalD2(lost domain.PeerIdentity) {
 	if bucket < 0 {
 		return
 	}
-	now := time.Now()
-	// Avoid a registry walk while another disconnect has used the window.
+	// One FIFO entry per XOR range (at most 160). Keep the head in the
+	// queue while processing it so only the empty-to-nonempty transition
+	// starts a worker, even when disconnect callbacks run concurrently.
 	d.mu.Lock()
-	if now.Sub(d.requested) < d2SampleInterval {
+	defer d.mu.Unlock()
+	for _, peer := range d.pending {
+		if d2Bucket(self, peer) == bucket {
+			return
+		}
+	}
+	d.pending = append(d.pending, lost)
+	if len(d.pending) == 1 && !s.goOwnedRunWorker(s.runCtx.Done(), s.runLocalD2Repairs) {
+		d.pending = nil
+	}
+}
+
+func (s *Service) runLocalD2Repairs() {
+	d := &s.localD2.discovery
+	d.mu.Lock()
+	for len(d.pending) > 0 && s.runCtx.Err() == nil {
+		if wait := time.Until(d.nextRequest); wait > 0 {
+			d.mu.Unlock()
+			select {
+			case <-s.runCtx.Done():
+			case <-time.After(wait):
+			}
+			d.mu.Lock()
+			continue
+		}
+		lost := d.pending[0]
 		d.mu.Unlock()
+		s.requestLocalD2Sample(lost)
+		d.mu.Lock()
+		d.pending = d.pending[1:]
+	}
+	d.pending = nil
+	d.mu.Unlock()
+}
+
+// Connections and egress policy may have changed while this range waited.
+func (s *Service) requestLocalD2Sample(lost domain.PeerIdentity) {
+	if _, pinned := s.connectOnlyTarget(); pinned || s.runCtx.Err() != nil {
 		return
 	}
-	d.mu.Unlock()
+	self := domain.PeerIdentityFromWire(s.identity.Address)
+	bucket := d2Bucket(self, lost)
+	now := time.Now()
 	var witness localD2Link
 	s.peerMu.RLock()
 	var residents d2BucketPeers
@@ -105,13 +146,14 @@ func (s *Service) discoverLocalD2(lost domain.PeerIdentity) {
 		return
 	}
 	nonce := hex.EncodeToString(token[:])
+	d := &s.localD2.discovery
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	now = time.Now()
-	if now.Sub(d.requested) < d2SampleInterval {
+	if s.runCtx.Err() != nil {
 		return
 	}
-	d.requested = now
+	d.requested = time.Now()
+	d.nextRequest = d.requested.Add(d2SampleInterval)
 	d.witness = witness.core.ConnID()
 	d.nonce = nonce
 	if witness.core.Send(protocol.Frame{Type: d2SampleRequest, ID: nonce, Count: bucket + 1, Limit: d2SampleLimit}) != netcore.SendOK {
@@ -211,6 +253,9 @@ func (d *d2Discovery) takeHints(connID domain.ConnID, frame protocol.Frame, now 
 		return nil
 	}
 	d.nonce = ""
+	// The witness limits replies from receipt of the request. Waiting from
+	// its reply also covers the transit time of the previous request.
+	d.nextRequest = time.Now().Add(d2SampleInterval)
 	return hints
 }
 

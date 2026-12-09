@@ -6,6 +6,7 @@ import (
 	"net"
 	"runtime"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -294,5 +295,153 @@ func TestLocalD2DiscoveryHintBinding(t *testing.T) {
 	}
 	if hints := d.takeHints(17, reply, now); len(hints) != 0 {
 		t.Fatal("replayed hint accepted")
+	}
+}
+
+func TestLocalD2DiscoverySimultaneousRanges(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux 127/8 loopback routing")
+	}
+	const (
+		relay = iota
+		seed
+		client
+		old0
+		old1
+		new0
+		new1
+		count
+	)
+	// At the relay, each lost peer and its replacement share a bucket.
+	// The witness and the client are outside both affected buckets.
+	prefix := [count]byte{old0: 0x80, new0: 0x80, old1: 0x40, new1: 0x40}
+	var ids [count]domain.PeerIdentity
+	var keys [count]*identity.Identity
+	var nodes [count]*Service
+	var addr [count]string
+	for i := range keys {
+		for {
+			key, err := identity.Generate()
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := domain.PeerIdentityFromWire(key.Address)
+			if i == relay || (id[0]^ids[relay][0])&0xc0 == prefix[i] {
+				keys[i], ids[i] = key, id
+				break
+			}
+		}
+		addr[i] = freeAddress(t)
+	}
+	for i, host := range map[int]string{new0: "127.0.0.2:0", new1: "127.0.0.3:0"} {
+		ln, err := net.Listen("tcp4", host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr[i] = ln.Addr().String()
+		if err := ln.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lostCtx, cut := context.WithCancel(t.Context())
+	defer cut()
+	for _, i := range []int{new0, new1, seed, relay, client, old0, old1} {
+		cfg, _ := readyTestInputs(t)
+		cfg.ListenAddress = addr[i]
+		cfg = deriveTestAdvertisePort(cfg)
+		cfg.ListenerSet, cfg.ListenerEnabled, cfg.EnableDatagramV1 = true, true, true
+		parent := t.Context()
+		switch i {
+		case seed:
+			cfg.BootstrapPeers = []string{addr[new0], addr[new1]}
+			cfg.MaxOutgoingPeers = 2
+		case relay:
+			cfg.BootstrapPeers = []string{addr[seed]}
+			cfg.MaxOutgoingPeers = 3
+		case client, old0, old1:
+			cfg.BootstrapPeers = []string{addr[relay]}
+			cfg.ConnectOnly = addr[relay]
+			if i != client {
+				parent = lostCtx
+			}
+		}
+		s, err := NewLocalD2Service(cfg, keys[i], nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == new0 || i == new1 {
+			s.connManager.config.MaxSlotsFn = func() int { return 0 }
+		}
+		ctx, cancel := context.WithCancel(parent)
+		_, stop := startTestService(t, ctx, cancel, s)
+		t.Cleanup(stop)
+		nodes[i] = s
+	}
+	linked := func(from, to int) bool {
+		return nodes[from].d2NextHop(domain.PeerIdentity{}, ids[to]).id == ids[to]
+	}
+	waitFor(t, 10*time.Second, "two occupied ranges and a connected witness", func() bool {
+		return linked(relay, old0) && linked(relay, old1) && linked(relay, client) &&
+			linked(relay, seed) && linked(seed, relay) && linked(seed, new0) && linked(seed, new1)
+	})
+	for _, i := range []int{new0, new1} {
+		if nodes[relay].peerProvider.KnownPeerStatic(domain.PeerAddress(addr[i])) != nil {
+			t.Fatal("relay already knew a replacement before the cuts")
+		}
+	}
+	cut()
+	d := &nodes[relay].localD2.discovery
+	var first time.Time
+	waitFor(t, 3*time.Second, "one request and a queued range", func() bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		first = d.requested
+		return !first.IsZero() && len(d.pending) == 1
+	})
+	waitFor(t, 15*time.Second, "both replacement sessions", func() bool {
+		return linked(relay, new0) && linked(relay, new1)
+	})
+	d.mu.Lock()
+	gap := d.requested.Sub(first)
+	drained := len(d.pending) == 0 && d.nonce == ""
+	d.mu.Unlock()
+	if gap < d2SampleInterval || !drained {
+		t.Fatalf("request gap %v, drained %v", gap, drained)
+	}
+	for _, i := range []int{new0, new1} {
+		result, err := nodes[client].LookupLocalD2(t.Context(), ids[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Request.Target != ids[i] || protocol.VerifyFindNodeAnswer(result.Answer, result.Request, domain.NetworkID(networkName)) != nil {
+			t.Fatalf("invalid signed answer from replacement %d", i)
+		}
+	}
+}
+
+func TestLocalD2DiscoveryCoalescesRangesUntilShutdown(t *testing.T) {
+	cfg, key := readyTestInputs(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s := &Service{cfg: cfg, identity: key, runCtx: ctx, runCancel: cancel, localD2: &localD2Lookup{}}
+	d := &s.localD2.discovery
+	d.nextRequest = time.Now().Add(d2SampleInterval)
+	self := domain.PeerIdentityFromWire(key.Address)
+	var events sync.WaitGroup
+	for _, mask := range []byte{0x80, 0x81, 0x40, 0x41} {
+		events.Go(func() {
+			lost := self
+			lost[0] ^= mask
+			s.discoverLocalD2(lost)
+		})
+	}
+	events.Wait()
+	d.mu.Lock()
+	queued := len(d.pending)
+	d.mu.Unlock()
+	cancel()
+	s.stopOwnedFindNodeLoops()
+	if queued != 2 || len(d.pending) != 0 || !d.requested.IsZero() {
+		t.Fatalf("queued %d ranges, retained %d after shutdown, last request %v", queued, len(d.pending), d.requested)
 	}
 }
