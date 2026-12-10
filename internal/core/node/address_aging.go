@@ -274,6 +274,9 @@ func (s *Service) finishAddressEviction(eviction *addressEviction) {
 	if s.peerProvider != nil {
 		s.peerProvider.Remove(address)
 	}
+	if s.localD2 != nil {
+		s.localD2.discovery.dialOutcome(address, d2DialFailed)
+	}
 	s.markPeerStateDirty()
 }
 

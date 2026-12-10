@@ -23,16 +23,41 @@ const (
 	d2SampleInterval = 5 * time.Second
 )
 
+type d2DialState uint8
+
+const (
+	d2DialPending d2DialState = iota
+	d2DialFailed
+	d2DialConnected
+)
+
 type d2Repair struct {
 	lost, previous domain.PeerIdentity
+	// Guarded by discovery.mu. Only first-witness contacts are watched.
+	contacts map[domain.PeerAddress]d2DialState
+}
+
+func (r *d2Repair) hasDial(state d2DialState) bool {
+	for _, outcome := range r.contacts {
+		if outcome == state {
+			return true
+		}
+	}
+	return false
+}
+
+type d2Sample struct {
+	completed chan struct{}
+	watch     *d2Repair
 }
 
 type d2Discovery struct {
 	mu                  sync.Mutex
 	requested, answered time.Time
 	nextRequest         time.Time
-	pending             []d2Repair
-	result              chan bool
+	pending             []*d2Repair
+	changed             chan struct{}
+	result              *d2Sample
 	nonce               string
 	witness             domain.ConnID
 }
@@ -52,17 +77,21 @@ func (s *Service) discoverLocalD2(lost domain.PeerIdentity) {
 	if bucket < 0 {
 		return
 	}
-	// One FIFO entry per XOR range (at most 160). Keep the head in the
+	// One FIFO entry per XOR range (at most 160). Keep the entry in the
 	// queue while processing it so only the empty-to-nonempty transition
 	// starts a worker, even when disconnect callbacks run concurrently.
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, repair := range d.pending {
-		if d2Bucket(self, repair.lost) == bucket {
+		if d2Bucket(self, repair.lost) == bucket && !repair.hasDial(d2DialConnected) {
 			return
 		}
 	}
-	d.pending = append(d.pending, d2Repair{lost: lost})
+	if d.changed == nil {
+		d.changed = make(chan struct{}, 1)
+	}
+	d.pending = append(d.pending, &d2Repair{lost: lost})
+	d.notify()
 	if len(d.pending) == 1 && !s.goOwnedRunWorker(s.runCtx.Done(), s.runLocalD2Repairs) {
 		d.pending = nil
 	}
@@ -72,31 +101,67 @@ func (s *Service) runLocalD2Repairs() {
 	d := &s.localD2.discovery
 	d.mu.Lock()
 	for len(d.pending) > 0 && s.runCtx.Err() == nil {
+		d.pending = slices.DeleteFunc(d.pending, func(r *d2Repair) bool { return r.hasDial(d2DialConnected) })
+		if len(d.pending) == 0 {
+			break
+		}
+		// A candidate awaiting a CM slot must not block other ranges.
+		i := slices.IndexFunc(d.pending, func(r *d2Repair) bool { return !r.hasDial(d2DialPending) })
+		if i < 0 {
+			d.mu.Unlock()
+			select {
+			case <-d.changed:
+			case <-s.runCtx.Done():
+			}
+			d.mu.Lock()
+			continue
+		}
 		if wait := time.Until(d.nextRequest); wait > 0 {
 			d.mu.Unlock()
 			select {
 			case <-s.runCtx.Done():
+			case <-d.changed:
 			case <-time.After(wait):
 			}
 			d.mu.Lock()
 			continue
 		}
-		repair := d.pending[0]
+		repair := d.pending[i]
 		d.mu.Unlock()
-		failed := s.requestLocalD2Sample(repair)
+		witness := s.requestLocalD2Sample(repair)
 		d.mu.Lock()
-		d.pending = d.pending[1:]
-		if repair.previous.IsZero() && !failed.IsZero() {
+		d.pending = slices.Delete(d.pending, i, i+1)
+		if repair.previous.IsZero() && !witness.IsZero() && !repair.hasDial(d2DialConnected) {
 			// Give other waiting ranges their turn before the single retry.
-			d.pending = append(d.pending, d2Repair{lost: repair.lost, previous: failed})
+			repair.previous = witness
+			d.pending = append(d.pending, repair)
 		}
 	}
 	d.pending = nil
 	d.mu.Unlock()
 }
 
+// Wake the single worker when a range or a dial outcome becomes available.
+func (d *d2Discovery) notify() {
+	select {
+	case d.changed <- struct{}{}:
+	default:
+	}
+}
+
+func (d *d2Discovery) dialOutcome(addr domain.PeerAddress, outcome d2DialState) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, repair := range d.pending {
+		if current, watching := repair.contacts[addr]; watching && current != outcome && current != d2DialConnected {
+			repair.contacts[addr] = outcome
+			d.notify()
+		}
+	}
+}
+
 // Connections and egress policy may have changed while this range waited.
-func (s *Service) localD2SampleWitness(repair d2Repair, bucket int) d2Peer {
+func (s *Service) localD2SampleWitness(repair *d2Repair, bucket int) d2Peer {
 	self := domain.PeerIdentityFromWire(s.identity.Address)
 	now := time.Now()
 	s.peerMu.RLock()
@@ -140,8 +205,8 @@ func (s *Service) localD2SampleWitness(repair d2Repair, bucket int) d2Peer {
 	return closest[0]
 }
 
-// Return the identity actually tried if the request produced no usable contacts.
-func (s *Service) requestLocalD2Sample(repair d2Repair) domain.PeerIdentity {
+// Return the identity tried so the queue can exclude it on a retry.
+func (s *Service) requestLocalD2Sample(repair *d2Repair) domain.PeerIdentity {
 	if _, pinned := s.connectOnlyTarget(); pinned || s.runCtx.Err() != nil {
 		return domain.PeerIdentity{}
 	}
@@ -153,10 +218,13 @@ func (s *Service) requestLocalD2Sample(repair d2Repair) domain.PeerIdentity {
 	var token [16]byte
 	rand.Read(token[:])
 	nonce := hex.EncodeToString(token[:])
-	result := make(chan bool, 1)
+	result := &d2Sample{completed: make(chan struct{})}
+	if repair.previous.IsZero() {
+		result.watch = repair
+	}
 	d := &s.localD2.discovery
 	d.mu.Lock()
-	if s.runCtx.Err() != nil {
+	if s.runCtx.Err() != nil || repair.hasDial(d2DialConnected) {
 		d.mu.Unlock()
 		return domain.PeerIdentity{}
 	}
@@ -169,10 +237,9 @@ func (s *Service) requestLocalD2Sample(repair d2Repair) domain.PeerIdentity {
 	sent := witness.link.core.Send(protocol.Frame{Type: d2SampleRequest, ID: nonce, Count: bucket + 1, Limit: d2SampleLimit})
 	d.mu.Unlock()
 
-	var admitted bool
 	if sent == netcore.SendOK {
 		select {
-		case admitted = <-result:
+		case <-result.completed:
 		case <-time.After(time.Until(deadline)):
 			// A timely reply can already be claimed by the reader while
 			// candidate admission is finishing. Keep that outcome.
@@ -182,7 +249,7 @@ func (s *Service) requestLocalD2Sample(repair d2Repair) domain.PeerIdentity {
 			d.mu.Unlock()
 			if claimed {
 				select {
-				case admitted = <-result:
+				case <-result.completed:
 				case <-s.runCtx.Done():
 				}
 			}
@@ -193,9 +260,6 @@ func (s *Service) requestLocalD2Sample(repair d2Repair) domain.PeerIdentity {
 	d.nonce = ""
 	d.result = nil
 	d.mu.Unlock()
-	if admitted {
-		return domain.PeerIdentity{}
-	}
 	return witness.id
 }
 
@@ -269,7 +333,7 @@ func (s *Service) answerLocalD2Sample(source domain.ConnID, frame protocol.Frame
 }
 
 // Validate the whole sample before consuming its single-use request.
-func (d *d2Discovery) takeHints(connID domain.ConnID, frame protocol.Frame, now time.Time) ([]domain.PeerAddress, chan<- bool) {
+func (d *d2Discovery) takeHints(connID domain.ConnID, frame protocol.Frame, now time.Time) ([]domain.PeerAddress, *d2Sample) {
 	if len(frame.Peers) > d2SampleLimit {
 		return nil, nil
 	}
@@ -305,8 +369,7 @@ func (s *Service) acceptLocalD2Sample(session *peerSession, frame protocol.Frame
 	if result == nil {
 		return
 	}
-	admitted := 0
-	defer func() { result <- admitted > 0 }()
+	defer close(result.completed)
 	if len(hints) == 0 {
 		return
 	}
@@ -326,9 +389,24 @@ func (s *Service) acceptLocalD2Sample(session *peerSession, frame protocol.Frame
 	if !live {
 		return
 	}
+	// Register before admission exposes an address to the connection manager.
+	d := &s.localD2.discovery
+	if result.watch != nil {
+		d.mu.Lock()
+		result.watch.contacts = make(map[domain.PeerAddress]d2DialState, len(hints))
+		for _, addr := range hints {
+			result.watch.contacts[addr] = d2DialPending
+		}
+		d.mu.Unlock()
+	}
+	admitted := 0
 	for _, endpoint := range hints {
 		if s.addPeerAddress(endpoint, "", domain.PeerIdentity{}) {
 			admitted++
+		} else if result.watch != nil {
+			d.mu.Lock()
+			delete(result.watch.contacts, endpoint)
+			d.mu.Unlock()
 		}
 	}
 	if admitted > 0 {

@@ -1525,6 +1525,9 @@ func (s *Service) publishAndServeCMSession(session *peerSession, slotAddress dom
 	s.publishR2OwnDMHop(session)
 
 	s.markPeerConnected(dialAddress, peerDirectionOutbound)
+	if s.localD2 != nil {
+		s.localD2.discovery.dialOutcome(slotAddress, d2DialConnected)
+	}
 	session.firstContact.recordPublication(session.connID, "published", session.version, proven)
 	if s.selectedPins != nil {
 		s.selectedPins.notify()
@@ -1883,6 +1886,9 @@ func (s *Service) onCMStaleSession(session *peerSession) {
 // onCMDialFailed is called by ConnectionManager when a dial attempt fails.
 // Updates health/ban state BEFORE fill() re-queries Candidates().
 func (s *Service) onCMDialFailed(address domain.PeerAddress, err error, incompatible bool) {
+	if s.localD2 != nil {
+		s.localD2.discovery.dialOutcome(address, d2DialFailed)
+	}
 	// Self-identity is a terminal failure against an address: the
 	// remote answering at that endpoint IS us. Apply the long cooldown
 	// once (no accumulation) so the dial loop stops thrashing the
