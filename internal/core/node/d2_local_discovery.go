@@ -23,11 +23,16 @@ const (
 	d2SampleInterval = 5 * time.Second
 )
 
+type d2Repair struct {
+	lost, previous domain.PeerIdentity
+}
+
 type d2Discovery struct {
 	mu                  sync.Mutex
 	requested, answered time.Time
 	nextRequest         time.Time
-	pending             []domain.PeerIdentity
+	pending             []d2Repair
+	result              chan bool
 	nonce               string
 	witness             domain.ConnID
 }
@@ -52,12 +57,12 @@ func (s *Service) discoverLocalD2(lost domain.PeerIdentity) {
 	// starts a worker, even when disconnect callbacks run concurrently.
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, peer := range d.pending {
-		if d2Bucket(self, peer) == bucket {
+	for _, repair := range d.pending {
+		if d2Bucket(self, repair.lost) == bucket {
 			return
 		}
 	}
-	d.pending = append(d.pending, lost)
+	d.pending = append(d.pending, d2Repair{lost: lost})
 	if len(d.pending) == 1 && !s.goOwnedRunWorker(s.runCtx.Done(), s.runLocalD2Repairs) {
 		d.pending = nil
 	}
@@ -76,26 +81,26 @@ func (s *Service) runLocalD2Repairs() {
 			d.mu.Lock()
 			continue
 		}
-		lost := d.pending[0]
+		repair := d.pending[0]
 		d.mu.Unlock()
-		s.requestLocalD2Sample(lost)
+		failed := s.requestLocalD2Sample(repair)
 		d.mu.Lock()
 		d.pending = d.pending[1:]
+		if repair.previous.IsZero() && !failed.IsZero() {
+			// Give other waiting ranges their turn before the single retry.
+			d.pending = append(d.pending, d2Repair{lost: repair.lost, previous: failed})
+		}
 	}
 	d.pending = nil
 	d.mu.Unlock()
 }
 
 // Connections and egress policy may have changed while this range waited.
-func (s *Service) requestLocalD2Sample(lost domain.PeerIdentity) {
-	if _, pinned := s.connectOnlyTarget(); pinned || s.runCtx.Err() != nil {
-		return
-	}
+func (s *Service) localD2SampleWitness(repair d2Repair, bucket int) d2Peer {
 	self := domain.PeerIdentityFromWire(s.identity.Address)
-	bucket := d2Bucket(self, lost)
 	now := time.Now()
-	var witness localD2Link
 	s.peerMu.RLock()
+	defer s.peerMu.RUnlock()
 	var residents d2BucketPeers
 	s.forEachConnLocked(func(info connInfo) bool {
 		if d2Bucket(self, info.identity) == bucket {
@@ -106,12 +111,11 @@ func (s *Service) requestLocalD2Sample(lost domain.PeerIdentity) {
 		return residents[len(residents)-1].id.IsZero()
 	})
 	if !residents[len(residents)-1].id.IsZero() {
-		s.peerMu.RUnlock()
-		return
+		return d2Peer{}
 	}
 	for _, addr := range s.cfg.BootstrapPeers {
 		peer := s.sessions[domain.PeerAddress(addr)]
-		if peer == nil || peer.peerIdentity == lost {
+		if peer == nil || peer.peerIdentity == repair.lost || peer.peerIdentity == repair.previous {
 			continue
 		}
 		info, ok := s.connInfoByIDLocked(peer.connID)
@@ -119,46 +123,80 @@ func (s *Service) requestLocalD2Sample(lost domain.PeerIdentity) {
 			continue
 		}
 		if link, eligible := s.d2Neighbor(info, now); eligible {
-			witness = link
-			break
+			return d2Peer{info.identity, link}
 		}
 	}
 	// Prefer configured bootstraps. If none are available, ask one live
 	// peer we dialled ourselves, choosing the one closest to the lost ID.
-	if witness.core == nil {
-		var closest d2BucketPeers
-		s.forEachConnLocked(func(info connInfo) bool {
-			if info.dir == netcore.Outbound && info.identity != lost && info.identity != self {
-				if link, ok := s.d2Neighbor(info, now); ok {
-					closest.offer(d2Peer{info.identity, link}, lost)
-				}
+	var closest d2BucketPeers
+	s.forEachConnLocked(func(info connInfo) bool {
+		if info.dir == netcore.Outbound && info.identity != repair.lost && info.identity != repair.previous && info.identity != self {
+			if link, ok := s.d2Neighbor(info, now); ok {
+				closest.offer(d2Peer{info.identity, link}, repair.lost)
 			}
-			return true
-		})
-		witness = closest[0].link
+		}
+		return true
+	})
+	return closest[0]
+}
+
+// Return the identity actually tried if the request produced no usable contacts.
+func (s *Service) requestLocalD2Sample(repair d2Repair) domain.PeerIdentity {
+	if _, pinned := s.connectOnlyTarget(); pinned || s.runCtx.Err() != nil {
+		return domain.PeerIdentity{}
 	}
-	s.peerMu.RUnlock()
-	if witness.core == nil {
-		return
+	bucket := d2Bucket(domain.PeerIdentityFromWire(s.identity.Address), repair.lost)
+	witness := s.localD2SampleWitness(repair, bucket)
+	if witness.link.core == nil {
+		return domain.PeerIdentity{}
 	}
 	var token [16]byte
-	if _, err := rand.Read(token[:]); err != nil {
-		return
-	}
+	rand.Read(token[:])
 	nonce := hex.EncodeToString(token[:])
+	result := make(chan bool, 1)
 	d := &s.localD2.discovery
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	if s.runCtx.Err() != nil {
-		return
+		d.mu.Unlock()
+		return domain.PeerIdentity{}
 	}
 	d.requested = time.Now()
-	d.nextRequest = d.requested.Add(d2SampleInterval)
-	d.witness = witness.core.ConnID()
+	deadline := d.requested.Add(d2SampleInterval)
+	d.nextRequest = deadline
+	d.witness = witness.link.core.ConnID()
 	d.nonce = nonce
-	if witness.core.Send(protocol.Frame{Type: d2SampleRequest, ID: nonce, Count: bucket + 1, Limit: d2SampleLimit}) != netcore.SendOK {
-		d.nonce = ""
+	d.result = result
+	sent := witness.link.core.Send(protocol.Frame{Type: d2SampleRequest, ID: nonce, Count: bucket + 1, Limit: d2SampleLimit})
+	d.mu.Unlock()
+
+	var admitted bool
+	if sent == netcore.SendOK {
+		select {
+		case admitted = <-result:
+		case <-time.After(time.Until(deadline)):
+			// A timely reply can already be claimed by the reader while
+			// candidate admission is finishing. Keep that outcome.
+			d.mu.Lock()
+			claimed := d.nonce == ""
+			d.nonce = ""
+			d.mu.Unlock()
+			if claimed {
+				select {
+				case admitted = <-result:
+				case <-s.runCtx.Done():
+				}
+			}
+		case <-s.runCtx.Done():
+		}
 	}
+	d.mu.Lock()
+	d.nonce = ""
+	d.result = nil
+	d.mu.Unlock()
+	if admitted {
+		return domain.PeerIdentity{}
+	}
+	return witness.id
 }
 
 // Advertise only a loopback endpoint that this witness actually dialled and
@@ -225,45 +263,50 @@ func (s *Service) answerLocalD2Sample(source domain.ConnID, frame protocol.Frame
 			peers = append(peers, string(peer.addr))
 		}
 	}
-	if len(peers) > 0 {
+	if len(peers) > 0 || frame.Limit > 0 {
 		in.core.Send(protocol.Frame{Type: d2SampleReply, ID: frame.ID, Peers: peers})
 	}
 }
 
 // Validate the whole sample before consuming its single-use request.
-func (d *d2Discovery) takeHints(connID domain.ConnID, frame protocol.Frame, now time.Time) []domain.PeerAddress {
-	if len(frame.Peers) == 0 || len(frame.Peers) > d2SampleLimit {
-		return nil
+func (d *d2Discovery) takeHints(connID domain.ConnID, frame protocol.Frame, now time.Time) ([]domain.PeerAddress, chan<- bool) {
+	if len(frame.Peers) > d2SampleLimit {
+		return nil, nil
 	}
 	var hints []domain.PeerAddress
 	for _, raw := range frame.Peers {
 		endpoint, err := netip.ParseAddrPort(raw)
 		if err != nil || !endpoint.Addr().IsLoopback() || endpoint.Addr().Zone() != "" || endpoint.Port() == 0 {
-			return nil
+			return nil, nil
 		}
 		address := domain.PeerAddress(netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port()).String())
 		if slices.Contains(hints, address) {
-			return nil
+			return nil, nil
 		}
 		hints = append(hints, address)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.nonce == "" || frame.ID != d.nonce || connID != d.witness || !now.Before(d.requested.Add(d2SampleInterval)) {
-		return nil
+		return nil, nil
 	}
 	d.nonce = ""
 	// The witness limits replies from receipt of the request. Waiting from
 	// its reply also covers the transit time of the previous request.
 	d.nextRequest = time.Now().Add(d2SampleInterval)
-	return hints
+	return hints, d.result
 }
 
 func (s *Service) acceptLocalD2Sample(session *peerSession, frame protocol.Frame) {
 	if session == nil || session.netCore == nil || !s.outboundControlFrameAllowed(session) {
 		return
 	}
-	hints := s.localD2.discovery.takeHints(session.connID, frame, time.Now())
+	hints, result := s.localD2.discovery.takeHints(session.connID, frame, time.Now())
+	if result == nil {
+		return
+	}
+	admitted := 0
+	defer func() { result <- admitted > 0 }()
 	if len(hints) == 0 {
 		return
 	}
@@ -283,7 +326,6 @@ func (s *Service) acceptLocalD2Sample(session *peerSession, frame protocol.Frame
 	if !live {
 		return
 	}
-	admitted := 0
 	for _, endpoint := range hints {
 		if s.addPeerAddress(endpoint, "", domain.PeerIdentity{}) {
 			admitted++

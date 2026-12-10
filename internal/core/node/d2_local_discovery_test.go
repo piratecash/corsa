@@ -285,20 +285,29 @@ func TestLocalD2DiscoveryHintBinding(t *testing.T) {
 		{17, "request", []string{"[::1]:4321", "[0:0:0:0:0:0:0:1]:4321"}, now},
 		{17, "request", []string{"127.0.0.1:1234", "[::ffff:127.0.0.1]:1234"}, now},
 	} {
-		if hints := d.takeHints(test.session, protocol.Frame{ID: test.nonce, Peers: test.endpoints}, test.at); len(hints) != 0 {
+		if hints, _ := d.takeHints(test.session, protocol.Frame{ID: test.nonce, Peers: test.endpoints}, test.at); len(hints) != 0 {
 			t.Fatalf("invalid hint accepted: %+v", test)
 		}
 	}
 	reply := protocol.Frame{ID: "request", Peers: []string{"[::1]:1234", "127.0.0.1:4321"}}
-	if hints := d.takeHints(17, reply, now); !slices.Equal(hints, []domain.PeerAddress{"[::1]:1234", "127.0.0.1:4321"}) {
+	if hints, _ := d.takeHints(17, reply, now); !slices.Equal(hints, []domain.PeerAddress{"[::1]:1234", "127.0.0.1:4321"}) {
 		t.Fatal("original hint rejected")
 	}
-	if hints := d.takeHints(17, reply, now); len(hints) != 0 {
+	if hints, _ := d.takeHints(17, reply, now); len(hints) != 0 {
 		t.Fatal("replayed hint accepted")
 	}
 }
 
 func TestLocalD2DiscoverySimultaneousRanges(t *testing.T) {
+	testLocalD2Ranges(t, false)
+}
+
+func TestLocalD2DiscoveryRetriesSilentAndEmptyWitness(t *testing.T) {
+	testLocalD2Ranges(t, true)
+}
+
+func testLocalD2Ranges(t *testing.T, retry bool) {
+	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("requires Linux 127/8 loopback routing")
 	}
@@ -310,6 +319,7 @@ func TestLocalD2DiscoverySimultaneousRanges(t *testing.T) {
 		old1
 		new0
 		new1
+		emptySeed
 		count
 	)
 	// At the relay, each lost peer and its replacement share a bucket.
@@ -333,7 +343,13 @@ func TestLocalD2DiscoverySimultaneousRanges(t *testing.T) {
 		}
 		addr[i] = freeAddress(t)
 	}
-	for i, host := range map[int]string{new0: "127.0.0.2:0", new1: "127.0.0.3:0"} {
+	hosts := map[int]string{new0: "127.0.0.2:0", new1: "127.0.0.3:0"}
+	order := []int{new0, new1, seed, relay, client, old0, old1}
+	if retry {
+		hosts[emptySeed] = "127.0.0.4:0"
+		order = append([]int{emptySeed}, order...)
+	}
+	for i, host := range hosts {
 		ln, err := net.Listen("tcp4", host)
 		if err != nil {
 			t.Fatal(err)
@@ -345,7 +361,7 @@ func TestLocalD2DiscoverySimultaneousRanges(t *testing.T) {
 	}
 	lostCtx, cut := context.WithCancel(t.Context())
 	defer cut()
-	for _, i := range []int{new0, new1, seed, relay, client, old0, old1} {
+	for _, i := range order {
 		cfg, _ := readyTestInputs(t)
 		cfg.ListenAddress = addr[i]
 		cfg = deriveTestAdvertisePort(cfg)
@@ -358,6 +374,10 @@ func TestLocalD2DiscoverySimultaneousRanges(t *testing.T) {
 		case relay:
 			cfg.BootstrapPeers = []string{addr[seed]}
 			cfg.MaxOutgoingPeers = 3
+			if retry {
+				cfg.BootstrapPeers = []string{addr[emptySeed], addr[seed]}
+				cfg.MaxOutgoingPeers++
+			}
 		case client, old0, old1:
 			cfg.BootstrapPeers = []string{addr[relay]}
 			cfg.ConnectOnly = addr[relay]
@@ -369,7 +389,7 @@ func TestLocalD2DiscoverySimultaneousRanges(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i == new0 || i == new1 {
+		if i == new0 || i == new1 || i == emptySeed {
 			s.connManager.config.MaxSlotsFn = func() int { return 0 }
 		}
 		ctx, cancel := context.WithCancel(parent)
@@ -381,7 +401,7 @@ func TestLocalD2DiscoverySimultaneousRanges(t *testing.T) {
 		return nodes[from].d2NextHop(domain.PeerIdentity{}, ids[to]).id == ids[to]
 	}
 	waitFor(t, 10*time.Second, "two occupied ranges and a connected witness", func() bool {
-		return linked(relay, old0) && linked(relay, old1) && linked(relay, client) &&
+		return (!retry || (linked(relay, emptySeed) && linked(emptySeed, relay))) && linked(relay, old0) && linked(relay, old1) && linked(relay, client) &&
 			linked(relay, seed) && linked(seed, relay) && linked(seed, new0) && linked(seed, new1)
 	})
 	for _, i := range []int{new0, new1} {
@@ -389,25 +409,60 @@ func TestLocalD2DiscoverySimultaneousRanges(t *testing.T) {
 			t.Fatal("relay already knew a replacement before the cuts")
 		}
 	}
-	cut()
 	d := &nodes[relay].localD2.discovery
-	var first time.Time
-	waitFor(t, 3*time.Second, "one request and a queued range", func() bool {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		first = d.requested
-		return !first.IsZero() && len(d.pending) == 1
-	})
-	waitFor(t, 15*time.Second, "both replacement sessions", func() bool {
-		return linked(relay, new0) && linked(relay, new1)
-	})
-	d.mu.Lock()
-	gap := d.requested.Sub(first)
-	drained := len(d.pending) == 0 && d.nonce == ""
-	d.mu.Unlock()
-	if gap < d2SampleInterval || !drained {
-		t.Fatalf("request gap %v, drained %v", gap, drained)
+	if retry {
+		// Prime the first witness's reply budget on the real published
+		// session. It must ignore the first request and return an empty
+		// sample for the other range after the budget replenishes.
+		link := nodes[emptySeed].d2NextHop(domain.PeerIdentity{}, ids[relay]).link
+		nodes[emptySeed].answerLocalD2Sample(link.core.ConnID(), protocol.Frame{
+			ID: "0123456789abcdef0123456789abcdef", Count: 1, Limit: d2SampleLimit,
+		})
 	}
+	cut()
+
+	// Observe each outbound request, independent of which lost peer was
+	// reported first. Fresh ranges must precede retries in the same FIFO.
+	want := []int{seed, seed}
+	if retry {
+		want = []int{emptySeed, emptySeed, seed, seed}
+	}
+	var last time.Time
+	for _, peer := range want {
+		conn := nodes[relay].d2NextHop(domain.PeerIdentity{}, ids[peer]).link.core.ConnID()
+		var sent time.Time
+		waitFor(t, 9*time.Second, "request to the expected witness", func() bool {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			sent = d.requested
+			return sent.After(last) && d.witness == conn
+		})
+		if !last.IsZero() && sent.Sub(last) < d2SampleInterval {
+			t.Fatalf("shared request interval %v", sent.Sub(last))
+		}
+		if retry && peer == emptySeed {
+			if last.IsZero() {
+				waitFor(t, time.Second, "silent witness leaves the request open", func() bool {
+					d.mu.Lock()
+					defer d.mu.Unlock()
+					return d.nonce != "" && len(d.pending) == 2
+				})
+			} else {
+				waitFor(t, time.Second, "empty reply consumed before timeout", func() bool {
+					d.mu.Lock()
+					defer d.mu.Unlock()
+					return d.nonce == "" && len(d.pending) == 2
+				})
+			}
+		}
+		last = sent
+	}
+	waitFor(t, 10*time.Second, "both replacement sessions", func() bool {
+		d.mu.Lock()
+		drained := len(d.pending) == 0 && d.nonce == ""
+		d.mu.Unlock()
+		return drained && linked(relay, new0) && linked(relay, new1)
+	})
 	for _, i := range []int{new0, new1} {
 		result, err := nodes[client].LookupLocalD2(t.Context(), ids[i])
 		if err != nil {
