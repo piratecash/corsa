@@ -1489,7 +1489,7 @@ func (s *Service) publishAndServeCMSession(session *peerSession, slotAddress dom
 	// Register session in Service maps. This is the first point where
 	// the session becomes visible to routingTargets, enqueuePeerFrame,
 	// connectedHostsLocked, and other lookups.
-	_, proven := session.provenIdentity()
+	proof, proven := session.provenIdentity()
 	if !proven {
 		s.withdrawRefusedCMSession(session, slotAddress, slotGeneration, errV1RefusedV2Only)
 		return
@@ -1526,7 +1526,9 @@ func (s *Service) publishAndServeCMSession(session *peerSession, slotAddress dom
 
 	s.markPeerConnected(dialAddress, peerDirectionOutbound)
 	if s.localD2 != nil {
-		s.localD2.discovery.dialOutcome(slotAddress, d2DialConnected)
+		peer, _ := proof.Identity()
+		self := domain.PeerIdentityFromWire(s.identity.Address)
+		s.localD2.discovery.dialOutcome(slotAddress, d2Bucket(self, peer))
 	}
 	session.firstContact.recordPublication(session.connID, "published", session.version, proven)
 	if s.selectedPins != nil {
@@ -1887,7 +1889,7 @@ func (s *Service) onCMStaleSession(session *peerSession) {
 // Updates health/ban state BEFORE fill() re-queries Candidates().
 func (s *Service) onCMDialFailed(address domain.PeerAddress, err error, incompatible bool) {
 	if s.localD2 != nil {
-		s.localD2.discovery.dialOutcome(address, d2DialFailed)
+		s.localD2.discovery.dialOutcome(address, d2NoBucket)
 	}
 	// Self-identity is a terminal failure against an address: the
 	// remote answering at that endpoint IS us. Apply the long cooldown

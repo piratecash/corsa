@@ -27,12 +27,13 @@ type d2DialState uint8
 
 const (
 	d2DialPending d2DialState = iota
-	d2DialFailed
-	d2DialConnected
+	d2DialMiss
+	d2DialInRange
 )
 
 type d2Repair struct {
 	lost, previous domain.PeerIdentity
+	bucket         int
 	// Guarded by discovery.mu. Only first-witness contacts are watched.
 	contacts map[domain.PeerAddress]d2DialState
 }
@@ -83,14 +84,14 @@ func (s *Service) discoverLocalD2(lost domain.PeerIdentity) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, repair := range d.pending {
-		if d2Bucket(self, repair.lost) == bucket && !repair.hasDial(d2DialConnected) {
+		if repair.bucket == bucket && !repair.hasDial(d2DialInRange) {
 			return
 		}
 	}
 	if d.changed == nil {
 		d.changed = make(chan struct{}, 1)
 	}
-	d.pending = append(d.pending, &d2Repair{lost: lost})
+	d.pending = append(d.pending, &d2Repair{lost: lost, bucket: bucket})
 	d.notify()
 	if len(d.pending) == 1 && !s.goOwnedRunWorker(s.runCtx.Done(), s.runLocalD2Repairs) {
 		d.pending = nil
@@ -101,7 +102,7 @@ func (s *Service) runLocalD2Repairs() {
 	d := &s.localD2.discovery
 	d.mu.Lock()
 	for len(d.pending) > 0 && s.runCtx.Err() == nil {
-		d.pending = slices.DeleteFunc(d.pending, func(r *d2Repair) bool { return r.hasDial(d2DialConnected) })
+		d.pending = slices.DeleteFunc(d.pending, func(r *d2Repair) bool { return r.hasDial(d2DialInRange) })
 		if len(d.pending) == 0 {
 			break
 		}
@@ -131,7 +132,7 @@ func (s *Service) runLocalD2Repairs() {
 		witness := s.requestLocalD2Sample(repair)
 		d.mu.Lock()
 		d.pending = slices.Delete(d.pending, i, i+1)
-		if repair.previous.IsZero() && !witness.IsZero() && !repair.hasDial(d2DialConnected) {
+		if repair.previous.IsZero() && !witness.IsZero() && !repair.hasDial(d2DialInRange) {
 			// Give other waiting ranges their turn before the single retry.
 			repair.previous = witness
 			d.pending = append(d.pending, repair)
@@ -149,11 +150,16 @@ func (d *d2Discovery) notify() {
 	}
 }
 
-func (d *d2Discovery) dialOutcome(addr domain.PeerAddress, outcome d2DialState) {
+// Classify a published peer separately for each range watching this address.
+func (d *d2Discovery) dialOutcome(addr domain.PeerAddress, peerBucket int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, repair := range d.pending {
-		if current, watching := repair.contacts[addr]; watching && current != outcome && current != d2DialConnected {
+		outcome := d2DialMiss
+		if repair.bucket == peerBucket {
+			outcome = d2DialInRange
+		}
+		if current, watching := repair.contacts[addr]; watching && current != outcome && current != d2DialInRange {
 			repair.contacts[addr] = outcome
 			d.notify()
 		}
@@ -161,14 +167,14 @@ func (d *d2Discovery) dialOutcome(addr domain.PeerAddress, outcome d2DialState) 
 }
 
 // Connections and egress policy may have changed while this range waited.
-func (s *Service) localD2SampleWitness(repair *d2Repair, bucket int) d2Peer {
+func (s *Service) localD2SampleWitness(repair *d2Repair) d2Peer {
 	self := domain.PeerIdentityFromWire(s.identity.Address)
 	now := time.Now()
 	s.peerMu.RLock()
 	defer s.peerMu.RUnlock()
 	var residents d2BucketPeers
 	s.forEachConnLocked(func(info connInfo) bool {
-		if d2Bucket(self, info.identity) == bucket {
+		if d2Bucket(self, info.identity) == repair.bucket {
 			if link, ok := s.d2Neighbor(info, now); ok {
 				residents.offer(d2Peer{info.identity, link}, self)
 			}
@@ -210,8 +216,7 @@ func (s *Service) requestLocalD2Sample(repair *d2Repair) domain.PeerIdentity {
 	if _, pinned := s.connectOnlyTarget(); pinned || s.runCtx.Err() != nil {
 		return domain.PeerIdentity{}
 	}
-	bucket := d2Bucket(domain.PeerIdentityFromWire(s.identity.Address), repair.lost)
-	witness := s.localD2SampleWitness(repair, bucket)
+	witness := s.localD2SampleWitness(repair)
 	if witness.link.core == nil {
 		return domain.PeerIdentity{}
 	}
@@ -224,7 +229,7 @@ func (s *Service) requestLocalD2Sample(repair *d2Repair) domain.PeerIdentity {
 	}
 	d := &s.localD2.discovery
 	d.mu.Lock()
-	if s.runCtx.Err() != nil || repair.hasDial(d2DialConnected) {
+	if s.runCtx.Err() != nil || repair.hasDial(d2DialInRange) {
 		d.mu.Unlock()
 		return domain.PeerIdentity{}
 	}
@@ -234,7 +239,7 @@ func (s *Service) requestLocalD2Sample(repair *d2Repair) domain.PeerIdentity {
 	d.witness = witness.link.core.ConnID()
 	d.nonce = nonce
 	d.result = result
-	sent := witness.link.core.Send(protocol.Frame{Type: d2SampleRequest, ID: nonce, Count: bucket + 1, Limit: d2SampleLimit})
+	sent := witness.link.core.Send(protocol.Frame{Type: d2SampleRequest, ID: nonce, Count: repair.bucket + 1, Limit: d2SampleLimit})
 	d.mu.Unlock()
 
 	if sent == netcore.SendOK {

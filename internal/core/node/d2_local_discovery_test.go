@@ -37,6 +37,13 @@ func TestLocalD2DiscoveryRetriesAfterAllCandidateDialsFail(t *testing.T) {
 	testLocalD2DiscoversReplacement(t, d2AllDialsFail)
 }
 
+func TestLocalD2DiscoveryRetriesAfterOutOfRangeConnections(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux 127/8 loopback routing")
+	}
+	testLocalD2DiscoversReplacement(t, d2OutOfRange)
+}
+
 func TestLocalD2DiscoveryAfterBootstrapLoss(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("requires Linux 127/8 loopback routing")
@@ -51,6 +58,7 @@ const (
 	d2FirstDialFails
 	d2BootstrapLost
 	d2AllDialsFail
+	d2OutOfRange
 )
 
 func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
@@ -64,6 +72,8 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 		seed
 		unreachable
 		backup
+		wrong0
+		wrong1
 		count
 	)
 	var nodes [count]*Service
@@ -72,10 +82,14 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 	var addresses [count]string
 	// W (seed) is further from T than R1. R2 and R3 are in the same
 	// bucket at R1. A knows only R1 throughout the test.
-	prefix := [count]byte{a: 0x80, r1: 0x80, r2: 0x00, r3: 0x40, seed: 0xc0, unreachable: 0x40, backup: 0xc0}
+	prefix := [count]byte{a: 0x80, r1: 0x80, r2: 0x00, r3: 0x40, seed: 0xc0, unreachable: 0x40, backup: 0xc0, wrong0: 0xc0, wrong1: 0xc0}
+	twoWitnesses := scenario == d2AllDialsFail || scenario == d2OutOfRange
 	members := []int{target, a, r1, r2, r3, seed}
-	if scenario == d2AllDialsFail {
+	if twoWitnesses {
 		members = append(members, unreachable, backup)
+	}
+	if scenario == d2OutOfRange {
+		members = append(members, wrong0, wrong1)
 	}
 	for _, i := range members {
 		for {
@@ -115,7 +129,7 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 			t.Fatal(err)
 		}
 	}
-	if scenario == d2AllDialsFail {
+	if twoWitnesses {
 		for i, addr := range map[int]string{backup: "127.0.0.3:0", unreachable: "127.0.0.4:0"} {
 			ln, err := net.Listen("tcp4", addr)
 			if err != nil {
@@ -127,15 +141,18 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 			}
 		}
 	}
-	releaseFailure := make(chan struct{})
+	releaseSecond := make(chan struct{})
 	var failedDirect atomic.Bool
 	dest := [count]int{r1, seed, r1, target, r2, r3}
 	r1Ready := make(chan struct{})
 	var cut atomic.Bool
 	order := []int{r2, target, r3, seed, r1, a}
-	if scenario == d2AllDialsFail {
+	if twoWitnesses {
 		order = append([]int{unreachable, backup}, order...)
 		dest[backup] = r3
+	}
+	if scenario == d2OutOfRange {
+		order = append([]int{wrong0, wrong1}, order...)
 	}
 	for _, i := range order {
 		cfg, _ := readyTestInputs(t)
@@ -143,13 +160,13 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 		cfg = deriveTestAdvertisePort(cfg)
 		cfg.ListenerSet, cfg.ListenerEnabled, cfg.EnableDatagramV1 = true, true, true
 		cfg.BootstrapPeers = []string{addresses[dest[i]]}
-		if scenario == d2AllDialsFail && i == seed {
+		if twoWitnesses && i == seed {
 			cfg.BootstrapPeers = []string{addresses[target], addresses[unreachable]}
 			cfg.MaxOutgoingPeers = 2
-		} else if scenario == d2AllDialsFail && i == r1 {
+		} else if twoWitnesses && i == r1 {
 			cfg.BootstrapPeers = []string{addresses[seed], addresses[backup]}
 			cfg.MaxOutgoingPeers = 5
-		} else if scenario == d2AllDialsFail && i == unreachable {
+		} else if i == unreachable || i == wrong0 || i == wrong1 {
 			cfg.BootstrapPeers = nil
 		} else if scenario == d2FirstDialFails && i == seed {
 			// W has authenticated both T (first by XOR) and R3.
@@ -170,7 +187,7 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i == unreachable {
+		if i == unreachable || i == wrong0 || i == wrong1 {
 			s.connManager.config.MaxSlotsFn = func() int { return 0 }
 		}
 		if i == r1 && (scenario == d2FirstDialFails || scenario == d2AllDialsFail) {
@@ -178,7 +195,7 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 			s.connManager.config.DialFn = func(ctx context.Context, addrs []domain.PeerAddress) (DialResult, error) {
 				if scenario == d2AllDialsFail && slices.Contains(addrs, domain.PeerAddress(addresses[unreachable])) {
 					select {
-					case <-releaseFailure:
+					case <-releaseSecond:
 						return DialResult{}, errors.New("test: second candidate refused")
 					case <-ctx.Done():
 						return DialResult{}, ctx.Err()
@@ -192,6 +209,25 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 					t.Error("R1 dialed R3 before trying the first candidate")
 				}
 				return dial(ctx, addrs)
+			}
+		}
+		if scenario == d2OutOfRange && i == r1 {
+			// W still has its original sessions. New TCP connections from R1
+			// to both sampled endpoints now reach peers with different keys.
+			dial := s.peerTCPDial
+			s.peerTCPDial = func(ctx context.Context, address string, timeout time.Duration) (net.Conn, error) {
+				switch address {
+				case addresses[target]:
+					address = addresses[wrong0]
+				case addresses[unreachable]:
+					select {
+					case <-releaseSecond:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+					address = addresses[wrong1]
+				}
+				return dial(ctx, address, timeout)
 			}
 		}
 		if scenario == d2BootstrapLost && i == r1 {
@@ -243,7 +279,7 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 		adjacent[target] = append(adjacent[target], seed)
 	}
 	replacementWitness := seed
-	if scenario == d2AllDialsFail {
+	if twoWitnesses {
 		replacementWitness = backup
 		adjacent[seed] = []int{r1, target, unreachable}
 		adjacent[unreachable] = []int{seed}
@@ -301,9 +337,9 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 	primary.link.core.Close()
 	repair := &nodes[r1].localD2.discovery
 	var firstSent time.Time
-	if scenario == d2AllDialsFail {
+	if twoWitnesses {
 		firstConn := nodes[r1].d2NextHop(ids[a], ids[seed]).link.core.ConnID()
-		waitFor(t, 10*time.Second, "first candidate refused and second pending", func() bool {
+		waitFor(t, 10*time.Second, "first candidate missed the range and second is pending", func() bool {
 			repair.mu.Lock()
 			defer repair.mu.Unlock()
 			if len(repair.pending) != 1 || repair.witness != firstConn {
@@ -311,9 +347,12 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 			}
 			contacts := repair.pending[0].contacts
 			firstSent = repair.requested
-			return len(contacts) == 2 && contacts[domain.PeerAddress(addresses[target])] == d2DialFailed &&
+			return len(contacts) == 2 && contacts[domain.PeerAddress(addresses[target])] == d2DialMiss &&
 				contacts[domain.PeerAddress(addresses[unreachable])] == d2DialPending
 		})
+		if scenario == d2OutOfRange && nodes[r1].d2NextHop(ids[a], ids[wrong0]).id != ids[wrong0] {
+			t.Fatal("first sampled endpoint did not establish the out-of-range session")
+		}
 		repair.mu.Lock()
 		next := repair.nextRequest
 		repair.mu.Unlock()
@@ -324,11 +363,15 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 		if early {
 			t.Fatal("sent a second discovery request while a candidate was still pending")
 		}
-		close(releaseFailure)
+		close(releaseSecond)
 	}
 	adjacent[r1], adjacent[r2], adjacent[r3] = []int{a, seed, r3}, []int{target}, []int{replacementWitness, target, r1}
-	if scenario == d2AllDialsFail {
+	if twoWitnesses {
 		adjacent[r1] = append(adjacent[r1], backup)
+	}
+	if scenario == d2OutOfRange {
+		adjacent[r1] = append(adjacent[r1], wrong0, wrong1)
+		adjacent[wrong0], adjacent[wrong1] = []int{r1}, []int{r1}
 	}
 	waitFor(t, 15*time.Second, "R1 to discover and dial R3 after the cut", topology)
 	replacement := nodes[r1].d2NextHop(ids[a], ids[target])
@@ -358,6 +401,22 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 	}
 	if countAnswers(r2) != 1 || countAnswers(r3) != 1 || nodes[target].bridgeCapture.intake.ResourceSnapshot().Local.Local.Completed != 2 {
 		t.Fatal("expected one answer through each relay and two signatures from T")
+	}
+}
+
+func TestLocalD2DiscoveryDialMatchesOnlyItsRange(t *testing.T) {
+	const first, second domain.PeerAddress = "127.0.0.2:1", "127.0.0.3:1"
+	left := &d2Repair{bucket: 0, contacts: map[domain.PeerAddress]d2DialState{first: d2DialPending, second: d2DialPending}}
+	right := &d2Repair{bucket: 1, contacts: map[domain.PeerAddress]d2DialState{first: d2DialPending}}
+	d := d2Discovery{pending: []*d2Repair{left, right}}
+
+	d.dialOutcome(first, right.bucket)
+	if left.contacts[first] != d2DialMiss || !left.hasDial(d2DialPending) || !right.hasDial(d2DialInRange) {
+		t.Fatal("one connection should satisfy only its own range")
+	}
+	d.dialOutcome(second, left.bucket)
+	if left.hasDial(d2DialPending) || !left.hasDial(d2DialInRange) {
+		t.Fatal("the second in-range contact should complete the mixed sample")
 	}
 }
 

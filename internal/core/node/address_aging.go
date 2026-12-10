@@ -275,7 +275,7 @@ func (s *Service) finishAddressEviction(eviction *addressEviction) {
 		s.peerProvider.Remove(address)
 	}
 	if s.localD2 != nil {
-		s.localD2.discovery.dialOutcome(address, d2DialFailed)
+		s.localD2.discovery.dialOutcome(address, d2NoBucket)
 	}
 	s.markPeerStateDirty()
 }

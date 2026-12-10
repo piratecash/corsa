@@ -72,6 +72,8 @@ func (s *Service) d2LocalLink(id domain.PeerIdentity, connID domain.ConnID) loca
 	return localD2Link{entry.common, entry.core}
 }
 
+const d2NoBucket = -1
+
 // Non-identical identities share a bucket when their first differing bit
 // relative to self is the same. Each local bucket retains two distinct peers.
 func d2Bucket(self, peer domain.PeerIdentity) int {
@@ -80,7 +82,7 @@ func d2Bucket(self, peer domain.PeerIdentity) int {
 			return 8*i + bits.LeadingZeros8(delta)
 		}
 	}
-	return -1
+	return d2NoBucket
 }
 
 type d2Peer struct {
