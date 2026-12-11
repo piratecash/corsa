@@ -883,7 +883,7 @@ func (s *Service) publishPeerDisconnected(address domain.PeerAddress, charge pee
 	// TopicAggregateStatusChanged and TopicPeerHealthChanged are already
 	// emitted by updatePeerStateLocked (called above).
 	ebus.PublishPeerDisconnected(s.eventBus, address, peerID)
-	if s.localD2 != nil && wasConnected && binding.origin == domain.PeerIdentityProvenV2 && d2Loopback(string(address)) {
+	if s.localD2DiscoveryEnabled() && wasConnected && binding.origin == domain.PeerIdentityProvenV2 && d2Loopback(string(address)) {
 		s.discoverLocalD2(peerID)
 	}
 }
@@ -1525,7 +1525,7 @@ func (s *Service) publishAndServeCMSession(session *peerSession, slotAddress dom
 	s.publishR2OwnDMHop(session)
 
 	s.markPeerConnected(dialAddress, peerDirectionOutbound)
-	if s.localD2 != nil {
+	if s.localD2DiscoveryEnabled() {
 		peer, _ := proof.Identity()
 		self := domain.PeerIdentityFromWire(s.identity.Address)
 		s.localD2.discovery.dialOutcome(slotAddress, d2Bucket(self, peer))
@@ -1888,7 +1888,7 @@ func (s *Service) onCMStaleSession(session *peerSession) {
 // onCMDialFailed is called by ConnectionManager when a dial attempt fails.
 // Updates health/ban state BEFORE fill() re-queries Candidates().
 func (s *Service) onCMDialFailed(address domain.PeerAddress, err error, incompatible bool) {
-	if s.localD2 != nil {
+	if s.localD2DiscoveryEnabled() {
 		s.localD2.discovery.dialOutcome(address, d2NoBucket)
 	}
 	// Self-identity is a terminal failure against an address: the

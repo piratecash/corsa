@@ -323,7 +323,7 @@ func (s *Service) connEntryByIDLocked(id domain.ConnID) *connEntry {
 
 // localD2ResponderLinkLocked captures the writer and lifetime together. The
 // caller holds peerMu from the registry snapshot through this proof check.
-func (s *Service) localD2ResponderLinkLocked(info connInfo) localD2Link {
+func (s *Service) localD2ResponderLinkLocked(info connInfo, required domain.Capability) localD2Link {
 	entry := s.connEntryByIDLocked(info.id)
 	if entry == nil || entry.common == nil || entry.core == nil {
 		return localD2Link{}
@@ -352,7 +352,7 @@ func (s *Service) localD2ResponderLinkLocked(info connInfo) localD2Link {
 		signedCaps = auth.Hello.Capabilities
 	}
 	id, ok := proof.Identity()
-	if !proven || !ok || id != info.identity || !slices.Contains(signedCaps, string(domain.CapOverlayResponderV1)) {
+	if !proven || !ok || id != info.identity || !slices.Contains(signedCaps, string(domain.CapOverlayResponderV1)) || !slices.Contains(signedCaps, string(required)) {
 		return localD2Link{}
 	}
 	return localD2Link{entry.common, entry.core}

@@ -175,7 +175,7 @@ func (s *Service) localD2SampleWitness(repair *d2Repair) d2Peer {
 	var residents d2BucketPeers
 	s.forEachConnLocked(func(info connInfo) bool {
 		if d2Bucket(self, info.identity) == repair.bucket {
-			if link, ok := s.d2Neighbor(info, now); ok {
+			if link, ok := s.d2Neighbor(info, now, domain.CapOverlayResponderV1); ok {
 				residents.offer(d2Peer{info.identity, link}, self)
 			}
 		}
@@ -193,7 +193,7 @@ func (s *Service) localD2SampleWitness(repair *d2Repair) d2Peer {
 		if !ok {
 			continue
 		}
-		if link, eligible := s.d2Neighbor(info, now); eligible {
+		if link, eligible := s.d2Neighbor(info, now, domain.CapOverlayResponderV1); eligible {
 			return d2Peer{info.identity, link}
 		}
 	}
@@ -202,7 +202,7 @@ func (s *Service) localD2SampleWitness(repair *d2Repair) d2Peer {
 	var closest d2BucketPeers
 	s.forEachConnLocked(func(info connInfo) bool {
 		if info.dir == netcore.Outbound && info.identity != repair.lost && info.identity != repair.previous && info.identity != self {
-			if link, ok := s.d2Neighbor(info, now); ok {
+			if link, ok := s.d2Neighbor(info, now, domain.CapOverlayResponderV1); ok {
 				closest.offer(d2Peer{info.identity, link}, repair.lost)
 			}
 		}
@@ -285,7 +285,7 @@ func (s *Service) answerLocalD2Sample(source domain.ConnID, frame protocol.Frame
 	if !ok {
 		return
 	}
-	in, ok := s.d2Neighbor(info, now)
+	in, ok := s.d2Neighbor(info, now, domain.CapOverlayResponderV1)
 	if !ok {
 		return
 	}
@@ -308,7 +308,7 @@ func (s *Service) answerLocalD2Sample(source domain.ConnID, frame protocol.Frame
 		if other.dir != netcore.Outbound || d2Bucket(info.identity, other.identity) != bucket || !d2Loopback(string(other.address)) {
 			return true
 		}
-		if _, eligible := s.d2Neighbor(other, now); !eligible {
+		if _, eligible := s.d2Neighbor(other, now, domain.CapOverlayResponderV1); !eligible {
 			return true
 		}
 		for i, current := range best[:limit] {
@@ -387,7 +387,7 @@ func (s *Service) acceptLocalD2Sample(session *peerSession, frame protocol.Frame
 	info, found := s.connInfoByIDLocked(session.connID)
 	var live bool
 	if found {
-		link, ok := s.d2Neighbor(info, time.Now())
+		link, ok := s.d2Neighbor(info, time.Now(), domain.CapOverlayResponderV1)
 		live = ok && link.core == session.netCore
 	}
 	s.peerMu.RUnlock()

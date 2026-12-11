@@ -737,7 +737,7 @@ func bareV2PilotSourceErrors(sources map[string][]byte) []string {
 				if site == "datagram_integration.go:localHandshakeCapabilityNames" && fmt.Sprintf("%x", sha256.Sum256(raw[int(fn.Pos())-1:int(fn.End())-1])) != "af61e48321ba810c4904c8cd4f9f0dd32c84af30cfb0d37828734a6ccb06df54" {
 					failures = append(failures, "pilot advertisement projection changed")
 				}
-				if site == "capabilities.go:localHandshakeCapabilities" && fmt.Sprintf("%x", sha256.Sum256(raw[int(fn.Pos())-1:int(fn.End())-1])) != "f66dde7d08524501a6533894cbc6dc75a6968a0d6f86c98bbec60ebea855aa48" {
+				if site == "capabilities.go:localHandshakeCapabilities" && fmt.Sprintf("%x", sha256.Sum256(raw[int(fn.Pos())-1:int(fn.End())-1])) != "f6ba62029dbbaa981121ce3d2fdfd55f1964b642d3a82e8333507707c79e52cd" {
 					failures = append(failures, "pilot typed selection changed")
 				}
 				if site == "find_node_capability_selection_test.go:TestOwnedFindNodeHandshakeCapabilitySelection" && fmt.Sprintf("%x", sha256.Sum256(raw[int(fn.Pos())-1:int(fn.End())-1])) != "b176d545f234f948050560c9ed689e83a8671c7410d8d25b52f43a8900683e11" {

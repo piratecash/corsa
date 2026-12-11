@@ -513,8 +513,8 @@ const (
 	// across releases so older peers continue to interpret the comparison
 	// correctly.
 	ClientVersionMajor = 2
-	ClientVersionMinor = 6
-	ClientVersionBuild = 72
+	ClientVersionMinor = 7
+	ClientVersionBuild = 73
 	// ProtocolVersion is the wire version advertised in hello and welcome.
 	// Version 31 uses TLS 1.3 and binds each identity proof to the session
 	// exporter. This build requires the secure session in both directions.

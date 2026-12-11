@@ -19,6 +19,7 @@ import (
 )
 
 type App struct {
+	xorLookup                       bool
 	advertisedConnectionObservation *node.AdvertisedConnectionObservation
 	rawPinMembershipObservation     *node.RawPinMembershipObservation
 	registeredProvenV2Observation   *node.RegisteredProvenV2Observation
@@ -43,13 +44,14 @@ func New() *App {
 
 // NewFromEnvironment selects the headless node's D1 role before constructing its service.
 func NewFromEnvironment() (*App, error) {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("CORSA_D1_ROLE"))) {
+	role := strings.ToLower(strings.TrimSpace(os.Getenv("CORSA_D1_ROLE")))
+	switch role {
 	case "", "off":
 		return newApp(nil)
-	case "responder":
-		return newHeadlessApp(node.ObservationOptions{}, true)
+	case "responder", "xor":
+		return newHeadlessApp(node.ObservationOptions{}, role)
 	default:
-		return nil, fmt.Errorf("CORSA_D1_ROLE must be off or responder")
+		return nil, fmt.Errorf("CORSA_D1_ROLE must be off, responder or xor")
 	}
 }
 
@@ -206,10 +208,10 @@ func newApp(key *node.PendingObservationKey) (*App, error) {
 
 // One fixed construction envelope; no public combination-factory family.
 func newAppWithObservations(options node.ObservationOptions) (*App, error) {
-	return newHeadlessApp(options, false)
+	return newHeadlessApp(options, "off")
 }
 
-func newHeadlessApp(options node.ObservationOptions, responder bool) (*App, error) {
+func newHeadlessApp(options node.ObservationOptions, role string) (*App, error) {
 	// Freeze before config/identity I/O; only scalar values are retained.
 	if options.AdvertisedConnections != nil {
 		request := *options.AdvertisedConnections
@@ -245,9 +247,12 @@ func newHeadlessApp(options node.ObservationOptions, responder bool) (*App, erro
 	bus := ebus.New()
 	var service *node.Service
 	var readouts node.ObservationReadouts
-	if responder {
+	switch role {
+	case "xor":
+		service, err = node.NewXORLookupService(cfg.Node, id, bus)
+	case "responder":
 		service, err = node.NewD1ResponderService(cfg.Node, id, bus)
-	} else {
+	default:
 		service, readouts, err = node.NewServiceWithObservations(cfg.Node, id, bus, options)
 	}
 	if err != nil {
@@ -255,7 +260,7 @@ func newHeadlessApp(options node.ObservationOptions, responder bool) (*App, erro
 		return nil, err
 	}
 	return &App{
-		cfg: cfg, service: service,
+		cfg: cfg, service: service, xorLookup: role == "xor",
 		advertisedConnectionObservation: readouts.AdvertisedConnections,
 		rawPinMembershipObservation:     readouts.RawPinMembership,
 		registeredProvenV2Observation:   readouts.RegisteredProvenV2,
@@ -314,6 +319,9 @@ func (a *App) Run(ctx context.Context) error {
 	// Pass nil for chatlog and dmRouter — those commands are registered as unavailable (503).
 	cmdTable := rpc.NewCommandTable()
 	rpc.RegisterAllCommands(cmdTable, a.service, nil, nil, metricsCollector)
+	if a.xorLookup {
+		registerFindNode(cmdTable, a.service)
+	}
 
 	// Fail-fast on partial RPC auth (only username or only password set).
 	if err := a.cfg.RPC.ValidateAuth(); err != nil {

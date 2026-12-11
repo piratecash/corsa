@@ -96,7 +96,7 @@ type receiptSignaturePolicy interface {
 }
 
 type Service struct {
-	localD2                 *localD2Lookup // set only by the explicit loopback constructor before Run
+	localD2                 *localD2Lookup // configured before Run by an explicit D2 constructor
 	directDMV2WakeSeq       uint64         // deliveryMu
 	directDMV2BeforeArmTest func()         // installed by the overlay test
 	directDMV2WriteSlots    chan struct{}  // bounded overlay writer jobs
@@ -4317,7 +4317,7 @@ func (s *Service) dispatchNetworkFrameOwned(connID domain.ConnID, wire string, o
 		return false
 	}
 
-	if s.localD2 != nil && frame.Type == d2SampleRequest {
+	if s.localD2DiscoveryEnabled() && frame.Type == d2SampleRequest {
 		s.answerLocalD2Sample(connID, frame)
 		return true
 	}

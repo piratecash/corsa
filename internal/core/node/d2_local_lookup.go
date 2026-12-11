@@ -22,6 +22,7 @@ var (
 )
 
 type localD2Lookup struct {
+	xorRelay  bool
 	discovery d2Discovery
 	allowlist []domain.PeerIdentity
 	mu        sync.Mutex
@@ -66,7 +67,7 @@ func (s *Service) d2LocalLink(id domain.PeerIdentity, connID domain.ConnID) loca
 	defer s.peerMu.RUnlock()
 	entry := s.connEntryByIDLocked(connID)
 	info, ok := snapshotEntryLocked(connID, entry)
-	if !ok || info.identity != id || !d2Loopback(info.remoteAddr) {
+	if !ok || info.identity != id || (!s.localD2.xorRelay && !d2Loopback(info.remoteAddr)) {
 		return localD2Link{}
 	}
 	return localD2Link{entry.common, entry.core}
@@ -111,12 +112,12 @@ func (b *d2BucketPeers) offer(peer d2Peer, self domain.PeerIdentity) {
 
 // peerMu is held throughout the selection. A registry row alone does not
 // establish eligibility: require the published original and its signed R bit.
-func (s *Service) d2Neighbor(info connInfo, now time.Time) (localD2Link, bool) {
-	if !d2Loopback(info.remoteAddr) || !s.localD2.permits(info.identity) || !info.HasCapability(domain.CapOverlayResponderV1) ||
+func (s *Service) d2Neighbor(info connInfo, now time.Time, required domain.Capability) (localD2Link, bool) {
+	if (!s.localD2.xorRelay && !d2Loopback(info.remoteAddr)) || !s.localD2.permits(info.identity) || !info.HasCapability(required) ||
 		!s.peerHealthAcceptsOutboundFramesLocked(s.health[s.resolveHealthAddress(info.address)], now) {
 		return localD2Link{}, false
 	}
-	link := s.localD2ResponderLinkLocked(info)
+	link := s.localD2ResponderLinkLocked(info, required)
 	if link.core == nil {
 		return localD2Link{}, false
 	}
@@ -141,7 +142,11 @@ func (s *Service) d2NextHop(from, target domain.PeerIdentity) d2Peer {
 		if index < 0 {
 			return true
 		}
-		link, ok := s.d2Neighbor(info, now)
+		required := domain.CapOverlayResponderV1
+		if s.localD2.xorRelay && info.identity != target {
+			required = domain.CapOverlayXORRelayV1
+		}
+		link, ok := s.d2Neighbor(info, now, required)
 		if !ok {
 			return true
 		}

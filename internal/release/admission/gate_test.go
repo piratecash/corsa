@@ -174,7 +174,9 @@ func TestCommittedManifestAdmitsReviewedCandidate(t *testing.T) {
 	if manifest.ReleaseDecision == nil || *manifest.ReleaseDecision != wantDecision {
 		t.Fatalf("release decision = %+v, want %+v", manifest.ReleaseDecision, wantDecision)
 	}
-	build := CurrentBuild()
+	// Development has moved on from the release named by the signed decision.
+	// Exercise that decision using the protocol floor and version it reviewed.
+	build := BuildVersions{Protocol: 31, Minimum: 31, Activation: 31, Release: domain.ReleaseVersion{Major: 2, Minor: 6, Build: 72}}
 	notes := releaseNotesPath(build.Release)
 	info, err := os.Lstat(filepath.Join(repoRoot, filepath.FromSlash(notes)))
 	if err != nil || !info.Mode().IsRegular() {
@@ -189,6 +191,13 @@ func TestCommittedManifestAdmitsReviewedCandidate(t *testing.T) {
 	}
 	if !slices.Equal(admission.Deferred, []ConditionID{"tor_phase_measurement"}) {
 		t.Fatalf("deferred = %v, want only the recorded Tor deferral", admission.Deferred)
+	}
+	current := CurrentBuild()
+	if current.Release != build.Release {
+		_, err := Evaluate(context.Background(), Request{Build: current, Tag: &current.Release}, manifest, nil)
+		if !errors.Is(err, ErrReleaseVersionMismatch) {
+			t.Fatalf("release decision for %s applied to build %s: %v", build.Release, current.Release, err)
+		}
 	}
 }
 
