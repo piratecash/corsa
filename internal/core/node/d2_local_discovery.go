@@ -35,11 +35,11 @@ type d2Repair struct {
 	lost, previous domain.PeerIdentity
 	bucket         int
 	// Guarded by discovery.mu. Only first-witness contacts are watched.
-	contacts map[domain.PeerAddress]d2DialState
+	dialOutcomes map[domain.PeerAddress]d2DialState
 }
 
 func (r *d2Repair) hasDial(state d2DialState) bool {
-	for _, outcome := range r.contacts {
+	for _, outcome := range r.dialOutcomes {
 		if outcome == state {
 			return true
 		}
@@ -159,8 +159,8 @@ func (d *d2Discovery) dialOutcome(addr domain.PeerAddress, peerBucket int) {
 		if repair.bucket == peerBucket {
 			outcome = d2DialInRange
 		}
-		if current, watching := repair.contacts[addr]; watching && current != outcome && current != d2DialInRange {
-			repair.contacts[addr] = outcome
+		if current, watching := repair.dialOutcomes[addr]; watching && current != outcome && current != d2DialInRange {
+			repair.dialOutcomes[addr] = outcome
 			d.notify()
 		}
 	}
@@ -398,9 +398,9 @@ func (s *Service) acceptLocalD2Sample(session *peerSession, frame protocol.Frame
 	d := &s.localD2.discovery
 	if result.watch != nil {
 		d.mu.Lock()
-		result.watch.contacts = make(map[domain.PeerAddress]d2DialState, len(hints))
+		result.watch.dialOutcomes = make(map[domain.PeerAddress]d2DialState, len(hints))
 		for _, addr := range hints {
-			result.watch.contacts[addr] = d2DialPending
+			result.watch.dialOutcomes[addr] = d2DialPending
 		}
 		d.mu.Unlock()
 	}
@@ -410,7 +410,7 @@ func (s *Service) acceptLocalD2Sample(session *peerSession, frame protocol.Frame
 			admitted++
 		} else if result.watch != nil {
 			d.mu.Lock()
-			delete(result.watch.contacts, endpoint)
+			delete(result.watch.dialOutcomes, endpoint)
 			d.mu.Unlock()
 		}
 	}

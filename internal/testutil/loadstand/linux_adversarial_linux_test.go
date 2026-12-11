@@ -451,7 +451,7 @@ func linuxAdversarialStack(ctx context.Context, required []string) error {
 	// The exact runtime stack format is part of this test's witness. A
 	// toolchain change still has to pass the real blocked-stack checks.
 	switch runtime.Version() {
-	case "go1.27.3", "go1.27.4":
+	case "go1.27.3", "go1.27.4", "go1.27.5":
 	default:
 		return ErrProcessObservation
 	}

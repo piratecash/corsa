@@ -345,7 +345,7 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 			if len(repair.pending) != 1 || repair.witness != firstConn {
 				return false
 			}
-			contacts := repair.pending[0].contacts
+			contacts := repair.pending[0].dialOutcomes
 			firstSent = repair.requested
 			return len(contacts) == 2 && contacts[domain.PeerAddress(addresses[target])] == d2DialMiss &&
 				contacts[domain.PeerAddress(addresses[unreachable])] == d2DialPending
@@ -406,12 +406,12 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 
 func TestLocalD2DiscoveryDialMatchesOnlyItsRange(t *testing.T) {
 	const first, second domain.PeerAddress = "127.0.0.2:1", "127.0.0.3:1"
-	left := &d2Repair{bucket: 0, contacts: map[domain.PeerAddress]d2DialState{first: d2DialPending, second: d2DialPending}}
-	right := &d2Repair{bucket: 1, contacts: map[domain.PeerAddress]d2DialState{first: d2DialPending}}
+	left := &d2Repair{bucket: 0, dialOutcomes: map[domain.PeerAddress]d2DialState{first: d2DialPending, second: d2DialPending}}
+	right := &d2Repair{bucket: 1, dialOutcomes: map[domain.PeerAddress]d2DialState{first: d2DialPending}}
 	d := d2Discovery{pending: []*d2Repair{left, right}}
 
 	d.dialOutcome(first, right.bucket)
-	if left.contacts[first] != d2DialMiss || !left.hasDial(d2DialPending) || !right.hasDial(d2DialInRange) {
+	if left.dialOutcomes[first] != d2DialMiss || !left.hasDial(d2DialPending) || !right.hasDial(d2DialInRange) {
 		t.Fatal("one connection should satisfy only its own range")
 	}
 	d.dialOutcome(second, left.bucket)
