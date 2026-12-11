@@ -169,6 +169,7 @@ type DeliveryReceipt struct {
 // PeerHealth carries the per-connection diagnostic snapshot returned by
 // fetch_peer_health and surfaced in the P2P tab.
 type PeerHealth struct {
+	DHTRelay            bool
 	Address             string
 	PeerID              string
 	ConnID              uint64

@@ -5262,11 +5262,19 @@ func (s *Service) emitPeerHealthDeltaLocked(health *peerHealth) {
 	if session := s.resolveSessionLocked(health.Address); session != nil {
 		delta.ConnID = uint64(session.connID)
 		delta.ProtocolVersion = session.version
+		if s.dhtRelayAtLocked(session.connID) {
+			delta.DHTRelayConnIDs = append(delta.DHTRelayConnIDs, delta.ConnID)
+		}
 	}
 	// Snapshot active inbound connections so the monitor can reconcile
 	// per-ConnID rows — creating rows for new inbound connections and
 	// pruning rows for connections that no longer exist.
 	delta.InboundConnIDs = s.inboundConnIDsLocked(health.Address)
+	for _, id := range delta.InboundConnIDs {
+		if s.dhtRelayAtLocked(domain.ConnID(id)) {
+			delta.DHTRelayConnIDs = append(delta.DHTRelayConnIDs, id)
+		}
+	}
 	s.eventBus.Publish(ebus.TopicPeerHealthChanged, delta)
 }
 
@@ -5407,6 +5415,7 @@ func (s *Service) peerHealthFrames() []protocol.PeerHealthFrame {
 		// UI/diagnostics can distinguish multiple sessions to the same
 		// overlay address.
 		if phf.ConnID != 0 {
+			phf.DHTRelay = phf.Connected && snap.dhtRelays[phf.ConnID]
 			enrichCaptureFields(&phf, captureByConn)
 			items = append(items, phf)
 		} else {
@@ -5414,6 +5423,7 @@ func (s *Service) peerHealthFrames() []protocol.PeerHealthFrame {
 				for _, cid := range rec.inboundConnIDs {
 					row := phf
 					row.ConnID = cid
+					row.DHTRelay = row.Connected && snap.dhtRelays[cid]
 					row.Direction = string(peerDirectionInbound)
 					enrichCaptureFields(&row, captureByConn)
 					items = append(items, row)
@@ -5445,6 +5455,7 @@ func (s *Service) peerHealthFrames() []protocol.PeerHealthFrame {
 			for _, cid := range ilr.inboundConnIDs {
 				row := inboundPHF
 				row.ConnID = cid
+				row.DHTRelay = row.Connected && snap.dhtRelays[cid]
 				enrichCaptureFields(&row, captureByConn)
 				items = append(items, row)
 			}

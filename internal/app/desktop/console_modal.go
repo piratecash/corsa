@@ -33,6 +33,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"gioui.org/x/component"
 )
 
 const (
@@ -110,6 +111,8 @@ type consoleSuggestion struct {
 // peerCardSelectables holds widget.Selectable instances for each text field
 // in a peer health card, enabling mouse text selection and copy.
 type peerCardSelectables struct {
+	generation    uint64
+	DHTTip        component.TipArea
 	Address       widget.Selectable
 	Version       widget.Selectable
 	Meta          widget.Selectable
@@ -171,7 +174,7 @@ type consoleModal struct {
 	touchKbdTag     int8
 	peerList        widget.List
 	peerSectionList widget.List
-	peerSelectables map[string]*peerCardSelectables // keyed by peer address; lazily created
+	peerSelectables map[peerCardKey]*peerCardSelectables // one widget state per visible connection
 	historyList     widget.List
 	// suggestList scrolls the completion popup. The list is capped at
 	// maxSuggestions rows and the panel hugs them, so it scrolls only when the
@@ -368,7 +371,7 @@ func newConsoleModal(parent *Window) *consoleModal {
 		fileRestartButtons:  make(map[domain.MessageRef]*widget.Clickable),
 		fileThumbButtons:    make(map[domain.MessageRef]*widget.Clickable),
 		fileRowSelectables:  make(map[domain.MessageRef]*fileRowSelectables),
-		peerSelectables:     make(map[string]*peerCardSelectables),
+		peerSelectables:     make(map[peerCardKey]*peerCardSelectables),
 		suggestButtons:      make(map[string]*widget.Clickable),
 		selectedSuggest:     -1,
 		donateEntries:       newConsoleDonateEntries(),
@@ -2372,7 +2375,7 @@ func (c *consoleModal) layoutDonateAddressCard(gtx layout.Context, entry *consol
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										return c.layoutDonateBadge(gtx, entry.Label)
+										return c.layoutTextBadge(gtx, strings.ToUpper(entry.Label), color.NRGBA{R: 42, G: 51, B: 64, A: 255}, color.NRGBA{R: 198, G: 210, B: 226, A: 255})
 									}),
 								)
 							}),
@@ -2408,16 +2411,14 @@ func (c *consoleModal) layoutDonateAddressCard(gtx layout.Context, entry *consol
 	})
 }
 
-func (c *consoleModal) layoutDonateBadge(gtx layout.Context, text string) layout.Dimensions {
-	bg := color.NRGBA{R: 42, G: 51, B: 64, A: 255}
-	fg := color.NRGBA{R: 198, G: 210, B: 226, A: 255}
+func (c *consoleModal) layoutTextBadge(gtx layout.Context, text string, bg, fg color.NRGBA) layout.Dimensions {
 
 	return layout.UniformInset(unit.Dp(0)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = 0
 		inset := layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4), Left: unit.Dp(10), Right: unit.Dp(10)}
 		macro := op.Record(gtx.Ops)
 		dims := inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			label := material.Caption(c.theme(), strings.ToUpper(text))
+			label := material.Caption(c.theme(), text)
 			label.Color = fg
 			label.Font.Weight = 600
 			return label.Layout(gtx)
@@ -2513,12 +2514,20 @@ func (c *consoleModal) layoutInfoRows(gtx layout.Context, rows []string) layout.
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 }
 
-// peerSelectablesFor returns or creates the set of Selectable widgets for a peer address.
-func (c *consoleModal) peerSelectablesFor(address string) *peerCardSelectables {
-	sel, ok := c.peerSelectables[address]
-	if !ok {
-		sel = &peerCardSelectables{}
-		c.peerSelectables[address] = sel
+type peerCardKey struct {
+	address string
+	connID  uint64
+}
+
+func (c *consoleModal) peerSelectablesFor(peer service.PeerHealth) *peerCardSelectables {
+	if c.peerSelectables == nil {
+		c.peerSelectables = make(map[peerCardKey]*peerCardSelectables)
+	}
+	key := peerCardKey{peer.Address, peer.ConnID}
+	sel := c.peerSelectables[key]
+	if sel == nil {
+		sel = &peerCardSelectables{generation: c.peerRows.rowsGen}
+		c.peerSelectables[key] = sel
 	}
 	return sel
 }
@@ -3134,6 +3143,16 @@ func (c *consoleModal) activePeerRows(snap service.RouterSnapshot) []service.Pee
 		return c.peerRows.activeRows
 	}
 	c.peerRows.activeRows = activeRowsForTab(snap.NodeStatus)
+	for _, peer := range c.peerRows.activeRows {
+		if state := c.peerSelectables[peerCardKey{peer.Address, peer.ConnID}]; state != nil {
+			state.generation = snap.Generation
+		}
+	}
+	for key, state := range c.peerSelectables {
+		if state.generation != snap.Generation {
+			delete(c.peerSelectables, key)
+		}
+	}
 	c.peerRows.rowsGen = snap.Generation
 	c.peerRows.rowsValid = true
 	return c.peerRows.activeRows
@@ -3183,7 +3202,7 @@ func (c *consoleModal) layoutPeerSection(
 }
 
 func (c *consoleModal) layoutPeerHealthCard(gtx layout.Context, item service.PeerHealth, capture *service.CaptureSession) layout.Dimensions {
-	sel := c.peerSelectablesFor(item.Address)
+	sel := c.peerSelectablesFor(item)
 	return layout.UniformInset(unit.Dp(0)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		ui.Fill(gtx, color.NRGBA{R: 30, G: 39, B: 52, A: 255})
 		return layout.UniformInset(unit.Dp(12)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -3225,16 +3244,7 @@ func (c *consoleModal) layoutPeerHealthCard(gtx layout.Context, item service.Pee
 				}),
 				layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if strings.TrimSpace(item.ClientVersion) == "" {
-						return layout.Dimensions{}
-					}
-					versionText := item.ClientVersion
-					if item.ProtocolVersion > 0 {
-						versionText = fmt.Sprintf("%s (proto v%d)", item.ClientVersion, item.ProtocolVersion)
-					}
-					return layout.Inset{Bottom: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return c.layoutSelectableText(gtx, &sel.Version, versionText, color.NRGBA{R: 167, G: 179, B: 196, A: 255})
-					})
+					return c.layoutPeerVersion(gtx, item, sel)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return c.layoutSelectableText(gtx, &sel.Meta, c.peerHealthMeta(item), color.NRGBA{R: 196, G: 205, B: 218, A: 255})
@@ -3258,6 +3268,42 @@ func (c *consoleModal) layoutPeerHealthCard(gtx layout.Context, item service.Pee
 				}),
 			)
 		})
+	})
+}
+
+func (c *consoleModal) layoutPeerVersion(gtx layout.Context, item service.PeerHealth, sel *peerCardSelectables) layout.Dimensions {
+	showDHT := item.Connected && item.DHTRelay
+	version := strings.TrimSpace(item.ClientVersion)
+	if version == "" && !showDHT {
+		return layout.Dimensions{}
+	}
+	if version != "" && item.ProtocolVersion > 0 {
+		version = fmt.Sprintf("%s (proto v%d)", version, item.ProtocolVersion)
+	}
+	return layout.Inset{Bottom: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if version == "" {
+					return layout.Dimensions{}
+				}
+				return c.layoutSelectableText(gtx, &sel.Version, version, color.NRGBA{R: 167, G: 179, B: 196, A: 255})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !showDHT {
+					return layout.Dimensions{}
+				}
+				var inset layout.Inset
+				if version != "" {
+					inset.Left = unit.Dp(6)
+				}
+				return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					tip := component.PlatformTooltip(c.theme(), c.parent.t("node.peer.dht_relay_tip"))
+					return sel.DHTTip.Layout(gtx, tip, func(gtx layout.Context) layout.Dimensions {
+						return c.layoutTextBadge(gtx, "dht", color.NRGBA{R: 33, G: 66, B: 92, A: 255}, color.NRGBA{R: 165, G: 220, B: 255, A: 255})
+					})
+				})
+			}),
+		)
 	})
 }
 

@@ -54,6 +54,7 @@ type PeerHealthDelta struct {
 	ClientBuild         int
 	ProtocolVersion     int
 	ConnID              uint64   // outbound session ConnID (0 when no outbound session)
+	DHTRelayConnIDs     []uint64 // connections whose peer advertised overlay_xor_relay_v1
 	InboundConnIDs      []uint64 // active inbound connection IDs (nil when none)
 	State               string
 	Connected           bool

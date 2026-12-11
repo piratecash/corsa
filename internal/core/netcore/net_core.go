@@ -3,6 +3,7 @@ package netcore
 import (
 	"context"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -1410,6 +1411,13 @@ func (pc *NetCore) Declarations() HandshakeDeclarations {
 	pc.mu.RLock()
 	defer pc.mu.RUnlock()
 	return pc.declarations.Clone()
+}
+
+// Advertises reports a raw peer declaration independently of local capabilities.
+func (pc *NetCore) Advertises(name domain.CapabilityName) bool {
+	pc.mu.RLock()
+	defer pc.mu.RUnlock()
+	return slices.Contains(pc.declarations.AdvertisedNames, name)
 }
 
 // SetDeclarations records the peer's raw handshake self-description. The

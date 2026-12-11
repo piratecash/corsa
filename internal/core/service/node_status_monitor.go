@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -936,6 +937,7 @@ func (m *NodeStatusMonitor) applyPeerHealthDelta(delta ebus.PeerHealthDelta) {
 			ClientBuild:         delta.ClientBuild,
 			ProtocolVersion:     delta.ProtocolVersion,
 			ConnID:              delta.ConnID,
+			DHTRelay:            delta.Connected && slices.Contains(delta.DHTRelayConnIDs, delta.ConnID),
 			State:               delta.State,
 			Connected:           delta.Connected,
 			PendingCount:        delta.PendingCount,
@@ -977,6 +979,7 @@ func (m *NodeStatusMonitor) applyPeerHealthDelta(delta ebus.PeerHealthDelta) {
 				Address:             addr,
 				PeerID:              delta.PeerID.String(),
 				ConnID:              cid,
+				DHTRelay:            delta.Connected && slices.Contains(delta.DHTRelayConnIDs, cid),
 				Direction:           "inbound",
 				ClientVersion:       delta.ClientVersion,
 				ClientBuild:         delta.ClientBuild,
@@ -1130,6 +1133,7 @@ func applyHealthDeltaToRow(p *PeerHealth, delta ebus.PeerHealthDelta, writeSessi
 	p.PendingCount = delta.PendingCount
 	p.State = delta.State
 	p.Connected = delta.Connected
+	p.DHTRelay = delta.Connected && slices.Contains(delta.DHTRelayConnIDs, p.ConnID)
 	p.Score = delta.Score
 	p.ConsecutiveFailures = delta.ConsecutiveFailures
 	p.LastError = delta.LastError
@@ -1586,6 +1590,7 @@ func mergePeerHealth(ebusList, probeList []PeerHealth, healthSeeded map[string]s
 // enrichPeerHealthFromProbe fills zero-valued fields in dst with values from
 // src (the probe snapshot). Fields that ebus has already set are left intact.
 func enrichPeerHealthFromProbe(dst, src *PeerHealth) {
+	dst.DHTRelay = src.DHTRelay
 	if dst.PeerID == "" {
 		dst.PeerID = src.PeerID
 	}

@@ -72,6 +72,7 @@ type inboundLiveRecord struct {
 // (traffic bytes, score adjustments, etc.) rely on the bounded-staleness
 // model: the next refresher tick captures them.
 type peerHealthSnapshot struct {
+	dhtRelays   map[uint64]bool
 	records     []peerHealthRecord
 	inboundOnly []inboundLiveRecord
 	// now is the wall-clock timestamp used for peerState computation inside
@@ -147,6 +148,12 @@ func (s *Service) maybeRebuildPeerHealthSnapshot() {
 	s.rebuildPeerHealthSnapshot()
 }
 
+// dhtRelayAtLocked reads the metadata of this exact connection under peerMu.
+func (s *Service) dhtRelayAtLocked(id domain.ConnID) bool {
+	entry := s.connEntryByIDLocked(id)
+	return entry != nil && entry.core != nil && entry.core.Advertises(domain.CapabilityName(domain.CapOverlayXORRelayV1))
+}
+
 func (s *Service) rebuildPeerHealthSnapshot() {
 	log.Trace().Msg("peer_health_snapshot_refresh_begin")
 
@@ -172,9 +179,13 @@ func (s *Service) rebuildPeerHealthSnapshot() {
 	// so the view is identical to the old per-peer scans; map iteration order
 	// is non-deterministic in both, matching the prior "any inbound conn's
 	// caps" / "all inbound ids for the address" contracts.
+	dhtRelays := make(map[uint64]bool)
 	inboundIDsByAddr := make(map[domain.PeerAddress][]uint64)
 	inboundCapsByAddr := make(map[domain.PeerAddress][]string)
 	s.forEachInboundConnLocked(func(info connInfo) bool {
+		if s.dhtRelayAtLocked(info.id) {
+			dhtRelays[uint64(info.id)] = true
+		}
 		inboundIDsByAddr[info.address] = append(inboundIDsByAddr[info.address], uint64(info.id))
 		if len(info.capabilities) > 0 {
 			if _, ok := inboundCapsByAddr[info.address]; !ok {
@@ -208,6 +219,9 @@ func (s *Service) rebuildPeerHealthSnapshot() {
 			if s.resolveHealthAddress(dialAddr) == health.Address {
 				rec.sessionVersion = session.version
 				rec.sessionConnID = session.connID
+				if s.dhtRelayAtLocked(session.connID) {
+					dhtRelays[uint64(session.connID)] = true
+				}
 				break
 			}
 		}
@@ -244,6 +258,7 @@ func (s *Service) rebuildPeerHealthSnapshot() {
 	log.Trace().Int("records", len(records)).Int("inbound_only", len(inboundOnly)).Msg("peer_health_snapshot_rlock_released")
 
 	snap := &peerHealthSnapshot{
+		dhtRelays:   dhtRelays,
 		records:     records,
 		inboundOnly: inboundOnly,
 		now:         now,

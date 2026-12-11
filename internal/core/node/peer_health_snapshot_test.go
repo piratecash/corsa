@@ -9,6 +9,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/netcore"
+	"github.com/piratecash/corsa/internal/core/protocol"
 )
 
 // TestPeerHealthFramesDoesNotBlockOnSMu is the regression test for the
@@ -259,6 +260,9 @@ func TestRebuildPeerHealthSnapshot_InboundIndexMatchesPerPeerScan(t *testing.T) 
 		core := newTestNetCore(t, id, conn, netcore.Inbound, netcore.Options{})
 		core.SetAddress(addr)
 		core.SetCapabilities(caps)
+		if id == 101 {
+			core.SetDeclarations(declarationsFromHandshake(protocol.Frame{Capabilities: []string{string(domain.CapOverlayXORRelayV1)}}))
+		}
 		svc.peerMu.Lock()
 		svc.setTestConnEntryLocked(conn, &connEntry{core: core, tracked: true})
 		svc.peerMu.Unlock()
@@ -286,6 +290,14 @@ func TestRebuildPeerHealthSnapshot_InboundIndexMatchesPerPeerScan(t *testing.T) 
 	}
 	if rec == nil {
 		t.Fatalf("address %q missing from snapshot records", addr)
+	}
+
+	// A local Off node still sees the remote declaration. Two sockets for
+	// the same address may have different advertisements.
+	for _, row := range svc.peerHealthFrames() {
+		if row.Address == string(addr) && row.DHTRelay != (row.ConnID == 101) {
+			t.Fatalf("DHT relay on connection %d: %v", row.ConnID, row.DHTRelay)
+		}
 	}
 
 	// Both inbound conn IDs present (order is non-deterministic — check as a set).

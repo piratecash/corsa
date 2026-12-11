@@ -2530,3 +2530,25 @@ func TestApplyPeerHealthDeltaInboundRowCarriesDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestPeerDHTRelayUpdatesPerConnection(t *testing.T) {
+	m := newTestMonitor()
+	delta := ebus.PeerHealthDelta{Address: "peer", Connected: true, ConnID: 9, InboundConnIDs: []uint64{10, 11}, DHTRelayConnIDs: []uint64{9, 11}}
+	m.applyPeerHealthDelta(delta)
+	rows := m.PeerHealthSnapshot()
+	if len(rows) != 3 {
+		t.Fatalf("got %d rows, want 3", len(rows))
+	}
+	for _, row := range rows {
+		if row.DHTRelay != (row.ConnID != 10) {
+			t.Fatalf("wrong DHT flag on connection %d", row.ConnID)
+		}
+	}
+	delta.DHTRelayConnIDs = nil
+	m.applyPeerHealthDelta(delta)
+	for _, row := range m.PeerHealthSnapshot() {
+		if row.DHTRelay {
+			t.Fatalf("stale DHT flag on connection %d", row.ConnID)
+		}
+	}
+}

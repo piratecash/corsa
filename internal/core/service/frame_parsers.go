@@ -142,6 +142,7 @@ func peerHealthFromFrame(frame protocol.Frame) []PeerHealth {
 	items := make([]PeerHealth, 0, len(frame.PeerHealth))
 	for _, item := range frame.PeerHealth {
 		items = append(items, PeerHealth{
+			DHTRelay:            item.Connected && item.DHTRelay,
 			Address:             item.Address,
 			PeerID:              item.PeerID,
 			ConnID:              item.ConnID,
