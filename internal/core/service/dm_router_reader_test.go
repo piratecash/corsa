@@ -418,3 +418,35 @@ func appendIncomingSealed(t *testing.T, client *DesktopClient, sender, me *ident
 		t.Fatalf("append %s: %v", messageID, err)
 	}
 }
+
+func TestBackgroundConversationContributesToTotalUnreadUntilVisible(t *testing.T) {
+	peer, other := domaintest.ID("open"), domaintest.ID("other")
+	now := time.Now()
+	r, recorder := newReaderTestRouter(t, peer, nil)
+	r.mu.Lock()
+	r.tryEnsurePeerLocked(other)
+	r.markUnreadLocked(other, "another-chat")
+	r.mu.Unlock()
+
+	r.SetReaderBackground(true)
+	deliverIncoming(t, r, peer, "first", now)
+	deliverIncoming(t, r, peer, "second", now.Add(time.Second))
+	position := ReaderPosition{NewestSeen: "second", AtEnd: true}
+	r.ReportReaderPosition(peer, position)
+	r.notify(UIEventMessagesUpdated)
+	if got := r.Snapshot().TotalUnread; got != 3 {
+		t.Fatalf("background total = %d, want 3 messages across 2 chats", got)
+	}
+	if seen := recorder.sent(); len(seen) != 0 {
+		t.Fatalf("sent receipts in background: %v", seen)
+	}
+	r.SetReaderBackground(false)
+	r.ReportReaderPosition(peer, position)
+	settle(t, r)
+	if got := r.Snapshot().TotalUnread; got != 1 {
+		t.Fatalf("foreground total = %d, want only the other chat", got)
+	}
+	if seen := recorder.sent(); len(seen) != 1 || !idsEqual(seen[0], "first", "second") {
+		t.Fatalf("receipts after return = %v", seen)
+	}
+}

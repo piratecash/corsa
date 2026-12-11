@@ -3,9 +3,10 @@
 package desktop
 
 /*
-#cgo LDFLAGS: -framework AppKit
+#cgo LDFLAGS: -framework AppKit -framework UserNotifications
 #include <stddef.h>
 
+void corsaSetDockBadge(long long count);
 void corsaSetApplicationIcon(const unsigned char *data, size_t length);
 */
 import "C"
@@ -13,6 +14,8 @@ import "C"
 import (
 	"sync"
 	"unsafe"
+
+	"gioui.org/app"
 
 	appicons "github.com/piratecash/corsa/assets/icons"
 )
@@ -32,4 +35,11 @@ func platformSetAppIcon() {
 			C.size_t(len(appicons.AppIconPNG)),
 		)
 	})
+}
+
+func (w *Window) platformUnreadBadge(app.ViewEvent, string) func(int) error {
+	return func(count int) error {
+		C.corsaSetDockBadge(C.longlong(count))
+		return nil
+	}
 }

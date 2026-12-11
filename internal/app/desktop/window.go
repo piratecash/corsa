@@ -52,7 +52,9 @@ import (
 )
 
 type Window struct {
-	router *service.DMRouter
+	unreadBadge      atomic.Pointer[unreadBadge]
+	readerBackground bool
+	router           *service.DMRouter
 	// reactionRouter narrows what a reaction decision may reach, and is nil in
 	// production — reactions() falls back to router. A test sets it to observe
 	// the one call that distinguishes a wired chip row from an unwired one.
@@ -1015,6 +1017,8 @@ func (w *Window) Run() error {
 
 		w.touchKbd.setInvalidate(window.Invalidate)
 
+		w.readerBackground = true
+		w.router.SetReaderBackground(true)
 		w.startPolling(window)
 
 		if err := w.loop(window); err != nil {
@@ -1111,9 +1115,12 @@ func (w *Window) startPolling(window *app.Window) {
 		heartbeat := time.NewTicker(uiHeartbeatInterval)
 		defer heartbeat.Stop()
 		events := w.router.Subscribe()
+		stop := w.uiStop()
 
 		for {
 			select {
+			case <-stop:
+				return
 			case ev, ok := <-events:
 				if !ok {
 					return
@@ -1139,6 +1146,10 @@ func (w *Window) startPolling(window *app.Window) {
 					w.window.Invalidate()
 				}
 			}
+			// Run independently of frames so a minimized window still updates its icon.
+			if badge := w.unreadBadge.Load(); badge != nil {
+				badge.update(w.router.Snapshot().TotalUnread)
+			}
 		}
 	}()
 }
@@ -1148,6 +1159,13 @@ func (w *Window) loop(window *app.Window) error {
 		e := window.Event()
 		w.fileExplorer.ListenEvents(e)
 		switch e := e.(type) {
+		case app.ConfigEvent:
+			background := !e.Config.Focused || e.Config.Mode == app.Minimized
+			if background != w.readerBackground {
+				w.readerBackground = background
+				w.chatReader.reported = nil
+				w.router.SetReaderBackground(background)
+			}
 		case app.DestroyEvent:
 			return e.Err
 		case app.ViewEvent:
@@ -1155,6 +1173,11 @@ func (w *Window) loop(window *app.Window) error {
 			// which AppKit could load CFBundleIconFile. Install the embedded
 			// application icon once the native application/window exists.
 			platformSetAppIcon()
+			if e.Valid() {
+				w.unreadBadge.Store(&unreadBadge{apply: w.platformUnreadBadge(e, w.t("chat.unread_messages"))})
+			} else if !isAndroid {
+				w.unreadBadge.Store(nil)
+			}
 			// The window's native handle is now known: bind it and register
 			// the touch-keyboard Showing/Hiding handler proactively, so a
 			// keyboard the user opens before their first editor tap is tracked.

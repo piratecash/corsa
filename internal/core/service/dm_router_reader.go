@@ -119,6 +119,21 @@ func noReader() openReader {
 	return openReader{}
 }
 
+// SetReaderBackground keeps a selected conversation from acknowledging arrivals
+// while another application is in front or the window is minimized.
+func (r *DMRouter) SetReaderBackground(background bool) {
+	r.mu.Lock()
+	r.readerBackground = background
+	restored := background && r.cancelPendingOpenLocked(r.activePeer)
+	if background {
+		r.reader.hasNewestSeen = false
+	}
+	r.mu.Unlock()
+	if restored {
+		r.notify(UIEventSidebarUpdated)
+	}
+}
+
 // ReportReaderPosition records what the reader of peer's conversation has on
 // screen, and marks read every unread message they have now scrolled past.
 //
@@ -138,7 +153,7 @@ func (r *DMRouter) ReportReaderPosition(peer domain.PeerIdentity, position Reade
 		return
 	}
 	r.mu.Lock()
-	if !r.positionDescribesOpenLocked(peer, position) {
+	if r.readerBackground || !r.positionDescribesOpenLocked(peer, position) {
 		r.mu.Unlock()
 		r.endOp()
 		return
@@ -266,7 +281,7 @@ func (r *DMRouter) takeUnreadThroughLocked(peer domain.PeerIdentity, newest doma
 // conversation, and the divider goes where its run starts.
 // Callers hold r.mu.
 func (r *DMRouter) admitArrivalLocked(peer domain.PeerIdentity, messageID domain.MessageID) bool {
-	if r.reader.atEnd {
+	if r.reader.atEnd && !r.readerBackground {
 		r.dropUnreadLocked(peer, messageID)
 		r.noteReadWhileOpeningLocked(messageID)
 		return true

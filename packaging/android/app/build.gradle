@@ -101,7 +101,7 @@ def generateCorsaIconResources = tasks.register("generateCorsaIconResources", Sy
 
 android {
     // The AAR emitted by gogio uses the application ID as its namespace.
-    // The wrapper owns no Java/Kotlin code, so a distinct namespace avoids a
+    // A distinct wrapper namespace avoids a
     // manifest-merger collision without changing the installed package ID.
     namespace = "${appId}.wrapper"
     compileSdk = compileSdkLevel

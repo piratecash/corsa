@@ -176,6 +176,9 @@ func readerScreen(length int, frame readerFrame, heightOf func(int) (int, bool))
 // list has laid out — Position only describes the screen once that pass is
 // over.
 func (w *Window) reportReaderPosition(gtx layout.Context, peer domain.PeerIdentity, conversation []service.DirectMessage) {
+	if w.readerBackground {
+		return
+	}
 	position, changed := w.chatReader.positionToReport(peer, conversation, readerFrame{
 		position:       w.chatList.Position,
 		scrollbarMoved: w.chatList.ScrollDistance() != 0,

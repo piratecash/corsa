@@ -72,6 +72,7 @@ type RouterPeerState struct {
 
 // RouterSnapshot is guaranteed consistent. The UI never writes to it.
 type RouterSnapshot struct {
+	TotalUnread    int // Sum of the unread messages in Peers.
 	ActivePeer     domain.PeerIdentity
 	PeerClicked    bool
 	Peers          map[domain.PeerIdentity]*RouterPeerState // shallow copy, safe for read
@@ -389,7 +390,8 @@ type DMRouter struct {
 	// reader is what the UI last reported about the reader of the open
 	// conversation — whether what arrives lands on screen, and where the
 	// unread divider goes. See dm_router_reader.go. Guarded by mu.
-	reader openReader
+	reader           openReader
+	readerBackground bool // window lacks focus; protected by mu
 
 	// markConversationSeenFn is a test-only override for the seen-receipt
 	// RPC. Production code leaves it nil and calls the client.
@@ -421,6 +423,7 @@ type routerSnapshotCache struct {
 // cloned on refresh (including a per-entry *RouterPeerState clone),
 // making the value immutable and safe to share across snapshots.
 type dmSnapshotPart struct {
+	TotalUnread    int
 	Peers          map[domain.PeerIdentity]*RouterPeerState
 	PeerOrder      []domain.PeerIdentity
 	ActiveMessages []DirectMessage
@@ -827,7 +830,11 @@ func (r *DMRouter) selectPeerCore(peerAddress domain.PeerIdentity, userClicked b
 	// between would find the open pending and give the badge back
 	// (cancelPendingOpenLocked), and a clear after it would take it away
 	// again with nothing left to read it.
-	r.clearUnreadLocked(peerAddress)
+	if !r.readerBackground {
+		r.clearUnreadLocked(peerAddress)
+	} else {
+		r.reader.awaitingOpenLoad = false
+	}
 	r.mu.Unlock()
 
 	// Notify synchronously so the UI re-renders with cleared messages
@@ -2582,7 +2589,7 @@ func (r *DMRouter) alreadyReadHeaderIDs(ctx context.Context, headers []DMHeader,
 // vacuously), and then falsely clear unread for the old peer — a permanent badge loss.
 func (r *DMRouter) doMarkSeen(peerAddress domain.PeerIdentity) bool {
 	r.mu.RLock()
-	if r.activePeer != peerAddress {
+	if r.activePeer != peerAddress || r.readerBackground {
 		r.mu.RUnlock()
 		// Peer switched since we started — activeMessages belong to a
 		// different conversation.  Return false so the caller restores
@@ -4171,7 +4178,7 @@ func (r *DMRouter) repairUnreadFromHeaders(status NodeStatus) {
 			// rebuild would put a count on the chat in front of them. A reader
 			// scrolled further up is a different case — what lands lands below
 			// them, and the database is what knows which of it is unread.
-			if !onScreen || !r.reader.atEnd {
+			if !onScreen || !r.reader.atEnd || r.readerBackground {
 				rebuild[a.peer] = struct{}{}
 			}
 			continue
@@ -5123,11 +5130,14 @@ func (r *DMRouter) setSendStatusNotify(s string) {
 func (r *DMRouter) buildDMPartLocked() dmSnapshotPart {
 	r.dmGen++
 	peersCopy := make(map[domain.PeerIdentity]*RouterPeerState, len(r.peers))
+	totalUnread := 0
 	for k, v := range r.peers {
+		totalUnread += v.Unread
 		clone := *v
 		peersCopy[k] = &clone
 	}
 	return dmSnapshotPart{
+		TotalUnread:    totalUnread,
 		Peers:          peersCopy,
 		PeerOrder:      append([]domain.PeerIdentity(nil), r.peerOrder...),
 		ActiveMessages: append([]DirectMessage(nil), r.activeMessages...),
@@ -5166,6 +5176,7 @@ func (r *DMRouter) composeSnapshotLocked(gen uint64) RouterSnapshot {
 		SendStatus:   r.sendStatusLocked(),
 		MyAddress:    r.client.Address(),
 		// Expensive collections shared from the cached DM half.
+		TotalUnread:    dm.TotalUnread,
 		Peers:          dm.Peers,
 		PeerOrder:      dm.PeerOrder,
 		ActiveMessages: dm.ActiveMessages,
