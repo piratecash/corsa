@@ -289,6 +289,13 @@ func (s *Service) coreForIDLocked(id domain.ConnID) *netcore.NetCore {
 	return entry.core
 }
 
+// dhtRelayAtLocked reports whether this connection advertised XOR relay support.
+// The caller must hold s.peerMu.
+func (s *Service) dhtRelayAtLocked(id domain.ConnID) bool {
+	core := s.coreForIDLocked(id)
+	return core != nil && core.Advertises(domain.CapabilityName(domain.CapOverlayXORRelayV1))
+}
+
 // meteredForIDLocked returns the MeteredConn wrapper for a given ConnID,
 // or nil if the connection is not registered or not metered.
 // The caller must hold s.peerMu.

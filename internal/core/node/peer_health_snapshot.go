@@ -148,12 +148,6 @@ func (s *Service) maybeRebuildPeerHealthSnapshot() {
 	s.rebuildPeerHealthSnapshot()
 }
 
-// dhtRelayAtLocked reads the metadata of this exact connection under peerMu.
-func (s *Service) dhtRelayAtLocked(id domain.ConnID) bool {
-	entry := s.connEntryByIDLocked(id)
-	return entry != nil && entry.core != nil && entry.core.Advertises(domain.CapabilityName(domain.CapOverlayXORRelayV1))
-}
-
 func (s *Service) rebuildPeerHealthSnapshot() {
 	log.Trace().Msg("peer_health_snapshot_refresh_begin")
 
