@@ -12,7 +12,28 @@ type messageOrigin uint8
 const (
 	messageOriginUntrusted messageOrigin = iota
 	messageOriginOwnGlobal
+	// messageOriginLocalImport is a message handed in by the local
+	// import_message command, which promises no delivery side effects: a
+	// final refusal is answered to the caller, never to the author.
+	messageOriginLocalImport
+	// messageOriginLocalSend is a frame handed in by a local
+	// send_message or send_control_message (storeMessageFrame). Its
+	// caller reads message_known as success, so a final refusal is
+	// answered to it with the refusal's code, never to the author.
+	messageOriginLocalSend
 )
+
+// answersRefusalToCaller reports whether a final refusal of a message of
+// this origin is told to a local caller waiting for the answer, instead of
+// to the envelope's author over the network.
+func (o messageOrigin) answersRefusalToCaller() bool {
+	switch o {
+	case messageOriginLocalImport, messageOriginLocalSend:
+		return true
+	default:
+		return false
+	}
+}
 
 // PublishGlobalMessage acknowledges the local store, never a remote replica.
 // Only this typed local entry can grant client own-global origin authority.
@@ -42,7 +63,7 @@ func (s *Service) PublishGlobalMessage(ctx context.Context, command domain.Outgo
 	if _, err := protocol.MarshalFrameLine(gossipPushFrame(env)); err != nil {
 		return domain.GlobalPublication{}, domain.ErrInvalidGlobalMessage
 	}
-	stored, _, code := s.storeIncomingMessage(msg, true)
+	stored, _, code := s.storeIncomingMessage(ctx, msg, true)
 	if code != "" {
 		return domain.GlobalPublication{}, protocol.ErrorFromCode(code)
 	}

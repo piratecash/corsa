@@ -7101,14 +7101,15 @@ func TestAMessageArrivingWhileTheContactIsRemovedDoesNotSurviveIt(t *testing.T) 
 
 	// Door one: the node offers the message to the store.
 	envelope := protocol.Envelope{
-		ID:        "arrives-mid-removal",
-		Topic:     "dm",
-		Sender:    peer.String(),
-		Recipient: me.String(),
-		Payload:   []byte("ciphertext"),
-		CreatedAt: time.Now().UTC(),
+		ID:               "arrives-mid-removal",
+		Topic:            "dm",
+		ReceiptSignature: domain.ReceiptSignatureUnsigned,
+		Sender:           peer.String(),
+		Recipient:        me.String(),
+		Payload:          []byte("ciphertext"),
+		CreatedAt:        time.Now().UTC(),
 	}
-	if got := c.store.StoreMessage(envelope, false); got != node.StoreDeferred {
+	if got := c.store.StoreMessage(t.Context(), envelope, false); got != node.StoreDeferred {
 		t.Fatalf("StoreMessage during the removal = %v, want deferred", got)
 	}
 
@@ -7132,7 +7133,7 @@ func TestAMessageArrivingWhileTheContactIsRemovedDoesNotSurviveIt(t *testing.T) 
 	// The gate is a window, not a ban: once the removal is over the same
 	// message is accepted, and reopens the conversation as a stranger's
 	// message would.
-	if got := c.store.StoreMessage(envelope, false); got != node.StoreInserted {
+	if got := c.store.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
 		t.Fatalf("StoreMessage after the removal = %v, want inserted", got)
 	}
 }
@@ -7220,15 +7221,16 @@ func TestTheStoreHoldsItsLeaseUntilTheRowIsCommitted(t *testing.T) {
 	}
 
 	envelope := protocol.Envelope{
-		ID:        "arrives-then-waits",
-		Topic:     "dm",
-		Sender:    peer.String(),
-		Recipient: me.String(),
-		Payload:   []byte("ciphertext"),
-		CreatedAt: time.Now().UTC(),
+		ID:               "arrives-then-waits",
+		Topic:            "dm",
+		ReceiptSignature: domain.ReceiptSignatureUnsigned,
+		Sender:           peer.String(),
+		Recipient:        me.String(),
+		Payload:          []byte("ciphertext"),
+		CreatedAt:        time.Now().UTC(),
 	}
 	stored := make(chan node.StoreResult, 1)
-	go func() { stored <- c.store.StoreMessage(envelope, false) }()
+	go func() { stored <- c.store.StoreMessage(t.Context(), envelope, false) }()
 
 	waitUntil(t, "the store to take its lease", func() bool { return c.removals.writesInFlight(peer) == 1 })
 	// And to keep it: the row is not in yet, so releasing now would be

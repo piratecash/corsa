@@ -60,7 +60,11 @@ type tokenBucket struct {
 //     budget refilled in one step that also decays a violation ledger,
 //     admitting while non-empty and going into debt;
 //   - dialPacer: one unkeyed bucket of whole tokens that may start empty and
-//     answers how long to wait.
+//     answers how long to wait;
+//   - cappedTokenBuckets (below): a capped set owned by a component that
+//     charges it together with a second bucket under its own mutex, so it
+//     has no lock and no clock of its own (layerRejections,
+//     layerKeyExchange).
 //
 // datagram.PeerAdmission (internal/core/datagram/admission.go) is the same
 // kind of structure outside this package: several buckets per key, bytes and
@@ -183,3 +187,48 @@ func (b *tokenBucket) refill(policy tokenBucketPolicy, now time.Time) {
 	}
 	b.lastRefill = now
 }
+
+// cappedTokenBuckets is a keyed set of buckets of one policy whose size is
+// bounded: a full set first forgets the buckets that have refilled
+// completely — forgetting them changes no budget, because a new bucket
+// starts full too — and refuses a new key when none has. Refusing, rather
+// than evicting a bucket that still owes tokens, is what keeps a flood of
+// new keys from handing a drained key its burst back.
+//
+// It is not synchronised: the component that owns it holds its own mutex
+// around every call, and the clock reading is that component's too.
+type cappedTokenBuckets[K comparable] struct {
+	buckets map[K]*tokenBucket
+	policy  tokenBucketPolicy
+	limit   int
+}
+
+func newCappedTokenBuckets[K comparable](policy tokenBucketPolicy, limit int) cappedTokenBuckets[K] {
+	return cappedTokenBuckets[K]{buckets: make(map[K]*tokenBucket), policy: policy, limit: limit}
+}
+
+// bucket returns key's bucket refilled up to now, creating a full one; false
+// when the set is full and no bucket in it has refilled completely.
+func (c *cappedTokenBuckets[K]) bucket(key K, now time.Time) (*tokenBucket, bool) {
+	if bucket, ok := c.buckets[key]; ok {
+		bucket.refill(c.policy, now)
+		return bucket, true
+	}
+	if len(c.buckets) >= c.limit {
+		for known, bucket := range c.buckets {
+			bucket.refill(c.policy, now)
+			if bucket.tokens >= c.policy.burst {
+				delete(c.buckets, known)
+			}
+		}
+		if len(c.buckets) >= c.limit {
+			return nil, false
+		}
+	}
+	bucket := &tokenBucket{tokens: c.policy.burst, lastRefill: now}
+	c.buckets[key] = bucket
+	return bucket, true
+}
+
+// len reports how many buckets the set holds.
+func (c *cappedTokenBuckets[K]) len() int { return len(c.buckets) }

@@ -53,6 +53,7 @@ type DMCrypto struct {
 	rpc             *LocalRPCClient
 	chatlog         *ChatlogGateway
 	id              *identity.Identity
+	envelopes       directmsg.EnvelopeReader // the node's reader; zero reads classic only
 	// onDecryptFailure is the §4.10 single entry point: every decrypt path
 	// (live, previews, batch) reports through it. Optional — nil means no
 	// recovery subsystem is wired (SDK consumers). Set once at wiring time
@@ -101,20 +102,50 @@ type DecryptFailure struct {
 	Sender    string
 	Recipient string
 	Class     DecryptFailureClass
+	// LayerOutcome is what the reader learned about the outer layer. It
+	// belongs to DecryptFailureSealedUnreadable, where the reader always
+	// states it; a missing sender key never reached the layers and has none.
+	LayerOutcome domain.LayerOpenOutcome
+}
+
+// missingSenderKeyFailure is the report of a row whose author's key is
+// unknown: verification could not start, so no layer was touched.
+func missingSenderKeyFailure(messageID, sender, recipient string) DecryptFailure {
+	return DecryptFailure{MessageID: messageID, Sender: sender, Recipient: recipient, Class: DecryptFailureMissingSenderKey}
+}
+
+// sealedUnreadableFailure turns a read error into the confirmed crypto-fail
+// report, carrying the reader's layer outcome; ok is false for an error of
+// any other class.
+func sealedUnreadableFailure(err error, messageID, sender, recipient string) (DecryptFailure, bool) {
+	outcome, unreadable := directmsg.SealedUnreadableOutcome(err)
+	if !unreadable {
+		return DecryptFailure{}, false
+	}
+	return DecryptFailure{MessageID: messageID, Sender: sender, Recipient: recipient,
+		Class: DecryptFailureSealedUnreadable, LayerOutcome: outcome}, true
 }
 
 // noteDecryptFailure funnels a failed decrypt into the recovery hook,
 // applying the §4.10 entry condition: only rows addressed TO this node
 // FROM somebody else qualify — a failed decrypt of one's own outgoing row
 // is a manual-fallback case, never a network recovery.
-func (d *DMCrypto) noteDecryptFailure(class DecryptFailureClass, messageID, sender, recipient string) {
-	if d.onDecryptFailure == nil || messageID == "" {
+func (d *DMCrypto) noteDecryptFailure(failure DecryptFailure) {
+	if d.onDecryptFailure == nil || failure.MessageID == "" {
 		return
 	}
-	if recipient != d.id.Address || sender == d.id.Address {
+	if failure.Recipient != d.id.Address || failure.Sender == d.id.Address {
 		return
 	}
-	d.onDecryptFailure(DecryptFailure{MessageID: messageID, Sender: sender, Recipient: recipient, Class: class})
+	d.onDecryptFailure(failure)
+}
+
+// noteReadFailure reports a read error of the confirmed crypto-fail class
+// and ignores every other one.
+func (d *DMCrypto) noteReadFailure(err error, messageID, sender, recipient string) {
+	if failure, unreadable := sealedUnreadableFailure(err, messageID, sender, recipient); unreadable {
+		d.noteDecryptFailure(failure)
+	}
 }
 
 // noteDecryptSuccess funnels a decrypted message into the success hook
@@ -134,13 +165,14 @@ func (d *DMCrypto) noteDecryptSuccess(msg *DirectMessage) {
 // first seen in the sidebar after a restart must close recovery, and a
 // decrypted incoming DM must establish the peer, whether or not the chat
 // ever opens.
-func (d *DMCrypto) notePreviewDecryptSuccess(entry *chatlog.Entry, plain *directmsg.PlainMessage) {
+func (d *DMCrypto) notePreviewDecryptSuccess(entry *chatlog.Entry, opened openedDM) {
 	d.noteDecryptSuccess(&DirectMessage{
-		ID:        entry.ID,
-		Sender:    domain.PeerIdentityFromWire(entry.Sender),
-		Recipient: domain.PeerIdentityFromWire(entry.Recipient),
-		Body:      plain.Body,
-		RetryOf:   sanitizedRetryOf(plain.RetryOf),
+		ID:         entry.ID,
+		Sender:     domain.PeerIdentityFromWire(entry.Sender),
+		Recipient:  domain.PeerIdentityFromWire(entry.Recipient),
+		Body:       opened.plain.Body,
+		RetryOf:    sanitizedRetryOf(opened.plain.RetryOf),
+		Protection: opened.protection,
 	})
 }
 
@@ -199,9 +231,21 @@ func previewTimestamp(entry *chatlog.Entry) time.Time {
 	return ts.UTC()
 }
 
-// NewDMCrypto wires the three dependencies that the DM crypto path needs.
-func NewDMCrypto(rpc *LocalRPCClient, chatlog *ChatlogGateway, id *identity.Identity) *DMCrypto {
-	return &DMCrypto{rpc: rpc, chatlog: chatlog, id: id}
+// DMCryptoOpts are the optional dependencies of the DM crypto path.
+type DMCryptoOpts struct {
+	// Envelopes reads dm-v1 envelopes of every protection. It must be the
+	// reader of the node that admits them: a layered envelope is bound to
+	// the node's network, and a reader bound to another one refuses it. A
+	// client without a node passes directmsg.ClassicEnvelopeReader(), which
+	// states that no network is known instead of leaving it to a default.
+	Envelopes directmsg.EnvelopeReader
+}
+
+// NewDMCrypto wires the dependencies that the DM crypto path needs: the
+// local node's RPC, the chat log and the local identity always, the rest
+// through opts.
+func NewDMCrypto(rpc *LocalRPCClient, chatlog *ChatlogGateway, id *identity.Identity, opts DMCryptoOpts) *DMCrypto {
+	return &DMCrypto{rpc: rpc, chatlog: chatlog, id: id, envelopes: opts.Envelopes}
 }
 
 // SendDirectMessage encrypts msg for recipient to and submits it through
@@ -297,8 +341,14 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 
 	var ciphertext string
 	ttlSeconds := 0
+	// The echo states what this send sealed, decided by the branch that
+	// seals it, so the mark under an own message never claims more than
+	// what actually went out.
+	var protection domain.MessageProtection
 	if d.dmV2SendTTL > 0 {
 		ttlSeconds = int(d.dmV2SendTTL / time.Second)
+		// dm-v2 has no outer layer: the classic layer alone.
+		protection = domain.ClassicMessageProtection()
 		ciphertext, err = directmsg.SealV2(d.id, recipient, directmsg.V2Metadata{
 			V2Binding: directmsg.V2Binding{
 				Network: d.dmV2ReadNetwork, Topic: "dm", ID: string(messageID),
@@ -311,6 +361,7 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 		})
 	} else {
 		ciphertext, err = directmsg.EncryptForMessageWithSignedReceipts(d.id, recipient, msg, "dm", string(messageID), true)
+		protection = domain.MessageProtectionOfEnvelope(domain.ClassicEnvelopeProtection())
 	}
 	if err != nil {
 		return nil, err
@@ -378,7 +429,8 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 		// optimistic sidebar update would be unorderable against a message
 		// that arrived while this send was in flight, and a slow send would
 		// put its own text back over a newer one.
-		Seq: d.messageSeq(ctx, domain.MessageRef{Topic: "dm", ID: string(messageID), Sender: d.id.Address, Recipient: to.String()}),
+		Seq:        d.messageSeq(ctx, domain.MessageRef{Topic: "dm", ID: string(messageID), Sender: d.id.Address, Recipient: to.String()}),
+		Protection: protection,
 	}, nil
 }
 
@@ -645,18 +697,16 @@ func (d *DMCrypto) DecryptIncomingMessage(ctx context.Context, event protocol.Lo
 		// The §4.10 missing_sender_key class: the row stays undecrypted
 		// until a key lookup lands, then re-decrypts locally on the next
 		// read — no notice.
-		d.noteDecryptFailure(DecryptFailureMissingSenderKey, event.MessageID, event.Sender, event.Recipient)
+		d.noteDecryptFailure(missingSenderKeyFailure(event.MessageID, event.Sender, event.Recipient))
 		return nil
 	}
 
 	ts, parseErr := parseTimestamp(event.CreatedAt)
-	msg, err := openApplicationDM(d.id, d.dmV2ReadNetwork, localMessageRef(event), senderPubKey, event.Body, ts, &event.Flag)
+	opened, err := d.applicationOpener().open(d.id, localMessageRef(event), senderPubKey, event.Body, ts, &event.Flag)
 	if err != nil {
-		if errors.Is(err, directmsg.ErrSealedUnreadable) {
-			// The CONFIRMED crypto-fail class: envelope authenticated, keys
-			// rotated underneath it — the one case the notice exists for.
-			d.noteDecryptFailure(DecryptFailureSealedUnreadable, event.MessageID, event.Sender, event.Recipient)
-		}
+		// The CONFIRMED crypto-fail class (envelope authenticated, keys
+		// rotated underneath it) is the one case the notice exists for.
+		d.noteReadFailure(err, event.MessageID, event.Sender, event.Recipient)
 		return nil
 	}
 
@@ -675,6 +725,7 @@ func (d *DMCrypto) DecryptIncomingMessage(ctx context.Context, event protocol.Lo
 			Msg("dm_crypto: unreadable created_at on an incoming message; showing the time it was decrypted")
 	}
 
+	msg := opened.plain
 	status := MessageStatusDelivered
 	if event.Sender == d.id.Address {
 		// Our own message, so the node is the only witness of whether it
@@ -728,7 +779,8 @@ func (d *DMCrypto) DecryptIncomingMessage(ctx context.Context, event protocol.Lo
 		// The event says WHAT arrived; only the store can say where it landed
 		// in the local order, and the sidebar needs that to compare this
 		// message with whatever is already on the row.
-		Seq: d.messageSeq(ctx, localMessageRef(event)),
+		Seq:        d.messageSeq(ctx, localMessageRef(event)),
+		Protection: opened.protection,
 	}
 	d.noteDecryptSuccess(decrypted)
 	return decrypted
@@ -806,7 +858,7 @@ func (d *DMCrypto) FetchConversation(ctx context.Context, peerAddress domain.Pee
 		})
 	}
 
-	messages := decryptDirectMessagesForNetwork(d.id, d.dmV2ReadNetwork, decryptContacts, records, deliveryReceipts, pendingMessages, d.onDecryptFailure, d.onDecryptSuccess)
+	messages := decryptDirectMessagesWithOpener(d.id, d.applicationOpener(), decryptContacts, records, deliveryReceipts, pendingMessages, d.onDecryptFailure, d.onDecryptSuccess)
 	// A failed reply lookup fails the READ. Returning the messages anyway
 	// handed the caller history with quotes silently removed and called it a
 	// success.
@@ -890,7 +942,7 @@ func (d *DMCrypto) FetchConversationPreviews(ctx context.Context) ([]Conversatio
 				// The sidebar render is one of the §4.10 entry points:
 				// without this report, recovery for a never-opened chat
 				// would not start at all.
-				d.noteDecryptFailure(DecryptFailureMissingSenderKey, entry.ID, entry.Sender, entry.Recipient)
+				d.noteDecryptFailure(missingSenderKeyFailure(entry.ID, entry.Sender, entry.Recipient))
 				ts := previewTimestamp(&entry)
 				out = append(out, ConversationPreview{
 					PeerAddress: peer,
@@ -905,11 +957,9 @@ func (d *DMCrypto) FetchConversationPreviews(ctx context.Context) ([]Conversatio
 			senderPubKey = contact.PubKey
 		}
 
-		message, decryptErr := d.openPreviewDM(&entry, senderPubKey)
+		opened, decryptErr := d.openPreviewDM(&entry, senderPubKey)
 		if decryptErr != nil {
-			if errors.Is(decryptErr, directmsg.ErrSealedUnreadable) {
-				d.noteDecryptFailure(DecryptFailureSealedUnreadable, entry.ID, entry.Sender, entry.Recipient)
-			}
+			d.noteReadFailure(decryptErr, entry.ID, entry.Sender, entry.Recipient)
 			ts := previewTimestamp(&entry)
 			out = append(out, ConversationPreview{
 				PeerAddress: peer,
@@ -922,12 +972,12 @@ func (d *DMCrypto) FetchConversationPreviews(ctx context.Context) ([]Conversatio
 			continue
 		}
 
-		d.notePreviewDecryptSuccess(&entry, message)
+		d.notePreviewDecryptSuccess(&entry, opened)
 		ts := previewTimestamp(&entry)
 		out = append(out, ConversationPreview{
 			PeerAddress: peer,
 			Sender:      sender,
-			Body:        message.Body,
+			Body:        opened.plain.Body,
 			Timestamp:   ts,
 			UnreadCount: unreadByPeer[peerAddr],
 			Seq:         entry.RowID,
@@ -969,7 +1019,7 @@ func (d *DMCrypto) FetchSinglePreview(ctx context.Context, peerAddress domain.Pe
 	} else {
 		contact, ok := contacts[senderRaw]
 		if !ok || contact.PubKey == "" {
-			d.noteDecryptFailure(DecryptFailureMissingSenderKey, entry.ID, entry.Sender, entry.Recipient)
+			d.noteDecryptFailure(missingSenderKeyFailure(entry.ID, entry.Sender, entry.Recipient))
 			ts := previewTimestamp(entry)
 			return &ConversationPreview{
 				PeerAddress: peerAddress,
@@ -984,11 +1034,9 @@ func (d *DMCrypto) FetchSinglePreview(ctx context.Context, peerAddress domain.Pe
 
 	ts := previewTimestamp(entry)
 
-	message, decryptErr := d.openPreviewDM(entry, senderPubKey)
+	opened, decryptErr := d.openPreviewDM(entry, senderPubKey)
 	if decryptErr != nil {
-		if errors.Is(decryptErr, directmsg.ErrSealedUnreadable) {
-			d.noteDecryptFailure(DecryptFailureSealedUnreadable, entry.ID, entry.Sender, entry.Recipient)
-		}
+		d.noteReadFailure(decryptErr, entry.ID, entry.Sender, entry.Recipient)
 		return &ConversationPreview{
 			PeerAddress: peerAddress,
 			Sender:      sender,
@@ -998,11 +1046,11 @@ func (d *DMCrypto) FetchSinglePreview(ctx context.Context, peerAddress domain.Pe
 		}, nil
 	}
 
-	d.notePreviewDecryptSuccess(entry, message)
+	d.notePreviewDecryptSuccess(entry, opened)
 	return &ConversationPreview{
 		PeerAddress: peerAddress,
 		Sender:      sender,
-		Body:        message.Body,
+		Body:        opened.plain.Body,
 		Timestamp:   ts,
 		Seq:         entry.RowID,
 	}, nil

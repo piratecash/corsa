@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	coreconfig "github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/domain"
 )
 
@@ -274,5 +275,16 @@ func TestNodeConfigDatagramV1MappingKeepsDefaultOff(t *testing.T) {
 				t.Fatal("SDK datagram mapping changed explicit/default choice", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestDefaultConfigSpeaksTheBuildNetwork: an SDK node binds its frames to
+// the build's one network, and the SDK client reads it back from
+// App.Network. A default that names another network makes the client
+// refuse what its own node signs.
+func TestDefaultConfigSpeaksTheBuildNetwork(t *testing.T) {
+	t.Parallel()
+	if got := DefaultConfig().App.Network; got != coreconfig.DefaultNetwork {
+		t.Fatalf("sdk default network %q, build network %q", got, coreconfig.DefaultNetwork)
 	}
 }

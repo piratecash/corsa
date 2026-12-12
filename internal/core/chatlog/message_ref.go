@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/piratecash/corsa/internal/core/directmsg"
@@ -66,55 +67,101 @@ func (s *Store) EntryByRef(ctx context.Context, ref domain.MessageRef) (Entry, b
 	return entry, err == nil, err
 }
 
-// RequiresSignedReceipt checks the durable policy and recognizes v2 rows
-// saved before the metadata flag was present. A prefix only requires a
-// signature. It does not authenticate the stored envelope.
-func (s *Store) RequiresSignedReceipt(ctx context.Context, ref domain.MessageRef) (bool, error) {
-	required, _, err := s.ReceiptSignaturePolicy(ctx, ref)
-	return required, err
-}
-
-// ReceiptSignaturePolicy distinguishes a negotiated v1 DM from v2 rows.
-func (s *Store) ReceiptSignaturePolicy(ctx context.Context, ref domain.MessageRef) (required, negotiated bool, err error) {
+// ReceiptSignaturePolicy reads the durable receipt policy of one exact
+// message without opening its body. A dm-v2 row is strict by its prefix,
+// including rows saved before the metadata flag existed; a prefix only
+// requires a signature and does not authenticate the stored envelope. A
+// missing row is unsigned, as it always was.
+func (s *Store) ReceiptSignaturePolicy(ctx context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
 	var metadata sql.NullString
 	var prefix string
-	err = s.db.QueryRowContext(ctx, `SELECT metadata, substr(body, 1, ?) FROM messages WHERE topic=? AND id=? AND sender=? AND recipient=?`,
+	err := s.db.QueryRowContext(ctx, `SELECT metadata, substr(body, 1, ?) FROM messages WHERE topic=? AND id=? AND sender=? AND recipient=?`,
 		len(directmsg.V2EnvelopePrefix), ref.Topic, ref.ID, ref.Sender, ref.Recipient).Scan(&metadata, &prefix)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, false, nil
+		return domain.ReceiptSignatureUnsigned, nil
 	}
 	if err != nil {
-		return false, false, err
+		return 0, err
 	}
 	if ref.Topic == "dm" && prefix == directmsg.V2EnvelopePrefix {
-		return true, false, nil
+		return domain.ReceiptSignatureStrict, nil
 	}
-	fields, err := readReceiptPolicyMetadata(metadata.String)
-	if err != nil {
-		return false, false, err
-	}
-	return fields.SignedReceiptRequired || fields.NegotiatedSignedReceipts, fields.NegotiatedSignedReceipts, nil
+	return ReceiptSignaturePolicyFromMetadata(metadata.String)
 }
+
+// Receipt policy keys of a row's metadata. The two boolean keys predate the
+// policy enum and are read exactly as before; receipt_signature_policy names
+// a policy the booleans cannot express and wins when present. A layered row
+// carries negotiated_signed_receipts too, so a build that predates the enum
+// still demands a signed receipt for it after a rollback.
+const (
+	metadataSignedReceiptRequired    = "signed_receipt_required"
+	metadataNegotiatedSignedReceipts = "negotiated_signed_receipts"
+	metadataReceiptSignaturePolicy   = "receipt_signature_policy"
+)
 
 type receiptPolicyMetadata struct {
-	SignedReceiptRequired    bool `json:"signed_receipt_required"`
-	NegotiatedSignedReceipts bool `json:"negotiated_signed_receipts"`
+	SignedReceiptRequired    bool                           `json:"signed_receipt_required"`
+	NegotiatedSignedReceipts bool                           `json:"negotiated_signed_receipts"`
+	Policy                   *domain.ReceiptSignaturePolicy `json:"receipt_signature_policy"`
 }
 
-func readReceiptPolicyMetadata(metadata string) (receiptPolicyMetadata, error) {
+// ReceiptSignaturePolicyFromMetadata reads the policy a row's metadata
+// stores. Empty metadata is a legacy row: unsigned.
+func ReceiptSignaturePolicyFromMetadata(metadata string) (domain.ReceiptSignaturePolicy, error) {
 	var fields receiptPolicyMetadata
-	if strings.TrimSpace(metadata) == "" {
-		return fields, nil
+	if strings.TrimSpace(metadata) != "" {
+		if err := json.Unmarshal([]byte(metadata), &fields); err != nil {
+			return 0, err
+		}
 	}
-	err := json.Unmarshal([]byte(metadata), &fields)
-	return fields, err
+	switch {
+	case fields.Policy != nil:
+		return *fields.Policy, nil
+	case fields.NegotiatedSignedReceipts:
+		return domain.ReceiptSignatureNegotiated, nil
+	case fields.SignedReceiptRequired:
+		return domain.ReceiptSignatureStrict, nil
+	default:
+		return domain.ReceiptSignatureUnsigned, nil
+	}
 }
 
-// NegotiatedSignedReceipts reads the v1 policy from an existing row's metadata.
-func NegotiatedSignedReceipts(metadata string) bool {
-	fields, err := readReceiptPolicyMetadata(metadata)
-	return err == nil && fields.NegotiatedSignedReceipts
+// AppendReceiptSignatureMetadata adds the members that store policy to a
+// new row's metadata JSON object, creating the object when the row has none
+// yet. Unsigned stores nothing, which is how every legacy row reads.
+func AppendReceiptSignatureMetadata(metadata string, policy domain.ReceiptSignaturePolicy) (string, error) {
+	fields, err := receiptSignatureMetadataFields(policy)
+	if err != nil || len(fields) == 0 {
+		return metadata, err
+	}
+	joined := strings.Join(fields, ",")
+	if metadata == "" {
+		return "{" + joined + "}", nil
+	}
+	return strings.TrimSuffix(metadata, "}") + "," + joined + "}", nil
 }
+
+func receiptSignatureMetadataFields(policy domain.ReceiptSignaturePolicy) ([]string, error) {
+	switch policy {
+	case domain.ReceiptSignatureUnsigned:
+		return nil, nil
+	case domain.ReceiptSignatureNegotiated:
+		return []string{metadataBoolField(metadataNegotiatedSignedReceipts)}, nil
+	case domain.ReceiptSignatureStrict:
+		return []string{metadataBoolField(metadataSignedReceiptRequired)}, nil
+	case domain.ReceiptSignatureLayeredStrict:
+		text, err := policy.MarshalText()
+		if err != nil {
+			return nil, err
+		}
+		return []string{metadataBoolField(metadataNegotiatedSignedReceipts), `"` + metadataReceiptSignaturePolicy + `":"` + string(text) + `"`}, nil
+	default:
+		return nil, fmt.Errorf("%w: %d", domain.ErrInvalidReceiptSignaturePolicy, uint8(policy))
+	}
+}
+
+func metadataBoolField(key string) string { return `"` + key + `":true` }
 
 func (s *Store) MessageSeqByRef(ctx context.Context, ref domain.MessageRef) (int64, bool, error) {
 	var seq int64

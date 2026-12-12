@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -11,8 +12,8 @@ import (
 	"github.com/piratecash/corsa/internal/core/protocol"
 )
 
-func (s *Service) handleDirectDMV2ListenerSeen(id domain.ConnID, receipt protocol.DeliveryReceipt) bool {
-	return s.handleDirectDMV2Seen(receipt, func(peer domain.PeerIdentity) (*netcore.NetCore, string) {
+func (s *Service) handleDirectDMV2ListenerSeen(ctx context.Context, id domain.ConnID, receipt protocol.DeliveryReceipt) bool {
+	return s.handleDirectDMV2Seen(ctx, receipt, func(peer domain.PeerIdentity) (*netcore.NetCore, string) {
 		core, auth := s.directDMV2ListenerLocked(id, peer, domain.CapDirectDMV2)
 		if core == nil || !core.AcceptingFrames() {
 			return nil, ""
@@ -21,8 +22,8 @@ func (s *Service) handleDirectDMV2ListenerSeen(id domain.ConnID, receipt protoco
 	})
 }
 
-func (s *Service) handleDirectDMV2DialerSeen(session *peerSession, receipt protocol.DeliveryReceipt) bool {
-	return s.handleDirectDMV2Seen(receipt, func(peer domain.PeerIdentity) (*netcore.NetCore, string) {
+func (s *Service) handleDirectDMV2DialerSeen(ctx context.Context, session *peerSession, receipt protocol.DeliveryReceipt) bool {
+	return s.handleDirectDMV2Seen(ctx, receipt, func(peer domain.PeerIdentity) (*netcore.NetCore, string) {
 		proof, proven := session.provenIdentity()
 		identity, ok := proof.Identity()
 		if !proven || !ok || identity != peer || !session.authOK ||
@@ -39,12 +40,12 @@ func (s *Service) handleDirectDMV2DialerSeen(session *peerSession, receipt proto
 }
 
 // current reads the authority of this exact connection with peerMu held.
-func (s *Service) handleDirectDMV2Seen(receipt protocol.DeliveryReceipt, current func(domain.PeerIdentity) (*netcore.NetCore, string)) bool {
+func (s *Service) handleDirectDMV2Seen(ctx context.Context, receipt protocol.DeliveryReceipt, current func(domain.PeerIdentity) (*netcore.NetCore, string)) bool {
 	if !s.directDMV2ListenerEnabled() || receipt.Recipient != s.identity.Address ||
 		(receipt.Status != protocol.ReceiptStatusSeen && receipt.Status != protocol.ReceiptStatusSeenAck) {
 		return false
 	}
-	required, err := s.directDMV2ReceiptRequired(receipt)
+	required, err := s.directDMV2ReceiptRequired(ctx, receipt)
 	if err != nil {
 		return true
 	}
@@ -62,10 +63,10 @@ func (s *Service) handleDirectDMV2Seen(receipt protocol.DeliveryReceipt, current
 		return true
 	}
 	if receipt.Status == protocol.ReceiptStatusSeenAck {
-		s.storeDeliveryReceipt(receipt)
+		s.storeDeliveryReceipt(ctx, receipt)
 		return true
 	}
-	s.storeDeliveryReceiptWithSeenReply(receipt, func(ack protocol.DeliveryReceipt) {
+	s.storeDeliveryReceiptWithSeenReply(ctx, receipt, func(ack protocol.DeliveryReceipt) {
 		s.peerMu.RLock()
 		defer s.peerMu.RUnlock()
 		writer, currentKey := current(peer)
@@ -76,13 +77,16 @@ func (s *Service) handleDirectDMV2Seen(receipt protocol.DeliveryReceipt, current
 	return true
 }
 
-func (s *Service) directDMV2ReceiptRequired(receipt protocol.DeliveryReceipt) (bool, error) {
-	if _, ok := s.messageStore.(receiptSignaturePolicy); !ok {
+// directDMV2ReceiptRequired asks only the durable store: the dm-v2 seen
+// journal it protects survives a restart, so an in-memory answer would not
+// be the same answer afterwards.
+func (s *Service) directDMV2ReceiptRequired(ctx context.Context, receipt protocol.DeliveryReceipt) (bool, error) {
+	if s.messageStore == nil {
 		return false, errors.New("direct dm-v2 receipt policy unavailable")
 	}
 	id, _ := confirmedMessageOf(receipt)
-	required, negotiated, err := s.localReceiptSignaturePolicy(deliveryMessageRef(id))
-	return required && !negotiated, err
+	policy, err := s.messageStore.ReceiptSignaturePolicy(ctx, deliveryMessageRef(id))
+	return policy.RequiresSignature() && !policy.AllowsNegotiatedDelivery(), err
 }
 
 func sendDirectDMV2Receipt(core *netcore.NetCore, receipt protocol.DeliveryReceipt) error {

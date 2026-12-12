@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/chatlog"
-	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/protocol"
@@ -106,7 +105,7 @@ func receiptRecordsFromFrames(receipts []protocol.ReceiptFrame) []DeliveryReceip
 
 // Delivery statuses as the UI reads them. The three the chatlog persists
 // plus MessageStatusQueued, which it does not: queued is the ABSENCE of
-// the on-wire stamp (see decryptDirectMessagesReporting) and lives only in
+// the on-wire stamp (see decryptDirectMessagesWithOpener) and lives only in
 // the view.
 const (
 	MessageStatusQueued    = "queued"
@@ -454,7 +453,7 @@ func incomingContactsToTrust(self string, trustedContacts, decryptContacts map[s
 	return contacts
 }
 
-// decryptDirectMessages turns a batch of persisted MessageRecords into the
+// decryptDirectMessagesWithOpener turns a batch of persisted MessageRecords into the
 // decrypted DirectMessage shape the UI consumes, layering delivery-receipt
 // and pending state on top of each thread entry.
 //
@@ -472,23 +471,16 @@ func incomingContactsToTrust(self string, trustedContacts, decryptContacts map[s
 //     in-memory receipt map is empty after a cold boot.
 //  5. Clear any ReplyTo that fails UUID validation. Full cross-thread
 //     validation is the caller's job (sanitizeReplyReferences).
-func decryptDirectMessages(id *identity.Identity, contacts map[string]Contact, messages []MessageRecord, receipts []DeliveryReceipt, pendingItems []PendingMessage) []DirectMessage {
-	return decryptDirectMessagesReporting(id, contacts, messages, receipts, pendingItems, nil, nil)
-}
-
-// decryptDirectMessagesReporting is the batch decrypt with the §4.10
-// failure hook: history loads are one of the three entry points that must
-// start recovery for rows they cannot open.
-func decryptDirectMessagesReporting(id *identity.Identity, contacts map[string]Contact, messages []MessageRecord, receipts []DeliveryReceipt, pendingItems []PendingMessage, report func(DecryptFailure), reportSuccess func(*DirectMessage)) []DirectMessage {
-	return decryptDirectMessagesForNetwork(id, "", contacts, messages, receipts, pendingItems, report, reportSuccess)
-}
-
-func decryptDirectMessagesForNetwork(id *identity.Identity, network string, contacts map[string]Contact, messages []MessageRecord, receipts []DeliveryReceipt, pendingItems []PendingMessage, report func(DecryptFailure), reportSuccess func(*DirectMessage)) []DirectMessage {
-	note := func(class DecryptFailureClass, messageID, sender, recipient string) {
-		if report == nil || messageID == "" || recipient != id.Address || sender == id.Address {
+//
+// opener is the caller's reader (DMCrypto.applicationOpener); there is no
+// variant with a default one, because the zero opener reads classic
+// envelopes only and would show a layered history as unreadable.
+func decryptDirectMessagesWithOpener(id *identity.Identity, opener applicationDMOpener, contacts map[string]Contact, messages []MessageRecord, receipts []DeliveryReceipt, pendingItems []PendingMessage, report func(DecryptFailure), reportSuccess func(*DirectMessage)) []DirectMessage {
+	note := func(failure DecryptFailure) {
+		if report == nil || failure.MessageID == "" || failure.Recipient != id.Address || failure.Sender == id.Address {
 			return
 		}
-		report(DecryptFailure{MessageID: messageID, Sender: sender, Recipient: recipient, Class: class})
+		report(failure)
 	}
 	noteSuccess := func(msg *DirectMessage) {
 		// The same incoming-only entry condition as the failure side: the
@@ -532,17 +524,17 @@ func decryptDirectMessagesForNetwork(id *identity.Identity, network string, cont
 		} else {
 			contact, ok := contacts[sender]
 			if !ok || contact.PubKey == "" {
-				note(DecryptFailureMissingSenderKey, item.ID, sender, recipient)
+				note(missingSenderKeyFailure(item.ID, sender, recipient))
 				continue
 			}
 			senderPubKey = contact.PubKey
 		}
 
 		ref := domain.MessageRef{Topic: "dm", ID: item.ID, Sender: sender, Recipient: recipient}
-		message, err := openApplicationDM(id, network, ref, senderPubKey, ciphertext, item.Timestamp, nil)
+		opened, err := opener.open(id, ref, senderPubKey, ciphertext, item.Timestamp, nil)
 		if err != nil {
-			if errors.Is(err, directmsg.ErrSealedUnreadable) {
-				note(DecryptFailureSealedUnreadable, item.ID, sender, recipient)
+			if failure, unreadable := sealedUnreadableFailure(err, item.ID, sender, recipient); unreadable {
+				note(failure)
 			}
 			continue
 		}
@@ -603,6 +595,7 @@ func decryptDirectMessagesForNetwork(id *identity.Identity, network string, cont
 			receiptStatus = MessageStatusQueued
 		}
 
+		message := opened.plain
 		replyTo := domain.MessageID(message.ReplyTo)
 		if replyTo != "" && !replyTo.IsValid() {
 			replyTo = ""
@@ -623,6 +616,7 @@ func decryptDirectMessagesForNetwork(id *identity.Identity, network string, cont
 
 			DeliveredAtFromReceipt: fromReceipt,
 			Seq:                    item.Seq,
+			Protection:             opened.protection,
 		})
 		noteSuccess(&out[len(out)-1])
 	}

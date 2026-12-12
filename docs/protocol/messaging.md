@@ -78,6 +78,7 @@ Publish a new message to the network. For DM topics the sender's signature is va
 | `message_stored` | New message accepted and stored |
 | `message_known` | UUID already in seen map; silently accepted (idempotent) |
 | `error` with code `message-timestamp-out-of-range` | Clock drift exceeded; message rejected |
+| `error` with code `layered-envelope-refused` | A layered `dm` addressed to this node that it refuses for good ([layered-encryption.md](layered-encryption.md) §16); nothing is stored and the author is not sent `layer_rejected` |
 
 `message_stored` carries an optional `status` field. It is `"queued"` while no sink has confirmed taking the message — which is the case for every locally-authored DM at the moment the reply is written, since the sinks are still working, and stays the case indefinitely when the recipient is unreachable or every writer refused the frame (see [message_delivery.md](message_delivery.md)). `ebus.TopicMessageEmitted` moves the status to `sent` when a sink confirms. The field is absent when there is no delivery entry to report on. Only the LOCAL sender ever sees a non-empty value — a remote peer has no delivery entry of ours to report on and always receives it empty. An older client that does not know the field reads the reply exactly as before.
 
@@ -116,7 +117,7 @@ Import a message from historical sync (e.g., backfill from peer). Identical to `
 
 **Responses:**
 
-Same as `send_message` (minus `message-timestamp-out-of-range` error).
+Same as `send_message` (minus `message-timestamp-out-of-range` error), plus `layered-envelope-refused`: a layered envelope addressed to this node that it refuses for good ([layered-encryption.md](layered-encryption.md) §16). An import has no delivery side effects, so the refusal is answered to the caller and the author is not sent `layer_rejected`.
 
 ---
 
@@ -485,6 +486,7 @@ sequenceDiagram
 | `message_stored` | Новое сообщение принято и сохранено |
 | `message_known` | UUID уже в карте просмотренных; молча принято (идемпотентно) |
 | `error` с кодом `message-timestamp-out-of-range` | Смещение часов превышено; сообщение отклонено |
+| `error` с кодом `layered-envelope-refused` | Многослойный `dm`, адресованный этому узлу, который узел окончательно отвергает ([layered-encryption.md](layered-encryption.md) §16); ничего не сохраняется, и автору `layer_rejected` не отправляется |
 
 `message_stored` несёт необязательное поле `status`. Оно равно `"queued"`, пока ни один приёмник не подтвердил, что взял сообщение, — а это верно для КАЖДОГО локально созданного DM в момент, когда пишется ответ, потому что приёмники ещё работают; и остаётся верным сколь угодно долго, если получатель недостижим или все writer-ы отказались от кадра (см. [message_delivery.md](message_delivery.md)). В `sent` статус переводит `ebus.TopicMessageEmitted`, когда приёмник подтвердит. Поле отсутствует, когда докладывать не о чем — нет записи доставки. Непустое значение видит только ЛОКАЛЬНЫЙ отправитель — удалённому пиру нечего сообщать о наших записях доставки, и он всегда получает пустое. Старый клиент, не знающий поля, читает ответ ровно как раньше.
 
@@ -523,7 +525,7 @@ sequenceDiagram
 
 **Ответы:**
 
-То же, что и `send_message` (без ошибки `message-timestamp-out-of-range`).
+То же, что и `send_message` (без ошибки `message-timestamp-out-of-range`), плюс `layered-envelope-refused`: многослойный конверт, адресованный этому узлу, который узел окончательно отвергает ([layered-encryption.md](layered-encryption.md) §16). У импорта нет побочных эффектов доставки, поэтому отказ сообщается вызывающему, а автору `layer_rejected` не отправляется.
 
 ---
 

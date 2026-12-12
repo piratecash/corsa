@@ -95,7 +95,7 @@ sequenceDiagram
     NODE->>NODE: check dedup (s.seen)
     NODE->>NODE: store in s.topics[dm]
     alt local message (sender or recipient is this node)
-        NODE->>SVC: MessageStore.StoreMessage(envelope, isOutgoing)
+        NODE->>SVC: MessageStore.StoreMessage(ctx, envelope, isOutgoing)
         SVC->>LOG: chatLog.AppendReportNew(entry)
         Note over LOG: INSERT OR IGNORE into messages table<br/>sealed envelope stored as-is<br/>no extra encryption
         alt genuinely new (RowsAffected > 0)
@@ -164,7 +164,7 @@ sequenceDiagram
     Note over LOG: SELECT from messages table<br/>WHERE conversation matches peer<br/>ORDER BY rowid ASC<br/>(arrival order — see "Which row is LAST")
     LOG-->>SVC: []Entry
     SVC->>SVC: fetch trusted contacts
-    SVC->>SVC: decryptDirectMessages()
+    SVC->>SVC: decryptDirectMessagesWithOpener()
     Note over SVC: decrypt each sealed envelope<br/>using local identity key
     SVC-->>UI: []DirectMessage (decrypted)
     UI->>UI: display conversation
@@ -780,6 +780,52 @@ between the read and the delete, so a wipe that could not freeze makes no
 classification at all and asks about everything. See dm-commands.md
 §"Bulk wipe".
 
+**Receipt policy keys.** A `dm` row records what its delivery receipts must
+carry, written once when the row is stored — on the author's side and on the
+recipient's — and read without opening the body
+(`Store.ReceiptSignaturePolicy`, `chatlog.ReceiptSignaturePolicyFromMetadata`):
+
+| Policy (`domain.ReceiptSignaturePolicy`) | Metadata written |
+| --- | --- |
+| `unsigned` | nothing |
+| `negotiated` | `"negotiated_signed_receipts":true` |
+| `strict` | `"signed_receipt_required":true` |
+| `layered_strict` | `"negotiated_signed_receipts":true,"receipt_signature_policy":"layered_strict"` |
+
+`receipt_signature_policy` names a policy the two older booleans cannot
+express, and wins when present. A layered row carries
+`negotiated_signed_receipts` too, so a build that predates the key still
+demands a signed receipt for it after a rollback. Rows without the new key read
+exactly as before: `negotiated_signed_receipts` → `negotiated`,
+`signed_receipt_required` → `strict`, neither → `unsigned`; a body with the
+`dm-v2` prefix is `strict` whatever its metadata says, and a missing row is
+`unsigned`. A build that predates the new key reads a layered row as
+`negotiated`: after a rollback it still refuses an unsigned receipt relayed for
+it, but accepts one over a proved direct session with a legacy build — the
+relaxation `layered_strict` forbids.
+
+The adapter stores exactly the policy the node admitted the envelope with
+(`storedReceiptSignature`); a `dm-v1` envelope without one, or with a value
+that is not a policy, is not stored as `unsigned`: the metadata writer refuses
+it, the write is deferred and the message stays with the sender. An outbox row
+whose policy metadata does not parse is reseeded with no policy, which the node
+replaces with what the envelope itself reads to and otherwise treats as the
+strictest policy. See [protocol/layered-encryption.md](protocol/layered-encryption.md) §15.
+
+**Layer open outcome.** A `dm` row flagged unreadable (`decrypt_failed`)
+records what the reader that failed learned about the outer layer, under
+`layer_open_outcome` (`domain.LayerOpenOutcome` as text), in the same write as
+the flag (`MarkDecryptFailed`), so the `decrypt_failed` notice copies it
+instead of reconstructing it. A live flagged row an older build flagged
+without the key gets it back-filled by the next reader that fails on it; a
+stored outcome is never overwritten, and the back-fill never counts as a new
+flag. A row without the key reads as "outcome not stored"
+(`chatlog.LayerOpenOutcomeFromMetadata`), never as a default outcome: the
+notice for it is built only when its envelope shows the outcome by itself (a
+classic envelope, once the sender's key is known), and otherwise it is owed
+none. See
+[protocol/layered-encryption.md](protocol/layered-encryption.md) §16.
+
 **Design note on `reply_to`:** reply threading is implemented via the `ReplyTo`
 field inside `PlainMessage`, which is fully encrypted within the AES-GCM envelope.
 The relay server and the local chatlog SQLite never see this value in plaintext.
@@ -788,7 +834,7 @@ decision — the reply graph is not observable without the decryption key, even
 with direct access to the SQLite file. `reply_to` is NOT duplicated into
 the `metadata` column.
 
-**Receive-side sanitization:** both the chatlog reload path (`decryptDirectMessages`)
+**Receive-side sanitization:** both the chatlog reload path (`decryptDirectMessagesWithOpener`)
 and the live-event path (`DecryptIncomingMessage`) validate that a decrypted
 `reply_to` references a message ID that exists within the same DM conversation.
 If the referenced ID is missing — whether due to a malicious sender crafting a
@@ -979,7 +1025,7 @@ end-to-end encryption for DMs.
 storeIncomingMessage()
   ├── validate timestamp and signatures
   ├── if isLocalMessage() && messageStore != nil:
-  │     ├── messageStore.StoreMessage(envelope, isOutgoing) → StoreResult
+  │     ├── messageStore.StoreMessage(ctx, envelope, isOutgoing) → StoreResult
   │     │     └── DesktopClient: chatLog.AppendReportNew() → INSERT OR IGNORE
   │     ├── StoreInserted:
   │     │     ├── add to s.topics (in-memory)
@@ -1007,6 +1053,49 @@ synchronously and returns a `StoreResult` enum:
 - **`StoreInserted`** — genuinely new message (INSERT affected rows > 0). Added to `s.topics`, UI event emitted, delivery receipt sent.
 - **`StoreDuplicate`** — already in chatlog (INSERT OR IGNORE affected 0 rows). **Not** added to `s.topics`, event skipped, delivery receipt skipped. This is the durable deduplication layer: `s.seen` is ephemeral and does not survive process restarts, but the chatlog on disk is the source of truth. Keeping duplicates out of `s.topics` also prevents `fetchDMHeadersFrame()` from including them in DMHeaders, which would let `repairUnreadFromHeaders()` re-increment unread counts on the UI.
 - **`StoreFailed`** — write error. Added to `s.topics` (message is not lost from the network) but event is skipped. Errors are logged by `DesktopClient`; network propagation always proceeds.
+- **`StoreDeferred`** — the store cannot decide yet: the refusals of deleted ids are unreadable, the conversation is being removed, the row cannot represent the message's receipt policy, or the caller's context had already ended when the call began (nothing is written then). **Not** added to `s.topics`, no event, no receipt, the frame is not acked — the sender keeps the message and tries again. A call refused at the door is deferred and never failed: `StoreFailed` is acknowledged to the sender while the message lives only in this node's memory, which is exactly what a shutdown loses.
+
+**Whose context the store runs under.** Every `MessageStore` method takes a
+`context.Context` first. The adapter checks it once, at the door
+(`beginStoreCall`): a context that has already ended stops the call before
+anything is read or written. A call past the door runs to completion under
+`context.WithoutCancel` of that context — its values travel on, its
+cancellation and its deadline do not (a caller's send timeout no longer
+bounds a write already past the door; SQLite's `busy_timeout` of 5 s per
+statement does) — because every write behind the door is one autocommit
+statement or one transaction, and the SQLite driver reports `ctx.Err()` for a
+statement that has already committed when the cancellation lands while it
+runs. A cancellation mid-call therefore prevents nothing and could only make a
+committed row read as "deferred": a send the client is told failed and retries
+as a duplicate, a receipt the node keeps retrying. The database outlives every
+call, because the composition root joins the node before closing it.
+
+One read on the `StoreMessage` path does not take the caller's context: the
+refusal gate (`refusesDeletedID` → `wipeTombstoneSet.RefusesRef`) reloads an
+unloaded set with `Hydrate(context.Background())`. That reload is a slot
+shared by every caller and booked by `claimReload` for the next
+`wipeTombstoneReloadFloor`; run under one caller's context, a cancelled caller
+would spend the slot for all of them and leave the set unloaded — every DM
+deferred — until the next one.
+
+The node passes the context of the work that asked:
+
+| Caller | Context |
+|---|---|
+| `PublishGlobalMessage`, `OwnDMProvenancePort.Submit` | the caller's request context |
+| frames arriving from the mesh (inbound connections, outbound sessions, relay) | the Service lifecycle `runCtx` — no request owns them |
+| `HandleLocalFrame` (`send_message`, `import_message`, `send_delivery_receipt`) | `runCtx` — `HandleLocalFrame` carries no context of its own |
+| background receipt jobs (`emitDeliveryReceipt`, `resendDeliveryReceipt`, `sendSeenAckVia`), control DMs the node authors, the seen-journal reseed in `RegisterDeliveryOutbox` | `runCtx` — they outlive the arrival or request that started them |
+
+`runCtx` is cancelled when `Run` exits, so store calls that BEGIN after that
+end as deferred (`StoreMessage`), not recorded (`UpdateDeliveryStatus` returns
+false) or an error (`ReceiptSignaturePolicy`) — each one the answer that keeps
+the fact with the peer that can repeat it, and each one true, because nothing
+was written. A call already past the door when `runCtx` ends is finished and
+answers with what the database did. The dm-v2 store extensions
+(`StoreDirectDMV2ForReceipt`, `StoredDirectDMV2Outgoing`) take the context the
+same way; `StoreDirectDMV2ForReceipt` has one door for its insert and the
+duplicate check after it.
 
 **Relay-only nodes (`corsa-node`) have `messageStore = nil`.** Messages are
 stored in-memory and relayed, but never persisted to SQLite.
@@ -1027,7 +1116,7 @@ storeDeliveryReceipt()
   ├── dedup check (seenReceipts)
   ├── store in-memory receipt (s.receipts[recipient])
   ├── clear pending/outbound/relay state
-  ├── messageStore.UpdateDeliveryStatus(receipt)    ← DB FIRST
+  ├── messageStore.UpdateDeliveryStatus(ctx, receipt)    ← DB FIRST
   │     └── DesktopClient: chatLog.UpdateStatus()
   │           └── UPDATE messages SET delivery_status=?, updated_at=?
   │                 WHERE id=? AND delivery_status IN (lower-rank statuses)
@@ -1042,10 +1131,13 @@ If the event fires before the DB write, the UI sees stale `delivery_status`
 where `MessageStore.StoreMessage()` happens before `emitLocalChange()`.
 
 **Failure guard:** if `UpdateDeliveryStatus` returns false (SQLite write
-failed — disk full, database closed, corruption), `emitLocalChange()` is
+failed — disk full, database closed, corruption — or was never attempted
+because the caller's context had already ended), `emitLocalChange()` is
 **skipped**. Waking the UI after a failed write would cause it to re-read
-stale data, violating the invariant above. The error is logged at `Error`
-level by `DesktopClient` so the operator can investigate.
+stale data, violating the invariant above. A write failure is logged at
+`Error` level by `MessageStoreAdapter` so the operator can investigate; a call
+refused at the door is a node stopping, not a fault, and is logged at
+`Debug`.
 
 ### Read flow
 
@@ -1075,7 +1167,7 @@ FetchConversationPreviews(ctx)
 FetchConversation(ctx, peerAddress)
   ├── chatLog.Read(ctx, "dm", peerAddress)
   │     └── SELECT from messages WHERE conversation matches → return []Entry
-  └── decrypt via decryptDirectMessages()
+  └── decrypt via decryptDirectMessagesWithOpener()
 
 # Single preview reload (after new message arrives)
 FetchSinglePreview(ctx, peerAddress)
@@ -1111,9 +1203,12 @@ FetchSinglePreview(ctx, peerAddress)
 > Two places have no caller context to pass and supply their own:
 > `DMRouter.opContext()` hands UI actions and ebus handlers the router's
 > lifetime context, so a shutdown aborts them; `MessageStoreAdapter` uses
-> Background because the `node.MessageStore` callbacks carry no context, and
-> those writes are protected by the shutdown order joining the node before the
-> database closes rather than by cancellation.
+> Background for the delivery-outbox and journal callbacks
+> (`DeliveryOutbox`, `DeliveryEmissionJournal`, `DeliveryFailureJournal`,
+> `SeenAckJournal`), which carry no context yet, and those writes are
+> protected by the shutdown order joining the node before the database closes
+> rather than by cancellation. `node.MessageStore` itself is not among them: it
+> takes the caller's context (see "Whose context the store runs under").
 
 ### Config
 
@@ -1257,7 +1352,7 @@ sequenceDiagram
     NODE->>NODE: проверка дедупликации (s.seen)
     NODE->>NODE: запись в s.topics[dm]
     alt локальное сообщение (sender или recipient — эта нода)
-        NODE->>SVC: MessageStore.StoreMessage(envelope, isOutgoing)
+        NODE->>SVC: MessageStore.StoreMessage(ctx, envelope, isOutgoing)
         SVC->>LOG: chatLog.AppendReportNew(entry)
         Note over LOG: INSERT OR IGNORE в таблицу messages<br/>sealed envelope хранится как есть<br/>без доп. шифрования
         alt новое сообщение (RowsAffected > 0)
@@ -1326,7 +1421,7 @@ sequenceDiagram
     Note over LOG: SELECT из таблицы messages<br/>WHERE диалог совпадает с peer<br/>ORDER BY rowid ASC<br/>(порядок прибытия — см. «Какая строка ПОСЛЕДНЯЯ»)
     LOG-->>SVC: []Entry
     SVC->>SVC: получение trusted contacts
-    SVC->>SVC: decryptDirectMessages()
+    SVC->>SVC: decryptDirectMessagesWithOpener()
     Note over SVC: расшифровка каждого sealed envelope<br/>используя локальный ключ identity
     SVC-->>UI: []DirectMessage (расшифрованные)
     UI->>UI: отображение диалога
@@ -1929,6 +2024,53 @@ CREATE TABLE IF NOT EXISTS message_reactions (
 очистка, которой не удалось заморозить, не классифицирует вовсе и
 спрашивает про всё. См. dm-commands.md §«Массовая очистка».
 
+**Ключи политики квитанций.** Строка `dm` фиксирует, что обязаны нести её
+квитанции доставки; запись делается один раз при сохранении строки — и у
+автора, и у получателя — и читается без открытия тела
+(`Store.ReceiptSignaturePolicy`, `chatlog.ReceiptSignaturePolicyFromMetadata`):
+
+| Политика (`domain.ReceiptSignaturePolicy`) | Что пишется в metadata |
+| --- | --- |
+| `unsigned` | ничего |
+| `negotiated` | `"negotiated_signed_receipts":true` |
+| `strict` | `"signed_receipt_required":true` |
+| `layered_strict` | `"negotiated_signed_receipts":true,"receipt_signature_policy":"layered_strict"` |
+
+`receipt_signature_policy` называет политику, которую два старых булевых ключа
+выразить не могут, и при наличии побеждает. Многослойная строка несёт и
+`negotiated_signed_receipts`, поэтому сборка, не знающая нового ключа, после
+отката всё равно требует для неё подписанной квитанции. Строки без нового ключа
+читаются ровно как раньше: `negotiated_signed_receipts` → `negotiated`,
+`signed_receipt_required` → `strict`, ни одного → `unsigned`; тело с префиксом
+`dm-v2` — `strict` независимо от metadata, отсутствующая строка — `unsigned`.
+Сборка, не знающая нового ключа, читает многослойную строку как `negotiated`:
+после отката она по-прежнему отвергает неподписанную квитанцию, пришедшую через
+relay, но принимает её по доказанной прямой сессии со старой сборкой — то
+послабление, которое `layered_strict` запрещает.
+
+Адаптер сохраняет ровно ту политику, с которой узел принял конверт
+(`storedReceiptSignature`); конверт `dm-v1` без политики или со значением, не
+являющимся политикой, не сохраняется как `unsigned`: писатель metadata его
+отвергает, запись откладывается, и сообщение остаётся у отправителя. Строка
+outbox, metadata политики которой не разбирается, восстанавливается без
+политики; узел заменяет её тем, что даёт чтение самого конверта, а иначе
+считает самой строгой. См. [protocol/layered-encryption.md](protocol/layered-encryption.md) §15.
+
+**Исход открытия слоя.** Строка `dm`, помеченная нечитаемой
+(`decrypt_failed`), фиксирует, что читатель, на котором она не открылась,
+узнал о внешнем слое, под ключом `layer_open_outcome`
+(`domain.LayerOpenOutcome` текстом) в той же записи, что и флаг
+(`MarkDecryptFailed`), поэтому уведомление `decrypt_failed` копирует его, а не
+восстанавливает. Живой помеченной строке, которую старая сборка пометила без
+ключа, его дописывает следующий читатель, на котором она не открылась;
+сохранённый исход никогда не перезаписывается, а дописывание не считается
+новой пометкой. Строка без ключа читается как «исход не сохранён»
+(`chatlog.LayerOpenOutcomeFromMetadata`), а не как исход по умолчанию:
+уведомление для неё строится, только если её конверт сам показывает исход
+(классический конверт, когда ключ отправителя известен), иначе оно ей не
+положено. См.
+[protocol/layered-encryption.md](protocol/layered-encryption.md) §16.
+
 **Архитектурное решение по `reply_to`:** цепочки ответов реализованы через
 поле `ReplyTo` внутри `PlainMessage`, которое полностью шифруется в AES-GCM
 конверте. Relay-сервер и локальный chatlog SQLite никогда не видят это значение
@@ -1938,7 +2080,7 @@ CREATE TABLE IF NOT EXISTS message_reactions (
 `metadata`.
 
 **Санитизация на стороне получателя:** оба пути — загрузка из chatlog
-(`decryptDirectMessages`) и обработка live-события (`DecryptIncomingMessage`) —
+(`decryptDirectMessagesWithOpener`) и обработка live-события (`DecryptIncomingMessage`) —
 проверяют, что расшифрованный `reply_to` ссылается на ID сообщения, существующего
 в той же DM-беседе. Если указанный ID отсутствует — будь то из-за злонамеренного
 отправителя, создавшего кросс-тредовую ссылку, или из-за удалённого/просроченного
@@ -2127,7 +2269,7 @@ flowchart LR
 storeIncomingMessage()
   ├── валидация timestamp и подписей
   ├── если isLocalMessage() && messageStore != nil:
-  │     ├── messageStore.StoreMessage(envelope, isOutgoing) → StoreResult
+  │     ├── messageStore.StoreMessage(ctx, envelope, isOutgoing) → StoreResult
   │     │     └── DesktopClient: chatLog.AppendReportNew() → INSERT OR IGNORE
   │     ├── StoreInserted:
   │     │     ├── добавить в s.topics (в памяти)
@@ -2155,6 +2297,50 @@ storeIncomingMessage()
 - **`StoreInserted`** — реально новое сообщение (INSERT затронул строки > 0). Добавляется в `s.topics`, UI event эмитится, delivery receipt отправляется.
 - **`StoreDuplicate`** — уже есть в chatlog (INSERT OR IGNORE затронул 0 строк). **Не** добавляется в `s.topics`, event пропускается, delivery receipt пропускается. Это надёжный слой дедупликации: `s.seen` эфемерна и не переживает рестарт процесса, но chatlog на диске — источник истины. Исключение дубликатов из `s.topics` также предотвращает попадание в DMHeaders через `fetchDMHeadersFrame()`, что не даёт `repairUnreadFromHeaders()` повторно инкрементить счётчик непрочитанных.
 - **`StoreFailed`** — ошибка записи. Добавляется в `s.topics` (сообщение не теряется из сети), но event пропускается. Ошибки логируются `DesktopClient`; сетевое распространение продолжается в любом случае.
+- **`StoreDeferred`** — хранилище пока не может решить: отказы по удалённым id нечитаемы, диалог прямо сейчас удаляется, строка не может представить политику квитанций сообщения, либо контекст вызывающего уже закончился к началу вызова (тогда ничего не пишется). **Не** добавляется в `s.topics`, события нет, квитанции нет, фрейм не подтверждается — сообщение остаётся у отправителя, и он повторит попытку. Вызов, остановленный на входе, — всегда deferred и никогда не failed: `StoreFailed` подтверждается отправителю, хотя сообщение живёт только в памяти этой ноды, а именно её shutdown и теряет.
+
+**Под чьим контекстом работает хранилище.** Каждый метод `MessageStore`
+принимает `context.Context` первым аргументом. Адаптер проверяет его один раз,
+на входе (`beginStoreCall`): уже закончившийся контекст останавливает вызов до
+любого чтения или записи. Вызов, прошедший вход, доводится до конца под
+`context.WithoutCancel` этого контекста — значения передаются дальше, отмена
+и дедлайн нет (таймаут отправки у вызывающего больше не ограничивает запись,
+прошедшую вход; её ограничивает `busy_timeout` SQLite — 5 с на оператор), —
+потому что каждая запись за входом — один autocommit-оператор или одна
+транзакция, а SQLite-драйвер возвращает `ctx.Err()` для оператора, который уже
+закоммичен, если отмена пришла во время его выполнения. Отмена посреди вызова
+поэтому ничего не предотвращает и могла бы только выдать закоммиченную строку
+за «deferred»: клиенту сказали бы, что отправка не удалась, и он отправил бы
+дубль, а нода продолжала бы ретраить квитанцию. База переживает каждый вызов:
+composition root джойнит ноду до её закрытия.
+
+Одно чтение на пути `StoreMessage` контекст вызывающего не берёт: шлюз отказов
+(`refusesDeletedID` → `wipeTombstoneSet.RefusesRef`) перечитывает незагруженный
+набор через `Hydrate(context.Background())`. Это перечитывание — слот, общий
+для всех вызывающих и забронированный `claimReload` до следующего
+`wipeTombstoneReloadFloor`; под контекстом одного вызывающего его отмена
+израсходовала бы слот за всех и оставила набор незагруженным — каждый DM
+deferred — до следующего слота.
+
+Нода передаёт контекст той работы, которая попросила:
+
+| Вызывающий | Контекст |
+|---|---|
+| `PublishGlobalMessage`, `OwnDMProvenancePort.Submit` | контекст запроса вызывающего |
+| фреймы из mesh (входящие соединения, исходящие сессии, relay) | контекст жизни Service `runCtx` — ни один запрос ими не владеет |
+| `HandleLocalFrame` (`send_message`, `import_message`, `send_delivery_receipt`) | `runCtx` — у `HandleLocalFrame` собственного контекста нет |
+| фоновые задачи квитанций (`emitDeliveryReceipt`, `resendDeliveryReceipt`, `sendSeenAckVia`), control DM, которые нода пишет сама, reseed seen-журнала в `RegisterDeliveryOutbox` | `runCtx` — они переживают приход или запрос, который их запустил |
+
+`runCtx` отменяется при выходе из `Run`, поэтому вызовы хранилища, НАЧАТЫЕ
+после этого, заканчиваются как deferred (`StoreMessage`), как незаписанные
+(`UpdateDeliveryStatus` возвращает false) или ошибкой (`ReceiptSignaturePolicy`)
+— в каждом случае это ответ, оставляющий факт у peer-а, который может его
+повторить, и в каждом случае правдивый, потому что ничего не записано. Вызов,
+уже прошедший вход к моменту отмены `runCtx`, доводится до конца и отвечает
+тем, что сделала база. Расширения хранилища для dm-v2
+(`StoreDirectDMV2ForReceipt`, `StoredDirectDMV2Outgoing`) принимают контекст
+так же; у `StoreDirectDMV2ForReceipt` один вход на вставку и следующую за ней
+проверку дубля.
 
 **Relay-only ноды (`corsa-node`) имеют `messageStore = nil`.** Сообщения
 хранятся в памяти и ретранслируются, но не записываются в SQLite.
@@ -2175,7 +2361,7 @@ storeDeliveryReceipt()
   ├── проверка дедупликации (seenReceipts)
   ├── запись receipt в память (s.receipts[recipient])
   ├── очистка pending/outbound/relay state
-  ├── messageStore.UpdateDeliveryStatus(receipt)    ← СНАЧАЛА БД
+  ├── messageStore.UpdateDeliveryStatus(ctx, receipt)    ← СНАЧАЛА БД
   │     └── DesktopClient: chatLog.UpdateStatus()
   │           └── UPDATE messages SET delivery_status=?, updated_at=?
   │                 WHERE id=? AND delivery_status IN (статусы ниже рангом)
@@ -2190,10 +2376,12 @@ storeDeliveryReceipt()
 `MessageStore.StoreMessage()` происходит до `emitLocalChange()`.
 
 **Защита при ошибке:** если `UpdateDeliveryStatus` вернул false (запись в SQLite
-не удалась — диск полон, БД закрыта, повреждение), `emitLocalChange()`
+не удалась — диск полон, БД закрыта, повреждение — или даже не начиналась,
+потому что контекст вызывающего уже закончился), `emitLocalChange()`
 **пропускается**. Пробуждение UI после неудачной записи привело бы к чтению
-устаревших данных, нарушая инвариант выше. Ошибка логируется `DesktopClient`
-на уровне `Error` для расследования.
+устаревших данных, нарушая инвариант выше. Ошибка записи логируется
+`MessageStoreAdapter` на уровне `Error` для расследования; вызов, остановленный на
+входе, — это остановка ноды, а не сбой, и логируется на уровне `Debug`.
 
 ### Flow чтения
 
@@ -2232,9 +2420,12 @@ storeDeliveryReceipt()
 > Двум местам контекст брать неоткуда, и они дают свой:
 > `DMRouter.opContext()` отдаёт UI-действиям и ebus-обработчикам контекст
 > жизни роутера, чтобы shutdown их прерывал; `MessageStoreAdapter` использует
-> Background, потому что колбэки `node.MessageStore` контекста не несут, а эти
-> записи защищены порядком остановки — нода джойнится до закрытия базы, — а не
-> отменой.
+> Background для колбэков outbox-а доставки и журналов (`DeliveryOutbox`,
+> `DeliveryEmissionJournal`, `DeliveryFailureJournal`, `SeenAckJournal`),
+> которые контекста пока не несут, а эти записи защищены порядком остановки —
+> нода джойнится до закрытия базы, — а не отменой. Сам `node.MessageStore` к
+> ним не относится: он принимает контекст вызывающего (см. «Под чьим
+> контекстом работает хранилище»).
 
 ### Конфигурация
 

@@ -145,6 +145,7 @@ func TestEnsureSelfIdentityRecordReissuesOnMinSessionChange(t *testing.T) {
 		dm:         true,
 		dtypes:     domain.ExplicitDTypes([]domain.DType{"get_identity"}),
 		minSession: domain.AbsentMinSession(),
+		layerKeys:  selfRecordLayerKeys(),
 	}
 	_, beforeBody, err := ensureSelfIdentityRecord(store, owner, before, now)
 	if err != nil {
@@ -250,6 +251,7 @@ func TestAnUnbuildableSecureSessionKeepsTheStoredMinSession(t *testing.T) {
 		dm:         true,
 		dtypes:     domain.ExplicitDTypes([]domain.DType{"get_identity"}),
 		minSession: domain.DeclaredMinSession(domain.SessionVersionSecure),
+		layerKeys:  selfRecordLayerKeys(),
 	}
 	_, before, err := ensureSelfIdentityRecord(store, owner, spec, time.Unix(1780000000, 0))
 	if err != nil {
@@ -293,6 +295,7 @@ func legacySelfRecordFixture(t *testing.T) func(*Service) {
 			dm:         previous.DM,
 			dtypes:     previous.DTypes,
 			minSession: selfRecordMinSession(svc.sessionMode()),
+			layerKeys:  selfRecordLayerKeys(),
 		}, time.Now())
 		if err != nil {
 			t.Fatalf("reissue legacy fixture self record before Run: %v", err)

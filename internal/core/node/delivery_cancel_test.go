@@ -17,7 +17,7 @@ import (
 func storeOwnOutgoingDM(t *testing.T, svc *Service, recipient *identity.Identity, id protocol.MessageID) {
 	t.Helper()
 	body := sealDMBody(t, svc.identity, recipient.Address, identity.BoxPublicKeyBase64(recipient.BoxPublicKey))
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:        id,
 		Topic:     "dm",
 		Sender:    svc.Address(),

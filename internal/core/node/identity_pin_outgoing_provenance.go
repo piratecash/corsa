@@ -135,7 +135,7 @@ func (s *Service) submitR2aOwnDM(ctx context.Context, prepared r2aPreparedOwnDM,
 		return r2aSubmissionResult{}, errR2aOrigin
 	}
 	dispatch := &r2aDispatch{ctx: ctx, prepared: prepared.sealed, expected: expected}
-	stored, count, code := s.storeIncomingMessageWithR2a(prepared.sealed.message, true, dispatch)
+	stored, count, code := s.storeIncomingMessageWithR2a(ctx, prepared.sealed.message, true, dispatch)
 	if !stored && code == "" {
 		dispatch.stamp = s.existingR2aOrigin(prepared.sealed)
 	}

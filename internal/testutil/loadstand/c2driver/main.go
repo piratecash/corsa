@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	networkName = "gazeta-devnet" // Stock Service constant, not a test factory selection.
+	networkName = config.DefaultNetwork // Stock Service constant, not a test factory selection.
 	endpoint    = "127.0.0.1:64646"
 	rpcURL      = "http://127.0.0.1:46464/rpc/v1/exec"
 	cliSHA      = "9ba93241a3f717fb50a6221957e4e3146f982ef5fc7b68a37f90bfe7a49e55bf"

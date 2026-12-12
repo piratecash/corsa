@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"gioui.org/widget"
+	"gioui.org/x/component"
 
 	"github.com/piratecash/corsa/internal/app/desktop/ui"
 	"github.com/piratecash/corsa/internal/core/domain"
@@ -43,6 +44,7 @@ func drawMessage(t *testing.T, w *Window, id, path string) {
 	w.msgMenuBtns[fixtureMessageRef(id)] = menuBtn
 	w.menuBtnRects[menuBtn] = image.Rect(0, 0, 10, 10)
 	w.msgReactionChips[fixtureMessageRef(id)] = new(ui.ReactionChipsState)
+	w.msgProtectionTips[fixtureMessageRef(id)] = new(component.TipArea)
 	w.thumbClickBtns[fixtureMessageRef(id)] = new(widget.Clickable)
 	w.fileDownloadBtns[fixtureMessageRef(id)] = new(widget.Clickable)
 	w.fileCancelDownloadBtns[fixtureMessageRef(id)] = new(widget.Clickable)
@@ -66,6 +68,7 @@ func windowShowingTwoPictures(t *testing.T) (*Window, map[string]string) {
 		msgMenuBtns:            map[domain.MessageRef]*widget.Clickable{},
 		menuBtnRects:           map[*widget.Clickable]image.Rectangle{},
 		msgReactionChips:       map[domain.MessageRef]*ui.ReactionChipsState{},
+		msgProtectionTips:      map[domain.MessageRef]*component.TipArea{},
 		thumbClickBtns:         map[domain.MessageRef]*widget.Clickable{},
 		fileDownloadBtns:       map[domain.MessageRef]*widget.Clickable{},
 		fileCancelDownloadBtns: map[domain.MessageRef]*widget.Clickable{},
@@ -126,6 +129,8 @@ func mapsHolding(w *Window, id string) []string {
 	}
 	_, ok = w.msgReactionChips[fixtureMessageRef(id)]
 	note("msgReactionChips", ok)
+	_, ok = w.msgProtectionTips[fixtureMessageRef(id)]
+	note("msgProtectionTips", ok)
 	_, ok = w.thumbClickBtns[fixtureMessageRef(id)]
 	note("thumbClickBtns", ok)
 	_, ok = w.fileDownloadBtns[fixtureMessageRef(id)]

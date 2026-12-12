@@ -237,7 +237,7 @@ func openVerifiedV2(id *identity.Identity, payload v2Payload) (*PlainMessage, er
 	}
 	message, err := openLabeledPart(id, part, label)
 	if err != nil {
-		return nil, ErrSealedUnreadable
+		return nil, sealedUnreadable(domain.LayerOpenNotLayered)
 	}
 	message.CreatedAt = time.Unix(payload.Metadata.CreatedAt, 0).UTC()
 	return message, nil

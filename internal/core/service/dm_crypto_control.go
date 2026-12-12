@@ -158,7 +158,7 @@ func (d *DMCrypto) DecryptIncomingControlMessage(event protocol.LocalChangeEvent
 		return "", "", domain.PeerIdentity{}, false
 	}
 
-	msg, err := directmsg.DecryptForMessage(d.id, localMessageRef(event), senderPubKey, event.Body)
+	msg, err := d.envelopes.DecryptForMessage(d.id, localMessageRef(event), senderPubKey, event.Body)
 	if err != nil {
 		return "", "", domain.PeerIdentity{}, false
 	}

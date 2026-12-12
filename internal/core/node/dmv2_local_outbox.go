@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/directmsg"
@@ -11,10 +12,10 @@ import (
 
 type directDMV2OutgoingStore interface {
 	MessageStore
-	StoredDirectDMV2Outgoing(domain.MessageRef, string) (string, bool, error)
+	StoredDirectDMV2Outgoing(context.Context, domain.MessageRef, string) (string, bool, error)
 }
 
-func (s *Service) storeLocalDirectDMV2(msg incomingMessage) protocol.Frame {
+func (s *Service) storeLocalDirectDMV2(ctx context.Context, msg incomingMessage) protocol.Frame {
 	reject := protocol.Frame{Type: "error", Code: protocol.ErrCodeInvalidSendMessage}
 	failed := protocol.Frame{Type: "error", Code: protocol.ErrCodeStoreFailed}
 	store, ok := s.messageStore.(directDMV2OutgoingStore)
@@ -42,11 +43,12 @@ func (s *Service) storeLocalDirectDMV2(msg incomingMessage) protocol.Frame {
 	envelope := protocol.Envelope{
 		ID: msg.ID, Topic: msg.Topic, Sender: msg.Sender, Recipient: msg.Recipient,
 		Flag: msg.Flag, CreatedAt: msg.CreatedAt, TTLSeconds: msg.TTLSeconds, Payload: []byte(msg.Body),
+		ReceiptSignature: domain.ReceiptSignatureStrict,
 	}
 	ref := envelopeRef(envelope)
-	switch store.StoreMessage(envelope, true) {
+	switch store.StoreMessage(ctx, envelope, true) {
 	case StoreDuplicate:
-		status, exact, err := store.StoredDirectDMV2Outgoing(ref, msg.Body)
+		status, exact, err := store.StoredDirectDMV2Outgoing(ctx, ref, msg.Body)
 		if err != nil || !exact {
 			return failed
 		}

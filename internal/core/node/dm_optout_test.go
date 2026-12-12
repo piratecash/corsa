@@ -51,7 +51,7 @@ func TestDisableDMDropsInboundDMToSelf(t *testing.T) {
 	sender, _ := identity.Generate()
 	msgID, _ := protocol.NewMessageID()
 
-	stored, count, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, count, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:         msgID,
 		Topic:      "dm",
 		Sender:     sender.Address,
@@ -99,7 +99,7 @@ func TestDisableDMDropsControlDMToSelf(t *testing.T) {
 	sender, _ := identity.Generate()
 	msgID, _ := protocol.NewMessageID()
 
-	stored, count, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, count, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:         msgID,
 		Topic:      protocol.TopicControlDM,
 		Sender:     sender.Address,
@@ -125,7 +125,7 @@ func TestDisableDMDropsControlDMToSelf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, count, errCode = svc.storeIncomingMessage(incomingMessage{
+	stored, count, errCode = svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID: msgID, Topic: protocol.TopicControlDM, Sender: sender.Address, Recipient: svc.Address(),
 		Body: body, SenderPubKey: identity.PublicKeyBase64(sender.PublicKey),
 	}, false)
@@ -170,7 +170,7 @@ func TestDisableDMReceivesSignedReceiptControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, _, errCode := from.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := from.storeIncomingMessage(t.Context(), incomingMessage{
 		ID: id, Topic: protocol.TopicControlDM, Sender: to.Address(), Recipient: from.Address(),
 		Flag: protocol.MessageFlagSenderDelete, Body: body, CreatedAt: receipt.DeliveredAt,
 	}, true)
@@ -214,7 +214,7 @@ func TestDisableDMKeepsTransitDM(t *testing.T) {
 	}
 
 	msgID, _ := protocol.NewMessageID()
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:         msgID,
 		Topic:      "dm",
 		Sender:     from.Address,
@@ -238,7 +238,7 @@ func TestDisableDMKeepsBroadcastTopics(t *testing.T) {
 	defer cleanup()
 
 	msgID, _ := protocol.NewMessageID()
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:         msgID,
 		Topic:      "news",
 		Sender:     "someone",

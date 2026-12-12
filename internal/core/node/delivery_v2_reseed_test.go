@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -58,7 +59,7 @@ func TestDMV2ReseedRestoresAuthorFlag(t *testing.T) {
 		MessageID: row.ID, Sender: recipient.Address, Recipient: svc.Address(),
 		Status: protocol.ReceiptStatusDelivered, DeliveredAt: now,
 	}
-	if result := svc.storeDeliveryReceipt(receipt); result.stored || result.ackable {
+	if result := svc.storeDeliveryReceipt(t.Context(), receipt); result.stored || result.ackable {
 		t.Fatalf("unsigned receipt accepted after reseed: %+v", result)
 	}
 	svc.deliveryMu.RLock()
@@ -73,7 +74,7 @@ func TestDMV2ReseedRestoresAuthorFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result := svc.storeDeliveryReceipt(receipt); !result.stored || !result.ackable {
+	if result := svc.storeDeliveryReceipt(t.Context(), receipt); !result.stored || !result.ackable {
 		t.Fatalf("valid signed receipt refused: %+v", result)
 	}
 	svc.deliveryMu.RLock()
@@ -88,8 +89,11 @@ type requiredReceiptStore struct {
 	ref domain.MessageRef
 }
 
-func (s requiredReceiptStore) RequiresSignedReceipt(ref domain.MessageRef) (bool, error) {
-	return ref == s.ref, nil
+func (s requiredReceiptStore) ReceiptSignaturePolicy(_ context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	if ref == s.ref {
+		return domain.ReceiptSignatureStrict, nil
+	}
+	return domain.ReceiptSignatureUnsigned, nil
 }
 
 func TestStoredDMV2ReceiptPolicyAppliesWithoutDeliveryRetry(t *testing.T) {
@@ -121,7 +125,7 @@ func TestStoredDMV2ReceiptPolicyAppliesWithoutDeliveryRetry(t *testing.T) {
 				MessageID: protocol.MessageID(ref.ID), Sender: peer.Address,
 				Recipient: self.Address, Status: status, DeliveredAt: time.Now().UTC().Truncate(time.Second),
 			}
-			if result := svc.storeDeliveryReceipt(receipt); result.stored || result.ackable {
+			if result := svc.storeDeliveryReceipt(t.Context(), receipt); result.stored || result.ackable {
 				t.Fatalf("unsigned receipt accepted: %+v", result)
 			}
 			if svc.seenReceipts.Has(receiptKeyOf(receipt)) || len(svc.receipts[self.Address]) != 0 {
@@ -164,7 +168,7 @@ func TestDMV2SeenReseedSignsAndAcceptsOnlySignedAck(t *testing.T) {
 		MessageID: seen.MessageID, Sender: author.Address, Recipient: svc.Address(),
 		Status: protocol.ReceiptStatusSeenAck, DeliveredAt: seen.DeliveredAt.Truncate(time.Second),
 	}
-	if got := svc.storeDeliveryReceipt(ack); got.ackable {
+	if got := svc.storeDeliveryReceipt(t.Context(), ack); got.ackable {
 		t.Fatal("unsigned seen_ack accepted")
 	}
 	svc.addKnownPubKey(author.Address, identity.PublicKeyBase64(author.PublicKey))
@@ -172,7 +176,7 @@ func TestDMV2SeenReseedSignsAndAcceptsOnlySignedAck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := svc.storeDeliveryReceipt(ack); !got.ackable {
+	if got := svc.storeDeliveryReceipt(t.Context(), ack); !got.ackable {
 		t.Fatal("signed seen_ack refused")
 	}
 	svc.WaitBackground()

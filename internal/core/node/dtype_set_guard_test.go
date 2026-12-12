@@ -29,6 +29,7 @@ import (
 var releasedDTypes = []domain.DType{
 	"dm_control",
 	"get_identity",
+	"key_material",
 	"post_identity",
 	"push_identity",
 }
@@ -91,9 +92,10 @@ func TestEnsureSelfIdentityRecordRefusesTooManyDTypes(t *testing.T) {
 		names[i] = domain.DType(fmt.Sprintf("t%d", i))
 	}
 	spec := selfRecordSpec{
-		network: testRecordStoreNetwork,
-		dm:      true,
-		dtypes:  domain.ExplicitDTypes(names),
+		network:   testRecordStoreNetwork,
+		dm:        true,
+		dtypes:    domain.ExplicitDTypes(names),
+		layerKeys: selfRecordLayerKeys(),
 	}
 
 	_, body, err := ensureSelfIdentityRecord(store, owner, spec, time.Unix(1780000000, 0))

@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
 // DMCommand identifies a control or data action attached to a direct
@@ -24,9 +25,9 @@ import (
 //
 //   - Data DM commands (currently DMCommandFileAnnounce) are persisted
 //     to chatlog and surface in the chat thread.
-//   - Control DM commands (message_delete / message_delete_ack and
-//     decrypt_failed) are *not*
-//     persisted to chatlog and never surface in the chat thread. They
+//   - Control DM commands (message_delete / message_delete_ack,
+//     conversation_delete / conversation_delete_ack, decrypt_failed and
+//     layer_rejected) are *not* persisted to chatlog and never surface in the chat thread. They
 //     travel on a dedicated wire topic (see docs/dm-commands.md). Use
 //     IsControl to test for this class without string comparisons.
 type DMCommand string
@@ -81,6 +82,16 @@ const (
 	// target_proof lookup of the sender, so the notice itself is encrypted
 	// to keys that are provably current. Control DM, never stored.
 	DMCommandDecryptFailed DMCommand = "decrypt_failed"
+
+	// DMCommandLayerRejected is the control DM a recipient's node sends
+	// when it refused an authentic layered envelope for good: the author
+	// signed something no reader accepts (docs/protocol/layered-encryption.md).
+	// Carries LayerRejectedPayload — the message id and the fingerprint of
+	// the refused envelope, so the author can tell which of its envelopes
+	// under that id was refused. Sent only by the node the envelope was
+	// addressed to, never in answer to a control DM. Control DM, never
+	// stored; a build that predates it drops it as an unknown command.
+	DMCommandLayerRejected DMCommand = "layer_rejected"
 )
 
 // Valid reports whether the command is a recognised DM command. An
@@ -94,7 +105,8 @@ func (c DMCommand) Valid() bool {
 		DMCommandMessageDeleteAck,
 		DMCommandConversationDelete,
 		DMCommandConversationDeleteAck,
-		DMCommandDecryptFailed:
+		DMCommandDecryptFailed,
+		DMCommandLayerRejected:
 		return true
 	default:
 		return false
@@ -102,7 +114,8 @@ func (c DMCommand) Valid() bool {
 }
 
 // IsControl reports whether the command identifies a control DM
-// (message_delete, message_delete_ack, decrypt_failed). Send and
+// (message_delete, message_delete_ack, conversation_delete,
+// conversation_delete_ack, decrypt_failed, layer_rejected). Send and
 // receive code paths branch on this predicate, not on string
 // comparisons. An empty DMCommand is
 // *not* a control DM — it represents a plain text DM.
@@ -112,7 +125,8 @@ func (c DMCommand) IsControl() bool {
 		DMCommandMessageDeleteAck,
 		DMCommandConversationDelete,
 		DMCommandConversationDeleteAck,
-		DMCommandDecryptFailed:
+		DMCommandDecryptFailed,
+		DMCommandLayerRejected:
 		return true
 	default:
 		return false
@@ -120,26 +134,122 @@ func (c DMCommand) IsControl() bool {
 }
 
 // DecryptFailedPayload is the body of a DMCommandDecryptFailed notice: the
-// id of the message the recipient could not open. The re-send recipient is
-// NEVER taken from here — the sender re-reads it from its own chatlog row,
-// or a crafted notice could redirect somebody else's plaintext.
+// id of the message the recipient could not open and what the recipient
+// learned about its outer layer. The re-send recipient is NEVER taken from
+// here — the sender re-reads it from its own chatlog row, or a crafted
+// notice could redirect somebody else's plaintext.
 type DecryptFailedPayload struct {
-	MessageID MessageID `json:"message_id"`
+	MessageID MessageID
+	// LayerOutcome is reported by every build that knows the field and is
+	// LayerOpenAbsent only in a notice decoded from a build that does not.
+	LayerOutcome LayerOpenOutcome
 }
 
-// Valid enforces the payload contract.
-func (p DecryptFailedPayload) Valid() bool { return p.MessageID.IsValid() }
+// decryptFailedWire is the JSON shape. The outcome is optional on the wire
+// — an older build leaves it out — and the pointer is what tells a missing
+// field from a present one, so the absence is decided by the decoder and
+// not guessed from a zero value.
+type decryptFailedWire struct {
+	MessageID    MessageID         `json:"message_id"`
+	LayerOutcome *LayerOpenOutcome `json:"layer_open_outcome,omitempty"`
+}
 
-// MarshalDecryptFailedPayload renders the payload for CommandData.
+// Valid enforces the payload contract: a message id and an outcome, Absent
+// included. An older build checks the id alone, which is why the field can
+// be added without breaking it.
+func (p DecryptFailedPayload) Valid() bool {
+	return p.MessageID.IsValid() && p.LayerOutcome.Valid()
+}
+
+// MarshalJSON writes Absent by leaving the field out, which is what it
+// means; the zero value is refused.
+func (p DecryptFailedPayload) MarshalJSON() ([]byte, error) {
+	wire := decryptFailedWire{MessageID: p.MessageID}
+	switch {
+	case p.LayerOutcome.Reported():
+		outcome := p.LayerOutcome
+		wire.LayerOutcome = &outcome
+	case p.LayerOutcome != LayerOpenAbsent:
+		return nil, fmt.Errorf("decrypt_failed payload: %w: %d", ErrInvalidLayerOpenOutcome, uint8(p.LayerOutcome))
+	}
+	return json.Marshal(wire)
+}
+
+// UnmarshalJSON reads a notice of any build: a missing outcome is Absent,
+// an outcome this build does not know is refused.
+func (p *DecryptFailedPayload) UnmarshalJSON(raw []byte) error {
+	var wire decryptFailedWire
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return err
+	}
+	decoded := DecryptFailedPayload{MessageID: wire.MessageID, LayerOutcome: LayerOpenAbsent}
+	if wire.LayerOutcome != nil {
+		decoded.LayerOutcome = *wire.LayerOutcome
+	}
+	*p = decoded
+	return nil
+}
+
+// MarshalDecryptFailedPayload renders the payload for CommandData. A build
+// that sends the notice states the outcome: Absent is what it decodes from
+// an older build, never what it reports.
 func MarshalDecryptFailedPayload(p DecryptFailedPayload) (string, error) {
-	if !p.Valid() {
+	if !p.MessageID.IsValid() {
 		return "", errors.New("decrypt_failed payload: invalid message id")
+	}
+	if !p.LayerOutcome.Reported() {
+		return "", fmt.Errorf("decrypt_failed payload: %w: %s is not reported", ErrInvalidLayerOpenOutcome, p.LayerOutcome)
 	}
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return "", err
 	}
 	return string(raw), nil
+}
+
+// ErrInvalidLayerRejectedPayload marks a layer_rejected payload that does
+// not name both a message and an envelope, on encode or decode.
+var ErrInvalidLayerRejectedPayload = errors.New("domain: invalid layer_rejected payload")
+
+// LayerRejectedPayload is the body of a DMCommandLayerRejected notice: the
+// id of the refused message and the fingerprint of the refused envelope.
+// The id alone would not do: it is not signed, so an intermediary can put
+// an old envelope under a new message's id, and only the fingerprint says
+// which envelope the recipient refused.
+type LayerRejectedPayload struct {
+	MessageID   MessageID           `json:"message_id"`
+	Fingerprint EnvelopeFingerprint `json:"fingerprint"`
+}
+
+// Valid enforces the payload contract: a message id and a computed
+// fingerprint.
+func (p LayerRejectedPayload) Valid() bool {
+	return p.MessageID.IsValid() && !p.Fingerprint.IsZero()
+}
+
+// MarshalLayerRejectedPayload renders the payload for CommandData.
+func MarshalLayerRejectedPayload(p LayerRejectedPayload) (string, error) {
+	if !p.Valid() {
+		return "", fmt.Errorf("%w: message id or fingerprint missing", ErrInvalidLayerRejectedPayload)
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+// UnmarshalLayerRejectedPayload decodes CommandData and refuses a payload
+// that does not name both the message and the envelope.
+func UnmarshalLayerRejectedPayload(payload string) (LayerRejectedPayload, error) {
+	var p LayerRejectedPayload
+	if err := json.Unmarshal([]byte(payload), &p); err != nil {
+		return LayerRejectedPayload{}, fmt.Errorf("%w: %w", ErrInvalidLayerRejectedPayload, err)
+	}
+	if !p.Valid() {
+		return LayerRejectedPayload{}, fmt.Errorf("%w: message id or fingerprint missing", ErrInvalidLayerRejectedPayload)
+	}
+	return p, nil
 }
 
 // MessageDeletePayload is the JSON-encoded body of OutgoingDM.CommandData

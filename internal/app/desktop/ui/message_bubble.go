@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 
+	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -125,8 +126,9 @@ type MessageBubble struct {
 	// the same as a widget that draws nothing, because a nil slot also drops
 	// the spacer above it.
 	Reactions layout.Widget
-	// Status is the delivery line. nil on incoming messages and on outgoing
-	// ones whose status is not known yet.
+	// Status is the line under the body — normally a MessageStatusRow: the
+	// protection mark and the delivery status. nil when the message has
+	// neither, which drops the gap above it.
 	Status layout.Widget
 	// Highlight fills the bubble, 0 for none and 1 for the full strength of
 	// MessageBubbleHighlight. It is a level rather than a flag because the
@@ -192,10 +194,41 @@ func messageBubbleSlots(bubble MessageBubble) []layout.FlexChild {
 	if bubble.Status != nil {
 		children = append(children,
 			layout.Rigid(layout.Spacer{Height: messageBubbleStatusGapDp}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.E.Layout(gtx, bubble.Status)
-			}),
+			layout.Rigid(bubble.Status),
 		)
 	}
 	return children
+}
+
+// MessageStatusRow is the line under a message: the protection mark at the
+// left edge and the delivery status at the right, either one optional. It
+// is nil when both are, so the bubble drops the gap above it too — an empty
+// row would leave 6dp of air under every classic incoming message.
+//
+// The row spans the width it is given; the empty middle is what pushes the
+// status to the right. It is laid out left to right in every locale: it is
+// technical, like the ticks and the time it carries, and the mark stays on
+// the left in an Arabic window too.
+func MessageStatusRow(mark, status layout.Widget) layout.Widget {
+	if mark == nil && status == nil {
+		return nil
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		gtx.Locale.Direction = system.LTR
+		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(optionalWidget(mark)),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Min.X, 0)}
+			}),
+			layout.Rigid(optionalWidget(status)),
+		)
+	}
+}
+
+// optionalWidget draws nothing, at no size, for an absent part.
+func optionalWidget(w layout.Widget) layout.Widget {
+	if w == nil {
+		return func(layout.Context) layout.Dimensions { return layout.Dimensions{} }
+	}
+	return w
 }

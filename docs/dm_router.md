@@ -1101,7 +1101,7 @@ After a node restart, in-memory delivery receipts are empty, but the SQLite
 handling, `DeliveredAt` would be nil and the UI would not render status
 checkmarks (✓/✓✓).
 
-Fix: `decryptDirectMessages()` synthesizes `DeliveredAt` from the message
+Fix: `decryptDirectMessagesWithOpener()` synthesizes `DeliveredAt` from the message
 timestamp when `PersistedStatus` is "delivered" or "seen" but no in-memory
 receipt exists. The rendering switch also explicitly handles "delivered" and
 "seen" status strings so badges appear even if `DeliveredAt` is nil for any
@@ -1130,6 +1130,19 @@ agree — the live receipt event (`receiptUpdateEvent`) and the backlog reply
 fills `observed_at`) — because a reload must not change the time a badge shows.
 A node that sends no `observed_at` leaves the remote claim in place, which is
 what was displayed before.
+
+### Message protection across a reload
+
+Every `DirectMessage` carries `Protection` (`domain.MessageProtection`), the
+encryption it was read under, which the UI shows as the protection mark
+([ui.md](ui.md)). Each path that builds a message fills it from the same read
+that opened it: the history read, the live event and the sidebar preview take
+it from the application opener (`applicationDMOpener.open`); the echo of an own
+send states what that send sealed, decided in the branch that seals it. When
+`ConversationCache.Load` reconciles a reload with the live copy, the reload's
+determined answer wins — it read the stored envelope itself, and the live copy
+may be an echo — but a reload that determined nothing keeps the live answer
+(`mergeProtection`), so the mark never falls back to "not determined".
 
 ---
 
@@ -2246,7 +2259,7 @@ flowchart TD
 в SQLite сохраняет значения "delivered" или "seen". Без специальной обработки
 `DeliveredAt` будет nil и UI не отрисует галочки статуса (✓/✓✓).
 
-Решение: `decryptDirectMessages()` синтезирует `DeliveredAt` из timestamp
+Решение: `decryptDirectMessagesWithOpener()` синтезирует `DeliveredAt` из timestamp
 сообщения, когда `PersistedStatus` = "delivered" или "seen", но in-memory
 receipt отсутствует. Рендеринг switch также явно обрабатывает строки статуса
 "delivered" и "seen", чтобы бейджи отображались даже если `DeliveredAt` nil.
@@ -2275,3 +2288,17 @@ receipt отсутствует. Рендеринг switch также явно о
 конструкторе, который заполняет `observed_at`), — потому что перезагрузка не
 должна менять время на бейдже. Узел, который `observed_at` не присылает,
 оставляет в силе чужое заявление — ровно то, что показывалось раньше.
+
+### Защита сообщения при перезагрузке
+
+Каждое `DirectMessage` несёт `Protection` (`domain.MessageProtection`) —
+шифрование, под которым оно прочитано; UI показывает его значком защиты
+([ui.md](ui.md)). Каждый путь, строящий сообщение, берёт её из того же чтения,
+которое его открыло: чтение истории, live-событие и превью сайдбара — из
+приложенческого открывателя (`applicationDMOpener.open`); эхо собственной
+отправки называет то, что эта отправка запечатала, и решается в той ветке,
+которая запечатывает. Когда `ConversationCache.Load` сводит перезагрузку с живой
+копией, побеждает определённый ответ перезагрузки — она прочитала сам
+сохранённый конверт, а живая копия может быть эхом, — но перезагрузка, которая
+ничего не определила, оставляет живой ответ (`mergeProtection`), так что значок
+никогда не откатывается на «не определено».

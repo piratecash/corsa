@@ -360,6 +360,10 @@ type KeyHygieneFrame struct {
 	UnattributedNonDMDrops uint64 `json:"unattributed_non_dm_drops"`
 	NonDMKeySyncPasses     uint64 `json:"non_dm_key_sync_passes"`
 	NonDMKeySyncSkipped    uint64 `json:"non_dm_key_sync_skipped"`
+	// RefusedLayeredEnvelopes counts authentic direct messages to this node
+	// refused for good because of what their author signed under a layer
+	// profile. Absent from replies of builds that predate it.
+	RefusedLayeredEnvelopes uint64 `json:"refused_layered_envelopes"`
 }
 
 // TransportTrafficFrame carries every byte read from or written to a peer

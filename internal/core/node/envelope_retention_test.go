@@ -280,7 +280,7 @@ func TestStoreIncomingMessageCarriesAgedTransit(t *testing.T) {
 		CreatedAt: time.Now().UTC().Add(-90 * 24 * time.Hour),
 		Body:      sealDMBody(t, sender, recipient.Address, identity.BoxPublicKeyBase64(recipient.BoxPublicKey)),
 	}
-	ok, _, errCode := svc.storeIncomingMessage(aged, false)
+	ok, _, errCode := svc.storeIncomingMessage(t.Context(), aged, false)
 	if !ok {
 		t.Fatalf("an old transit DM must be admitted for forwarding (errCode %q)", errCode)
 	}
@@ -302,7 +302,7 @@ func TestStoreIncomingMessageRefusesFutureDatedTransit(t *testing.T) {
 		CreatedAt: time.Now().UTC().Add(72 * time.Hour),
 		Body:      "x",
 	}
-	ok, _, _ := svc.storeIncomingMessage(forged, false)
+	ok, _, _ := svc.storeIncomingMessage(t.Context(), forged, false)
 	if ok {
 		t.Fatal("a future-dated transit DM must not be admitted")
 	}

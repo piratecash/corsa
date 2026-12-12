@@ -28,8 +28,8 @@ func TestDeletedMessageRefNeverConfirmsAnotherAuthor(t *testing.T) {
 	refusals := newWipeTombstoneSet(func() deleteTaskList { return store })
 	refusals.Hydrate(ctx, now)
 	adapter := NewMessageStoreAdapter(NewChatlogGateway(store, self), id, refusals, nil)
-	envelope := protocol.Envelope{Topic: "dm", ID: "23456789-1234-4234-8234-123456789abc", Sender: bob.String(), Recipient: id.Address, Payload: []byte("sealed-bob"), CreatedAt: now}
-	if got := adapter.StoreMessage(envelope, false); got != node.StoreInserted {
+	envelope := protocol.Envelope{Topic: "dm", ID: "23456789-1234-4234-8234-123456789abc", Sender: bob.String(), Recipient: id.Address, Payload: []byte("sealed-bob"), CreatedAt: now, ReceiptSignature: domain.ReceiptSignatureUnsigned}
+	if got := adapter.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
 		t.Fatalf("initial store=%v", got)
 	}
 	ref := envelopeRefForServiceTest(envelope)
@@ -41,12 +41,12 @@ func TestDeletedMessageRefNeverConfirmsAnotherAuthor(t *testing.T) {
 	restarted := newWipeTombstoneSet(func() deleteTaskList { return store })
 	restarted.Hydrate(ctx, now)
 	adapter = NewMessageStoreAdapter(NewChatlogGateway(store, self), id, restarted, nil)
-	if got := adapter.StoreMessage(envelope, false); got != node.StoreDuplicate {
+	if got := adapter.StoreMessage(t.Context(), envelope, false); got != node.StoreDuplicate {
 		t.Fatalf("exact refusal=%v", got)
 	}
 	envelope.Sender = carol.String()
 	envelope.Payload = []byte("sealed-carol")
-	if got := adapter.StoreMessage(envelope, false); got != node.StoreInserted {
+	if got := adapter.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
 		t.Fatalf("another author received false duplicate=%v", got)
 	}
 	if row, found, err := store.EntryByRef(ctx, envelopeRefForServiceTest(envelope)); err != nil || !found || row.Body != "sealed-carol" {
@@ -57,14 +57,14 @@ func TestDeletedMessageRefNeverConfirmsAnotherAuthor(t *testing.T) {
 	restarted.NoteForPeer(bob, []domain.MessageID{"unknown-old-target"}, now)
 	envelope.ID = "unknown-old-target"
 	envelope.Sender = bob.String()
-	if got := adapter.StoreMessage(envelope, false); got != node.StoreDeferred {
+	if got := adapter.StoreMessage(t.Context(), envelope, false); got != node.StoreDeferred {
 		t.Fatalf("unbound refusal falsely confirmed delivery=%v", got)
 	}
 	if _, found, err := store.EntryByRef(ctx, envelopeRefForServiceTest(envelope)); err != nil || found {
 		t.Fatalf("deferred row appeared=%v %v", found, err)
 	}
 	envelope.Sender = carol.String()
-	if got := adapter.StoreMessage(envelope, false); got != node.StoreInserted {
+	if got := adapter.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
 		t.Fatalf("another conversation was held by legacy target=%v", got)
 	}
 }
@@ -120,8 +120,8 @@ func TestInvalidStoredEntryCannotBecomeAConfirmedDuplicate(t *testing.T) {
 	peer := domain.PeerIdentityFromWire(strings.Repeat("b", 40))
 	store := newTestChatlogStore(t, self)
 	adapter := NewMessageStoreAdapter(NewChatlogGateway(store, self), id, nil, nil)
-	envelope := protocol.Envelope{Topic: "dm", ID: "invalid-flag", Sender: peer.String(), Recipient: self.String(), Flag: protocol.MessageFlag("invalid-flag"), Payload: []byte("sealed"), CreatedAt: time.Now().UTC()}
-	if got := adapter.StoreMessage(envelope, false); got != node.StoreDeferred {
+	envelope := protocol.Envelope{Topic: "dm", ID: "invalid-flag", Sender: peer.String(), Recipient: self.String(), Flag: protocol.MessageFlag("invalid-flag"), Payload: []byte("sealed"), CreatedAt: time.Now().UTC(), ReceiptSignature: domain.ReceiptSignatureUnsigned}
+	if got := adapter.StoreMessage(t.Context(), envelope, false); got != node.StoreDeferred {
 		t.Fatalf("rejected entry could be confirmed: result=%v", got)
 	}
 	if _, found, err := store.EntryByRef(context.Background(), envelopeRefForServiceTest(envelope)); err != nil || found {

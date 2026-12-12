@@ -37,7 +37,7 @@ func TestStoreDeliveryReceipt_DropsUnsolicitedOwnIdentity(t *testing.T) {
 
 	// We never sent this message — the receipt is unsolicited and must be
 	// dropped without entering the backlog.
-	outcome := svc.storeDeliveryReceipt(ownIdentityReceipt("phantom-1", id.Address))
+	outcome := svc.storeDeliveryReceipt(t.Context(), ownIdentityReceipt("phantom-1", id.Address))
 	stored, count := outcome.stored, outcome.count
 	if stored {
 		t.Fatal("unsolicited own-identity receipt must not be stored")
@@ -65,7 +65,7 @@ func TestStoreDeliveryReceipt_AcceptsSolicitedOwnIdentity(t *testing.T) {
 
 	// Record that we sent the message — now its receipt is solicited.
 	svc.sentDMIDs.Add(deliveryMessageRef(svc.ownMessageIdentity("real-1", "some-peer")).Key())
-	stored := svc.storeDeliveryReceipt(ownIdentityReceipt("real-1", id.Address)).stored
+	stored := svc.storeDeliveryReceipt(t.Context(), ownIdentityReceipt("real-1", id.Address)).stored
 	if !stored {
 		t.Fatal("solicited own-identity receipt must be stored")
 	}
@@ -92,7 +92,7 @@ func TestStoreDeliveryReceipt_OwnBacklogCapped(t *testing.T) {
 	for i := 0; i < total; i++ {
 		mid := fmt.Sprintf("own-%d", i)
 		svc.sentDMIDs.Add(deliveryMessageRef(svc.ownMessageIdentity(protocol.MessageID(mid), "some-peer")).Key())
-		svc.storeDeliveryReceipt(ownIdentityReceipt(mid, id.Address))
+		svc.storeDeliveryReceipt(t.Context(), ownIdentityReceipt(mid, id.Address))
 	}
 
 	svc.deliveryMu.RLock()
@@ -127,7 +127,7 @@ func TestStoreDeliveryReceipt_EvictionClearsShadows(t *testing.T) {
 	recipient := id.Address
 	first := ownIdentityReceipt("evict-0", recipient)
 	svc.sentDMIDs.Add(deliveryMessageRef(madeByMessageRecipient(first)).Key())
-	svc.storeDeliveryReceipt(first)
+	svc.storeDeliveryReceipt(t.Context(), first)
 
 	// Plant a relayRetry entry under the receipt's key (an own-identity
 	// receipt is never armed by the commit; the eviction must clear the key
@@ -144,7 +144,7 @@ func TestStoreDeliveryReceipt_EvictionClearsShadows(t *testing.T) {
 	for i := 1; i <= maxReceiptBacklogPerRecipient; i++ {
 		mid := fmt.Sprintf("evict-%d", i)
 		svc.sentDMIDs.Add(deliveryMessageRef(svc.ownMessageIdentity(protocol.MessageID(mid), "some-peer")).Key())
-		svc.storeDeliveryReceipt(ownIdentityReceipt(mid, recipient))
+		svc.storeDeliveryReceipt(t.Context(), ownIdentityReceipt(mid, recipient))
 	}
 
 	svc.deliveryMu.RLock()

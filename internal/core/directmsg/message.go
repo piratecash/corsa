@@ -3,6 +3,7 @@ package directmsg
 import (
 	"crypto/ecdh"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -47,9 +48,40 @@ var (
 
 	// ErrSealedUnreadable — the envelope IS authentic (signature and both
 	// addresses verified) but neither sealed part opens with this
-	// identity's keys: the confirmed crypto-fail class of §4.10.
+	// identity's keys: the confirmed crypto-fail class of §4.10. For a
+	// layered envelope it means the outer layer opened and the inner one
+	// did not, which proves the author sealed to this identity's layer key.
 	ErrSealedUnreadable = errors.New("direct message: sealed payload unreadable with current keys")
 )
+
+// sealedUnreadableError is ErrSealedUnreadable together with what its
+// reader learned about the outer layer. Every reader that produces the
+// class states the outcome, so a decrypt_failed notice copies a fact
+// instead of guessing one from a missing value.
+type sealedUnreadableError struct {
+	outcome domain.LayerOpenOutcome
+}
+
+func sealedUnreadable(outcome domain.LayerOpenOutcome) error {
+	return sealedUnreadableError{outcome: outcome}
+}
+
+func (e sealedUnreadableError) Error() string {
+	return ErrSealedUnreadable.Error() + " (" + e.outcome.String() + ")"
+}
+
+// Is makes the error the ErrSealedUnreadable class for errors.Is.
+func (e sealedUnreadableError) Is(target error) bool { return target == ErrSealedUnreadable }
+
+// SealedUnreadableOutcome returns the layer outcome of an ErrSealedUnreadable
+// error; ok is false for an error of any other class.
+func SealedUnreadableOutcome(err error) (domain.LayerOpenOutcome, bool) {
+	var unreadable sealedUnreadableError
+	if !errors.As(err, &unreadable) {
+		return 0, false
+	}
+	return unreadable.outcome, true
+}
 
 type sealedEnvelope struct {
 	Version   string     `json:"version"`
@@ -117,27 +149,14 @@ func encryptV1(sender *identity.Identity, recipient domain.DMRecipient, msg doma
 }
 
 func encryptV1WithReceiptPolicy(sender *identity.Identity, recipient domain.DMRecipient, msg domain.OutgoingDM, ref *v1MessageRef, required bool) (string, error) {
-	recipientBoxKey, err := base64.StdEncoding.DecodeString(recipient.BoxKeyBase64)
+	recipientKey, err := recipientBoxPublicKey(recipient)
 	if err != nil {
-		return "", fmt.Errorf("decode recipient box key: %w", err)
+		return "", err
 	}
 
-	curve := ecdh.X25519()
-	recipientKey, err := curve.NewPublicKey(recipientBoxKey)
+	plain, err := marshalV1Plain(msg, ref, required, time.Now().UTC())
 	if err != nil {
-		return "", fmt.Errorf("create recipient public key: %w", err)
-	}
-
-	plain, err := json.Marshal(v1PlainMessage{Ref: ref, SignedReceipts: required, PlainMessage: PlainMessage{
-		Body:        msg.Body,
-		CreatedAt:   time.Now().UTC(),
-		ReplyTo:     string(msg.ReplyTo),
-		Command:     string(msg.Command),
-		CommandData: msg.CommandData,
-		RetryOf:     string(msg.RetryOf),
-	}})
-	if err != nil {
-		return "", fmt.Errorf("marshal direct message: %w", err)
+		return "", err
 	}
 
 	recipientPart, err := sealForPublicKey(recipientKey, plain)
@@ -150,32 +169,57 @@ func encryptV1WithReceiptPolicy(sender *identity.Identity, recipient domain.DMRe
 		return "", err
 	}
 
-	unsigned := sealedEnvelope{
+	return signEnvelope(sender, sealedEnvelope{
 		Version:   "dm-v1",
 		From:      sender.Address,
 		To:        recipient.Address.String(),
 		Recipient: recipientPart,
 		Sender:    senderPart,
+	})
+}
+
+func recipientBoxPublicKey(recipient domain.DMRecipient) (*ecdh.PublicKey, error) {
+	recipientBoxKey, err := base64.StdEncoding.DecodeString(recipient.BoxKeyBase64)
+	if err != nil {
+		return nil, fmt.Errorf("decode recipient box key: %w", err)
 	}
-	unsignedBytes, err := marshalUnsignedEnvelope(unsigned)
+	recipientKey, err := ecdh.X25519().NewPublicKey(recipientBoxKey)
+	if err != nil {
+		return nil, fmt.Errorf("create recipient public key: %w", err)
+	}
+	return recipientKey, nil
+}
+
+// marshalV1Plain is the plaintext both copies of a dm-v1 envelope seal.
+func marshalV1Plain(msg domain.OutgoingDM, ref *v1MessageRef, required bool, createdAt time.Time) ([]byte, error) {
+	plain, err := json.Marshal(v1PlainMessage{Ref: ref, SignedReceipts: required, PlainMessage: PlainMessage{
+		Body:        msg.Body,
+		CreatedAt:   createdAt,
+		ReplyTo:     string(msg.ReplyTo),
+		Command:     string(msg.Command),
+		CommandData: msg.CommandData,
+		RetryOf:     string(msg.RetryOf),
+	}})
+	if err != nil {
+		return nil, fmt.Errorf("marshal direct message: %w", err)
+	}
+	return plain, nil
+}
+
+// signEnvelope signs the unsigned fields of envelope and returns the wire
+// form. The signature is computed last, over both filled copies, so it
+// covers whatever layers the copies carry.
+func signEnvelope(sender *identity.Identity, envelope sealedEnvelope) (string, error) {
+	unsignedBytes, err := marshalUnsignedEnvelope(envelope)
 	if err != nil {
 		return "", err
 	}
-
-	signature := ed25519.Sign(sender.PrivateKey, unsignedBytes)
-
-	encoded, err := json.Marshal(sealedEnvelope{
-		Version:   unsigned.Version,
-		From:      unsigned.From,
-		To:        unsigned.To,
-		Recipient: unsigned.Recipient,
-		Sender:    unsigned.Sender,
-		Signature: base64.RawURLEncoding.EncodeToString(signature),
-	})
+	signed := envelope
+	signed.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(sender.PrivateKey, unsignedBytes))
+	encoded, err := json.Marshal(signed)
 	if err != nil {
 		return "", fmt.Errorf("marshal direct envelope: %w", err)
 	}
-
 	return base64.RawURLEncoding.EncodeToString(encoded), nil
 }
 
@@ -184,16 +228,49 @@ func DecryptForIdentity(id *identity.Identity, senderAddress, senderPublicKeyBas
 }
 
 // DecryptForMessage checks the encrypted reference when present and reads
-// messages produced by versions that did not write one.
+// messages produced by versions that did not write one. It has no network,
+// so a layered envelope is refused with ErrLayerReaderUnavailable; reading
+// one takes an EnvelopeReader.
 func DecryptForMessage(id *identity.Identity, ref domain.MessageRef, senderPublicKeyBase64, encoded string) (*PlainMessage, error) {
-	envelope, err := verifyEnvelope(ref.Sender, senderPublicKeyBase64, ref.Recipient, encoded)
-	if err != nil {
-		return nil, err
-	}
-	return decryptEnvelope(id, envelope, ref)
+	read, err := readEnvelope(id, ref, senderPublicKeyBase64, encoded, ClassicEnvelopeReader().layers)
+	return read.message, err
 }
 
-func decryptEnvelope(id *identity.Identity, envelope sealedEnvelope, ref domain.MessageRef) (*PlainMessage, error) {
+// envelopeRead is what one read of an envelope learned, kept together so a
+// caller that has to act on a failure does not read the envelope again.
+type envelopeRead struct {
+	message *PlainMessage
+	// protection is set once the verified envelope classified.
+	protection domain.EnvelopeProtection
+	// fingerprint is set once the signature verified, also when the
+	// classification or the opening then failed.
+	fingerprint domain.EnvelopeFingerprint
+}
+
+// readEnvelope verifies the signature, classifies the verified envelope and
+// opens it through the matching path. The classification and the
+// fingerprint are returned even when a later step fails, because some
+// callers decide by them alone.
+func readEnvelope(id *identity.Identity, ref domain.MessageRef, senderPublicKeyBase64, encoded string, layers layeredEnvelopeOpener) (envelopeRead, error) {
+	verified, err := verifyEnvelopeParsed(ref.Sender, senderPublicKeyBase64, ref.Recipient, encoded)
+	if err != nil {
+		return envelopeRead{}, err
+	}
+	read := envelopeRead{fingerprint: verified.fingerprint()}
+	read.protection, err = classifyEnvelope(verified.envelope)
+	if err != nil {
+		return read, err
+	}
+	profile, isLayered := read.protection.LayerProfile()
+	if !isLayered {
+		read.message, err = decryptClassicEnvelope(id, verified.envelope, ref)
+		return read, err
+	}
+	read.message, err = layers.openLayered(id, verified, profile, ref)
+	return read, err
+}
+
+func decryptClassicEnvelope(id *identity.Identity, envelope sealedEnvelope, ref domain.MessageRef) (*PlainMessage, error) {
 	parts := []sealedPart{envelope.Recipient, envelope.Sender}
 	for _, part := range parts {
 		plain, err := openSealedPart(id, part, dmKeyLabel)
@@ -219,7 +296,7 @@ func decryptEnvelope(id *identity.Identity, envelope sealedEnvelope, ref domain.
 
 	// The envelope authenticated above; only the sealed halves refused the
 	// current keys — the typed class the recovery machinery keys on.
-	return nil, ErrSealedUnreadable
+	return nil, sealedUnreadable(domain.LayerOpenNotLayered)
 }
 
 // VerifyDataEnvelopeForRecipient checks the reference and rejects control
@@ -229,23 +306,61 @@ func VerifyDataEnvelopeForRecipient(recipient *identity.Identity, ref domain.Mes
 	return err
 }
 
-// DataEnvelopeReceiptPolicy verifies the envelope and returns its negotiated
-// receipt requirement when the local copy can be opened.
-func DataEnvelopeReceiptPolicy(recipient *identity.Identity, ref domain.MessageRef, senderPublicKeyBase64, encoded string) (bool, error) {
+// DataEnvelopeReceiptPolicy verifies the envelope and returns the receipt
+// policy it asks of this recipient: negotiated when the opened copy asks for
+// signed receipts, unsigned otherwise and when the copy does not open.
+func DataEnvelopeReceiptPolicy(recipient *identity.Identity, ref domain.MessageRef, senderPublicKeyBase64, encoded string) (domain.ReceiptSignaturePolicy, error) {
+	admission, err := admitDataEnvelope(recipient, ref, senderPublicKeyBase64, encoded, ClassicEnvelopeReader().layers)
+	return admission.Policy, err
+}
+
+// DataEnvelopeAdmission is what the recipient's admission of a data
+// envelope learned.
+type DataEnvelopeAdmission struct {
+	// Policy is the receipt policy the envelope asks of the recipient; set
+	// only when the error is nil.
+	Policy domain.ReceiptSignaturePolicy
+	// Fingerprint names the signed envelope; set once the signature
+	// verified, also when the envelope is then refused, so a final refusal
+	// is recorded without reading the envelope again.
+	Fingerprint domain.EnvelopeFingerprint
+}
+
+func admitDataEnvelope(recipient *identity.Identity, ref domain.MessageRef, senderPublicKeyBase64, encoded string, layers layeredEnvelopeOpener) (DataEnvelopeAdmission, error) {
 	if ref.Recipient != recipient.Address {
-		return false, ErrEnvelopeAuth
+		return DataEnvelopeAdmission{}, ErrEnvelopeAuth
 	}
-	message, err := DecryptForMessage(recipient, ref, senderPublicKeyBase64, encoded)
-	if err != nil {
-		if errors.Is(err, ErrSealedUnreadable) {
-			return false, nil
-		}
-		return false, err
+	read, err := readEnvelope(recipient, ref, senderPublicKeyBase64, encoded, layers)
+	admission := DataEnvelopeAdmission{Fingerprint: read.fingerprint}
+	switch {
+	case errors.Is(err, ErrSealedUnreadable):
+		admission.Policy = receiptPolicyOf(read.protection, nil)
+		return admission, nil
+	case err != nil:
+		return admission, err
+	case domain.DMCommand(read.message.Command).IsControl():
+		return admission, fmt.Errorf("%w: control command in data envelope", ErrEnvelopeAuth)
+	default:
+		admission.Policy = receiptPolicyOf(read.protection, read.message)
+		return admission, nil
 	}
-	if domain.DMCommand(message.Command).IsControl() {
-		return false, fmt.Errorf("%w: control command in data envelope", ErrEnvelopeAuth)
+}
+
+// receiptPolicyOf is the receipt policy of a classified envelope. A layer
+// profile decides it alone, so a copy that did not open and every holder of
+// the envelope reach the same answer without the plaintext. A classic
+// envelope needs its plaintext; one that did not open keeps the legacy
+// answer, unsigned, that key recovery relies on.
+func receiptPolicyOf(protection domain.EnvelopeProtection, message *PlainMessage) domain.ReceiptSignaturePolicy {
+	_, isLayered := protection.LayerProfile()
+	switch {
+	case isLayered:
+		return domain.ReceiptSignatureLayeredStrict
+	case message != nil && message.SignedReceiptRequired:
+		return domain.ReceiptSignatureNegotiated
+	default:
+		return domain.ReceiptSignatureUnsigned
 	}
-	return message.SignedReceiptRequired, nil
 }
 
 func VerifyEnvelope(senderAddress, senderPublicKeyBase64, recipientAddress, encoded string) error {
@@ -253,53 +368,86 @@ func VerifyEnvelope(senderAddress, senderPublicKeyBase64, recipientAddress, enco
 	return err
 }
 
+// verifiedEnvelope is one parse of an envelope together with the exact
+// bytes its signature was checked against. Everything derived from an
+// envelope after verification (classification, fingerprint, layers) reads
+// this parse, never the wire bytes again.
+type verifiedEnvelope struct {
+	envelope  sealedEnvelope
+	unsigned  []byte
+	signature []byte
+}
+
+// fingerprint is SHA-256(unsigned ∥ signature). Both halves are canonical
+// re-encodings of the parse, so byte variants that verify share it.
+func (v verifiedEnvelope) fingerprint() domain.EnvelopeFingerprint {
+	digest := sha256.New()
+	digest.Write(v.unsigned)
+	digest.Write(v.signature)
+	var fingerprint domain.EnvelopeFingerprint
+	digest.Sum(fingerprint[:0])
+	return fingerprint
+}
+
+// canonicalLen is the length of the wire form the author's signEnvelope
+// produced for this parse. Transit can lengthen the received bytes without
+// touching the signature; it cannot change this.
+func (v verifiedEnvelope) canonicalLen() (int, error) {
+	signed := v.envelope
+	signed.Signature = base64.RawURLEncoding.EncodeToString(v.signature)
+	raw, err := json.Marshal(signed)
+	if err != nil {
+		return 0, fmt.Errorf("marshal direct envelope: %w", err)
+	}
+	return base64.RawURLEncoding.EncodedLen(len(raw)), nil
+}
+
 func verifyEnvelope(senderAddress, senderPublicKeyBase64, recipientAddress, encoded string) (sealedEnvelope, error) {
+	verified, err := verifyEnvelopeParsed(senderAddress, senderPublicKeyBase64, recipientAddress, encoded)
+	return verified.envelope, err
+}
+
+func verifyEnvelopeParsed(senderAddress, senderPublicKeyBase64, recipientAddress, encoded string) (verifiedEnvelope, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
-		return sealedEnvelope{}, fmt.Errorf("%w: decode: %w", ErrEnvelopeMalformed, err)
+		return verifiedEnvelope{}, fmt.Errorf("%w: decode: %w", ErrEnvelopeMalformed, err)
 	}
 
 	var envelope sealedEnvelope
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return sealedEnvelope{}, fmt.Errorf("%w: unmarshal: %w", ErrEnvelopeMalformed, err)
+		return verifiedEnvelope{}, fmt.Errorf("%w: unmarshal: %w", ErrEnvelopeMalformed, err)
 	}
 
 	if envelope.Version != "dm-v1" {
-		return sealedEnvelope{}, fmt.Errorf("%w: unsupported version %s", ErrEnvelopeMalformed, envelope.Version)
+		return verifiedEnvelope{}, fmt.Errorf("%w: unsupported version %s", ErrEnvelopeMalformed, envelope.Version)
 	}
 	if envelope.From != senderAddress {
-		return sealedEnvelope{}, fmt.Errorf("%w: sender mismatch", ErrEnvelopeAuth)
+		return verifiedEnvelope{}, fmt.Errorf("%w: sender mismatch", ErrEnvelopeAuth)
 	}
 	if envelope.To != recipientAddress {
-		return sealedEnvelope{}, fmt.Errorf("%w: recipient mismatch", ErrEnvelopeAuth)
+		return verifiedEnvelope{}, fmt.Errorf("%w: recipient mismatch", ErrEnvelopeAuth)
 	}
 
 	senderPublicKey, err := decodeSenderPublicKey(senderAddress, senderPublicKeyBase64)
 	if err != nil {
-		return sealedEnvelope{}, err
+		return verifiedEnvelope{}, err
 	}
 
 	signature, err := base64.RawURLEncoding.DecodeString(envelope.Signature)
 	if err != nil {
-		return sealedEnvelope{}, fmt.Errorf("%w: decode signature: %w", ErrEnvelopeMalformed, err)
+		return verifiedEnvelope{}, fmt.Errorf("%w: decode signature: %w", ErrEnvelopeMalformed, err)
 	}
 
-	unsignedBytes, err := marshalUnsignedEnvelope(sealedEnvelope{
-		Version:   envelope.Version,
-		From:      envelope.From,
-		To:        envelope.To,
-		Recipient: envelope.Recipient,
-		Sender:    envelope.Sender,
-	})
+	unsignedBytes, err := marshalUnsignedEnvelope(envelope)
 	if err != nil {
-		return sealedEnvelope{}, err
+		return verifiedEnvelope{}, err
 	}
 
 	if !senderPublicKey.Verify(unsignedBytes, signature) {
-		return sealedEnvelope{}, fmt.Errorf("%w: invalid signature", ErrEnvelopeAuth)
+		return verifiedEnvelope{}, fmt.Errorf("%w: invalid signature", ErrEnvelopeAuth)
 	}
 
-	return envelope, nil
+	return verifiedEnvelope{envelope: envelope, unsigned: unsignedBytes, signature: signature}, nil
 }
 
 func marshalUnsignedEnvelope(envelope sealedEnvelope) ([]byte, error) {

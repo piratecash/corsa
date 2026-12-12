@@ -87,7 +87,7 @@ func TestStoreIncomingMessage_OriginEchoNotRepropagated(t *testing.T) {
 		// echoing back through the mesh, not a fresh local send.
 		Via: domain.PeerAddress("relay-peer-1:64646"),
 	}
-	stored, _, errCode := svc.storeIncomingMessage(echo, false)
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), echo, false)
 	if errCode != "" {
 		t.Fatalf("unexpected errCode %q (stored=%v)", errCode, stored)
 	}
@@ -171,7 +171,7 @@ func TestStoreIncomingMessage_ForwardOnceTransitNotStored(t *testing.T) {
 		CreatedAt: time.Now().UTC(),
 		Body:      body,
 	}
-	_, _, errCode := svc.storeIncomingMessage(msg, false)
+	_, _, errCode := svc.storeIncomingMessage(t.Context(), msg, false)
 	if errCode != "" {
 		t.Fatalf("unexpected errCode %q", errCode)
 	}
@@ -234,7 +234,7 @@ func TestStoreIncomingMessage_FirstSendToReachableIsPropagated(t *testing.T) {
 		CreatedAt: time.Now().UTC(),
 		Body:      body,
 	}
-	stored, _, errCode := svc.storeIncomingMessage(fresh, false)
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), fresh, false)
 	if !stored || errCode != "" {
 		t.Fatalf("first send must store, got stored=%v errCode=%q", stored, errCode)
 	}
@@ -271,7 +271,7 @@ func TestStoreIncomingMessage_FirstSendToUnreachableIsHeld(t *testing.T) {
 		CreatedAt: time.Now().UTC(),
 		Body:      body,
 	}
-	stored, _, errCode := svc.storeIncomingMessage(fresh, false)
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), fresh, false)
 	if !stored || errCode != "" {
 		t.Fatalf("held send must still store, got stored=%v errCode=%q", stored, errCode)
 	}

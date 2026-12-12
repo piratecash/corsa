@@ -360,9 +360,10 @@ func TestEnsureSelfIdentityRecordLifecycle(t *testing.T) {
 	now := time.Unix(1780000000, 0)
 
 	spec := selfRecordSpec{
-		network: testRecordStoreNetwork,
-		dm:      true,
-		dtypes:  domain.ExplicitDTypes([]domain.DType{"get_identity", "post_identity"}),
+		network:   testRecordStoreNetwork,
+		dm:        true,
+		dtypes:    domain.ExplicitDTypes([]domain.DType{"get_identity", "post_identity"}),
+		layerKeys: selfRecordLayerKeys(),
 	}
 
 	first, firstBody, err := ensureSelfIdentityRecord(store, owner, spec, now)
@@ -457,9 +458,10 @@ func TestEnsureSelfIdentityRecordHonoursBackupFloor(t *testing.T) {
 	owner.RecordSeqFloor = 41
 
 	_, body, err := ensureSelfIdentityRecord(store, owner, selfRecordSpec{
-		network: testRecordStoreNetwork,
-		dm:      true,
-		dtypes:  domain.AbsentDTypes(),
+		network:   testRecordStoreNetwork,
+		dm:        true,
+		dtypes:    domain.AbsentDTypes(),
+		layerKeys: selfRecordLayerKeys(),
 	}, time.Unix(1780000000, 0))
 	if err != nil {
 		t.Fatalf("ensure: %v", err)
@@ -540,9 +542,10 @@ func TestEnsureSelfIdentityRecordFailedPersistIsNotPublished(t *testing.T) {
 		t.Fatalf("generate: %v", err)
 	}
 	_, _, err = ensureSelfIdentityRecord(store, owner, selfRecordSpec{
-		network: testRecordStoreNetwork,
-		dm:      true,
-		dtypes:  domain.AbsentDTypes(),
+		network:   testRecordStoreNetwork,
+		dm:        true,
+		dtypes:    domain.AbsentDTypes(),
+		layerKeys: selfRecordLayerKeys(),
 	}, time.Unix(1780000000, 0))
 	if err == nil {
 		t.Fatal("ensure succeeded with an unwritable store — an unpersisted seq was published")

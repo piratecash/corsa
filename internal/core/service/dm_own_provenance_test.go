@@ -27,7 +27,7 @@ type ownDMReceiveStore struct {
 }
 
 func (g *ownDMReceiveStore) unblock() { g.once.Do(func() { close(g.release) }) }
-func (g *ownDMReceiveStore) StoreMessage(e protocol.Envelope, outgoing bool) node.StoreResult {
+func (g *ownDMReceiveStore) StoreMessage(ctx context.Context, e protocol.Envelope, outgoing bool) node.StoreResult {
 	if !outgoing && e.Topic == "dm" {
 		copy := e
 		copy.Payload = append([]byte(nil), e.Payload...)
@@ -37,10 +37,13 @@ func (g *ownDMReceiveStore) StoreMessage(e protocol.Envelope, outgoing bool) nod
 		}
 		<-g.release
 	}
-	return g.client.StoreMessage(e, outgoing)
+	return g.client.StoreMessage(ctx, e, outgoing)
 }
-func (g *ownDMReceiveStore) UpdateDeliveryStatus(r protocol.DeliveryReceipt) bool {
-	return g.client.UpdateDeliveryStatus(r)
+func (g *ownDMReceiveStore) UpdateDeliveryStatus(ctx context.Context, r protocol.DeliveryReceipt) bool {
+	return g.client.UpdateDeliveryStatus(ctx, r)
+}
+func (g *ownDMReceiveStore) ReceiptSignaturePolicy(ctx context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	return g.client.ReceiptSignaturePolicy(ctx, ref)
 }
 
 type ownDMCancelStore struct {
@@ -48,15 +51,18 @@ type ownDMCancelStore struct {
 	cancel context.CancelFunc
 }
 
-func (g ownDMCancelStore) StoreMessage(e protocol.Envelope, outgoing bool) node.StoreResult {
-	result := g.client.StoreMessage(e, outgoing)
+func (g ownDMCancelStore) StoreMessage(ctx context.Context, e protocol.Envelope, outgoing bool) node.StoreResult {
+	result := g.client.StoreMessage(ctx, e, outgoing)
 	if outgoing {
 		g.cancel()
 	}
 	return result
 }
-func (g ownDMCancelStore) UpdateDeliveryStatus(r protocol.DeliveryReceipt) bool {
-	return g.client.UpdateDeliveryStatus(r)
+func (g ownDMCancelStore) UpdateDeliveryStatus(ctx context.Context, r protocol.DeliveryReceipt) bool {
+	return g.client.UpdateDeliveryStatus(ctx, r)
+}
+func (g ownDMCancelStore) ReceiptSignaturePolicy(ctx context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	return g.client.ReceiptSignaturePolicy(ctx, ref)
 }
 
 func ownDMRunningClient(t *testing.T, candidate bool, peers []string, receiveGate bool, cancelAfterStore context.CancelFunc) (*runningClient, node.OwnDMProvenancePort, *ownDMReceiveStore) {
@@ -168,7 +174,7 @@ func TestOwnDMCryptoCandidateActualCMWriteAndEcho(t *testing.T) {
 	ownDMWaitDirectRoute(t, sender.localNode, receiver.Address())
 	var receipt node.OwnDMSubmission
 	observed := 0
-	crypto, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, sender.id, port, func(r node.OwnDMSubmission) { observed++; receipt = r })
+	crypto, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, sender.id, DMCryptoOpts{Envelopes: directmsg.ClassicEnvelopeReader()}, port, func(r node.OwnDMSubmission) { observed++; receipt = r })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,13 +222,13 @@ func TestOwnDMCryptoCandidateActualCMWriteAndEcho(t *testing.T) {
 func TestOwnDMCryptoCandidateOwnerAndDefaultConstruction(t *testing.T) {
 	receiver, _, gate := ownDMRunningClient(t, false, nil, true, nil)
 	sender, port, _ := ownDMRunningClient(t, true, []string{receiver.address}, false, nil)
-	if _, err := newDMCryptoWithOwnDMProvenance(receiver.rpc, receiver.chatlog, receiver.id, port, nil); err == nil {
+	if _, err := newDMCryptoWithOwnDMProvenance(receiver.rpc, receiver.chatlog, receiver.id, DMCryptoOpts{Envelopes: directmsg.ClassicEnvelopeReader()}, port, nil); err == nil {
 		t.Fatal("foreign node capability accepted")
 	}
-	if _, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, receiver.id, port, nil); err == nil {
+	if _, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, receiver.id, DMCryptoOpts{Envelopes: directmsg.ClassicEnvelopeReader()}, port, nil); err == nil {
 		t.Fatal("foreign identity capability accepted")
 	}
-	if _, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, sender.id, node.OwnDMProvenancePort{}, nil); err == nil {
+	if _, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, sender.id, DMCryptoOpts{Envelopes: directmsg.ClassicEnvelopeReader()}, node.OwnDMProvenancePort{}, nil); err == nil {
 		t.Fatal("zero capability accepted")
 	}
 	if sender.dm.ownDMPort.ValidFor(sender.localNode, sender.id) || sender.dm.ownDMObserver != nil {
@@ -256,7 +262,7 @@ func TestOwnDMCryptoCancellationAfterRealStorageKeepsEcho(t *testing.T) {
 	}
 	trust(t, sender.DesktopClient, recipient)
 	var receipt node.OwnDMSubmission
-	crypto, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, sender.id, port, func(r node.OwnDMSubmission) { receipt = r })
+	crypto, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, sender.id, DMCryptoOpts{Envelopes: directmsg.ClassicEnvelopeReader()}, port, func(r node.OwnDMSubmission) { receipt = r })
 	if err != nil {
 		t.Fatal(err)
 	}

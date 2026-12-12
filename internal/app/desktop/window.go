@@ -47,6 +47,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"gioui.org/x/component"
 	"gioui.org/x/explorer"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 )
@@ -119,6 +120,7 @@ type Window struct {
 	copyIcon                 *widget.Icon
 	shareIcon                *widget.Icon
 	closeIcon                *widget.Icon
+	layersIcon               *widget.Icon
 	attachIcon               *widget.Icon
 	emojiIcon                *widget.Icon
 	sendIcon                 *widget.Icon
@@ -188,6 +190,7 @@ type Window struct {
 	recipientRightClick  map[domain.PeerIdentity]*rightClickState
 	recipientMenuBtns    map[domain.PeerIdentity]*widget.Clickable // per-card "⋯" menu buttons
 	messageSelectables   map[domain.MessageRef]*widget.Selectable
+	msgProtectionTips    map[domain.MessageRef]*component.TipArea // protection mark tooltips; emptied with messageSelectables
 	sendStatusSelectable widget.Selectable
 	lastChatPeer         domain.PeerIdentity
 	language             string
@@ -630,7 +633,7 @@ func (w *Window) anyEditorFocused(gtx layout.Context) bool {
 // set it. Two pointer copies per call is not a cost worth a class of nil
 // panics.
 func (w *Window) kit() ui.Kit {
-	return ui.Kit{Theme: w.theme, CloseIcon: w.closeIcon, EmojiFace: emojiTypeface}
+	return ui.Kit{Theme: w.theme, CloseIcon: w.closeIcon, LayersIcon: w.layersIcon, EmojiFace: emojiTypeface}
 }
 
 // newAppTheme creates a fresh material.Theme with the application colour scheme.
@@ -681,6 +684,7 @@ type windowIcons struct {
 	brokenImage     *widget.Icon
 	hourglass       *widget.Icon
 	check           *widget.Icon
+	layers          *widget.Icon
 	emojiCategories map[emojiCategoryID]*widget.Icon
 }
 
@@ -713,6 +717,7 @@ func loadWindowIcons() (windowIcons, error) {
 		{name: "broken-image", data: icons.ImageBrokenImage, dst: &loaded.brokenImage},
 		{name: "hourglass", data: icons.ActionHourglassEmpty, dst: &loaded.hourglass},
 		{name: "check", data: icons.NavigationCheck, dst: &loaded.check},
+		{name: "layers", data: icons.MapsLayers, dst: &loaded.layers},
 	}
 	for _, definition := range definitions {
 		icon, err := loadUIIcon(definition.name, definition.data)
@@ -777,6 +782,7 @@ func NewWindow(client *service.DesktopClient, router *service.DMRouter, eventBus
 		recipientButtons:         make(map[domain.PeerIdentity]*widget.Clickable),
 		recipientRightClick:      make(map[domain.PeerIdentity]*rightClickState),
 		messageSelectables:       make(map[domain.MessageRef]*widget.Selectable),
+		msgProtectionTips:        make(map[domain.MessageRef]*component.TipArea),
 		msgRightClick:            make(map[domain.MessageRef]*rightClickState),
 		msgMenuBtns:              make(map[domain.MessageRef]*widget.Clickable),
 		msgReactionChips:         make(map[domain.MessageRef]*ui.ReactionChipsState),
@@ -805,6 +811,7 @@ func NewWindow(client *service.DesktopClient, router *service.DMRouter, eventBus
 		copyIcon:                 loadedIcons.copy,
 		shareIcon:                loadedIcons.share,
 		closeIcon:                loadedIcons.close,
+		layersIcon:               loadedIcons.layers,
 		attachIcon:               loadedIcons.attach,
 		emojiIcon:                loadedIcons.emoji,
 		sendIcon:                 loadedIcons.send,
@@ -1749,6 +1756,7 @@ func (w *Window) resetConversationStateOnPeerChange() {
 	// that registered tag, and the first right-click/long-press after a
 	// chat switch was delivered to a state no handler would ever read.
 	w.messageSelectables = make(map[domain.MessageRef]*widget.Selectable)
+	w.msgProtectionTips = make(map[domain.MessageRef]*component.TipArea)
 	w.msgRightClick = make(map[domain.MessageRef]*rightClickState)
 	w.replyQuoteTags = make(map[domain.MessageRef]*widget.Clickable)
 	w.msgMenuBtns = make(map[domain.MessageRef]*widget.Clickable)
@@ -1860,6 +1868,7 @@ func (w *Window) dropStateOfRemovedMessages() {
 			}
 		}
 		retainLiveMessages(w.messageSelectables, live)
+		retainLiveMessages(w.msgProtectionTips, live)
 		retainLiveMessages(w.msgRightClick, live)
 		retainLiveMessages(w.replyQuoteTags, live)
 		retainLiveMessages(w.msgMenuBtns, live)
@@ -6757,10 +6766,18 @@ func (w *Window) bubbleReactions(message service.DirectMessage) layout.Widget {
 	}
 }
 
-// bubbleStatus is the delivery line under the caller's own messages, and nil
-// when there is nothing to say — an incoming message, or an outgoing one whose
-// status has not come back yet.
+// bubbleStatus is the line under the body: the protection mark at the left
+// and the delivery status at the right, and nil when the message has neither
+// — a classic incoming message, or a classic outgoing one whose status has
+// not come back yet.
 func (w *Window) bubbleStatus(message service.DirectMessage, isMine bool) layout.Widget {
+	return ui.MessageStatusRow(w.bubbleProtectionMark(message), w.bubbleDeliveryStatus(message, isMine))
+}
+
+// bubbleDeliveryStatus is the delivery text under the caller's own messages,
+// and nil when there is nothing to say — an incoming message, or an outgoing
+// one whose status has not come back yet.
+func (w *Window) bubbleDeliveryStatus(message service.DirectMessage, isMine bool) layout.Widget {
 	if !isMine {
 		return nil
 	}
@@ -7503,14 +7520,27 @@ func (w *Window) layoutContextMenuItems(gtx layout.Context) layout.Dimensions {
 }
 
 func (w *Window) contextMenuHeader(gtx layout.Context) layout.Dimensions {
+	return w.contextMenuHeaderFrame(gtx, func(gtx layout.Context) layout.Dimensions {
+		label := material.Caption(w.theme, w.peerDisplayName(w.contextMenuPeer))
+		label.Color = contextMenuHeaderColor()
+		return label.Layout(gtx)
+	})
+}
+
+// contextMenuHeaderColor is the text of a menu's header line: dimmer than
+// the items, because it is read and never pressed.
+func contextMenuHeaderColor() color.NRGBA {
+	return color.NRGBA{R: 140, G: 155, B: 178, A: 255}
+}
+
+// contextMenuHeaderFrame is the inset every menu header line sits in, so the
+// identity menu's name and the message menu's protection line align with
+// each other and with the items below them.
+func (w *Window) contextMenuHeaderFrame(gtx layout.Context, content layout.Widget) layout.Dimensions {
 	return layout.Inset{
 		Left: unit.Dp(12), Right: unit.Dp(12),
 		Top: unit.Dp(8), Bottom: unit.Dp(4),
-	}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		label := material.Caption(w.theme, w.peerDisplayName(w.contextMenuPeer))
-		label.Color = color.NRGBA{R: 140, G: 155, B: 178, A: 255}
-		return label.Layout(gtx)
-	})
+	}.Layout(gtx, content)
 }
 
 func (w *Window) contextMenuSeparator(gtx layout.Context) layout.Dimensions {
@@ -8467,6 +8497,18 @@ func (w *Window) layoutMsgContextMenuItems(gtx layout.Context) layout.Dimensions
 
 	sc := &w.msgCtxMenuScroll
 	return sc.flex(gtx,
+		// The protection line comes first and is a header: it is the only
+		// place a classic message and one whose protection could not be
+		// determined are told apart, and it takes no press and no focus.
+		sc.row(nil, func(gtx layout.Context) layout.Dimensions {
+			if w.msgContextMsg == nil {
+				return layout.Dimensions{}
+			}
+			return w.msgMenuProtectionLine(gtx, *w.msgContextMsg)
+		}),
+		sc.row(nil, func(gtx layout.Context) layout.Dimensions {
+			return w.contextMenuSeparator(gtx)
+		}),
 		sc.row(&w.msgCtxReply, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuItem(gtx, &w.msgCtxReply, w.t("context.reply"),
 				color.NRGBA{R: 245, G: 247, B: 250, A: 255})

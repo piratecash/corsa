@@ -44,11 +44,11 @@ func TestRecoveryMarksLifecycle(t *testing.T) {
 	const rowID = "0b7d81f2-9c48-4a6e-9d10-000000000001"
 	appendIncomingRow(t, store, self, peer, rowID, `{"foreign_key":"kept"}`)
 
-	changed, err := store.MarkDecryptFailed(context.Background(), rowID)
+	changed, err := store.MarkDecryptFailed(context.Background(), rowID, domain.LayerOpenNotLayered)
 	if err != nil || !changed {
 		t.Fatalf("first flag: changed=%v err=%v", changed, err)
 	}
-	changed, err = store.MarkDecryptFailed(context.Background(), rowID)
+	changed, err = store.MarkDecryptFailed(context.Background(), rowID, domain.LayerOpenNotLayered)
 	if err != nil || changed {
 		t.Fatalf("second flag must be the idempotent no-op: changed=%v err=%v", changed, err)
 	}
@@ -448,7 +448,7 @@ func TestDecryptFailedEntriesAndChain(t *testing.T) {
 	appendIncomingRow(t, store, self, other, "0b7d81f2-9c48-4a6e-9d10-00000000000d", "")
 
 	for _, id := range rows[:2] {
-		if _, err := store.MarkDecryptFailed(context.Background(), id); err != nil {
+		if _, err := store.MarkDecryptFailed(context.Background(), id, domain.LayerOpenNotLayered); err != nil {
 			t.Fatalf("flag %s: %v", id, err)
 		}
 	}
@@ -493,7 +493,7 @@ func TestRecoveryOrphanPeers(t *testing.T) {
 	appendIncomingRow(t, store, self, jobbed, "0b7d81f2-9c48-4a6e-9d10-00000000j001", "")
 	appendIncomingRow(t, store, self, expired, "0b7d81f2-9c48-4a6e-9d10-00000000e001", "")
 	for _, id := range []string{"0b7d81f2-9c48-4a6e-9d10-00000000o001", "0b7d81f2-9c48-4a6e-9d10-00000000j001", "0b7d81f2-9c48-4a6e-9d10-00000000e001"} {
-		if changed, err := store.MarkDecryptFailed(context.Background(), id); err != nil || !changed {
+		if changed, err := store.MarkDecryptFailed(context.Background(), id, domain.LayerOpenNotLayered); err != nil || !changed {
 			t.Fatalf("flag %s: %v %v", id, changed, err)
 		}
 	}
@@ -551,7 +551,7 @@ func TestDecryptFailedEntriesSkipExpired(t *testing.T) {
 	t.Parallel()
 	store, self, peer := newRecoveryTestStore(t)
 	appendIncomingRow(t, store, self, peer, "0b7d81f2-9c48-4a6e-9d10-0000000000f1", "")
-	if changed, err := store.MarkDecryptFailed(context.Background(), "0b7d81f2-9c48-4a6e-9d10-0000000000f1"); err != nil || !changed {
+	if changed, err := store.MarkDecryptFailed(context.Background(), "0b7d81f2-9c48-4a6e-9d10-0000000000f1", domain.LayerOpenNotLayered); err != nil || !changed {
 		t.Fatalf("flag: %v %v", changed, err)
 	}
 	if err := store.SetDecryptState(context.Background(), "0b7d81f2-9c48-4a6e-9d10-0000000000f1", DecryptStateExpired); err != nil {
@@ -615,7 +615,7 @@ func TestDecryptFailedEntriesExpiredDoesNotConsumeLimit(t *testing.T) {
 	appendIncomingRow(t, store, self, peer, expiredID, "")
 	appendIncomingRow(t, store, self, peer, liveID, "")
 	for _, id := range []string{expiredID, liveID} {
-		if changed, err := store.MarkDecryptFailed(context.Background(), id); err != nil || !changed {
+		if changed, err := store.MarkDecryptFailed(context.Background(), id, domain.LayerOpenNotLayered); err != nil || !changed {
 			t.Fatalf("flag %s: %v %v", id, changed, err)
 		}
 	}
@@ -717,7 +717,7 @@ func TestExpireDecryptFailedReachesEveryRow(t *testing.T) {
 	for i := 0; i < rowCount; i++ {
 		id := fmt.Sprintf("0b7d81f2-9c48-4a6e-9d10-0000000070%02x", i)
 		appendIncomingRow(t, store, self, peer, id, "")
-		if changed, err := store.MarkDecryptFailed(context.Background(), id); err != nil || !changed {
+		if changed, err := store.MarkDecryptFailed(context.Background(), id, domain.LayerOpenNotLayered); err != nil || !changed {
 			t.Fatalf("flag %s: %v %v", id, changed, err)
 		}
 	}
@@ -749,14 +749,14 @@ func TestMarkDecryptFailedNeverResurrectsSuperseded(t *testing.T) {
 	store, self, peer := newRecoveryTestStore(t)
 	const rowID = "0b7d81f2-9c48-4a6e-9d10-0000000000a1"
 	appendIncomingRow(t, store, self, peer, rowID, "")
-	if changed, err := store.MarkDecryptFailed(context.Background(), rowID); err != nil || !changed {
+	if changed, err := store.MarkDecryptFailed(context.Background(), rowID, domain.LayerOpenNotLayered); err != nil || !changed {
 		t.Fatalf("first flag: %v %v", changed, err)
 	}
 	if applied, err := store.MarkSupersededCollapsing(context.Background(), rowID, "0b7d81f2-9c48-4a6e-9d10-0000000000a2", rowID); err != nil || !applied {
 		t.Fatalf("supersede: %v", err)
 	}
 
-	changed, err := store.MarkDecryptFailed(context.Background(), rowID)
+	changed, err := store.MarkDecryptFailed(context.Background(), rowID, domain.LayerOpenNotLayered)
 	if err != nil {
 		t.Fatalf("late flag: %v", err)
 	}
@@ -791,7 +791,7 @@ func TestRecoveryCycleAnchorImmutable(t *testing.T) {
 	// one transaction, so a racing fresh failure can never lose the anchor.
 	const rowID = "0b7d81f2-9c48-4a6e-9d10-0000000000b1"
 	appendIncomingRow(t, store, self, peer, rowID, "")
-	if changed, err := store.MarkDecryptFailed(context.Background(), rowID); err != nil || !changed {
+	if changed, err := store.MarkDecryptFailed(context.Background(), rowID, domain.LayerOpenNotLayered); err != nil || !changed {
 		t.Fatalf("flag: %v %v", changed, err)
 	}
 	closed, err := store.CloseRecoveryCycleIfIdle(context.Background(), peer.String(), self.String())
@@ -868,7 +868,7 @@ func TestMarkDecryptFailedReplacesNonObjectMetadata(t *testing.T) {
 	}
 	for id, metadata := range blobs {
 		appendIncomingRow(t, store, self, peer, id, metadata)
-		changed, err := store.MarkDecryptFailed(context.Background(), id)
+		changed, err := store.MarkDecryptFailed(context.Background(), id, domain.LayerOpenNotLayered)
 		if err != nil || !changed {
 			t.Fatalf("flag %s: %v %v", id, changed, err)
 		}
@@ -880,5 +880,73 @@ func TestMarkDecryptFailedReplacesNonObjectMetadata(t *testing.T) {
 	live, err := store.DecryptFailedEntries(context.Background(), peer.String(), self.String(), 10)
 	if err != nil || len(live) != len(blobs) {
 		t.Fatalf("live rows = %d err=%v, want %d", len(live), err, len(blobs))
+	}
+}
+
+// TestMarkDecryptFailedRecordsTheLayerOutcome: the row is flagged together
+// with what its reader learned about the outer layer, in the same write, so
+// the notice copies a stored fact. A flag without a reported outcome is
+// refused, and a row an older build flagged without one gets it back-filled
+// by the next reader without opening a second job.
+func TestMarkDecryptFailedRecordsTheLayerOutcome(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, self, peer := newRecoveryTestStore(t)
+	ref := func(id string) domain.MessageRef {
+		return domain.MessageRef{Topic: "dm", ID: id, Sender: peer.String(), Recipient: self.String()}
+	}
+	outcomeOf := func(id string) (domain.LayerOpenOutcome, bool) {
+		t.Helper()
+		entry, found, err := store.EntryByRef(ctx, ref(id))
+		if err != nil || !found {
+			t.Fatalf("read %s: found=%v err=%v", id, found, err)
+		}
+		outcome, stored, err := LayerOpenOutcomeFromMetadata(entry.Metadata)
+		if err != nil {
+			t.Fatalf("outcome of %s: %v", id, err)
+		}
+		return outcome, stored
+	}
+
+	const layered = "0b7d81f2-9c48-4a6e-9d10-0000000000b1"
+	appendIncomingRow(t, store, self, peer, layered, `{"foreign_key":"kept"}`)
+	if changed, err := store.MarkDecryptFailedRef(ctx, ref(layered), domain.LayerOpenOuterOpened); err != nil || !changed {
+		t.Fatalf("flag: changed=%v err=%v", changed, err)
+	}
+	if outcome, stored := outcomeOf(layered); !stored || outcome != domain.LayerOpenOuterOpened {
+		t.Fatalf("stored outcome = %s (%v), want outer_opened", outcome, stored)
+	}
+
+	const refused = "0b7d81f2-9c48-4a6e-9d10-0000000000b2"
+	appendIncomingRow(t, store, self, peer, refused, "")
+	for _, outcome := range []domain.LayerOpenOutcome{0, domain.LayerOpenAbsent} {
+		if changed, err := store.MarkDecryptFailedRef(ctx, ref(refused), outcome); err == nil || changed {
+			t.Fatalf("flag with %s: changed=%v err=%v; want a refusal", outcome, changed, err)
+		}
+	}
+	if marks, _, _ := store.EntryRecoveryMarksRef(ctx, ref(refused)); marks.DecryptFailed {
+		t.Fatal("a refused flag still flagged the row")
+	}
+
+	const legacy = "0b7d81f2-9c48-4a6e-9d10-0000000000b3"
+	appendIncomingRow(t, store, self, peer, legacy, `{"decrypt_failed":true,"decrypt_state":"pending_notice"}`)
+	if _, stored := outcomeOf(legacy); stored {
+		t.Fatal("test setup: the legacy row already has an outcome")
+	}
+	if changed, err := store.MarkDecryptFailedRef(ctx, ref(legacy), domain.LayerOpenNotLayered); err != nil || changed {
+		t.Fatalf("back-fill: changed=%v err=%v; want the idempotent no-op", changed, err)
+	}
+	if outcome, stored := outcomeOf(legacy); !stored || outcome != domain.LayerOpenNotLayered {
+		t.Fatalf("back-filled outcome = %s (%v), want not_layered", outcome, stored)
+	}
+	if changed, err := store.MarkDecryptFailedRef(ctx, ref(legacy), domain.LayerOpenOuterOpened); err != nil || changed {
+		t.Fatalf("second back-fill: changed=%v err=%v", changed, err)
+	}
+	if outcome, _ := outcomeOf(legacy); outcome != domain.LayerOpenNotLayered {
+		t.Fatalf("a stored outcome was overwritten with %s", outcome)
+	}
+
+	if _, _, err := LayerOpenOutcomeFromMetadata(`{"layer_open_outcome":"sideways"}`); err == nil {
+		t.Fatal("an unknown stored outcome was accepted")
 	}
 }

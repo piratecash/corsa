@@ -76,7 +76,7 @@ func (p OwnDMProvenancePort) submitWithResidence(ctx, residence context.Context,
 		}
 		// Optional provenance may be unavailable, but ordinary admission still
 		// owns its own validation/result. No second dispatch follows this call.
-		return s.storeMessageFrame(ownDMFrame(input)), OwnDMSubmission{}, nil
+		return s.storeMessageFrame(ctx, ownDMFrame(input)), OwnDMSubmission{}, nil
 	}
 	prepared = s.bindOwnDMResidence(prepared, originalResidence)
 	result, refusal := s.submitR2aOwnDM(ctx, prepared, r2aHopPublication{})

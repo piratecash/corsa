@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -424,6 +425,7 @@ func TestReceiptIsNotHandledUntilItsStatusIsRecorded(t *testing.T) {
 				svc.deliveryMu.Lock()
 				svc.registerAwaitingDeliveredLocked(protocol.Envelope{
 					ID: id, Topic: "dm", Sender: svc.Address(), Recipient: recipient, CreatedAt: now,
+					ReceiptSignature: domain.ReceiptSignatureUnsigned,
 				}, now, true)
 				svc.deliveryMu.Unlock()
 			}
@@ -435,7 +437,7 @@ func TestReceiptIsNotHandledUntilItsStatusIsRecorded(t *testing.T) {
 				Status:      protocol.ReceiptStatusDelivered,
 				DeliveredAt: now,
 			}
-			outcome := svc.storeDeliveryReceipt(receipt)
+			outcome := svc.storeDeliveryReceipt(t.Context(), receipt)
 			if _, err := svc.CancelOutgoingDelivery(withdrawn, domain.PeerIdentityFromWire(recipient)); err != nil {
 				t.Fatalf("CancelOutgoingDelivery: %v", err)
 			}
@@ -477,6 +479,7 @@ func TestReSentReceiptIsAcceptedAfterTheStoreRecovers(t *testing.T) {
 	svc.deliveryMu.Lock()
 	svc.registerAwaitingDeliveredLocked(protocol.Envelope{
 		ID: target, Topic: "dm", Sender: svc.Address(), Recipient: recipient, CreatedAt: now,
+		ReceiptSignature: domain.ReceiptSignatureUnsigned,
 	}, now, true)
 	svc.deliveryMu.Unlock()
 
@@ -487,7 +490,7 @@ func TestReSentReceiptIsAcceptedAfterTheStoreRecovers(t *testing.T) {
 		Status:      protocol.ReceiptStatusDelivered,
 		DeliveredAt: now,
 	}
-	if outcome := svc.storeDeliveryReceipt(receipt); outcome.ackable {
+	if outcome := svc.storeDeliveryReceipt(t.Context(), receipt); outcome.ackable {
 		t.Fatal("a receipt whose status write failed was declared ackable")
 	}
 
@@ -495,7 +498,7 @@ func TestReSentReceiptIsAcceptedAfterTheStoreRecovers(t *testing.T) {
 	store.mu.Lock()
 	store.accept = true
 	store.mu.Unlock()
-	outcome := svc.storeDeliveryReceipt(receipt)
+	outcome := svc.storeDeliveryReceipt(t.Context(), receipt)
 	svc.WaitBackground()
 
 	if !outcome.ackable {
@@ -509,7 +512,7 @@ func TestReSentReceiptIsAcceptedAfterTheStoreRecovers(t *testing.T) {
 // storedReceipt is the old two-value shorthand the older receipt tests
 // use: did this node accept the receipt as new?
 func storedReceipt(svc *Service, receipt protocol.DeliveryReceipt) bool {
-	return svc.storeDeliveryReceipt(receipt).stored
+	return svc.storeDeliveryReceipt(context.Background(), receipt).stored
 }
 
 // receiptStatusStore is a MessageStore that answers the one question these
@@ -544,9 +547,16 @@ func (r *receiptStatusStore) park() (entered <-chan struct{}, release func()) {
 	return arrived, func() { close(gate) }
 }
 
-func (r *receiptStatusStore) StoreMessage(protocol.Envelope, bool) StoreResult { return StoreInserted }
+func (r *receiptStatusStore) StoreMessage(context.Context, protocol.Envelope, bool) StoreResult {
+	return StoreInserted
+}
 
-func (r *receiptStatusStore) UpdateDeliveryStatus(protocol.DeliveryReceipt) bool {
+// ReceiptSignaturePolicy answers as a store without the message would.
+func (r *receiptStatusStore) ReceiptSignaturePolicy(context.Context, domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	return domain.ReceiptSignatureUnsigned, nil
+}
+
+func (r *receiptStatusStore) UpdateDeliveryStatus(context.Context, protocol.DeliveryReceipt) bool {
 	r.mu.Lock()
 	r.updated++
 	hold, arrived, accept := r.hold, r.entered, r.accept
@@ -593,6 +603,7 @@ func TestReceiptHandlerDoesNotWaitOnTheJournal(t *testing.T) {
 	svc.deliveryMu.Lock()
 	svc.registerAwaitingDeliveredLocked(protocol.Envelope{
 		ID: target, Topic: "dm", Sender: svc.Address(), Recipient: recipient, CreatedAt: now,
+		ReceiptSignature: domain.ReceiptSignatureUnsigned,
 	}, now, true)
 	svc.deliveryMu.Unlock()
 
@@ -609,7 +620,7 @@ func TestReceiptHandlerDoesNotWaitOnTheJournal(t *testing.T) {
 	handled := make(chan struct{})
 	go func() {
 		defer close(handled)
-		svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+		svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 			MessageID:   target,
 			Sender:      recipient,
 			Recipient:   svc.Address(),
@@ -981,7 +992,7 @@ type deferringStore struct {
 	stored []protocol.MessageID
 }
 
-func (d *deferringStore) StoreMessage(envelope protocol.Envelope, _ bool) StoreResult {
+func (d *deferringStore) StoreMessage(_ context.Context, envelope protocol.Envelope, _ bool) StoreResult {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if envelope.ID == d.defer_ {
@@ -991,7 +1002,14 @@ func (d *deferringStore) StoreMessage(envelope protocol.Envelope, _ bool) StoreR
 	return StoreInserted
 }
 
-func (d *deferringStore) UpdateDeliveryStatus(protocol.DeliveryReceipt) bool { return true }
+func (d *deferringStore) UpdateDeliveryStatus(context.Context, protocol.DeliveryReceipt) bool {
+	return true
+}
+
+// ReceiptSignaturePolicy answers as a store without the message would.
+func (*deferringStore) ReceiptSignaturePolicy(context.Context, domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	return domain.ReceiptSignatureUnsigned, nil
+}
 
 func (d *deferringStore) has(id protocol.MessageID) bool {
 	d.mu.Lock()
@@ -1017,7 +1035,7 @@ func TestDeferredMessageIsLeftWithTheSender(t *testing.T) {
 	svc.RegisterMessageStore(store)
 
 	body := sealDMBody(t, sender, svc.identity.Address, identity.BoxPublicKeyBase64(svc.identity.BoxPublicKey))
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:        target,
 		Topic:     "dm",
 		Sender:    sender.Address,
@@ -1105,7 +1123,7 @@ func TestDeferredOutgoingMessageIsNotRouted(t *testing.T) {
 	svc.RegisterMessageStore(&deferringStore{defer_: target})
 
 	body := sealDMBody(t, svc.identity, recipient.Address, identity.BoxPublicKeyBase64(recipient.BoxPublicKey))
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:        target,
 		Topic:     "dm",
 		Sender:    svc.Address(),
@@ -1137,7 +1155,7 @@ type failingStore struct {
 	stored []protocol.MessageID
 }
 
-func (f *failingStore) StoreMessage(envelope protocol.Envelope, _ bool) StoreResult {
+func (f *failingStore) StoreMessage(_ context.Context, envelope protocol.Envelope, _ bool) StoreResult {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if envelope.ID == f.fail {
@@ -1147,7 +1165,14 @@ func (f *failingStore) StoreMessage(envelope protocol.Envelope, _ bool) StoreRes
 	return StoreInserted
 }
 
-func (f *failingStore) UpdateDeliveryStatus(protocol.DeliveryReceipt) bool { return true }
+func (f *failingStore) UpdateDeliveryStatus(context.Context, protocol.DeliveryReceipt) bool {
+	return true
+}
+
+// ReceiptSignaturePolicy answers as a store without the message would.
+func (*failingStore) ReceiptSignaturePolicy(context.Context, domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	return domain.ReceiptSignatureUnsigned, nil
+}
 
 // TestOwnMessageIsNotSentWhenItsRowCannotBeWritten: the local database
 // comes FIRST for a message this node authors.
@@ -1168,7 +1193,7 @@ func TestOwnMessageIsNotSentWhenItsRowCannotBeWritten(t *testing.T) {
 	svc.RegisterMessageStore(&failingStore{fail: target})
 
 	body := sealDMBody(t, svc.identity, recipient.Address, identity.BoxPublicKeyBase64(recipient.BoxPublicKey))
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:        target,
 		Topic:     "dm",
 		Sender:    svc.Address(),
@@ -1214,7 +1239,7 @@ func TestIncomingMessageSurvivesAFailedWrite(t *testing.T) {
 	svc.RegisterMessageStore(&failingStore{fail: target})
 
 	body := sealDMBody(t, sender, svc.identity.Address, identity.BoxPublicKeyBase64(svc.identity.BoxPublicKey))
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:        target,
 		Topic:     "dm",
 		Sender:    sender.Address,

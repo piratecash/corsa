@@ -3854,6 +3854,10 @@ func (s *Service) dropOutboundControlFrameBucket(connID domain.ConnID) {
 	s.cmdLimiter.removeConn(outboundControlFrameLimitKey(connID))
 }
 
+// dispatchPeerSessionFrame handles one frame arriving on an outbound session.
+// The store work a frame starts runs under the Service lifecycle (runCtx): it
+// is mesh traffic that no request owns, and the session's own serve loop runs
+// under that same context.
 func (s *Service) dispatchPeerSessionFrame(address domain.PeerAddress, session *peerSession, frame protocol.Frame) {
 	// Respond to inbound pings on outbound sessions so the remote
 	// heartbeat monitor receives a timely pong. Without this the
@@ -3919,7 +3923,7 @@ func (s *Service) dispatchPeerSessionFrame(address domain.PeerAddress, session *
 			return
 		}
 
-		stored, _, errCode := s.storeIncomingMessage(msg, true)
+		stored, _, errCode := s.storeIncomingMessage(s.runCtx, msg, true)
 		if !stored && errCode == protocol.ErrCodeUnknownSenderKey {
 			// Keyless frame for an unknown sender (see
 			// attachKnownSenderKeys for why one still arrives) — schedule
@@ -3963,7 +3967,7 @@ func (s *Service) dispatchPeerSessionFrame(address domain.PeerAddress, session *
 		if err != nil {
 			return
 		}
-		if s.handleDirectDMV2DialerSeen(session, receipt) {
+		if s.handleDirectDMV2DialerSeen(s.runCtx, session, receipt) {
 			return
 		}
 
@@ -3982,7 +3986,7 @@ func (s *Service) dispatchPeerSessionFrame(address domain.PeerAddress, session *
 		}
 		// Acking tells the peer to delete their copy, and their copy is
 		// the only place this fact survives if our own write failed.
-		if outcome := s.storePeerDeliveryReceipt(receipt, func(legacyOnly bool) *netcore.NetCore {
+		if outcome := s.storePeerDeliveryReceipt(s.runCtx, receipt, func(legacyOnly bool) *netcore.NetCore {
 			return s.directReceiptOutboundWriterLocked(session, receipt.Sender, legacyOnly)
 		}); outcome.ackable {
 			s.enqueueAckDeleteOnSession(session, address, ackDeleteForReceipt(receipt))
@@ -4006,7 +4010,7 @@ func (s *Service) dispatchPeerSessionFrame(address domain.PeerAddress, session *
 		}
 		// Fast path: receipt is addressed to this node or an active subscriber.
 		if receipt.Recipient == s.identity.Address || s.hasSubscriber(receipt.Recipient) {
-			s.storePeerDeliveryReceipt(receipt, func(legacyOnly bool) *netcore.NetCore {
+			s.storePeerDeliveryReceipt(s.runCtx, receipt, func(legacyOnly bool) *netcore.NetCore {
 				return s.directReceiptOutboundWriterLocked(session, receipt.Sender, legacyOnly)
 			})
 			log.Info().Str("peer", string(address)).Str("message_id", string(receipt.MessageID)).Str("recipient", receipt.Recipient).Str("status", receipt.Status).Msg("received relay_delivery_receipt")

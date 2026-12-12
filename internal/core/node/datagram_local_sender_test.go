@@ -27,6 +27,7 @@ var localSenderOfFile = map[string]string{
 	"relay_receipt_capability.go": "LocalSenderIdentityResolver",
 	"identity_discovery.go":       "LocalSenderIdentityDiscovery",
 	"dm_control_send.go":          "LocalSenderDMControl",
+	"layer_key_exchange.go":       "LocalSenderKeyMaterial",
 }
 
 // TestEverySendLocalNamesItsOwnSender walks every non-test file of the package

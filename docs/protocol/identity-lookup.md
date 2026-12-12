@@ -65,7 +65,7 @@ Rules:
 - **DM opt-out:** `dm: false` means the box fields are ABSENT. Their
   presence alongside `dm: false` invalidates the record; their absence
   alongside `dm: true` (or an absent `dm`) does too.
-- **`dtypes` is the only optional list.** It declares the datagram types the
+- **`dtypes` is an optional list of names.** It declares the datagram types the
   owner handles (`docs/protocol/datagram.md` §6.1, mechanism 2). An absent
   field declares **no type** — exactly like an explicitly empty array, which
   additionally states "envelope yes, handlers no". There is no implied
@@ -88,6 +88,31 @@ Rules:
   statement" would quietly drop a downgrade guard; a version above the ones
   a build speaks is kept as stated. The owner never issues a value outside
   that range.
+- **`layer_keys` is optional:** the layer keys the owner announces for the
+  outer layer of a layered DM (`docs/protocol/layered-encryption.md` §17):
+  `[{"kind": 1, "gen": 1, "kid": "<43 chars base64url>"}]`. An element names
+  a key, it does not carry it: `kid` is SHA-256 of the encapsulation key,
+  which a sender fetches with the `key_material` datagram and accepts only
+  when it hashes to this `kid`. The field is signed like every body field
+  and is read element by element; it never fails the record, but every
+  outcome is explicit — "no keys" and "damaged" are different states,
+  because the first lets a sender use the classic layer and the second does
+  not:
+  - absent — the owner announces no layer key (every record of this build);
+  - more than **512 B**, not a list, or an element whose `kind` is not an
+    integer 0..255 — the whole field is damaged;
+  - an element of a kind that announces no key here (the classic `kind 0`,
+    a kind this build does not know) is skipped, so a newer owner may list
+    kinds an older reader ignores;
+  - an element of a known kind with a missing or invalid `gen` or `kid`, or
+    a second element with the same `kind` and `gen`, damages that kind;
+  - a `gen` above the newest one the build supports is kept and listed, the
+    reader picks the newest supported one;
+  - unknown fields inside an element are ignored; duplicate JSON keys
+    inside an element reject the record like anywhere in the body.
+
+  **This build reads the field but never issues it**: publishing layer keys
+  and sending under two layers are not enabled yet.
 - **Parsing:** duplicate JSON keys are a reject at every level (envelope and
   body). Unknown fields are ignored and their bytes preserved; the payload
   is never rebuilt.
@@ -112,7 +137,7 @@ flowchart TB
     D["datagram { type, v, mode, class, src, dst, ttl,\nroute_policy, dtype, payload, auth? }"]
     P["discovery-payload { v, … }  — schema per dtype"]
     R["record { v, body, sig }  — the signed envelope"]
-    B["record-body { address, pubkey, dm, boxkey, boxsig,\ndtypes?, min_session?, issued_at, seq }"]
+    B["record-body { address, pubkey, dm, boxkey, boxsig,\ndtypes?, min_session?, layer_keys?, issued_at, seq }"]
     D -->|"payload = base64url(…)"| P
     P -->|"record"| R
     R -->|"body = base64url(…)"| B
@@ -153,9 +178,17 @@ kinds of nodes:
 
 - **The owner** — the self-record, built at start, persistent seq. It is
   re-issued (seq+1) whenever the running build would state something
-  different: key material, dm policy, the declared `dtypes` set or
-  `min_session` — a binary upgrade **or rollback** included. An unchanged build re-uses the
-  stored record with no seq churn. The owner is the ONLY node entitled to
+  different — a binary upgrade **or rollback** included:
+  - key material (`pubkey`, `boxkey`, `boxsig`);
+  - dm policy;
+  - the declared `dtypes` set;
+  - `min_session`;
+  - the `layer_keys` statement: its presence and, when declared, the listed
+    keys and the damaged kinds. This build issues none, so a stored own
+    record that carries the field — left by a newer build the node was
+    rolled back from — or whose field is damaged is re-issued without it.
+
+  An unchanged build re-uses the stored record with no seq churn. The owner is the ONLY node entitled to
   answer a `get_identity` addressed to it.
 - **Direct peers of the owner (session memory)** — via the initial
   `push_identity` of a session (next stage); for their own use only.
@@ -636,7 +669,10 @@ the row re-decrypts locally on the next read, no notice. Local errors
 
 **Durable state.** Per-row marks live in the chatlog's `metadata` JSON
 column (`decrypt_failed`, `decrypt_state: pending_notice → waiting_retry →
-recovered | expired`, `superseded_by`, `retry_root_id`) — the store's
+recovered | expired`, `superseded_by`, `retry_root_id`, and
+`layer_open_outcome` — what the flagging reader learned about the outer
+layer, written in the same statement as the flag and copied into the
+notice; see [layered-encryption.md](layered-encryption.md) §16) — the store's
 documented no-migration path; the per-peer job table
 (`decrypt_recovery_jobs`) and the monotonic established facts
 (`peer_established`) are new SQLite tables in the same database. Jobs are
@@ -888,7 +924,7 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   другой сети — другое утверждение, и подпись не сходится.
 - **DM opt-out:** `dm: false` означает, что box-полей нет. Их присутствие
   при `dm: false` — невалидная запись; их отсутствие при `dm: true` — тоже.
-- **`dtypes` — единственный необязательный список.** Он объявляет типы
+- **`dtypes` — необязательный список имён.** Он объявляет типы
   датаграмм, которые владелец принимает (`docs/protocol/datagram.md` §6.1,
   механизм 2). Отсутствие поля не объявляет **ни одного** типа — ровно как
   явный пустой массив, который дополнительно означает «конверт понимаю,
@@ -911,6 +947,31 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   «нет утверждения» значило бы тихо снять защиту от понижения; версия выше
   тех, что знает сборка, сохраняется как заявлена. Владелец значение вне
   этого диапазона не выпускает.
+- **`layer_keys` необязателен:** ключи слоя, которые владелец объявляет для
+  внешнего слоя многослойного DM (`docs/protocol/layered-encryption.md` §17):
+  `[{"kind": 1, "gen": 1, "kid": "<43 символа base64url>"}]`. Элемент
+  называет ключ, а не несёт его: `kid` — SHA-256 ключа инкапсуляции, который
+  отправитель получает датаграммой `key_material` и принимает, только если
+  его хеш равен этому `kid`. Поле подписано, как любое поле body, и читается
+  поэлементно; запись из-за него никогда не отвергается, но каждый исход
+  явный — «ключей нет» и «повреждено» — разные состояния: первое позволяет
+  отправителю использовать классический слой, второе нет:
+  - поля нет — владелец не объявляет ключей слоя (все записи этой сборки);
+  - больше **512 Б**, не список или элемент, у которого `kind` — не целое
+    0..255, — повреждено всё поле;
+  - элемент вида, для которого здесь ключи не объявляются (классический
+    `kind 0`, неизвестный сборке вид), пропускается, чтобы более новый
+    владелец мог перечислять виды, которые старый читатель игнорирует;
+  - элемент известного вида без `gen` или `kid` или с недопустимым
+    значением, а также второй элемент с теми же `kind` и `gen` повреждают
+    этот вид;
+  - `gen` выше новейшего, поддерживаемого сборкой, сохраняется в списке,
+    читатель выбирает новейший поддерживаемый;
+  - неизвестные поля внутри элемента игнорируются; дублирующиеся ключи JSON
+    внутри элемента отвергают запись, как везде в body.
+
+  **Эта сборка поле читает, но не выпускает**: публикация ключей слоя и
+  отправка под двумя слоями ещё не включены.
 - **Парсинг:** дублирующиеся ключи JSON — reject на всех уровнях (конверт и
   body). Неизвестные поля игнорируются, байты сохраняются, payload не
   пересобирается.
@@ -934,7 +995,7 @@ flowchart TB
     D["datagram { type, v, mode, class, src, dst, ttl,\nroute_policy, dtype, payload, auth? }"]
     P["discovery-payload { v, … }  — схема по dtype"]
     R["record { v, body, sig }  — подписанный конверт"]
-    B["record-body { address, pubkey, dm, boxkey, boxsig,\ndtypes?, min_session?, issued_at, seq }"]
+    B["record-body { address, pubkey, dm, boxkey, boxsig,\ndtypes?, min_session?, layer_keys?, issued_at, seq }"]
     D -->|"payload = base64url(…)"| P
     P -->|"record"| R
     R -->|"body = base64url(…)"| B
@@ -974,9 +1035,18 @@ Clock skew не является причиной отказа: `issued_at` из
 
 - **Владелец** — self-record, строится при старте, persistent seq.
   Перевыпускается (seq+1) всякий раз, когда работающая сборка заявила бы
-  иное: ключи, dm-политика, объявленный набор `dtypes` или `min_session` —
-  включая апгрейд **и откат** бинарника. Неизменная сборка переиспользует хранимую
-  запись без churn-а seq. Владелец — ЕДИНСТВЕННЫЙ узел, вправе ответить на
+  иное, — включая апгрейд **и откат** бинарника:
+  - ключи (`pubkey`, `boxkey`, `boxsig`);
+  - dm-политика;
+  - объявленный набор `dtypes`;
+  - `min_session`;
+  - утверждение `layer_keys`: его наличие, а если поле объявлено — перечисленные
+    ключи и повреждённые виды. Эта сборка поле не выпускает, поэтому
+    хранимая собственная запись, которая его несёт (её оставила более новая
+    сборка, с которой узел откатили), или запись с повреждённым полем
+    перевыпускается без него.
+
+  Неизменная сборка переиспользует хранимую запись без churn-а seq. Владелец — ЕДИНСТВЕННЫЙ узел, вправе ответить на
   адресованный ему `get_identity`.
 - **Прямые пиры владельца (память сессии)** — через initial `push_identity`
   сессии (следующий этап); только для собственного пользования.
@@ -1432,7 +1502,10 @@ sealed-часть не открылась) — ПОДТВЕРЖДЁННЫЙ кр
 
 **Durable-состояние.** Построчные пометки живут в JSON-колонке `metadata`
 чатлога (`decrypt_failed`, `decrypt_state: pending_notice → waiting_retry
-→ recovered | expired`, `superseded_by`, `retry_root_id`) — штатный
+→ recovered | expired`, `superseded_by`, `retry_root_id` и
+`layer_open_outcome` — что помечающий читатель узнал о внешнем слое;
+пишется тем же оператором, что и пометка, и копируется в уведомление; см.
+[layered-encryption.md](layered-encryption.md) §16) — штатный
 безмиграционный путь хранилища; per-peer-таблица задач
 (`decrypt_recovery_jobs`) и монотонные established-факты
 (`peer_established`) — новые SQLite-таблицы той же базы. Задачи —

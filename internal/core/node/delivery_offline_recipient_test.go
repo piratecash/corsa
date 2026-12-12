@@ -106,6 +106,7 @@ func TestHeldDeliveryFlushIsOrderedOldestFirst(t *testing.T) {
 			ID: id, Topic: "dm",
 			Sender: svc.Address(), Recipient: recipientID.Address,
 			Payload: []byte("sealed"), CreatedAt: createdAt, StoredAt: createdAt,
+			ReceiptSignature: domain.ReceiptSignatureUnsigned,
 		}, start, true)
 	}
 	svc.deliveryMu.Unlock()
@@ -124,7 +125,7 @@ func TestHeldDeliveryFlushIsOrderedOldestFirst(t *testing.T) {
 
 		// The recipient confirms it, which frees the slot and pulls the
 		// next message forward.
-		svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+		svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 			MessageID:   want,
 			Sender:      recipientID.Address,
 			Recipient:   svc.Address(),
@@ -265,7 +266,7 @@ func TestOriginSendToADeadSubscriberIsNotSent(t *testing.T) {
 	svc.gossipMu.Unlock()
 
 	body := sealDMBody(t, svc.identity, recipientID.Address, identity.BoxPublicKeyBase64(recipientID.BoxPublicKey))
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:        "ghost-subscriber-1",
 		Topic:     "dm",
 		Sender:    svc.Address(),
@@ -333,7 +334,7 @@ func TestDeadSubscriberIsReportedQueuedToTheSender(t *testing.T) {
 		Flag: string(protocol.MessageFlagImmutable), Body: body,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	reply := svc.storeMessageFrame(frame)
+	reply := svc.storeMessageFrame(t.Context(), frame)
 	svc.WaitBackground()
 
 	if reply.Type != "message_stored" {
@@ -381,6 +382,7 @@ func TestUnconfirmedHeadIsNotOvertaken(t *testing.T) {
 			ID: id, Topic: "dm",
 			Sender: svc.Address(), Recipient: recipientID.Address,
 			Payload: []byte("sealed"), CreatedAt: createdAt, StoredAt: createdAt,
+			ReceiptSignature: domain.ReceiptSignatureUnsigned,
 		}, start, true)
 	}
 	// The head was attempted — Emitted is already true, as it is for every
@@ -434,7 +436,7 @@ func TestUnconfirmedDeliveryIsWrittenDown(t *testing.T) {
 	svc.gossipMu.Unlock()
 
 	body := sealDMBody(t, svc.identity, recipientID.Address, identity.BoxPublicKeyBase64(recipientID.BoxPublicKey))
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:        "unconfirmed-durable-1",
 		Topic:     "dm",
 		Sender:    svc.Address(),
@@ -777,7 +779,7 @@ func TestNewMessageEventCarriesTheQueuedStatus(t *testing.T) {
 	}
 	body := sealDMBody(t, svc.identity, recipientID.Address, identity.BoxPublicKeyBase64(recipientID.BoxPublicKey))
 
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:        "queued-event-1",
 		Topic:     "dm",
 		Sender:    svc.Address(),
@@ -826,7 +828,7 @@ func TestResendOfAHeldMessageStillAnswersQueued(t *testing.T) {
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 
-	first := svc.storeMessageFrame(frame)
+	first := svc.storeMessageFrame(t.Context(), frame)
 	if first.Type != "message_stored" {
 		t.Fatalf("first send = %q, want message_stored", first.Type)
 	}
@@ -834,7 +836,7 @@ func TestResendOfAHeldMessageStillAnswersQueued(t *testing.T) {
 		t.Fatalf("first send status = %q, want %q", first.Status, protocol.MessageStatusQueued)
 	}
 
-	again := svc.storeMessageFrame(frame)
+	again := svc.storeMessageFrame(t.Context(), frame)
 	if again.Type != "message_known" {
 		t.Fatalf("re-send = %q, want message_known", again.Type)
 	}
@@ -1362,6 +1364,7 @@ func TestFrozenMessageDoesNotStallTheQueue(t *testing.T) {
 			ID: id, Topic: "dm",
 			Sender: svc.Address(), Recipient: recipientID.Address,
 			Payload: []byte("sealed"), CreatedAt: createdAt, StoredAt: createdAt,
+			ReceiptSignature: domain.ReceiptSignatureUnsigned,
 		}, start, true)
 	}
 	svc.deliveryMu.Unlock()
@@ -1411,6 +1414,7 @@ func TestUnsentMessageIsNotOvertaken(t *testing.T) {
 			ID: id, Topic: "dm",
 			Sender: svc.Address(), Recipient: recipientID.Address,
 			Payload: []byte("sealed"), CreatedAt: createdAt, StoredAt: createdAt,
+			ReceiptSignature: domain.ReceiptSignatureUnsigned,
 		}, start, true)
 	}
 	// The older message is not due yet; the newer one is. Scheduling skew
@@ -1537,6 +1541,7 @@ func TestQueueWindowReleasesUnconfirmedHead(t *testing.T) {
 			ID: id, Topic: "dm",
 			Sender: svc.Address(), Recipient: recipientID.Address,
 			Payload: []byte("sealed"), CreatedAt: createdAt, StoredAt: createdAt,
+			ReceiptSignature: domain.ReceiptSignatureUnsigned,
 		}, start, true)
 	}
 	svc.deliveryMu.Unlock()
@@ -1582,6 +1587,7 @@ func TestLateReceiptPromotesTheMessageThatNeverWent(t *testing.T) {
 			ID: id, Topic: "dm",
 			Sender: svc.Address(), Recipient: recipientID.Address,
 			Payload: []byte("sealed"), CreatedAt: createdAt, StoredAt: createdAt,
+			ReceiptSignature: domain.ReceiptSignatureUnsigned,
 		}, start, true)
 		svc.sentDMIDs.Add(deliveryMessageRef(svc.ownMessageIdentity(id, recipientID.Address)).Key())
 	}
@@ -1600,7 +1606,7 @@ func TestLateReceiptPromotesTheMessageThatNeverWent(t *testing.T) {
 	stream.expect(t, "queue-2")
 
 	// Only now does the first message's receipt arrive.
-	svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID: ids[0], Sender: recipientID.Address, Recipient: svc.Address(),
 		Status: protocol.ReceiptStatusDelivered, DeliveredAt: now,
 	})

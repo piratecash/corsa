@@ -32,7 +32,7 @@ func TestAdmissionKeepsDistinctAuthorsWithTheSameOuterID(t *testing.T) {
 			next := first
 			next.Sender = second.Address
 			next.Body = sealDMBody(t, second, f.svc.Address(), box)
-			if stored, _, code := f.svc.storeIncomingMessage(first, true); !stored || code != "" {
+			if stored, _, code := f.svc.storeIncomingMessage(t.Context(), first, true); !stored || code != "" {
 				t.Fatalf("first verified envelope: stored=%v code=%q", stored, code)
 			}
 			f.svc.WaitBackground()
@@ -44,10 +44,10 @@ func TestAdmissionKeepsDistinctAuthorsWithTheSameOuterID(t *testing.T) {
 				}
 				f.svc.gossipMu.Unlock()
 			}
-			if stored, _, code := f.svc.storeIncomingMessage(next, true); !stored || code != "" {
+			if stored, _, code := f.svc.storeIncomingMessage(t.Context(), next, true); !stored || code != "" {
 				t.Fatalf("another verified author sharing outer ID must be new: stored=%v code=%q", stored, code)
 			}
-			if stored, _, code := f.svc.storeIncomingMessage(next, true); stored || code != "" {
+			if stored, _, code := f.svc.storeIncomingMessage(t.Context(), next, true); stored || code != "" {
 				t.Fatalf("exact identity retry must remain duplicate: stored=%v code=%q", stored, code)
 			}
 			for _, want := range []incomingMessage{first, next} {

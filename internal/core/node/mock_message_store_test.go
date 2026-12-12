@@ -5,6 +5,9 @@
 package node
 
 import (
+	"context"
+
+	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/protocol"
 	mock "github.com/stretchr/testify/mock"
 )
@@ -45,17 +48,83 @@ func (_m *MockMessageStore) EXPECT() *MockMessageStore_Expecter {
 	return &MockMessageStore_Expecter{mock: &_m.Mock}
 }
 
+// ReceiptSignaturePolicy provides a mock function for the type MockMessageStore
+func (_mock *MockMessageStore) ReceiptSignaturePolicy(ctx context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	ret := _mock.Called(ctx, ref)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReceiptSignaturePolicy")
+	}
+
+	var r0 domain.ReceiptSignaturePolicy
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.MessageRef) (domain.ReceiptSignaturePolicy, error)); ok {
+		return returnFunc(ctx, ref)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.MessageRef) domain.ReceiptSignaturePolicy); ok {
+		r0 = returnFunc(ctx, ref)
+	} else {
+		r0 = ret.Get(0).(domain.ReceiptSignaturePolicy)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.MessageRef) error); ok {
+		r1 = returnFunc(ctx, ref)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockMessageStore_ReceiptSignaturePolicy_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReceiptSignaturePolicy'
+type MockMessageStore_ReceiptSignaturePolicy_Call struct {
+	*mock.Call
+}
+
+// ReceiptSignaturePolicy is a helper method to define mock.On call
+//   - ctx context.Context
+//   - ref domain.MessageRef
+func (_e *MockMessageStore_Expecter) ReceiptSignaturePolicy(ctx any, ref any) *MockMessageStore_ReceiptSignaturePolicy_Call {
+	return &MockMessageStore_ReceiptSignaturePolicy_Call{Call: _e.mock.On("ReceiptSignaturePolicy", ctx, ref)}
+}
+
+func (_c *MockMessageStore_ReceiptSignaturePolicy_Call) Run(run func(ctx context.Context, ref domain.MessageRef)) *MockMessageStore_ReceiptSignaturePolicy_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.MessageRef
+		if args[1] != nil {
+			arg1 = args[1].(domain.MessageRef)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockMessageStore_ReceiptSignaturePolicy_Call) Return(receiptSignaturePolicy domain.ReceiptSignaturePolicy, err error) *MockMessageStore_ReceiptSignaturePolicy_Call {
+	_c.Call.Return(receiptSignaturePolicy, err)
+	return _c
+}
+
+func (_c *MockMessageStore_ReceiptSignaturePolicy_Call) RunAndReturn(run func(ctx context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error)) *MockMessageStore_ReceiptSignaturePolicy_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // StoreMessage provides a mock function for the type MockMessageStore
-func (_mock *MockMessageStore) StoreMessage(envelope protocol.Envelope, isOutgoing bool) StoreResult {
-	ret := _mock.Called(envelope, isOutgoing)
+func (_mock *MockMessageStore) StoreMessage(ctx context.Context, envelope protocol.Envelope, isOutgoing bool) StoreResult {
+	ret := _mock.Called(ctx, envelope, isOutgoing)
 
 	if len(ret) == 0 {
 		panic("no return value specified for StoreMessage")
 	}
 
 	var r0 StoreResult
-	if returnFunc, ok := ret.Get(0).(func(protocol.Envelope, bool) StoreResult); ok {
-		r0 = returnFunc(envelope, isOutgoing)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, protocol.Envelope, bool) StoreResult); ok {
+		r0 = returnFunc(ctx, envelope, isOutgoing)
 	} else {
 		r0 = ret.Get(0).(StoreResult)
 	}
@@ -68,25 +137,31 @@ type MockMessageStore_StoreMessage_Call struct {
 }
 
 // StoreMessage is a helper method to define mock.On call
+//   - ctx context.Context
 //   - envelope protocol.Envelope
 //   - isOutgoing bool
-func (_e *MockMessageStore_Expecter) StoreMessage(envelope any, isOutgoing any) *MockMessageStore_StoreMessage_Call {
-	return &MockMessageStore_StoreMessage_Call{Call: _e.mock.On("StoreMessage", envelope, isOutgoing)}
+func (_e *MockMessageStore_Expecter) StoreMessage(ctx any, envelope any, isOutgoing any) *MockMessageStore_StoreMessage_Call {
+	return &MockMessageStore_StoreMessage_Call{Call: _e.mock.On("StoreMessage", ctx, envelope, isOutgoing)}
 }
 
-func (_c *MockMessageStore_StoreMessage_Call) Run(run func(envelope protocol.Envelope, isOutgoing bool)) *MockMessageStore_StoreMessage_Call {
+func (_c *MockMessageStore_StoreMessage_Call) Run(run func(ctx context.Context, envelope protocol.Envelope, isOutgoing bool)) *MockMessageStore_StoreMessage_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 protocol.Envelope
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(protocol.Envelope)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 bool
+		var arg1 protocol.Envelope
 		if args[1] != nil {
-			arg1 = args[1].(bool)
+			arg1 = args[1].(protocol.Envelope)
+		}
+		var arg2 bool
+		if args[2] != nil {
+			arg2 = args[2].(bool)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -97,22 +172,22 @@ func (_c *MockMessageStore_StoreMessage_Call) Return(storeResult StoreResult) *M
 	return _c
 }
 
-func (_c *MockMessageStore_StoreMessage_Call) RunAndReturn(run func(envelope protocol.Envelope, isOutgoing bool) StoreResult) *MockMessageStore_StoreMessage_Call {
+func (_c *MockMessageStore_StoreMessage_Call) RunAndReturn(run func(ctx context.Context, envelope protocol.Envelope, isOutgoing bool) StoreResult) *MockMessageStore_StoreMessage_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // UpdateDeliveryStatus provides a mock function for the type MockMessageStore
-func (_mock *MockMessageStore) UpdateDeliveryStatus(receipt protocol.DeliveryReceipt) bool {
-	ret := _mock.Called(receipt)
+func (_mock *MockMessageStore) UpdateDeliveryStatus(ctx context.Context, receipt protocol.DeliveryReceipt) bool {
+	ret := _mock.Called(ctx, receipt)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpdateDeliveryStatus")
 	}
 
 	var r0 bool
-	if returnFunc, ok := ret.Get(0).(func(protocol.DeliveryReceipt) bool); ok {
-		r0 = returnFunc(receipt)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, protocol.DeliveryReceipt) bool); ok {
+		r0 = returnFunc(ctx, receipt)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
@@ -125,19 +200,25 @@ type MockMessageStore_UpdateDeliveryStatus_Call struct {
 }
 
 // UpdateDeliveryStatus is a helper method to define mock.On call
+//   - ctx context.Context
 //   - receipt protocol.DeliveryReceipt
-func (_e *MockMessageStore_Expecter) UpdateDeliveryStatus(receipt any) *MockMessageStore_UpdateDeliveryStatus_Call {
-	return &MockMessageStore_UpdateDeliveryStatus_Call{Call: _e.mock.On("UpdateDeliveryStatus", receipt)}
+func (_e *MockMessageStore_Expecter) UpdateDeliveryStatus(ctx any, receipt any) *MockMessageStore_UpdateDeliveryStatus_Call {
+	return &MockMessageStore_UpdateDeliveryStatus_Call{Call: _e.mock.On("UpdateDeliveryStatus", ctx, receipt)}
 }
 
-func (_c *MockMessageStore_UpdateDeliveryStatus_Call) Run(run func(receipt protocol.DeliveryReceipt)) *MockMessageStore_UpdateDeliveryStatus_Call {
+func (_c *MockMessageStore_UpdateDeliveryStatus_Call) Run(run func(ctx context.Context, receipt protocol.DeliveryReceipt)) *MockMessageStore_UpdateDeliveryStatus_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 protocol.DeliveryReceipt
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(protocol.DeliveryReceipt)
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 protocol.DeliveryReceipt
+		if args[1] != nil {
+			arg1 = args[1].(protocol.DeliveryReceipt)
 		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -148,7 +229,7 @@ func (_c *MockMessageStore_UpdateDeliveryStatus_Call) Return(b bool) *MockMessag
 	return _c
 }
 
-func (_c *MockMessageStore_UpdateDeliveryStatus_Call) RunAndReturn(run func(receipt protocol.DeliveryReceipt) bool) *MockMessageStore_UpdateDeliveryStatus_Call {
+func (_c *MockMessageStore_UpdateDeliveryStatus_Call) RunAndReturn(run func(ctx context.Context, receipt protocol.DeliveryReceipt) bool) *MockMessageStore_UpdateDeliveryStatus_Call {
 	_c.Call.Return(run)
 	return _c
 }

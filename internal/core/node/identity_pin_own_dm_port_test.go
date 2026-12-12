@@ -176,7 +176,7 @@ func TestOwnDMPortStorageCancellationAndOriginalAbsentX(t *testing.T) {
 			defer cancel()
 			store := NewMockMessageStore(t)
 			var owner *Service
-			store.EXPECT().StoreMessage(mock.Anything, true).RunAndReturn(func(e protocol.Envelope, _ bool) StoreResult {
+			store.EXPECT().StoreMessage(mock.Anything, mock.Anything, true).RunAndReturn(func(_ context.Context, e protocol.Envelope, _ bool) StoreResult {
 				if cancelled {
 					cancel()
 				} else {
@@ -248,7 +248,7 @@ func TestOwnDMPortDefaultRawDuplicateAndForeignRemainNoOrigin(t *testing.T) {
 		t.Fatal("normal node constructor minted own-DM origin")
 	}
 	e := r2aEnvelope(t, s, ownDMRecipient(t))
-	reply := s.storeMessageFrame(ownDMFrame(e))
+	reply := s.storeMessageFrame(t.Context(), ownDMFrame(e))
 	if reply.Type != "message_stored" {
 		t.Fatal(reply)
 	}

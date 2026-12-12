@@ -525,6 +525,11 @@ const (
 	ProtocolVersionSecureSession = 31
 	DefaultOutgoingPeers         = 8
 	DefaultPeerPort              = "64646"
+	// DefaultNetwork is the one network this build speaks. The node binds
+	// signatures, layer contexts and identity records to it, and the
+	// clients read it back from App.Network; one constant keeps the two
+	// from drifting apart.
+	DefaultNetwork = "gazeta-devnet"
 )
 
 // CorsaVersion is the canonical release version string ("MAJOR.MINOR.BUILD").
@@ -576,7 +581,7 @@ func Default() Config {
 	return Config{
 		App: App{
 			Name:     "corsa",
-			Network:  "gazeta-devnet",
+			Network:  DefaultNetwork,
 			Profile:  "default",
 			Language: appLanguageFromEnv(),
 			Version:  CorsaVersion,

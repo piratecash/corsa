@@ -213,7 +213,7 @@ func TestFutureRecoveryReplacementInheritsOnlyTheOriginalConversation(t *testing
 			t.Fatal(err)
 		}
 	}
-	if changed, err := s.MarkDecryptFailedRef(ctx, original); err != nil || !changed {
+	if changed, err := s.MarkDecryptFailedRef(ctx, original, domain.LayerOpenNotLayered); err != nil || !changed {
 		t.Fatalf("flag original: changed=%v err=%v", changed, err)
 	}
 	if changed, err := s.MarkSupersededCollapsing(ctx, original.ID, unrelated.ID, original.ID); err != nil || !changed {

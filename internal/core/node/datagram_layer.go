@@ -45,6 +45,11 @@ type datagramPlaneParts struct {
 	localID     domain.PeerIdentity
 	clock       func() time.Time
 	limits      datagram.Limits
+	// layerKeys is the key_material exchange: the authorizer and the
+	// handler registered for that type, and the asking side of
+	// RequestLayerKey. It is built together with the registry because the
+	// registration is what the declared dtype set is read from.
+	layerKeys *layerKeyExchange
 
 	// maintenancePace is the cadence of datagramMaintenanceLoop. Zero means
 	// datagramMaintenanceInterval; it is a field rather than the bare constant
@@ -136,10 +141,22 @@ func (s *Service) datagramLayer() *datagramLayer { return s.datagramPlane.Load()
 // the feature flag is off — the caller stores the nil and every path that
 // touches the layer stays a nil check away from the pre-datagram behaviour.
 func newDatagramLayer(svc *Service, metrics *datagram.Metrics) (*datagramLayer, error) {
+	return newDatagramLayerWith(svc, metrics, datagramPlaneOpts{layerKeyTimers: runtimeLayerKeyTimers{}})
+}
+
+// datagramPlaneOpts are the plane's time seams that production fixes and a
+// test may replace before anything is published.
+type datagramPlaneOpts struct {
+	// layerKeyTimers is where RequestLayerKey waits for answers.
+	layerKeyTimers layerKeyTimers
+}
+
+// newDatagramLayerWith is newDatagramLayer over explicit seams.
+func newDatagramLayerWith(svc *Service, metrics *datagram.Metrics, opts datagramPlaneOpts) (*datagramLayer, error) {
 	if !svc.cfg.EnableDatagramV1 {
 		return nil, nil
 	}
-	parts, err := newDatagramPlaneParts(svc, metrics)
+	parts, err := newDatagramPlaneParts(svc, metrics, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +164,7 @@ func newDatagramLayer(svc *Service, metrics *datagram.Metrics) (*datagramLayer, 
 }
 
 // newDatagramPlaneParts builds everything the conveyor is assembled over.
-func newDatagramPlaneParts(svc *Service, metrics *datagram.Metrics) (datagramPlaneParts, error) {
+func newDatagramPlaneParts(svc *Service, metrics *datagram.Metrics, opts datagramPlaneOpts) (datagramPlaneParts, error) {
 	localID := domain.PeerIdentityFromWire(svc.identity.Address)
 	if localID.IsZero() {
 		return datagramPlaneParts{}, errors.New("datagram: the layer needs a local identity")
@@ -162,15 +179,22 @@ func newDatagramPlaneParts(svc *Service, metrics *datagram.Metrics) (datagramPla
 
 	// The registry starts with the identity-discovery kit
 	// (docs/protocol/identity-lookup.md): get_identity / post_identity /
-	// push_identity. Registration happens HERE — before any handshake can
-	// run — because docs/protocol/datagram.md §6.1 fixes the declared dtype set
-	// for the lifetime of a session, and the self identity record issued later
-	// in NewService declares this very set.
+	// push_identity, then dm_control and key_material. Registration happens
+	// HERE — before any handshake can run — because docs/protocol/datagram.md
+	// §6.1 fixes the declared dtype set for the lifetime of a session, and the
+	// self identity record issued later in NewService declares this very set.
 	types := datagram.NewTypeRegistry()
 	if err := registerIdentityDiscoveryTypes(types, svc, network); err != nil {
 		return datagramPlaneParts{}, err
 	}
 	if err := registerDMControlTypes(types, svc); err != nil {
+		return datagramPlaneParts{}, err
+	}
+	layerKeys, err := newServiceLayerKeyExchange(svc, network, localID, clock, opts.layerKeyTimers)
+	if err != nil {
+		return datagramPlaneParts{}, err
+	}
+	if err := registerLayerKeyExchange(types, layerKeys); err != nil {
 		return datagramPlaneParts{}, err
 	}
 
@@ -214,6 +238,7 @@ func newDatagramPlaneParts(svc *Service, metrics *datagram.Metrics) (datagramPla
 		localID:     localID,
 		clock:       clock,
 		limits:      limits,
+		layerKeys:   layerKeys,
 	}, nil
 }
 

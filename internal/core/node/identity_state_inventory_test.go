@@ -109,6 +109,7 @@ var identityStateInventory = map[string]identityStateEntry{
 	"localD2Lookup.pending":                     {identityUnprovenClaim, "per-hop request ID tracks a locally chosen or relayed target until completion or cancellation; only a target-signed answer on the original next-hop session can satisfy it"},
 	"LoadstandRouteWireObservation.connections": {identityFromV2Proof, "diagnostic rows are allocated by ConnID and bind the remote identity only after a v2 proof"},
 	"routeWireFullReceive.claims":               {identityUnprovenClaim, "diagnostic census of destinations asserted by the transport peer, cleared when receipts are taken; never identity proof or admission input"},
+	"layerRejectionBudget.authors":              {identitySelfAuthenticated, "keyed by the author of a refused layered envelope, whose signature verified before the refusal; bounded by maxLayerRejectionAuthors, and a full map forgets only fully refilled buckets"},
 
 	// Service: penalties and budgets, split by origin.
 	"Service.peerQuarantine":        {identityByOrigin, "route quarantine per penaltySubject"},
@@ -228,6 +229,7 @@ var identityStateInventory = map[string]identityStateEntry{
 	"identityResolver.cooldownUntil":           {identityNamedLocally, "targets of our own resolutions"},
 	"identityResolver.attempts":                {identityNamedLocally, "our attempt label → our own lookup target"},
 	"relayReceiptProbes.pending":               {identityNamedLocally, "fresh attempt labels and the locally chosen DM recipient, kept only until live capability proof or cancellation"},
+	"layerKeyExchange.pending":                 {identityNamedLocally, "our fresh key_material labels → the call that chose its target locally; an answer is accepted only from that target and only with the kid its signed record announced"},
 	"presenceProber.nextDue":                   {identityNamedLocally, "trusted contacts"},
 	"presenceProber.attempts":                  {identityNamedLocally, "our probe label → a trusted contact"},
 	"announceRateLimiter.buckets":              {identityByOrigin, "announce-plane token buckets per penaltySubject"},

@@ -139,14 +139,14 @@ func TestStoreDeliveryReceipt_RefusedWriteArmsNoRelayRetry(t *testing.T) {
 	}
 	svc := newInitMapsTestService(t, id)
 	store := NewMockMessageStore(t)
-	store.EXPECT().UpdateDeliveryStatus(mock.Anything).Return(false)
+	store.EXPECT().UpdateDeliveryStatus(mock.Anything, mock.Anything).Return(false)
 	svc.messageStore = store
 
 	const recipient = "transit-subscriber-identity"
 	_ = attachPushObserver(t, svc, recipient, netcore.ConnID(9403))
 	receipt := transitReceiptFor("refused-write-1", recipient)
 
-	outcome := svc.storeDeliveryReceipt(receipt)
+	outcome := svc.storeDeliveryReceipt(t.Context(), receipt)
 	svc.WaitBackground()
 	if outcome.ackable {
 		t.Fatal("a receipt whose write was refused must not be ackable")
@@ -194,7 +194,7 @@ func TestStoreDeliveryReceipt_ConcurrentUnsubscribeLeavesNoOrphanRelayRetry(t *t
 		done := make(chan struct{}, 2)
 		go func() {
 			<-start
-			svc.storeDeliveryReceipt(receipt)
+			svc.storeDeliveryReceipt(t.Context(), receipt)
 			done <- struct{}{}
 		}()
 		go func(delay int) {

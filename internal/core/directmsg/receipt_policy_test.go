@@ -48,8 +48,8 @@ func TestDMV1RequiredReceiptsAtRelayBodyLimit(t *testing.T) {
 	}
 	wrongRef := domain.MessageRef(ref)
 	wrongRef.ID = "different-message-id"
-	if required, err := DataEnvelopeReceiptPolicy(reader, wrongRef, key, encoded); required || !errors.Is(err, ErrEnvelopeAuth) {
-		t.Fatalf("receipt policy must be bound to the original message: required=%v, err=%v", required, err)
+	if policy, err := DataEnvelopeReceiptPolicy(reader, wrongRef, key, encoded); policy.Valid() || !errors.Is(err, ErrEnvelopeAuth) {
+		t.Fatalf("receipt policy must be bound to the original message: policy=%v, err=%v", policy, err)
 	}
 
 	larger := msgWithSize(boundary + 32)

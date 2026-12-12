@@ -67,7 +67,7 @@ func TestNegotiatedReceiptRequirementSurvivesLossOfProvedSession(t *testing.T) {
 		MessageID: protocol.MessageID(ref.ID), Sender: to.Address(), Recipient: from.Address(),
 		Status: protocol.ReceiptStatusSeen, DeliveredAt: time.Now().UTC().Truncate(time.Second),
 	}
-	if got := from.storeDeliveryReceipt(seen); got.stored || got.ackable {
+	if got := from.storeDeliveryReceipt(t.Context(), seen); got.stored || got.ackable {
 		t.Fatalf("unsigned seen accepted after loss of negotiated session: %+v", got)
 	}
 	key := receiptKeyOf(seen)

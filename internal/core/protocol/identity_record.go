@@ -198,10 +198,14 @@ type IdentityRecordBody struct {
 	BoxSig     domain.PeerBoxSignature
 	DTypes     domain.DeclaredDTypeSet
 	MinSession domain.IdentityRecordMinSession
-	Address    domain.PeerIdentity
-	IssuedAt   uint64
-	Seq        domain.IdentityRecordSeq
-	DM         bool
+	// LayerKeys is the layer_keys statement. It never fails the record: a
+	// field that cannot be read is carried as damaged, which every reader
+	// sees as "unknown" for the kinds it concerns.
+	LayerKeys domain.RecordLayerKeys
+	Address   domain.PeerIdentity
+	IssuedAt  uint64
+	Seq       domain.IdentityRecordSeq
+	DM        bool
 }
 
 // identityRecordBodyWire is the JSON shape the OWNER emits when issuing a
@@ -223,7 +227,9 @@ type identityRecordBodyWire struct {
 // cap first, duplicate keys reject, required fields present and well-typed,
 // box fields consistent with the dm flag, dtypes under the record bounds
 // (a bounds breach drops the field to absent, not the record), min_session
-// absent or a session version. Unknown fields are ignored — the caller keeps
+// absent or a session version, layer_keys read element by element (damage
+// is carried in the value, never fails the record). Unknown fields are
+// ignored — the caller keeps
 // the raw bytes, so nothing is lost.
 func ParseIdentityRecordBody(body []byte) (IdentityRecordBody, error) {
 	if len(body) > domain.MaxIdentityRecordBodyBytes {
@@ -270,6 +276,7 @@ func ParseIdentityRecordBody(body []byte) (IdentityRecordBody, error) {
 	if err != nil {
 		return IdentityRecordBody{}, err
 	}
+	layerKeys := recordLayerKeysField(fields)
 
 	return IdentityRecordBody{
 		Address:    address,
@@ -278,6 +285,7 @@ func ParseIdentityRecordBody(body []byte) (IdentityRecordBody, error) {
 		BoxSig:     domain.PeerBoxSignature(boxSig),
 		DTypes:     dtypes,
 		MinSession: minSession,
+		LayerKeys:  layerKeys,
 		IssuedAt:   issuedAt,
 		Seq:        domain.IdentityRecordSeq(seq),
 		DM:         dm,

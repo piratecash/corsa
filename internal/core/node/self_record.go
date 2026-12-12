@@ -1,6 +1,7 @@
 package node
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -40,8 +41,21 @@ type selfRecordSpec struct {
 	dtypes     domain.DeclaredDTypeSet
 	network    domain.NetworkID
 	minSession domain.IdentityRecordMinSession
-	dm         bool
+	// layerKeys is the layer_keys statement of the record. It is set
+	// explicitly (selfRecordLayerKeys): its zero value states nothing and
+	// is refused rather than read as "no keys".
+	layerKeys domain.RecordLayerKeys
+	dm        bool
 }
+
+// errSelfRecordLayerKeysNotIssued: a spec asked for a layer_keys statement
+// this build cannot issue.
+var errSelfRecordLayerKeysNotIssued = errors.New("self record: this build issues no layer_keys")
+
+// selfRecordLayerKeys is the layer_keys statement of this build's own
+// record: none. Publication is not enabled, and a build rolled back from
+// one that published must take the field back, not keep serving it.
+func selfRecordLayerKeys() domain.RecordLayerKeys { return domain.AbsentRecordLayerKeys() }
 
 // selfRecordMinSessionByMode is the record gate: the min_session the node's
 // own record states in each session mode. A build that speaks the secure
@@ -97,14 +111,22 @@ func selfIdentityRecordForStart(trust *trustStore, owner *identity.Identity, spe
 // A matching stored record is returned as-is — no re-issue, no seq churn: a
 // clean restart must not make every peer re-merge an identical body under a
 // new seq. Any difference (first start, binary upgrade OR rollback that
-// changed the dtypes set or the session mode, key rotation, dm policy flip)
-// issues seq+1.
+// changed the dtypes set, the session mode or the layer_keys statement — a
+// stored field this build does not issue, or a damaged one — key rotation,
+// dm policy flip) issues seq+1.
 func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec selfRecordSpec, now time.Time) (protocol.SignedIdentityRecord, protocol.IdentityRecordBody, error) {
 	ownerID, err := domain.ParsePeerIdentity(owner.Address)
 	if err != nil {
 		return protocol.SignedIdentityRecord{}, protocol.IdentityRecordBody{}, fmt.Errorf("parse own address: %w", err)
 	}
 
+	// The builder writes no layer_keys, so a spec that states any other
+	// thing — or nothing at all — would be re-issued on every start and
+	// still never match.
+	if spec.layerKeys.Presence() != domain.RecordLayerKeysAbsent {
+		return protocol.SignedIdentityRecord{}, protocol.IdentityRecordBody{}, fmt.Errorf(
+			"%w: spec states %s", errSelfRecordLayerKeysNotIssued, spec.layerKeys.Presence())
+	}
 	stored, storedBody, exists := trust.recordFor(spec.network, ownerID)
 	floor := domain.IdentityRecordSeq(owner.RecordSeqFloor)
 	if exists && storedBody.Seq > floor && selfRecordMatchesSpec(storedBody, owner, spec) {
@@ -163,10 +185,14 @@ func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec 
 
 // selfRecordMatchesSpec reports whether the stored self-record already
 // states exactly what the running build would issue: key material, dm
-// policy, min_session and the declared dtypes set. issued_at and seq are
-// excluded — they describe the issue event, not the content.
+// policy, min_session, the layer_keys statement and the declared dtypes
+// set. issued_at and seq are excluded — they describe the issue event, not
+// the content.
 func selfRecordMatchesSpec(stored protocol.IdentityRecordBody, owner *identity.Identity, spec selfRecordSpec) bool {
 	if stored.DM != spec.dm || stored.MinSession != spec.minSession {
+		return false
+	}
+	if !stored.LayerKeys.SameStatement(spec.layerKeys) {
 		return false
 	}
 	if string(stored.PubKey) != identity.PublicKeyBase64(owner.PublicKey) {

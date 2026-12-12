@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -87,13 +86,12 @@ func (a *MessageStoreAdapter) attachEventBus(events *ebus.Bus) {
 	a.events.Store(events)
 }
 
-// opContext is the context every repository call from this adapter runs with.
-//
-// This type is the boundary between the node and the chatlog repository, and
-// the node.MessageStore / DeliveryOutbox / SeenAckJournal callbacks carry no
-// context of their own: they are invoked from connection handlers and retry
-// loops that predate this layer. Widening those interfaces is a node-side
-// change, deliberately not made here.
+// opContext is the context of the repository calls made for the
+// DeliveryOutbox / DeliveryEmissionJournal / DeliveryFailureJournal /
+// SeenAckJournal callbacks, which carry no context of their own: the node
+// invokes them from registration and retry loops whose signatures have not
+// been widened yet. node.MessageStore and its dm-v2 extensions are NOT among
+// them — those take the caller's context through beginStoreCall.
 //
 // Background is safe for the shutdown contract regardless, because the
 // composition root joins the node — Service.Run and then WaitBackground —
@@ -102,6 +100,27 @@ func (a *MessageStoreAdapter) attachEventBus(events *ebus.Bus) {
 // the same guarantee arrive sooner.
 func (a *MessageStoreAdapter) opContext() context.Context {
 	return context.Background()
+}
+
+// beginStoreCall is the door of every node.MessageStore call: a context that
+// has already ended stops the call here, before anything is read or written,
+// and a call that got past the door runs to completion under the returned
+// context, which ignores the cancellation of the original.
+//
+// A cancellation in the middle of a call prevents nothing and can only lie
+// about what happened. Every write behind this door is one autocommit
+// statement or one transaction, and the SQLite driver replaces the result of a
+// statement that has already committed with ctx.Err() when the cancellation
+// lands while it runs — so "cancelled" would mean "deferred" to the node while
+// the row is on disk: a send the client is told failed and retries as a
+// duplicate, a receipt the node keeps retrying. Finishing is safe for the
+// database's lifetime: the composition root joins the node before it closes
+// the database.
+func beginStoreCall(ctx context.Context) (context.Context, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return context.WithoutCancel(ctx), nil
 }
 
 // refusesDeletedID asks the refusal gate about the envelope, but only for
@@ -186,9 +205,18 @@ func sharedDeletePolicy(topic string, flag protocol.MessageFlag) protocol.Messag
 // StoreMessage persists an inbound or outbound envelope and classifies the
 // outcome so the node can decide whether it saw a new message or a
 // duplicate. Matches the node.MessageStore contract.
-func (a *MessageStoreAdapter) StoreMessage(envelope protocol.Envelope, isOutgoing bool) node.StoreResult {
+func (a *MessageStoreAdapter) StoreMessage(ctx context.Context, envelope protocol.Envelope, isOutgoing bool) node.StoreResult {
 	if a == nil || a.chatlog == nil {
 		return node.StoreFailed
+	}
+	ctx, err := beginStoreCall(ctx)
+	if err != nil {
+		// DEFERRED, not failed: nothing was written, and a failure would be
+		// acknowledged to the sender while the message lives only in this
+		// node's memory, which a shutdown is about to lose.
+		log.Debug().Str("topic", envelope.Topic).Str("id", logID(string(envelope.ID))).Err(err).
+			Msg("chatlog store deferred a message: its caller had already stopped")
+		return node.StoreDeferred
 	}
 	// The lease is taken before anything else this function does and held
 	// until the row is committed, so a removal either sees this write and
@@ -270,21 +298,18 @@ func (a *MessageStoreAdapter) StoreMessage(envelope protocol.Envelope, isOutgoin
 		// rides the insert the row needs anyway.
 		entry.Metadata = chatlog.NeverEmittedMetadata
 	}
-	if envelope.Topic == "dm" && directmsg.HasV2EnvelopePrefix(envelope.Payload) {
-		if entry.Metadata == "" {
-			entry.Metadata = `{"signed_receipt_required":true}`
-		} else {
-			entry.Metadata = strings.TrimSuffix(entry.Metadata, "}") + `,"signed_receipt_required":true}`
+	if envelope.Topic == "dm" {
+		metadata, err := chatlog.AppendReceiptSignatureMetadata(entry.Metadata, storedReceiptSignature(envelope))
+		if err != nil {
+			// A policy the row cannot represent would come back weaker
+			// after a restart; keeping the message with the sender is the
+			// answer that loses nothing.
+			log.Error().Err(err).Str("id", logID(string(envelope.ID))).Msg("chatlog store deferred a message: its receipt policy cannot be stored")
+			return node.StoreDeferred
 		}
+		entry.Metadata = metadata
 	}
-	if envelope.Topic == "dm" && envelope.SignedReceiptRequired {
-		if entry.Metadata == "" {
-			entry.Metadata = `{"negotiated_signed_receipts":true}`
-		} else {
-			entry.Metadata = strings.TrimSuffix(entry.Metadata, "}") + `,"negotiated_signed_receipts":true}`
-		}
-	}
-	inserted, err := a.chatlog.AppendReportNew(a.opContext(), envelope.Topic, domain.PeerIdentityFromWire(a.id.Address), entry)
+	inserted, err := a.chatlog.AppendReportNew(ctx, envelope.Topic, domain.PeerIdentityFromWire(a.id.Address), entry)
 	if err != nil {
 		log.Error().Str("topic", envelope.Topic).Str("id", string(envelope.ID)).Err(err).Msg("chatlog append failed")
 		if errors.Is(err, chatlog.ErrInvalidEntry) {
@@ -301,7 +326,7 @@ func (a *MessageStoreAdapter) StoreMessage(envelope protocol.Envelope, isOutgoin
 	// the reaction and the message travel by different paths and a peer that
 	// resends the message has usually resent the reaction with it. Releasing
 	// only on the first insert left those facts pending until the sweep.
-	a.releaseReactionsWaitingFor(domain.MessageID(envelope.ID), conversationPeer(a.id.Address, envelope))
+	a.releaseReactionsWaitingFor(ctx, domain.MessageID(envelope.ID), conversationPeer(a.id.Address, envelope))
 	if !inserted {
 		return node.StoreDuplicate
 	}
@@ -319,7 +344,7 @@ func (a *MessageStoreAdapter) StoreMessage(envelope protocol.Envelope, isOutgoin
 // is the answer this function's caller returns; refusing the message because
 // its reactions could not be un-hidden would trade a row the user can read for
 // a chip they cannot see.
-func (a *MessageStoreAdapter) releaseReactionsWaitingFor(id domain.MessageID, peer domain.PeerIdentity) {
+func (a *MessageStoreAdapter) releaseReactionsWaitingFor(ctx context.Context, id domain.MessageID, peer domain.PeerIdentity) {
 	store := a.chatlog.Store()
 	if store == nil || peer.IsZero() {
 		// No conversation to release WITHIN. Message ids are chosen by their
@@ -334,7 +359,7 @@ func (a *MessageStoreAdapter) releaseReactionsWaitingFor(id domain.MessageID, pe
 	// CLAUDE.md's rule on time permits. An injected clock here was tried and
 	// removed: nothing ever set it.
 	released, err := store.ReleaseHeldReactions(
-		a.opContext(), domain.ReactionScopeForPeer(peer), id, time.Now().UTC())
+		ctx, domain.ReactionScopeForPeer(peer), id, time.Now().UTC())
 	if err != nil {
 		log.Warn().Err(err).Str("id", string(id)).Msg("held reactions could not be released")
 		return
@@ -368,27 +393,35 @@ func conversationPeer(self string, envelope protocol.Envelope) domain.PeerIdenti
 	}
 }
 
-// RequiresSignedReceipt exposes the exact persisted message policy to Node.
-func (a *MessageStoreAdapter) RequiresSignedReceipt(ref domain.MessageRef) (bool, error) {
-	if a == nil || a.chatlog == nil || a.chatlog.Store() == nil {
-		return false, errors.New("receipt policy store unavailable")
+// storedReceiptSignature is the policy a new dm row records. A dm-v2 body
+// is strict by its format; a dm-v1 envelope carries the policy its
+// admission decided. A dm-v1 envelope without one, or with a value that is
+// not a policy, is returned as it is and refused by the metadata writer:
+// recording it as unsigned would let a lost answer weaken the message.
+func storedReceiptSignature(envelope protocol.Envelope) domain.ReceiptSignaturePolicy {
+	if directmsg.HasV2EnvelopePrefix(envelope.Payload) {
+		return domain.ReceiptSignatureStrict
 	}
-	return a.chatlog.Store().RequiresSignedReceipt(a.opContext(), ref)
+	return envelope.ReceiptSignature
 }
 
-// ReceiptSignaturePolicy exposes the persisted policy and its v1 profile.
-func (a *MessageStoreAdapter) ReceiptSignaturePolicy(ref domain.MessageRef) (bool, bool, error) {
+// ReceiptSignaturePolicy exposes the exact persisted message policy to Node.
+func (a *MessageStoreAdapter) ReceiptSignaturePolicy(ctx context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
 	if a == nil || a.chatlog == nil || a.chatlog.Store() == nil {
-		return false, false, errors.New("receipt policy store unavailable")
+		return 0, errors.New("receipt policy store unavailable")
 	}
-	return a.chatlog.Store().ReceiptSignaturePolicy(a.opContext(), ref)
+	ctx, err := beginStoreCall(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return a.chatlog.Store().ReceiptSignaturePolicy(ctx, ref)
 }
 
 // UpdateDeliveryStatus applies a delivery receipt to the persisted record.
 // The receipt sender is the message recipient (confirming delivery/seen),
 // and the receipt recipient is the message sender (being notified). The
 // chatlog peer is the other party relative to the local identity.
-func (a *MessageStoreAdapter) UpdateDeliveryStatus(receipt protocol.DeliveryReceipt) bool {
+func (a *MessageStoreAdapter) UpdateDeliveryStatus(ctx context.Context, receipt protocol.DeliveryReceipt) bool {
 	if a == nil || a.chatlog == nil || a.id == nil || a.chatlog.Store() == nil {
 		return false
 	}
@@ -401,12 +434,19 @@ func (a *MessageStoreAdapter) UpdateDeliveryStatus(receipt protocol.DeliveryRece
 	if chatlogPeer.IsZero() {
 		return true // not our message, nothing to update
 	}
+	ctx, err := beginStoreCall(ctx)
+	if err != nil {
+		// Not recorded, so the node keeps the receipt's retry; nothing was
+		// written. Debug: this is a node stopping, not a store failing.
+		log.Debug().Str("message_id", string(receipt.MessageID)).Err(err).Msg("receipt status not recorded: its caller had already stopped")
+		return false
+	}
 	// The result is the answer, not just the error. No row matched means
 	// this receipt is not about a message in that conversation — an id
 	// from another thread, or a peer confirming someone else's message —
 	// and reporting it as recorded would let the caller stop the retry for
 	// a message its real recipient has said nothing about.
-	updated, err := a.chatlog.Store().UpdateStatusRef(a.opContext(), domain.MessageRef{Topic: "dm", ID: string(receipt.MessageID), Sender: receipt.Recipient, Recipient: receipt.Sender}, receipt.Status)
+	updated, err := a.chatlog.Store().UpdateStatusRef(ctx, domain.MessageRef{Topic: "dm", ID: string(receipt.MessageID), Sender: receipt.Recipient, Recipient: receipt.Sender}, receipt.Status)
 	if err != nil {
 		log.Error().Str("message_id", string(receipt.MessageID)).Str("status", receipt.Status).Err(err).Msg("chatlog update status failed")
 		return false
@@ -416,7 +456,7 @@ func (a *MessageStoreAdapter) UpdateDeliveryStatus(receipt protocol.DeliveryRece
 		// duplicate, and nothing is owed — or there is no such row in that
 		// conversation at all. The two are told apart by the id: ours or
 		// not.
-		if !a.knowsOutgoingMessage(receipt) {
+		if !a.knowsOutgoingMessage(ctx, receipt) {
 			log.Warn().Str("message_id", string(receipt.MessageID)).Str("from", receipt.Sender).
 				Msg("receipt ignored: no message with that id in that conversation")
 			return false
@@ -427,11 +467,11 @@ func (a *MessageStoreAdapter) UpdateDeliveryStatus(receipt protocol.DeliveryRece
 
 // knowsOutgoingMessage reports whether the chatlog holds the message this
 // receipt names in the conversation it claims to be about.
-func (a *MessageStoreAdapter) knowsOutgoingMessage(receipt protocol.DeliveryReceipt) bool {
+func (a *MessageStoreAdapter) knowsOutgoingMessage(ctx context.Context, receipt protocol.DeliveryReceipt) bool {
 	if a == nil || a.chatlog == nil || a.chatlog.Store() == nil || a.id == nil || (receipt.Recipient != a.id.Address && receipt.Sender != a.id.Address) {
 		return false
 	}
-	_, found, err := a.chatlog.Store().EntryByRef(a.opContext(), domain.MessageRef{Topic: "dm", ID: string(receipt.MessageID), Sender: receipt.Recipient, Recipient: receipt.Sender})
+	_, found, err := a.chatlog.Store().EntryByRef(ctx, domain.MessageRef{Topic: "dm", ID: string(receipt.MessageID), Sender: receipt.Recipient, Recipient: receipt.Sender})
 	return err == nil && found
 }
 
@@ -458,6 +498,20 @@ func (a *MessageStoreAdapter) SentMessageIDs(limit int) ([]protocol.MessageID, e
 	return sent, nil
 }
 
+// reseededReceiptSignature is the stored policy of an outbox row. Metadata
+// that does not parse has lost the policy, and a lost policy is returned as
+// no policy at all — never as unsigned, which would be an answer nobody
+// gave. The node then takes the envelope's own answer when it reseeds the
+// row, and refuses unsigned receipts when the envelope gives none.
+func reseededReceiptSignature(entry chatlog.Entry) domain.ReceiptSignaturePolicy {
+	policy, err := chatlog.ReceiptSignaturePolicyFromMetadata(entry.Metadata)
+	if err != nil {
+		log.Warn().Err(err).Str("id", logID(entry.ID)).Msg("undelivered outgoing entry has unreadable receipt policy metadata; reseeded without a policy")
+		return domain.ReceiptSignatureUnset
+	}
+	return policy
+}
+
 // UndeliveredOutgoing implements node.DeliveryOutbox: it returns the sealed
 // envelopes of locally-sent DMs whose delivery status is still "sent", so
 // the node can reseed its end-to-end retry scheduler after a restart.
@@ -480,15 +534,15 @@ func (a *MessageStoreAdapter) UndeliveredOutgoing() ([]node.OutboxEntry, error) 
 		}
 		rows = append(rows, node.OutboxEntry{
 			Envelope: protocol.Envelope{
-				ID:                    protocol.MessageID(entry.ID),
-				Topic:                 "dm",
-				Sender:                entry.Sender,
-				Recipient:             entry.Recipient,
-				Flag:                  protocol.MessageFlag(entry.Flag),
-				TTLSeconds:            entry.TTLSeconds,
-				Payload:               []byte(entry.Body),
-				CreatedAt:             createdAt.UTC(),
-				SignedReceiptRequired: chatlog.NegotiatedSignedReceipts(entry.Metadata),
+				ID:               protocol.MessageID(entry.ID),
+				Topic:            "dm",
+				Sender:           entry.Sender,
+				Recipient:        entry.Recipient,
+				Flag:             protocol.MessageFlag(entry.Flag),
+				TTLSeconds:       entry.TTLSeconds,
+				Payload:          []byte(entry.Body),
+				CreatedAt:        createdAt.UTC(),
+				ReceiptSignature: reseededReceiptSignature(entry),
 			},
 			// The row carries the claim only while nothing has been
 			// handed to a writer; everything else — including every row

@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"time"
+
+	"github.com/piratecash/corsa/internal/core/domain"
 )
 
 type MessageID string
@@ -32,8 +34,14 @@ type Envelope struct {
 	// The fields below are NODE-LOCAL bookkeeping — Envelope is an
 	// in-memory struct (no json tags); the wire shape is MessageFrame.
 	// They exist for the transit-retention and hop-budget layers.
-	// SignedReceiptRequired is the authenticated policy in a local DM v1.
-	SignedReceiptRequired bool
+	// ReceiptSignature is the receipt policy decided at admission: for a
+	// local direct message from the authenticated envelope (the layer
+	// profile, or the opened copy of a classic one) or restored from the
+	// durable store; unsigned for transit and broadcast envelopes, which
+	// owe this node no receipt. Unset only where no answer exists (an
+	// envelope built outside admission, or a policy the store lost); see
+	// domain.ReceiptSignaturePolicy for how that is read.
+	ReceiptSignature domain.ReceiptSignaturePolicy
 
 	// Hops is the remaining propagation budget THIS node may stamp on
 	// outbound gossip for the message (already decremented at

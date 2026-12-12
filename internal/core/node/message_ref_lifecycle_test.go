@@ -25,7 +25,7 @@ func TestOwnMessageRefLifecycleKeepsRecipientsIndependent(t *testing.T) {
 	const id = protocol.MessageID("own-shared-id")
 	for _, peer := range []*identity.Identity{bob, carol} {
 		body := sealDMBody(t, svc.identity, peer.Address, identity.BoxPublicKeyBase64(peer.BoxPublicKey))
-		stored, _, code := svc.storeIncomingMessage(incomingMessage{ID: id, Topic: "dm", Sender: svc.Address(), Recipient: peer.Address, Body: body, Flag: protocol.MessageFlagImmutable, CreatedAt: now}, true)
+		stored, _, code := svc.storeIncomingMessage(t.Context(), incomingMessage{ID: id, Topic: "dm", Sender: svc.Address(), Recipient: peer.Address, Body: body, Flag: protocol.MessageFlagImmutable, CreatedAt: now}, true)
 		if !stored || code != "" {
 			t.Fatalf("own send to %s=%v %s", peer.Address, stored, code)
 		}
@@ -54,7 +54,7 @@ func TestOwnMessageRefLifecycleKeepsRecipientsIndependent(t *testing.T) {
 	if err := svc.ThawOutgoingDeliveriesTo(domain.PeerIdentityFromWire(bob.Address), []protocol.MessageID{id}); err != nil {
 		t.Fatal(err)
 	}
-	svc.storeDeliveryReceipt(protocol.DeliveryReceipt{MessageID: id, Sender: bob.Address, Recipient: svc.Address(), Status: protocol.ReceiptStatusDelivered, DeliveredAt: now})
+	svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{MessageID: id, Sender: bob.Address, Recipient: svc.Address(), Status: protocol.ReceiptStatusDelivered, DeliveredAt: now})
 	svc.deliveryMu.RLock()
 	_, bobPending := svc.awaitingDelivered[bobRef]
 	_, carolPending := svc.awaitingDelivered[carolRef]

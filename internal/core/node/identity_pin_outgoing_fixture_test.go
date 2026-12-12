@@ -324,7 +324,7 @@ func TestR2aOriginalXObservationPrecedesStorageIO(t *testing.T) {
 	t.Cleanup(stop)
 	store := NewMockMessageStore(t)
 	var owner *Service
-	store.EXPECT().StoreMessage(mock.Anything, true).RunAndReturn(func(e protocol.Envelope, _ bool) StoreResult {
+	store.EXPECT().StoreMessage(mock.Anything, mock.Anything, true).RunAndReturn(func(_ context.Context, e protocol.Envelope, _ bool) StoreResult {
 		if err := dialWithIntent(t, owner, domain.PeerAddress(address), domain.DialToAddress()); err != nil {
 			t.Fatal(err)
 		}
@@ -513,7 +513,7 @@ func TestR2aPositiveWriteTerminalAndFreezeLifecycle(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "delivered":
-				s.storeDeliveryReceipt(protocol.DeliveryReceipt{MessageID: e.ID, Sender: e.Recipient, Recipient: e.Sender, Status: protocol.ReceiptStatusDelivered, DeliveredAt: time.Now().UTC()})
+				s.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{MessageID: e.ID, Sender: e.Recipient, Recipient: e.Sender, Status: protocol.ReceiptStatusDelivered, DeliveredAt: time.Now().UTC()})
 			case "ttl":
 				s.retryDueDeliveries(e.CreatedAt.Add(2 * time.Second))
 			case "shutdown":

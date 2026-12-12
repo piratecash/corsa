@@ -48,6 +48,8 @@ func NewConversationCache() *ConversationCache {
 //   - a message in both keeps the HIGHER status by rank, and at equal
 //     rank the real DeliveredAt over a synthetic one — the same
 //     comparison UpdateStatus makes, for the same reason;
+//   - a message in both keeps the snapshot's protection when the snapshot
+//     determined one, and the live one otherwise (mergeProtection);
 //   - a message the snapshot does not carry is kept only if the read
 //     COULD NOT HAVE SEEN IT: no row yet, or a row that appeared after the
 //     read began. Anything else the read covered and did not return has
@@ -91,6 +93,7 @@ func reconcileWithLive(prior []DirectMessage, priorIndex map[string]int, loaded 
 			continue
 		}
 		mergeDeliveryState(&loaded[i], prior[at])
+		mergeProtection(&loaded[i], prior[at])
 	}
 
 	// Messages the read could not have seen: stored after its snapshot was
@@ -124,7 +127,7 @@ func mergeDeliveryState(into *DirectMessage, live DirectMessage) {
 	if liveRank < loadedRank {
 		return
 	}
-	// Same rank, two timestamps of different KINDS. decryptDirectMessages
+	// Same rank, two timestamps of different KINDS. decryptDirectMessagesWithOpener
 	// synthesises DeliveredAt from the message's own creation time when the
 	// row carries no receipt, and that value is on the SENDER's clock while
 	// a real receipt time is on the RECIPIENT's — so "the later one" is not
@@ -142,6 +145,18 @@ func mergeDeliveryState(into *DirectMessage, live DirectMessage) {
 		live.DeliveredAt.Valid() && (!into.DeliveredAt.Valid() || into.DeliveredAt.Time().Before(live.DeliveredAt.Time())) {
 		into.DeliveredAt = live.DeliveredAt
 	}
+}
+
+// mergeProtection keeps the live answer only where the reload has none. The
+// reload read the stored envelope itself, so a determined answer from it
+// outranks the live copy — which may be a send echo stating what the sender
+// meant to seal — but a reload that could not determine the protection must
+// not take away what the live copy already knew.
+func mergeProtection(into *DirectMessage, live DirectMessage) {
+	if into.Protection.Determined() {
+		return
+	}
+	into.Protection = live.Protection
 }
 
 // HighestSeq is the newest row this cache knows about, and the boundary a
@@ -317,7 +332,7 @@ func (c *ConversationCache) updateStatusLocked(idx int, status string, delivered
 	if newRank == oldRank {
 		// Same status — allow updating DeliveredAt if the incoming value is
 		// a real (valid, non-zero) timestamp. This covers the common case
-		// where decryptDirectMessages() synthesized DeliveredAt from the
+		// where decryptDirectMessagesWithOpener() synthesized DeliveredAt from the
 		// message Timestamp on restart and a real receipt arrives later
 		// with the same rank — the synthetic value gets replaced by the
 		// actual receipt time.

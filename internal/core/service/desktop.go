@@ -274,6 +274,10 @@ type DirectMessage struct {
 	// on ordering, so an unknown one degrades to "cannot be ordered" rather
 	// than to "first".
 	Seq int64
+	// Protection is the encryption the message was read under: what the
+	// read path opened, or what the send path sealed. The zero value is
+	// "undetermined" and is shown as such, never as classic.
+	Protection domain.MessageProtection
 }
 
 // DMHeader is the minimal DM metadata used for sidebar population without
@@ -525,11 +529,12 @@ func (c *DesktopClient) wireSubServicesWithOwnDM(port *node.OwnDMProvenancePort)
 	c.reconcileOrphanAttachments(context.Background())
 	c.removals = newRemovalGate()
 	c.store = NewMessageStoreAdapter(c.chatlog, c.id, c.wipeTombstones, c.removals)
+	dmOpts := DMCryptoOpts{Envelopes: c.localNode.EnvelopeReader()}
 	if port == nil {
-		c.dm = NewDMCrypto(c.rpc, c.chatlog, c.id)
+		c.dm = NewDMCrypto(c.rpc, c.chatlog, c.id, dmOpts)
 	} else {
 		var err error
-		c.dm, err = newDMCryptoWithOwnDMProvenance(c.rpc, c.chatlog, c.id, *port, nil)
+		c.dm, err = newDMCryptoWithOwnDMProvenance(c.rpc, c.chatlog, c.id, dmOpts, *port, nil)
 		if err != nil {
 			return err
 		}
@@ -699,14 +704,20 @@ func (c *DesktopClient) NodeProber() *NodeProber { return c.prober }
 
 // StoreMessage forwards to MessageStoreAdapter. See MessageStoreAdapter
 // for the classification contract.
-func (c *DesktopClient) StoreMessage(envelope protocol.Envelope, isOutgoing bool) node.StoreResult {
-	return c.store.StoreMessage(envelope, isOutgoing)
+func (c *DesktopClient) StoreMessage(ctx context.Context, envelope protocol.Envelope, isOutgoing bool) node.StoreResult {
+	return c.store.StoreMessage(ctx, envelope, isOutgoing)
 }
 
 // UpdateDeliveryStatus forwards to MessageStoreAdapter. See
 // MessageStoreAdapter for the sender/recipient disambiguation.
-func (c *DesktopClient) UpdateDeliveryStatus(receipt protocol.DeliveryReceipt) bool {
-	return c.store.UpdateDeliveryStatus(receipt)
+func (c *DesktopClient) UpdateDeliveryStatus(ctx context.Context, receipt protocol.DeliveryReceipt) bool {
+	return c.store.UpdateDeliveryStatus(ctx, receipt)
+}
+
+// ReceiptSignaturePolicy forwards to MessageStoreAdapter. See
+// MessageStoreAdapter for how the policy is stored.
+func (c *DesktopClient) ReceiptSignaturePolicy(ctx context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	return c.store.ReceiptSignaturePolicy(ctx, ref)
 }
 
 // ---------------------------------------------------------------------------

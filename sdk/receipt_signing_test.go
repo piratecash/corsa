@@ -39,7 +39,10 @@ func TestSDKDirectMessageRequiresSignedReceiptsBeforeAndAfterConnecting(t *testi
 	readerStore := reader.client.ChatlogGateway().Store()
 	queued := send("sealed before either endpoint starts")
 	row, found, err := authorStore.EntryByRef(ctx, queued)
-	if err != nil || !found || !chatlog.NegotiatedSignedReceipts(row.Metadata) {
+	if err != nil || !found {
+		t.Fatalf("queued message must be stored, found=%v err=%v", found, err)
+	}
+	if policy, err := chatlog.ReceiptSignaturePolicyFromMetadata(row.Metadata); err != nil || policy != domain.ReceiptSignatureNegotiated {
 		t.Fatalf("queued message must require signed receipts, found=%v err=%v", found, err)
 	}
 	for _, runtime := range []*Runtime{reader, author} {
@@ -62,7 +65,8 @@ func TestSDKDirectMessageRequiresSignedReceiptsBeforeAndAfterConnecting(t *testi
 					t.Fatal(err)
 				}
 				delivered := row.DeliveryStatus == chatlog.StatusDelivered || row.DeliveryStatus == chatlog.StatusSeen
-				return found && delivered && chatlog.NegotiatedSignedReceipts(row.Metadata)
+				policy, err := chatlog.ReceiptSignaturePolicyFromMetadata(row.Metadata)
+				return found && delivered && err == nil && policy == domain.ReceiptSignatureNegotiated
 			})
 		}
 	}
@@ -137,7 +141,10 @@ func TestSDKFirstDirectMessageUsesSignedReceiptsThroughRelayWithoutDatagrams(t *
 	}
 	for _, runtime := range []*Runtime{author, reader} {
 		row, found, err := runtime.client.ChatlogGateway().Store().EntryByRef(ctx, ref)
-		if err != nil || !found || !chatlog.NegotiatedSignedReceipts(row.Metadata) {
+		if err != nil || !found {
+			t.Fatalf("queued message must be stored, found=%v err=%v", found, err)
+		}
+		if policy, err := chatlog.ReceiptSignaturePolicyFromMetadata(row.Metadata); err != nil || policy != domain.ReceiptSignatureNegotiated {
 			t.Fatalf("first relay message is missing its protected receipt policy on %s, found=%v err=%v", runtime.Address(), found, err)
 		}
 	}

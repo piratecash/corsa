@@ -134,7 +134,7 @@ func TestStoreIncomingMessageRecordsDirectArrivalPresence(t *testing.T) {
 	svc.presenceClock = func() time.Time { return observed }
 
 	body := sealDMBody(t, sender, svc.Address(), identity.BoxPublicKeyBase64(svc.identity.BoxPublicKey))
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:          "presence-ingest-1",
 		Topic:       "dm",
 		Sender:      sender.Address,

@@ -56,7 +56,7 @@ func TestOwnOutgoingDMRegistersForRetryAndDeliveredStops(t *testing.T) {
 		CreatedAt: time.Now().UTC(),
 		Body:      body,
 	}
-	stored, _, errCode := svc.storeIncomingMessage(msg, true)
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), msg, true)
 	if !stored || errCode != "" {
 		t.Fatalf("own outgoing DM must be stored, got stored=%v errCode=%q", stored, errCode)
 	}
@@ -72,7 +72,7 @@ func TestOwnOutgoingDMRegistersForRetryAndDeliveredStops(t *testing.T) {
 	}
 
 	// Delivered receipt from the recipient stops the retry.
-	svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID:   "retry-own-1",
 		Sender:      recipientID.Address,
 		Recipient:   svc.Address(),
@@ -253,7 +253,7 @@ func TestSeenReceiptRegistersAwaitingAckAndSeenAckClears(t *testing.T) {
 
 	// Our node sends the seen receipt (the local-RPC mark-seen path lands
 	// here): Sender = us, Recipient = the original message sender.
-	svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID:   "seen-ack-1",
 		Sender:      svc.Address(),
 		Recipient:   counterpartyID.Address,
@@ -278,7 +278,7 @@ func TestSeenReceiptRegistersAwaitingAckAndSeenAckClears(t *testing.T) {
 	}
 
 	// The seen_ack from the original sender stops the retry.
-	svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID:   "seen-ack-1",
 		Sender:      counterpartyID.Address,
 		Recipient:   svc.Address(),
@@ -317,7 +317,7 @@ func TestSeenReceiptTriggersSeenAckFromOriginalSender(t *testing.T) {
 		DeliveredAt: time.Now().UTC(),
 	}
 
-	svc.storeDeliveryReceipt(seen)
+	svc.storeDeliveryReceipt(t.Context(), seen)
 	first := readPushedFrame(t, reader, "push_delivery_receipt", 3*time.Second)
 	if first.Receipt == nil || first.Receipt.MessageID != "seen-ack-2" || first.Receipt.Status != protocol.ReceiptStatusSeenAck {
 		t.Fatalf("expected seen_ack push, got %#v", first)
@@ -325,7 +325,7 @@ func TestSeenReceiptTriggersSeenAckFromOriginalSender(t *testing.T) {
 
 	// Duplicate seen (the seen-sender retried because the first ack got
 	// lost) — must re-send the ack even though seenReceipts dedupes it.
-	svc.storeDeliveryReceipt(seen)
+	svc.storeDeliveryReceipt(t.Context(), seen)
 	second := readPushedFrame(t, reader, "push_delivery_receipt", 3*time.Second)
 	if second.Receipt == nil || second.Receipt.MessageID != "seen-ack-2" || second.Receipt.Status != protocol.ReceiptStatusSeenAck {
 		t.Fatalf("expected re-sent seen_ack push, got %#v", second)
@@ -429,7 +429,7 @@ func TestSeenAckPushedToSubscriberAtMinimumProtocolVersion(t *testing.T) {
 	reader := attachPushObserverWithVersion(t, svc, seenSenderID.Address, netcore.ConnID(7404), config.MinimumProtocolVersion)
 
 	svc.sentDMIDs.Add(deliveryMessageRef(svc.ownMessageIdentity("seen-ack-3", seenSenderID.Address)).Key()) // we sent this message; the seen receipt is solicited
-	svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID:   "seen-ack-3",
 		Sender:      seenSenderID.Address,
 		Recipient:   svc.Address(),
@@ -531,7 +531,7 @@ func TestSeenAckNotStoredInReceipts(t *testing.T) {
 		Status:      protocol.ReceiptStatusSeenAck,
 		DeliveredAt: time.Now().UTC(),
 	}
-	svc.storeDeliveryReceipt(transitAck)
+	svc.storeDeliveryReceipt(t.Context(), transitAck)
 
 	localAck := protocol.DeliveryReceipt{
 		MessageID:   "leak-2",
@@ -540,7 +540,7 @@ func TestSeenAckNotStoredInReceipts(t *testing.T) {
 		Status:      protocol.ReceiptStatusSeenAck,
 		DeliveredAt: time.Now().UTC(),
 	}
-	svc.storeDeliveryReceipt(localAck)
+	svc.storeDeliveryReceipt(t.Context(), localAck)
 
 	for _, recipient := range []string{"third-party-b", svc.Address()} {
 		reply := svc.fetchDeliveryReceiptsFrame(recipient)
@@ -609,7 +609,7 @@ func TestSeenAckJournalReseedAndConfirm(t *testing.T) {
 		t.Fatal("unconfirmed seen receipt must be reseeded into awaitingSeenAck")
 	}
 
-	svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID:   "journal-1",
 		Sender:      "remote-sender",
 		Recipient:   svc.Address(),
@@ -650,7 +650,7 @@ func TestSeenAckRejectedFromUnexpectedSender(t *testing.T) {
 	}
 
 	// Our seen receipt toward the original sender registers the retry.
-	svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID:   "bind-1",
 		Sender:      svc.Address(),
 		Recipient:   originalSenderID.Address,
@@ -659,7 +659,7 @@ func TestSeenAckRejectedFromUnexpectedSender(t *testing.T) {
 	})
 
 	// Spoofed ack from a different identity: dropped entirely.
-	stored := svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	stored := svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID:   "bind-1",
 		Sender:      "attacker-identity",
 		Recipient:   svc.Address(),
@@ -685,7 +685,7 @@ func TestSeenAckRejectedFromUnexpectedSender(t *testing.T) {
 
 	// The genuine ack must still be accepted (the dedupe key was not
 	// poisoned by the rejected spoof).
-	stored = svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	stored = svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID:   "bind-1",
 		Sender:      originalSenderID.Address,
 		Recipient:   svc.Address(),
@@ -767,7 +767,7 @@ func TestFailDeliverySkipsWhenReceiptAlreadyArrived(t *testing.T) {
 	svc.sentDMIDs.Add(envelopeRef(envelope).Key()) // this node originated the message; its delivered receipt is solicited
 
 	// The receipt lands in the unlocked window before failDelivery runs.
-	svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID:   "race-1",
 		Sender:      recipientID.Address,
 		Recipient:   svc.Address(),

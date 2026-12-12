@@ -192,6 +192,18 @@ Note: JSON wire format uses `recipient`, the RPC handler expects `to`. The `norm
 sendDm a1b2c3d4... hello world
 ```
 
+### importMessage
+
+Import a message without delivery side effects: a raw `import_message` frame handed to the local node ([protocol/messaging.md](../protocol/messaging.md)). The reply is the node's frame: `message_stored`, `message_known`, or `{"type": "error", "code": "..."}`.
+
+A layered envelope addressed to this node that the node refuses for good because of what its author signed ([layered-encryption.md](../protocol/layered-encryption.md) §15–§16) is answered with the code `layered-envelope-refused`. The refusal is counted like a network one, but its author is not sent `layer_rejected`: an import has no delivery side effects. Clients decide by the code, never by the message text.
+
+#### CLI
+
+```bash
+corsa-cli importMessage '{"type": "import_message", "topic": "dm", "id": "...", "address": "...", "recipient": "...", "flag": "sender-delete", "created_at": "2024-01-15T10:30:00Z", "body": "<ciphertext>"}'
+```
+
 ---
 
 ## Русский
@@ -381,4 +393,16 @@ corsa-cli sendDm '{"to": "a1b2c3d4...", "body": "Согласен", "reply_to": 
 
 ```
 sendDm a1b2c3d4... hello world
+```
+
+### importMessage
+
+Импорт сообщения без побочных эффектов доставки: сырой кадр `import_message`, переданный локальному узлу ([protocol/messaging.md](../protocol/messaging.md)). Ответ — кадр узла: `message_stored`, `message_known` или `{"type": "error", "code": "..."}`.
+
+На многослойный конверт, адресованный этому узлу, который узел окончательно отвергает из-за того, что подписал автор ([layered-encryption.md](../protocol/layered-encryption.md) §15–§16), отвечают кодом `layered-envelope-refused`. Отказ считается так же, как сетевой, но автору `layer_rejected` не отправляется: у импорта нет побочных эффектов доставки. Клиент решает по коду, а не по тексту сообщения.
+
+#### CLI
+
+```bash
+corsa-cli importMessage '{"type": "import_message", "topic": "dm", "id": "...", "address": "...", "recipient": "...", "flag": "sender-delete", "created_at": "2024-01-15T10:30:00Z", "body": "<ciphertext>"}'
 ```

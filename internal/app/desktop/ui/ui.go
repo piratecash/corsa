@@ -37,6 +37,9 @@ type Kit struct {
 	Theme *material.Theme
 	// CloseIcon is the glyph in a modal's close button.
 	CloseIcon *widget.Icon
+	// LayersIcon is the Material layers glyph of the two-layer protection
+	// mark.
+	LayersIcon *widget.Icon
 	// EmojiFace is the family emoji are drawn in. It is given rather than
 	// assumed: the family is a bundled font the application registers with its
 	// own shaper, and which font that is — and why it cannot be the host's — is

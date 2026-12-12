@@ -20,9 +20,10 @@ func (s *Service) DirectDMV2SeenRetryTest(ref domain.MessageRef) (protocol.Deliv
 	return protocol.DeliveryReceipt{}, false
 }
 
-// DirectDMV2SeenAckTest calls the same authenticated store as the wire handlers.
+// DirectDMV2SeenAckTest calls the same authenticated store as the wire
+// handlers, under the same Service-lifecycle context they use.
 func (s *Service) DirectDMV2SeenAckTest(receipt protocol.DeliveryReceipt) (accepted, ackable bool) {
-	outcome := s.storeDeliveryReceipt(receipt)
+	outcome := s.storeDeliveryReceipt(s.runCtx, receipt)
 	return outcome.stored, outcome.ackable
 }
 

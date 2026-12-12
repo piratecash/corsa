@@ -2059,13 +2059,15 @@ because the name states only that the envelope is understood (§6);
 node does not forward. What the registry decides is the `dtypes` field, not a
 capability.
 
-**This build ships exactly four types, and the set is fixed.** With the flag on,
+**This build ships exactly five types, and the set is fixed.** With the flag on,
 the plane is fully assembled — the conveyor is connected to the node ingress on
 both network directions, the scheduler runs over the node's route and session
 adapters, and the queue, the reverse table and the replay cache are swept on
 their own schedules — and the type registry holds exactly `get_identity`,
-`post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`) and
-`dm_control`. A datagram addressed to this node with any other `dtype` ends as
+`post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`),
+`dm_control` and `key_material` (`docs/protocol/layered-encryption.md` §17 —
+one self-paired type in the `request` and `response` modes, `AnswersTo` naming
+itself). A datagram addressed to this node with any other `dtype` ends as
 an unknown `dtype`: a silent drop on a live connection, with a metric and
 without ban (§2). A test pins this exact set in three places — the registry, the
 `dtypes` field of the node's own hello/welcome and the `dtypes` list of its own
@@ -4134,13 +4136,15 @@ payload, а по одному заголовку эту проверку сде�
 дополнительно требует полного узла, поскольку клиентская нода не форвардит. От
 реестра зависит поле `dtypes`, а не возможность.
 
-**Эта сборка выпускает ровно четыре типа, и набор зафиксирован.** При включённом
+**Эта сборка выпускает ровно пять типов, и набор зафиксирован.** При включённом
 флаге плоскость собрана полностью: конвейер соединён с ingress узла на обоих
 сетевых направлениях, планировщик работает поверх узловых адаптеров маршрутов и
 сессий, а очередь, таблица reverse-состояния и кэш реплея подчищаются по
 собственным расписаниям, — и реестр типов содержит ровно `get_identity`,
-`post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`) и
-`dm_control`. Датаграмма, адресованная этому узлу с любым другим `dtype`,
+`post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`),
+`dm_control` и `key_material` (`docs/protocol/layered-encryption.md` §17 —
+один тип в паре сам с собой, в режимах `request` и `response`, `AnswersTo`
+называет его самого). Датаграмма, адресованная этому узлу с любым другим `dtype`,
 заканчивается незнакомым `dtype`: молчаливый дроп на живом соединении, с
 метрикой и без ban (§2). Тест фиксирует этот точный набор в трёх местах — в
 реестре, в поле `dtypes` собственных hello/welcome узла и в списке `dtypes` его

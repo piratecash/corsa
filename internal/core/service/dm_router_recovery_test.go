@@ -61,7 +61,7 @@ func TestRecoveryReportIdempotent(t *testing.T) {
 		t.Fatalf("append: %v", err)
 	}
 
-	failure := DecryptFailure{MessageID: rowID, Sender: peer.String(), Recipient: id.Address, Class: DecryptFailureSealedUnreadable}
+	failure := DecryptFailure{MessageID: rowID, Sender: peer.String(), Recipient: id.Address, Class: DecryptFailureSealedUnreadable, LayerOutcome: domain.LayerOpenNotLayered}
 	router.recovery.Report(failure)
 	router.recovery.Report(failure)
 
@@ -172,7 +172,7 @@ func TestHandleInboundDecryptFailedValidation(t *testing.T) {
 	}
 
 	payloadFor := func(id string) string {
-		payload, err := domain.MarshalDecryptFailedPayload(domain.DecryptFailedPayload{MessageID: domain.MessageID(id)})
+		payload, err := domain.MarshalDecryptFailedPayload(domain.DecryptFailedPayload{MessageID: domain.MessageID(id), LayerOutcome: domain.LayerOpenNotLayered})
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
 		}
@@ -285,7 +285,7 @@ func TestDecryptRecoveryFullCycle(t *testing.T) {
 	}
 
 	// --- The notice reaches A (payload as B would send it). ---
-	payload, err := domain.MarshalDecryptFailedPayload(domain.DecryptFailedPayload{MessageID: domain.MessageID(originalID)})
+	payload, err := domain.MarshalDecryptFailedPayload(domain.DecryptFailedPayload{MessageID: domain.MessageID(originalID), LayerOutcome: domain.LayerOpenNotLayered})
 	if err != nil {
 		t.Fatalf("marshal payload: %v", err)
 	}
@@ -432,7 +432,7 @@ func TestAcceptRetryOfValidation(t *testing.T) {
 			t.Fatalf("append: %v", err)
 		}
 	}
-	if _, err := client.chatLog.MarkDecryptFailed(context.Background(), flagged); err != nil {
+	if _, err := client.chatLog.MarkDecryptFailed(context.Background(), flagged, domain.LayerOpenNotLayered); err != nil {
 		t.Fatalf("flag: %v", err)
 	}
 
@@ -482,7 +482,7 @@ func TestRecoveryOrphanReadmission(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("append: %v", err)
 	}
-	router.recovery.Report(DecryptFailure{MessageID: rowID, Sender: peer.String(), Recipient: id.Address, Class: DecryptFailureSealedUnreadable})
+	router.recovery.Report(DecryptFailure{MessageID: rowID, Sender: peer.String(), Recipient: id.Address, Class: DecryptFailureSealedUnreadable, LayerOutcome: domain.LayerOpenNotLayered})
 	if jobs, _ := client.chatLog.RecoveryJobs(context.Background()); len(jobs) != 1 {
 		t.Fatalf("setup: job not opened: %v", jobs)
 	}
@@ -493,7 +493,7 @@ func TestRecoveryOrphanReadmission(t *testing.T) {
 	if err := client.chatLog.DeleteRecoveryJob(context.Background(), peer.String()); err != nil {
 		t.Fatalf("evict: %v", err)
 	}
-	router.recovery.Report(DecryptFailure{MessageID: rowID, Sender: peer.String(), Recipient: id.Address, Class: DecryptFailureSealedUnreadable})
+	router.recovery.Report(DecryptFailure{MessageID: rowID, Sender: peer.String(), Recipient: id.Address, Class: DecryptFailureSealedUnreadable, LayerOutcome: domain.LayerOpenNotLayered})
 	if jobs, _ := client.chatLog.RecoveryJobs(context.Background()); len(jobs) != 0 {
 		t.Fatalf("a suppressed report reopened the job: %v", jobs)
 	}
@@ -521,7 +521,7 @@ func TestRecoveryProofWaitRotatesQueue(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("append: %v", err)
 	}
-	router.recovery.Report(DecryptFailure{MessageID: rowID, Sender: peer.String(), Recipient: id.Address, Class: DecryptFailureSealedUnreadable})
+	router.recovery.Report(DecryptFailure{MessageID: rowID, Sender: peer.String(), Recipient: id.Address, Class: DecryptFailureSealedUnreadable, LayerOutcome: domain.LayerOpenNotLayered})
 
 	router.recovery.pass(context.Background())
 
@@ -954,10 +954,19 @@ func TestReconcileResendIntentsFinishesCrashedTerminal(t *testing.T) {
 	// A missing replacement row: the activation sweep RESTORES the sender
 	// task under the stored id instead of waiting passively or inventing
 	// a terminal.
+	// The original is a real classic envelope: a row that is not one is
+	// retired before any proof is spent, which is not what this case is
+	// about.
 	ghostOriginal := testUUID(0x72)
+	ghostBody, err := directmsg.EncryptForParticipants(id, domain.DMRecipient{
+		Address: peer, BoxKeyBase64: throwawayBoxKey(t),
+	}, domain.OutgoingDM{Body: "never sent again"})
+	if err != nil {
+		t.Fatalf("encrypt ghost original: %v", err)
+	}
 	if err := client.chatLog.Append(context.Background(), "dm", self, chatlog.Entry{
 		ID: ghostOriginal, Sender: id.Address, Recipient: peer.String(),
-		Body: "sealed", CreatedAt: now.Format(time.RFC3339),
+		Body: ghostBody, CreatedAt: now.Format(time.RFC3339),
 	}); err != nil {
 		t.Fatalf("append ghost original: %v", err)
 	}
@@ -1101,7 +1110,7 @@ func TestDecryptSuccessHookIndependentOfActiveChat(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("append original: %v", err)
 	}
-	if changed, err := client.chatLog.MarkDecryptFailed(context.Background(), originalID); err != nil || !changed {
+	if changed, err := client.chatLog.MarkDecryptFailed(context.Background(), originalID, domain.LayerOpenNotLayered); err != nil || !changed {
 		t.Fatalf("flag: %v %v", changed, err)
 	}
 	// The sender's keys must be known for the replacement to decrypt.
@@ -1164,7 +1173,7 @@ func TestJobDeadlineAnchoredToCycle(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("append: %v", err)
 	}
-	if changed, err := client.chatLog.MarkDecryptFailed(context.Background(), rowID); err != nil || !changed {
+	if changed, err := client.chatLog.MarkDecryptFailed(context.Background(), rowID, domain.LayerOpenNotLayered); err != nil || !changed {
 		t.Fatalf("flag: %v %v", changed, err)
 	}
 
@@ -1216,7 +1225,7 @@ func TestResendQuotasBoundSenderLeg(t *testing.T) {
 	}
 	notice := func(t *testing.T, rowID string) {
 		t.Helper()
-		payload, err := domain.MarshalDecryptFailedPayload(domain.DecryptFailedPayload{MessageID: domain.MessageID(rowID)})
+		payload, err := domain.MarshalDecryptFailedPayload(domain.DecryptFailedPayload{MessageID: domain.MessageID(rowID), LayerOutcome: domain.LayerOpenNotLayered})
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
 		}

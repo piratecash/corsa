@@ -8,6 +8,7 @@ import (
 
 	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/config/configtest"
+	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/node"
@@ -65,7 +66,7 @@ func TestOwnDMCryptoAdmissionOptionalCancellationKeepsSQLiteEcho(t *testing.T) {
 	ownDMWaitDirectRoute(t, sender.localNode, receiver.Address())
 	var receipt node.OwnDMSubmission
 	observed := 0
-	crypto, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, sender.id, port, func(r node.OwnDMSubmission) { observed++; receipt = r })
+	crypto, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, sender.id, DMCryptoOpts{Envelopes: directmsg.ClassicEnvelopeReader()}, port, func(r node.OwnDMSubmission) { observed++; receipt = r })
 	if err != nil {
 		t.Fatal(err)
 	}

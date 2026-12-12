@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
@@ -13,10 +14,6 @@ import (
 	"github.com/piratecash/corsa/internal/core/protocol"
 )
 
-type negotiatedReceiptPolicy interface {
-	ReceiptSignaturePolicy(domain.MessageRef) (required, negotiated bool, err error)
-}
-
 // SupportsSignedReceipts reports the negotiated capability of a proved
 // connection to the final recipient, rather than a relay advertisement.
 func (s *Service) SupportsSignedReceipts(peer domain.PeerIdentity) bool {
@@ -28,35 +25,49 @@ func (s *Service) SupportsSignedReceipts(peer domain.PeerIdentity) bool {
 	return s.provenPeerWriterLocked(peer, domain.CapSignedDirectReceiptsV1) != nil
 }
 
-func (s *Service) localReceiptSignaturePolicy(ref domain.MessageRef) (required, negotiated bool, err error) {
-	if policy, ok := s.messageStore.(negotiatedReceiptPolicy); ok {
-		return policy.ReceiptSignaturePolicy(ref)
+// localReceiptSignaturePolicy is the receipt policy of a message this node
+// sent or received. A node with a store asks the store, which answers after
+// a restart too. A node without one (corsa-node) answers from what it holds
+// in memory, where admission recorded the policy of the authenticated
+// envelope — layered_strict included, decided without decryption.
+func (s *Service) localReceiptSignaturePolicy(ctx context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	if s.messageStore != nil {
+		return s.messageStore.ReceiptSignaturePolicy(ctx, ref)
 	}
-	if policy, ok := s.messageStore.(receiptSignaturePolicy); ok {
-		required, err := policy.RequiresSignedReceipt(ref)
-		return required, false, err
-	}
-	negotiated = s.liveNegotiatedReceiptPolicy(ref)
-	return negotiated, negotiated, nil
+	return s.liveReceiptSignaturePolicy(ref), nil
 }
 
-func (s *Service) liveNegotiatedReceiptPolicy(ref domain.MessageRef) bool {
+// liveReceiptSignaturePolicy reads deliveryMu and gossipMu one after the
+// other, never together; the caller holds neither.
+func (s *Service) liveReceiptSignaturePolicy(ref domain.MessageRef) domain.ReceiptSignaturePolicy {
 	s.deliveryMu.RLock()
-	_, sent := s.signedSentDMIDs[ref.Key()]
+	sentPolicy, sent := s.signedSentDMIDs[ref.Key()]
 	seen := s.awaitingSeenAck[messageIdentity{MessageID: protocol.MessageID(ref.ID), Sender: ref.Sender, Recipient: ref.Recipient}]
 	protectedSeen := seen != nil && seen.Receipt.NegotiatedSignature
 	s.deliveryMu.RUnlock()
-	if sent || protectedSeen {
-		return true
+	if sent {
+		return sentPolicy
 	}
+	if policy, held := s.heldReceiptSignaturePolicy(ref); held {
+		return policy
+	}
+	if protectedSeen {
+		return domain.ReceiptSignatureNegotiated
+	}
+	return domain.ReceiptSignatureUnsigned
+}
+
+// heldReceiptSignaturePolicy is the signature-requiring policy of a message
+// still in the backlog. The caller holds no domain mutex.
+func (s *Service) heldReceiptSignaturePolicy(ref domain.MessageRef) (domain.ReceiptSignaturePolicy, bool) {
 	s.gossipMu.RLock()
 	defer s.gossipMu.RUnlock()
 	for _, message := range s.topics[ref.Topic] {
-		if message.SignedReceiptRequired && envelopeRef(message) == ref {
-			return true
+		if message.ReceiptSignature.RequiresSignature() && envelopeRef(message) == ref {
+			return message.ReceiptSignature, true
 		}
 	}
-	return false
+	return 0, false
 }
 
 // rememberSentReceiptPolicyLocked keeps the requirement alive as long as the
@@ -64,12 +75,12 @@ func (s *Service) liveNegotiatedReceiptPolicy(ref domain.MessageRef) bool {
 // The caller holds deliveryMu, which also protects the sent-id LRU callback.
 func (s *Service) rememberSentReceiptPolicyLocked(message protocol.Envelope) {
 	key := envelopeRef(message).Key()
-	if message.SignedReceiptRequired {
+	if message.ReceiptSignature.RequiresSignature() {
 		if s.signedSentDMIDs == nil {
-			s.signedSentDMIDs = make(map[string]struct{})
+			s.signedSentDMIDs = make(map[string]domain.ReceiptSignaturePolicy)
 			s.sentDMIDs.onEvict = func(key string) { delete(s.signedSentDMIDs, key) }
 		}
-		s.signedSentDMIDs[key] = struct{}{}
+		s.signedSentDMIDs[key] = message.ReceiptSignature
 	}
 	s.sentDMIDs.Add(key)
 }
@@ -87,11 +98,11 @@ func (s *Service) requiresLiveReceiptSignatureLocked(receipt protocol.DeliveryRe
 		return entry != nil && entry.Receipt.Signature != "" && (!provedLegacyDirect || !entry.Receipt.NegotiatedSignature)
 	}
 	if entry := s.awaitingDelivered[id]; entry != nil &&
-		(directmsg.HasV2EnvelopePrefix(entry.Envelope.Payload) || entry.Envelope.SignedReceiptRequired && !provedLegacyDirect) {
+		(directmsg.HasV2EnvelopePrefix(entry.Envelope.Payload) || !entry.Envelope.ReceiptSignature.AcceptsUnsignedReceipt(provedLegacyDirect)) {
 		return true
 	}
-	_, required := s.signedSentDMIDs[deliveryMessageRef(id).Key()]
-	return required && !provedLegacyDirect
+	policy, sent := s.signedSentDMIDs[deliveryMessageRef(id).Key()]
+	return sent && !policy.AcceptsUnsignedReceipt(provedLegacyDirect)
 }
 
 func (s *Service) sendNegotiatedSignedReceipt(receipt protocol.DeliveryReceipt) {
@@ -145,7 +156,9 @@ func (s *Service) sendSignedReceiptControl(peer domain.PeerIdentity, receipt pro
 	if err != nil || len(body) > maxSignedReceiptControlBody {
 		return
 	}
-	s.storeMessageFrame(protocol.Frame{
+	// The Service lifecycle owns this send: receipts are distributed by
+	// background and retry work that no request outlives.
+	s.storeMessageFrame(s.runCtx, protocol.Frame{
 		Type: "send_control_message", Topic: protocol.TopicControlDM, ID: string(id), Address: receipt.Sender,
 		Recipient: receipt.Recipient, Flag: string(protocol.MessageFlagSenderDelete), Body: body, CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
@@ -164,14 +177,14 @@ func (s *Service) openSignedReceiptControl(message incomingMessage) *directmsg.P
 		}
 		pub = message.SenderPubKey
 	}
-	plain, err := directmsg.DecryptForMessage(s.identity, admissionRef(message), pub, message.Body)
+	plain, err := s.envelopeReader.DecryptForMessage(s.identity, admissionRef(message), pub, message.Body)
 	if err != nil || plain.Command != signedReceiptControlCommand {
 		return nil
 	}
 	return plain
 }
 
-func (s *Service) acceptSignedReceiptControl(message incomingMessage, plain *directmsg.PlainMessage) (bool, int, string) {
+func (s *Service) acceptSignedReceiptControl(ctx context.Context, message incomingMessage, plain *directmsg.PlainMessage) (bool, int, string) {
 	if len(message.Body) > maxSignedReceiptControlBody {
 		return false, 0, protocol.ErrCodeInvalidSendDeliveryReceipt
 	}
@@ -187,11 +200,11 @@ func (s *Service) acceptSignedReceiptControl(message incomingMessage, plain *dir
 	if !ok {
 		return false, 0, protocol.ErrCodeInvalidSendDeliveryReceipt
 	}
-	_, negotiated, err := s.localReceiptSignaturePolicy(deliveryMessageRef(id))
+	policy, err := s.localReceiptSignaturePolicy(ctx, deliveryMessageRef(id))
 	if err != nil {
 		return false, 0, protocol.ErrCodeStoreDeferred
 	}
-	if !negotiated {
+	if !policy.AllowsNegotiatedDelivery() {
 		return false, 0, protocol.ErrCodeInvalidSendDeliveryReceipt
 	}
 	if receipt.Status == protocol.ReceiptStatusSeen {
@@ -202,7 +215,7 @@ func (s *Service) acceptSignedReceiptControl(message incomingMessage, plain *dir
 		// this peer's box key was absent or evicted from our cache.
 		s.importVerifiedSenderKeys(message)
 	}
-	outcome := s.storeDeliveryReceipt(receipt)
+	outcome := s.storeDeliveryReceipt(ctx, receipt)
 	if !outcome.ackable {
 		return false, outcome.count, protocol.ErrCodeStoreDeferred
 	}
@@ -213,7 +226,7 @@ func (s *Service) acceptSignedReceiptControl(message incomingMessage, plain *dir
 // receipt. Its signed wire copy goes directly to the original message sender.
 // relay_delivery_receipt has no hop ack, so the new copy needs no ack_delete
 // capability and is never queued on a path through legacy peers.
-func (s *Service) sendSignedDirectDelivery(receipt protocol.DeliveryReceipt) {
+func (s *Service) sendSignedDirectDelivery(ctx context.Context, receipt protocol.DeliveryReceipt) {
 	if s.identity == nil || receipt.Sender != s.identity.Address || receipt.Signature != "" ||
 		receipt.Status != protocol.ReceiptStatusDelivered {
 		return
@@ -228,7 +241,7 @@ func (s *Service) sendSignedDirectDelivery(receipt protocol.DeliveryReceipt) {
 	if writer == nil || !writer.HasCapability(domain.CapMeshRelayV1) {
 		return
 	}
-	signed, ok := s.prepareOwnDeliveryReceipt(receipt, true)
+	signed, ok := s.prepareOwnDeliveryReceipt(ctx, receipt, true)
 	if !ok {
 		return
 	}
@@ -240,7 +253,7 @@ func (s *Service) sendSignedDirectDelivery(receipt protocol.DeliveryReceipt) {
 
 // prepareOwnDeliveryReceipt is called only at local receipt creation sites.
 // A frame received from a peer must never acquire our signature here.
-func (s *Service) prepareOwnDeliveryReceipt(receipt protocol.DeliveryReceipt, required bool) (protocol.DeliveryReceipt, bool) {
+func (s *Service) prepareOwnDeliveryReceipt(ctx context.Context, receipt protocol.DeliveryReceipt, required bool) (protocol.DeliveryReceipt, bool) {
 	if receipt.Sender != s.identity.Address {
 		return receipt, !required
 	}
@@ -250,13 +263,20 @@ func (s *Service) prepareOwnDeliveryReceipt(receipt protocol.DeliveryReceipt, re
 	}
 	ref := deliveryMessageRef(id)
 	if !receipt.NegotiatedSignature && (!required || receipt.Status == protocol.ReceiptStatusSeenAck) {
-		persisted, negotiated, err := s.localReceiptSignaturePolicy(ref)
+		policy, err := s.localReceiptSignaturePolicy(ctx, ref)
 		if err != nil {
-			log.Warn().Str("message_id", ref.ID).Err(err).Msg("receipt_signing_policy_unavailable")
+			// An ended context is the node stopping, not the store failing:
+			// the receipt is simply not made, and Warn would page an operator
+			// for every receipt in flight at shutdown.
+			event := log.Warn()
+			if ctx.Err() != nil {
+				event = log.Debug()
+			}
+			event.Str("message_id", ref.ID).Err(err).Msg("receipt_signing_policy_unavailable")
 			return receipt, false
 		}
-		required = required || persisted
-		receipt.NegotiatedSignature = negotiated
+		required = required || policy.RequiresSignature()
+		receipt.NegotiatedSignature = policy.AllowsNegotiatedDelivery()
 	}
 	if !required && !receipt.NegotiatedSignature {
 		return receipt, true

@@ -71,7 +71,7 @@ func TestGlobalPublicationRefusesStoreFailureAndUntrustedSelf(t *testing.T) {
 				if msg.origin != messageOriginUntrusted {
 					t.Fatal("raw frame supplied trusted origin")
 				}
-				if _, _, code := svc.storeIncomingMessage(msg, kind != "import-self"); code != "" {
+				if _, _, code := svc.storeIncomingMessage(t.Context(), msg, kind != "import-self"); code != "" {
 					t.Fatal(code)
 				}
 			}
@@ -132,7 +132,7 @@ func TestGlobalHoldRepairKeepsUnreachableDMAndControlHeld(t *testing.T) {
 				body = sealControlDMBody(t, svc.identity, recipient.Address, identity.BoxPublicKeyBase64(recipient.BoxPublicKey))
 			}
 			msg := incomingMessage{ID: "11111111-1111-4111-8111-111111111111", Topic: topic, Sender: svc.Address(), Recipient: recipient.Address, Flag: protocol.MessageFlagImmutable, Body: body, CreatedAt: time.Now().UTC()}
-			stored, _, code := svc.storeIncomingMessage(msg, true)
+			stored, _, code := svc.storeIncomingMessage(t.Context(), msg, true)
 			if !stored || code != "" {
 				t.Fatal("legitimate own DM/control not admitted", code)
 			}

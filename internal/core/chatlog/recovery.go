@@ -138,7 +138,13 @@ func (s *Store) mergeMetadataRef(ctx context.Context, ref domain.MessageRef, app
 // live workset. Returns changed=false when the row does not exist, is
 // already flagged (the §4.10 idempotency suppressor: UI renders must not
 // multiply jobs) or is already superseded.
-func (s *Store) MarkDecryptFailed(ctx context.Context, id string) (bool, error) {
+//
+// outcome is what the reader that failed learned about the outer layer;
+// it lands in the same write as the flag, under metadataLayerOpenOutcome,
+// so the decrypt_failed notice copies it instead of reconstructing it. It
+// must be a reported outcome: Absent belongs to notices from older builds,
+// never to a reader of this one.
+func (s *Store) MarkDecryptFailed(ctx context.Context, id string, outcome domain.LayerOpenOutcome) (bool, error) {
 	ref, found, err := uniqueMessageRef(ctx, s.db, id)
 	if err != nil {
 		return false, err
@@ -146,10 +152,14 @@ func (s *Store) MarkDecryptFailed(ctx context.Context, id string) (bool, error) 
 	if !found {
 		return false, nil
 	}
-	return s.MarkDecryptFailedRef(ctx, ref)
+	return s.MarkDecryptFailedRef(ctx, ref, outcome)
 }
 
-func (s *Store) MarkDecryptFailedRef(ctx context.Context, ref domain.MessageRef) (bool, error) {
+func (s *Store) MarkDecryptFailedRef(ctx context.Context, ref domain.MessageRef, outcome domain.LayerOpenOutcome) (bool, error) {
+	outcomeText, err := outcome.MarshalText()
+	if err != nil {
+		return false, fmt.Errorf("mark decrypt-failed %s: %w", ref.ID, err)
+	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	// A metadata blob that is not a JSON OBJECT (empty, invalid, or a
 	// valid array/string/number) is replaced wholesale: json_set on a
@@ -163,13 +173,14 @@ func (s *Store) MarkDecryptFailedRef(ctx context.Context, ref domain.MessageRef)
 			     THEN '{}' ELSE metadata END,
 			'$.decrypt_failed', json('true'),
 			'$.decrypt_state', ?,
-			'$.decrypt_flagged_at', ?),
+			'$.decrypt_flagged_at', ?,
+			'$.`+metadataLayerOpenOutcome+`', ?),
 		    updated_at = ?
 		WHERE topic=? AND id=? AND sender=? AND recipient=?
 		  AND (metadata IS NULL OR NOT json_valid(metadata) OR json_type(metadata) <> 'object'
 		       OR (COALESCE(json_extract(metadata, '$.decrypt_failed'), 0) <> 1
 		           AND COALESCE(json_extract(metadata, '$.superseded_by'), '') = ''))`,
-		DecryptStatePendingNotice, now, now, ref.Topic, ref.ID, ref.Sender, ref.Recipient)
+		DecryptStatePendingNotice, now, string(outcomeText), now, ref.Topic, ref.ID, ref.Sender, ref.Recipient)
 	if err != nil {
 		return false, fmt.Errorf("mark decrypt-failed %s: %w", ref.ID, err)
 	}
@@ -177,7 +188,54 @@ func (s *Store) MarkDecryptFailedRef(ctx context.Context, ref domain.MessageRef)
 	if err != nil {
 		return false, fmt.Errorf("mark decrypt-failed %s: rows affected: %w", ref.ID, err)
 	}
-	return affected > 0, nil
+	if affected > 0 {
+		return true, nil
+	}
+	return false, s.backfillLayerOpenOutcome(ctx, ref, string(outcomeText))
+}
+
+// backfillLayerOpenOutcome gives a live flagged row that an older build
+// flagged without an outcome the one this reader learned. It never
+// overwrites a stored outcome and never counts as a new flag: the job the
+// older build opened is the one that sends the notice.
+func (s *Store) backfillLayerOpenOutcome(ctx context.Context, ref domain.MessageRef, outcomeText string) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE messages
+		SET metadata = json_set(metadata, '$.`+metadataLayerOpenOutcome+`', ?)
+		WHERE topic=? AND id=? AND sender=? AND recipient=?
+		  AND json_valid(metadata) AND json_type(metadata) = 'object'
+		  AND json_extract(metadata, '$.decrypt_failed') = 1
+		  AND COALESCE(json_extract(metadata, '$.superseded_by'), '') = ''
+		  AND json_type(metadata, '$.`+metadataLayerOpenOutcome+`') IS NULL`,
+		outcomeText, ref.Topic, ref.ID, ref.Sender, ref.Recipient)
+	if err != nil {
+		return fmt.Errorf("back-fill layer outcome %s: %w", ref.ID, err)
+	}
+	return nil
+}
+
+// metadataLayerOpenOutcome is the metadata key of the layer outcome a
+// flagged row was read with.
+const metadataLayerOpenOutcome = "layer_open_outcome"
+
+// LayerOpenOutcomeFromMetadata reads the layer outcome a flagged row was
+// stored with. stored is false when the row has none — it was flagged by a
+// build that predates the key; a stored value that is not an outcome is an
+// error, never a default.
+func LayerOpenOutcomeFromMetadata(metadata string) (outcome domain.LayerOpenOutcome, stored bool, err error) {
+	if strings.TrimSpace(metadata) == "" {
+		return 0, false, nil
+	}
+	var fields struct {
+		Outcome *domain.LayerOpenOutcome `json:"layer_open_outcome"`
+	}
+	if err := json.Unmarshal([]byte(metadata), &fields); err != nil {
+		return 0, false, fmt.Errorf("layer outcome metadata: %w", err)
+	}
+	if fields.Outcome == nil {
+		return 0, false, nil
+	}
+	return *fields.Outcome, true, nil
 }
 
 // OldestDecryptFlaggedAt returns the earliest confirmed-failure time among

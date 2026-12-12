@@ -86,7 +86,7 @@ func TestStoreMessageFrameTypeTopicMismatch(t *testing.T) {
 				CreatedAt: time.Now().UTC().Format(time.RFC3339),
 			}
 
-			reply := svc.storeMessageFrame(frame)
+			reply := svc.storeMessageFrame(t.Context(), frame)
 
 			if reply.Type != "error" {
 				t.Fatalf("(%s, %s): reply.Type = %q, want \"error\"", tc.frameType, tc.topic, reply.Type)

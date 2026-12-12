@@ -86,13 +86,25 @@ const (
 
 // MessageStore allows the desktop layer to own message persistence, while
 // relay-only nodes (corsa-node) leave this nil to skip local storage.
+//
+// Every method is durable I/O, so every method takes the context of the work
+// that asked: the caller's request where there is one (PublishGlobalMessage,
+// OwnDMProvenancePort), otherwise the Service lifecycle (runCtx) — mesh
+// traffic, HandleLocalFrame, background receipt work. The context is checked
+// once, at the door: a call whose context has already ended reads and writes
+// nothing — StoreMessage answers StoreDeferred, so the sender keeps the
+// message, never StoreFailed, which would acknowledge a message that is on no
+// disk. A call that got past the door is finished even if the context ends
+// during it, and its answer is what the database did: a cancellation in the
+// middle of a statement cannot undo a commit, only misreport it.
 type MessageStore interface {
-	StoreMessage(envelope protocol.Envelope, isOutgoing bool) StoreResult
-	UpdateDeliveryStatus(receipt protocol.DeliveryReceipt) bool
-}
-
-type receiptSignaturePolicy interface {
-	RequiresSignedReceipt(domain.MessageRef) (bool, error)
+	StoreMessage(ctx context.Context, envelope protocol.Envelope, isOutgoing bool) StoreResult
+	UpdateDeliveryStatus(ctx context.Context, receipt protocol.DeliveryReceipt) bool
+	// ReceiptSignaturePolicy is the durable receipt policy of one exact
+	// message, answered without decrypting it. A message the store does not
+	// hold is unsigned. A node with a store asks only the store: the policy
+	// must survive a restart, and an in-memory answer would not.
+	ReceiptSignaturePolicy(ctx context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error)
 }
 
 type Service struct {
@@ -172,6 +184,12 @@ type Service struct {
 	// resolver's own mutex, so the field sits outside the domain-mutex
 	// scheme (docs/locking.md "fields outside").
 	identityResolver *identityResolver
+	// envelopeReader opens dm-v1 envelopes of every protection for this
+	// node's network. A value set once in newService and never written
+	// again, so it sits outside the domain-mutex scheme (docs/locking.md
+	// "fields outside"); struct-literal fixtures leave it zero, which reads
+	// classic envelopes and refuses layered ones as unreadable here.
+	envelopeReader directmsg.EnvelopeReader
 	// identityFileMu serialises the identity_backup / identity_restore
 	// RPC pair: both funnel secrets through one predictable <path>.tmp
 	// (identity.Save for restore, writeSecretFile for backup), so two
@@ -595,7 +613,7 @@ type Service struct {
 	// only ever evicted by LRU capacity, never on receipt.
 	sentDMIDs *boundedKnownIdentities
 	// Protected refs use the same retention window as sentDMIDs. deliveryMu owns both.
-	signedSentDMIDs map[string]struct{}
+	signedSentDMIDs map[string]domain.ReceiptSignaturePolicy
 	// seenAckJournal / deliveryFailureJournal are the optional durable
 	// journals behind awaitingSeenAck and the retry-abandonment path
 	// (delivery_retry.go). Set once by RegisterDeliveryOutbox before Run —
@@ -932,6 +950,22 @@ type Service struct {
 	// the forwarder nothing, so this counter is the only trace of it.
 	// Observability only.
 	unattributedNonDMDrops atomic.Uint64
+	// layeredEnvelopeRefusals counts authentic layered envelopes addressed
+	// to this node that it refused for good because of what their author
+	// signed (refuseLayeredEnvelope). The refusal is silent on the wire, so
+	// this counter is its only trace. Observability only.
+	layeredEnvelopeRefusals atomic.Uint64
+	// layerRejections remembers the layered envelopes this node refused for
+	// good and budgets the layer_rejected notices to their authors
+	// (layer_rejection.go). Assigned once by newServiceWithConstruction and
+	// never replaced; it owns a leaf mutex, so no domain mutex guards it.
+	// nil in struct-literal test Services, which send no notice.
+	layerRejections *layerRejections
+	// controlDMs is where the node's own control DMs (layer_rejected) are
+	// handed to its send path. Assigned once by newServiceWithConstruction
+	// (the node's own storeMessageFrame) and never replaced afterwards; a
+	// test swaps it before the Service runs to observe what is sent.
+	controlDMs controlDMSubmitter
 	// nonDMKeySyncPasses / nonDMKeySyncSkipped count the key-sync passes the
 	// non-DM trigger started and the triggers its budget turned away
 	// (nondm_key_sync.go). Observability only.
@@ -1929,10 +1963,11 @@ const (
 	banDuration                     = 24 * time.Hour
 	// nodeName and networkName are the protocol-level identifiers included
 	// in handshake, ping/pong and other frames. Defined once here so that
-	// all call-sites stay consistent. When these values become configurable
-	// at runtime they should move to config.Node or config.App.
+	// all call-sites stay consistent. networkName is config.DefaultNetwork,
+	// the value the clients read as App.Network, so the node and its client
+	// cannot name different networks.
 	nodeName    = "corsa"
-	networkName = "gazeta-devnet"
+	networkName = config.DefaultNetwork
 )
 
 type incomingMessage struct {
@@ -1945,8 +1980,11 @@ type incomingMessage struct {
 	CreatedAt  time.Time
 	TTLSeconds int
 	Body       string
-	// Derived only from the authenticated sealed copy for this node.
-	signedReceiptRequired bool
+	// Decided at admission. A direct message to or from this node takes it
+	// from the authenticated envelope (its layer profile, or the opened copy
+	// of a classic one); transit and broadcast messages owe this node no
+	// receipt and state unsigned. Unset only before admission has decided.
+	receiptPolicy domain.ReceiptSignaturePolicy
 
 	// Hops is the raw wire hop budget (frame Hops field). 0 = absent:
 	// either a legacy peer that predates the field or a local send —
@@ -2320,6 +2358,7 @@ func newServiceWithConstruction(cfg config.Node, id *identity.Identity, eventBus
 		runCancel:                    lifecycleCancel,
 		networkOverride:              networkOverride,
 		identity:                     id,
+		envelopeReader:               newNodeEnvelopeReader(),
 
 		connectOnlyResolver: net.DefaultResolver,
 		peerTCPDial:         dialTCPDirect,
@@ -2852,6 +2891,7 @@ func newServiceWithConstruction(cfg config.Node, id *identity.Identity, eventBus
 		dm:         !cfg.DisableDirectMessages,
 		dtypes:     selfDTypes,
 		minSession: selfRecordMinSession(svc.sessionMode()),
+		layerKeys:  selfRecordLayerKeys(),
 	}, svc.StartupRefusal(), time.Now())
 	if err != nil {
 		panic(fmt.Errorf("ensure self identity record: %w", err))
@@ -2894,6 +2934,8 @@ func newServiceWithConstruction(cfg config.Node, id *identity.Identity, eventBus
 
 	svc.relayStates = newRelayStateStore()
 	svc.relayLimiter = newRelayRateLimiter(time.Now)
+	svc.layerRejections = newLayerRejections(time.Now)
+	svc.controlDMs = nodeControlDMSubmitter{svc: svc}
 	svc.announceLimiter = newAnnounceRateLimiter(time.Now)
 	svc.connLimiter = newConnRateLimiter(time.Now)
 	svc.listenerRefusals = newListenerRefusals(productionAlertPoolBounds(), svc.startedAt)
@@ -4929,11 +4971,15 @@ func (s *Service) handleLocalFrameDispatch(frame protocol.Frame) protocol.Frame 
 		// send_control_message is the canonical chokepoint for control
 		// DMs (see docs/dm-commands.md); accepting it here prevents
 		// ErrCodeUnknownCommand from rejecting DMCrypto.SendControlMessage.
-		return s.storeMessageFrame(frame)
+		//
+		// runCtx, not the caller's request: HandleLocalFrame carries no
+		// context, so the Service lifecycle is the nearest owner of the store
+		// work these frames start.
+		return s.storeMessageFrame(s.runCtx, frame)
 	case "import_message":
-		return s.importMessageFrame(frame)
+		return s.importMessageFrame(s.runCtx, frame)
 	case "send_delivery_receipt":
-		return s.storeDeliveryReceiptFrame(frame)
+		return s.storeDeliveryReceiptFrame(s.runCtx, frame)
 	case "cancel_message_delivery":
 		return s.cancelMessageDeliveryFrame(frame)
 	case "cancel_conversation_delivery":
@@ -7189,7 +7235,7 @@ func (s *Service) removeSubscriberConnIDLocked(recipient string, connID domain.C
 	}
 }
 
-func (s *Service) storeMessageFrame(frame protocol.Frame) protocol.Frame {
+func (s *Service) storeMessageFrame(ctx context.Context, frame protocol.Frame) protocol.Frame {
 	// Type ↔ Topic invariant. The two Frame.Type values that funnel
 	// through this handler imply different chatlog/event behaviour
 	// inside storeIncomingMessage, and that decision is keyed off the
@@ -7220,12 +7266,13 @@ func (s *Service) storeMessageFrame(frame protocol.Frame) protocol.Frame {
 	if err != nil {
 		return protocol.Frame{Type: "error", Code: protocol.ErrCodeInvalidSendMessage}
 	}
+	msg.origin = messageOriginLocalSend
 
 	if frame.Type == "send_message" && strings.HasPrefix(msg.Body, directmsg.V2EnvelopePrefix) {
-		return s.storeLocalDirectDMV2(msg)
+		return s.storeLocalDirectDMV2(ctx, msg)
 	}
 
-	stored, count, errCode := s.storeIncomingMessage(msg, true)
+	stored, count, errCode := s.storeIncomingMessage(ctx, msg, true)
 	if errCode != "" {
 		return protocol.Frame{Type: "error", Code: errCode}
 	}
@@ -7277,13 +7324,14 @@ func (s *Service) storedMessageStatus(ref domain.MessageRef) string {
 	return ""
 }
 
-func (s *Service) importMessageFrame(frame protocol.Frame) protocol.Frame {
+func (s *Service) importMessageFrame(ctx context.Context, frame protocol.Frame) protocol.Frame {
 	msg, err := incomingMessageFromFrame(frame)
 	if err != nil {
 		return protocol.Frame{Type: "error", Code: protocol.ErrCodeInvalidImportMessage}
 	}
+	msg.origin = messageOriginLocalImport
 
-	stored, count, errCode := s.storeIncomingMessage(msg, false)
+	stored, count, errCode := s.storeIncomingMessage(ctx, msg, false)
 	if errCode != "" {
 		return protocol.Frame{Type: "error", Code: errCode}
 	}
@@ -7293,7 +7341,7 @@ func (s *Service) importMessageFrame(frame protocol.Frame) protocol.Frame {
 	return protocol.Frame{Type: "message_stored", Topic: msg.Topic, Count: count, ID: string(msg.ID)}
 }
 
-func (s *Service) storeDeliveryReceiptFrame(frame protocol.Frame) protocol.Frame {
+func (s *Service) storeDeliveryReceiptFrame(ctx context.Context, frame protocol.Frame) protocol.Frame {
 	// seen_ack is wire-only scheduler plumbing: the local
 	// send_delivery_receipt command accepts only the user-level statuses
 	// (delivered/seen). Injecting seen_ack via local RPC would fake the
@@ -7307,11 +7355,11 @@ func (s *Service) storeDeliveryReceiptFrame(frame protocol.Frame) protocol.Frame
 		return protocol.Frame{Type: "error", Code: protocol.ErrCodeInvalidSendDeliveryReceipt}
 	}
 
-	receipt, ok := s.prepareOwnDeliveryReceipt(receipt, false)
+	receipt, ok := s.prepareOwnDeliveryReceipt(ctx, receipt, false)
 	if !ok {
 		return protocol.Frame{Type: "error", Code: protocol.ErrCodeInvalidSendDeliveryReceipt}
 	}
-	outcome := s.storeDeliveryReceipt(receipt)
+	outcome := s.storeDeliveryReceipt(ctx, receipt)
 	if !outcome.ackable {
 		// The chatlog refused the status. Reporting success here would
 		// have the client clear the unread mark over a row that still
@@ -7394,11 +7442,11 @@ func (s *Service) handleAckDeleteFrameOwned(id domain.ConnID, frame protocol.Fra
 	return protocol.Frame{Type: "ack_deleted", AckType: frame.AckType, ID: frame.ID, Count: count, Status: "ok"}, true
 }
 
-func (s *Service) storeIncomingMessage(msg incomingMessage, validateTimestamp bool) (bool, int, string) {
-	return s.storeIncomingMessageWithR2a(msg, validateTimestamp, nil)
+func (s *Service) storeIncomingMessage(ctx context.Context, msg incomingMessage, validateTimestamp bool) (bool, int, string) {
+	return s.storeIncomingMessageWithR2a(ctx, msg, validateTimestamp, nil)
 }
 
-func (s *Service) storeIncomingMessageWithR2a(msg incomingMessage, validateTimestamp bool, r2a *r2aDispatch) (bool, int, string) {
+func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingMessage, validateTimestamp bool, r2a *r2aDispatch) (bool, int, string) {
 	// Relay-only DM opt-out enforcement (cfg.DisableDirectMessages).
 	// The node can still receive confirmations of its own outgoing messages
 	// through an old relay. Other messages never enter the inbox, dedup set
@@ -7417,7 +7465,7 @@ func (s *Service) storeIncomingMessageWithR2a(msg incomingMessage, validateTimes
 			if validateTimestamp && s.validateMessageTiming(msg) != nil {
 				return false, 0, protocol.ErrCodeMessageTimestampOutOfRange
 			}
-			return s.acceptSignedReceiptControl(msg, carrier)
+			return s.acceptSignedReceiptControl(ctx, msg, carrier)
 		}
 		log.Debug().Str("node", s.identity.Address).Str("id", string(msg.ID)).Str("topic", msg.Topic).Str("sender", msg.Sender).Msg("inbound_dm_dropped_no_dm_inbox")
 		return false, 0, ""
@@ -7503,21 +7551,33 @@ func (s *Service) storeIncomingMessageWithR2a(msg incomingMessage, validateTimes
 		}
 		var verifyErr error
 		if msg.Topic == "dm" && msg.Recipient == s.identity.Address {
-			msg.signedReceiptRequired, verifyErr = directmsg.DataEnvelopeReceiptPolicy(s.identity, admissionRef(msg), senderPubKey, msg.Body)
+			var admission directmsg.DataEnvelopeAdmission
+			admission, verifyErr = s.envelopeReader.AdmitDataEnvelope(s.identity, admissionRef(msg), senderPubKey, msg.Body)
+			msg.receiptPolicy = admission.Policy
+			if refusedByAuthor(verifyErr) {
+				return s.refuseLayeredEnvelope(msg, senderPubKey, admission.Fingerprint, verifyErr)
+			}
 		} else if (msg.Topic == "dm" && msg.Sender == s.identity.Address) || (msg.Topic == protocol.TopicControlDM && msg.Recipient == s.identity.Address) {
 			var plain *directmsg.PlainMessage
-			plain, verifyErr = directmsg.DecryptForMessage(s.identity, admissionRef(msg), senderPubKey, msg.Body)
+			plain, msg.receiptPolicy, verifyErr = s.envelopeReader.ReadForMessage(s.identity, admissionRef(msg), senderPubKey, msg.Body)
 			if errors.Is(verifyErr, directmsg.ErrSealedUnreadable) {
 				verifyErr = nil
 			}
-			if plain != nil {
-				if msg.Topic == protocol.TopicControlDM && plain.Command == signedReceiptControlCommand {
-					return s.acceptSignedReceiptControl(msg, plain)
-				}
-				msg.signedReceiptRequired = plain.SignedReceiptRequired
+			if plain != nil && msg.Topic == protocol.TopicControlDM && plain.Command == signedReceiptControlCommand {
+				return s.acceptSignedReceiptControl(ctx, msg, plain)
 			}
 		} else {
+			// Transit: this node reads neither copy, and a receipt for the
+			// message is never addressed to it. The policy is stated rather
+			// than left unset, which would read as a lost answer.
+			msg.receiptPolicy = domain.ReceiptSignatureUnsigned
 			verifyErr = directmsg.VerifyEnvelope(msg.Sender, senderPubKey, msg.Recipient, msg.Body)
+		}
+		if errors.Is(verifyErr, directmsg.ErrLayerReaderUnavailable) {
+			// This node's failure, not the envelope's: it is refused like an
+			// invalid one so the previous hop keeps it, and named so the
+			// cause is not mistaken for a forged signature.
+			log.Warn().Err(verifyErr).Str("node", s.identity.Address).Str("id", string(msg.ID)).Str("sender", msg.Sender).Msg("dm_envelope_reader_unavailable")
 		}
 		if verifyErr != nil {
 			return false, 0, protocol.ErrCodeInvalidDirectMessageSig
@@ -7536,6 +7596,11 @@ func (s *Service) storeIncomingMessageWithR2a(msg incomingMessage, validateTimes
 		// evidence requires the sender to have handed us the frame over
 		// their OWN session.
 		s.recordDirectArrivalPresence(msg)
+	} else {
+		// A broadcast owes no receipt to anyone. Its policy is stated
+		// rather than left unset, which reads as a lost answer and would
+		// refuse the message whenever its local write fails.
+		msg.receiptPolicy = domain.ReceiptSignatureUnsigned
 	}
 
 	s.cleanupExpiredMessages()
@@ -7651,19 +7716,19 @@ func (s *Service) storeIncomingMessageWithR2a(msg incomingMessage, validateTimes
 	}
 
 	envelope := protocol.Envelope{
-		SignedReceiptRequired: msg.signedReceiptRequired,
-		ID:                    msg.ID,
-		Topic:                 msg.Topic,
-		Sender:                msg.Sender,
-		Recipient:             msg.Recipient,
-		Flag:                  msg.Flag,
-		TTLSeconds:            msg.TTLSeconds,
-		Payload:               []byte(msg.Body),
-		CreatedAt:             msg.CreatedAt,
-		Hops:                  hopBudget,
-		Via:                   string(msg.Via),
-		ViaIdentity:           msg.ViaIdentity.String(),
-		StoredAt:              time.Now().UTC(),
+		ReceiptSignature: msg.receiptPolicy,
+		ID:               msg.ID,
+		Topic:            msg.Topic,
+		Sender:           msg.Sender,
+		Recipient:        msg.Recipient,
+		Flag:             msg.Flag,
+		TTLSeconds:       msg.TTLSeconds,
+		Payload:          []byte(msg.Body),
+		CreatedAt:        msg.CreatedAt,
+		Hops:             hopBudget,
+		Via:              string(msg.Via),
+		ViaIdentity:      msg.ViaIdentity.String(),
+		StoredAt:         time.Now().UTC(),
 	}
 
 	// Only messages that belong to this node (sender or recipient) get
@@ -7715,7 +7780,7 @@ func (s *Service) storeIncomingMessageWithR2a(msg incomingMessage, validateTimes
 		if r2a != nil {
 			storedEnvelope.Payload = append([]byte(nil), envelope.Payload...)
 		}
-		storeResult = s.messageStore.StoreMessage(storedEnvelope, ownAuthored)
+		storeResult = s.messageStore.StoreMessage(ctx, storedEnvelope, ownAuthored)
 		s.lockMessageAdmission(msg.ID, admission)
 	}
 
@@ -7735,7 +7800,7 @@ func (s *Service) storeIncomingMessageWithR2a(msg incomingMessage, validateTimes
 	// works because executeGossipTargets and the table-directed relay
 	// path send frames on the wire on the fly without depending on
 	// s.topics as a backing store.
-	if storeResult == StoreDeferred || (storeResult == StoreFailed && msg.signedReceiptRequired && !ownAuthored) {
+	if storeResult == StoreDeferred || (storeResult == StoreFailed && msg.receiptPolicy.RequiresSignature() && !ownAuthored) {
 		// Out BEFORE any routing. The store could not decide whether this
 		// node may keep the message, so this node has not received it:
 		// nothing is marked seen, nothing enters the backlog, nothing is
@@ -7789,7 +7854,7 @@ func (s *Service) storeIncomingMessageWithR2a(msg incomingMessage, validateTimes
 		count := len(s.topics[msg.Topic])
 		s.unlockMessageAdmission(msg.ID, admission, "lock_released_stored_duplicate")
 		if s.owesDeliveryReceipt(msg) {
-			s.goBackground(func() { s.resendDeliveryReceipt(msg) })
+			s.goBackground(func() { s.resendDeliveryReceipt(s.runCtx, msg) })
 		}
 		return true, count, ""
 	}
@@ -7816,7 +7881,7 @@ func (s *Service) storeIncomingMessageWithR2a(msg incomingMessage, validateTimes
 			// Same contract as the bloom-dedup exit above: a retried DM
 			// addressed to us still owes the sender a delivered receipt.
 			if s.owesDeliveryReceipt(msg) {
-				s.goBackground(func() { s.resendDeliveryReceipt(msg) })
+				s.goBackground(func() { s.resendDeliveryReceipt(s.runCtx, msg) })
 			}
 			return false, count, ""
 		}
@@ -8092,9 +8157,9 @@ func (s *Service) storeIncomingMessageWithR2a(msg incomingMessage, validateTimes
 	// local receipt state.
 	if s.owesDeliveryReceipt(msg) {
 		if storeResult == StoreDuplicate {
-			s.goBackground(func() { s.resendDeliveryReceipt(msg) })
+			s.goBackground(func() { s.resendDeliveryReceipt(s.runCtx, msg) })
 		} else {
-			s.goBackground(func() { s.emitDeliveryReceipt(msg) })
+			s.goBackground(func() { s.emitDeliveryReceipt(s.runCtx, msg) })
 		}
 	}
 
@@ -8158,7 +8223,7 @@ func (s *Service) bloomDuplicateLocked(msg incomingMessage) bloomDuplicateVerdic
 func (s *Service) answerBloomDuplicate(msg incomingMessage, duplicate bloomDuplicateVerdict) (bool, int, string) {
 	log.Debug().Str("node", s.identity.Address).Str("id", string(msg.ID)).Str("topic", msg.Topic).Int("topic_count", duplicate.topicCount).Msg("store_incoming_message_dedup")
 	if duplicate.resendReceipt {
-		s.goBackground(func() { s.resendDeliveryReceipt(msg) })
+		s.goBackground(func() { s.resendDeliveryReceipt(s.runCtx, msg) })
 	}
 	return false, duplicate.topicCount, ""
 }
@@ -8728,26 +8793,26 @@ type receiptOutcome struct {
 // brief nested RLock inside the deliveryMu section (deliveryMu OUTER → gossipMu
 // INNER), released before the statusMu window; see the offline-recipient early
 // return.
-func (s *Service) storeDeliveryReceipt(receipt protocol.DeliveryReceipt) receiptOutcome {
-	return s.storeDeliveryReceiptWithSeenReply(receipt, nil)
+func (s *Service) storeDeliveryReceipt(ctx context.Context, receipt protocol.DeliveryReceipt) receiptOutcome {
+	return s.storeDeliveryReceiptWithSeenReply(ctx, receipt, nil)
 }
 
-func (s *Service) storeDeliveryReceiptWithSeenReply(receipt protocol.DeliveryReceipt, directReply func(protocol.DeliveryReceipt)) receiptOutcome {
-	return s.storeDeliveryReceiptFrom(receipt, directReply, nil)
+func (s *Service) storeDeliveryReceiptWithSeenReply(ctx context.Context, receipt protocol.DeliveryReceipt, directReply func(protocol.DeliveryReceipt)) receiptOutcome {
+	return s.storeDeliveryReceiptFrom(ctx, receipt, directReply, nil)
 }
 
 // storePeerDeliveryReceipt admits unsigned local receipts only from the TLS
 // session that authenticated their author. Transit receipts are forwarded for
 // peers that still use the legacy wire format.
-func (s *Service) storePeerDeliveryReceipt(receipt protocol.DeliveryReceipt, receiptWriter func(legacyOnly bool) *netcore.NetCore) receiptOutcome {
+func (s *Service) storePeerDeliveryReceipt(ctx context.Context, receipt protocol.DeliveryReceipt, receiptWriter func(legacyOnly bool) *netcore.NetCore) receiptOutcome {
 	if receipt.Signature != "" {
-		return s.storeDeliveryReceipt(receipt)
+		return s.storeDeliveryReceipt(ctx, receipt)
 	}
 	if receipt.Sender == s.identity.Address {
 		return receiptOutcome{}
 	}
 	if receipt.Recipient != s.identity.Address {
-		return s.storeDeliveryReceipt(receipt)
+		return s.storeDeliveryReceipt(ctx, receipt)
 	}
 	if receiptWriter == nil {
 		return receiptOutcome{}
@@ -8758,12 +8823,12 @@ func (s *Service) storePeerDeliveryReceipt(receipt protocol.DeliveryReceipt, rec
 	if !proven {
 		return receiptOutcome{}
 	}
-	return s.storeDeliveryReceiptFrom(receipt, nil, receiptWriter)
+	return s.storeDeliveryReceiptFrom(ctx, receipt, nil, receiptWriter)
 }
 
 // receiptWriter reads the authority of the exact delivering transport with
 // peerMu held. That transport is also the only return path for an old seen ack.
-func (s *Service) storeDeliveryReceiptFrom(receipt protocol.DeliveryReceipt, directReply func(protocol.DeliveryReceipt), receiptWriter func(legacyOnly bool) *netcore.NetCore) receiptOutcome {
+func (s *Service) storeDeliveryReceiptFrom(ctx context.Context, receipt protocol.DeliveryReceipt, directReply func(protocol.DeliveryReceipt), receiptWriter func(legacyOnly bool) *netcore.NetCore) receiptOutcome {
 	if !s.authenticateReceiptSignature(receipt) {
 		return receiptOutcome{}
 	}
@@ -8771,11 +8836,11 @@ func (s *Service) storeDeliveryReceiptFrom(receipt protocol.DeliveryReceipt, dir
 	var requiredSignature bool
 	if unsignedLocal {
 		if id, confirms := confirmedMessageOf(receipt); confirms {
-			required, v1, err := s.localReceiptSignaturePolicy(deliveryMessageRef(id))
-			if err != nil || required && (receiptWriter == nil || !v1) {
+			policy, err := s.localReceiptSignaturePolicy(ctx, deliveryMessageRef(id))
+			if err != nil || !policy.AcceptsUnsignedReceipt(receiptWriter != nil) {
 				return receiptOutcome{}
 			}
-			requiredSignature = required
+			requiredSignature = policy.RequiresSignature()
 		}
 	}
 	// Stamped here because this is the one door: every receipt that gets
@@ -8831,7 +8896,7 @@ func (s *Service) storeDeliveryReceiptFrom(receipt protocol.DeliveryReceipt, dir
 		// likely never received our seen_ack and is retrying — answer it
 		// again, mirroring the duplicate-DM → delivered re-send contract.
 		if receipt.Status == protocol.ReceiptStatusSeen && receipt.Recipient == s.identity.Address {
-			s.goBackground(func() { s.sendSeenAckVia(receipt, directReply) })
+			s.goBackground(func() { s.sendSeenAckVia(s.runCtx, receipt, directReply) })
 		}
 		return receiptOutcome{count: count, ackable: true}
 	}
@@ -8988,7 +9053,7 @@ func (s *Service) storeDeliveryReceiptFrom(receipt protocol.DeliveryReceipt, dir
 	// reaches the store or the UI event below.
 	receiptStoreOK := true
 	if s.messageStore != nil && receipt.Status != protocol.ReceiptStatusSeenAck {
-		receiptStoreOK = s.messageStore.UpdateDeliveryStatus(receipt)
+		receiptStoreOK = s.messageStore.UpdateDeliveryStatus(ctx, receipt)
 	}
 	if receipt.Status == protocol.ReceiptStatusSeenAck && receipt.Recipient == s.identity.Address && s.seenAckJournal != nil {
 		if err := s.seenAckJournal.MarkSeenConfirmedRef(deliveryMessageRef(madeByMessageAuthor(receipt))); err != nil {
@@ -9071,7 +9136,7 @@ func (s *Service) storeDeliveryReceiptFrom(receipt protocol.DeliveryReceipt, dir
 		// their restart nothing re-sends this receipt. Acking a seen we
 		// failed to record leaves the message unread here for good.
 		if receipt.Status == protocol.ReceiptStatusSeen && receiptStoreOK {
-			s.goBackground(func() { s.sendSeenAckVia(receipt, directReply) })
+			s.goBackground(func() { s.sendSeenAckVia(s.runCtx, receipt, directReply) })
 		}
 
 		return receiptOutcome{stored: true, count: count, ackable: committed}
@@ -10769,7 +10834,9 @@ func (s *Service) handleInboundPushMessage(connID domain.ConnID, frame protocol.
 		return
 	}
 
-	stored, _, errCode := s.storeIncomingMessage(msg, true)
+	// Inbound mesh traffic is owned by no request: the Service lifecycle is
+	// the context of the store work it starts, as for the dm-v2 branch above.
+	stored, _, errCode := s.storeIncomingMessage(s.runCtx, msg, true)
 	if !stored && errCode == protocol.ErrCodeUnknownSenderKey {
 		if peerAddr != "" {
 			// Keyless frame for an unknown sender (see
@@ -10850,7 +10917,8 @@ func (s *Service) handleInboundPushDeliveryReceipt(connID domain.ConnID, frame p
 		return
 	}
 
-	if s.handleDirectDMV2ListenerSeen(connID, receipt) {
+	// Inbound mesh traffic: the Service lifecycle owns the store work below.
+	if s.handleDirectDMV2ListenerSeen(s.runCtx, connID, receipt) {
 		return
 	}
 
@@ -10877,7 +10945,7 @@ func (s *Service) handleInboundPushDeliveryReceipt(connID domain.ConnID, frame p
 	// Acking tells the peer to delete their copy, and their copy is the
 	// only place this fact survives if our own write failed. Same rule as
 	// the outbound session path — this is the second door into it.
-	if outcome := s.storePeerDeliveryReceipt(receipt, func(legacyOnly bool) *netcore.NetCore {
+	if outcome := s.storePeerDeliveryReceipt(s.runCtx, receipt, func(legacyOnly bool) *netcore.NetCore {
 		return s.directReceiptInboundWriterLocked(connID, receipt.Sender, legacyOnly)
 	}); !outcome.ackable {
 		log.Warn().Str("peer", string(peerAddr)).Str("message_id", string(receipt.MessageID)).
@@ -10927,7 +10995,8 @@ func (s *Service) handleInboundRelayDeliveryReceipt(connID domain.ConnID, frame 
 
 	// Fast path: receipt is addressed to this node or an active subscriber.
 	if receipt.Recipient == s.identity.Address || s.hasSubscriber(receipt.Recipient) {
-		s.storePeerDeliveryReceipt(receipt, func(legacyOnly bool) *netcore.NetCore {
+		// Inbound mesh traffic: the Service lifecycle owns the store work.
+		s.storePeerDeliveryReceipt(s.runCtx, receipt, func(legacyOnly bool) *netcore.NetCore {
 			return s.directReceiptInboundWriterLocked(connID, receipt.Sender, legacyOnly)
 		})
 		log.Info().Str("peer", string(peerAddr)).Str("message_id", string(receipt.MessageID)).Str("recipient", receipt.Recipient).Str("status", receipt.Status).Msg("received relay_delivery_receipt (inbound)")

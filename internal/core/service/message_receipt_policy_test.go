@@ -54,7 +54,7 @@ func TestSignedReceiptPolicySurvivesOutboxReopenAndDamagedBody(t *testing.T) {
 	}
 	envelope := protocol.Envelope{ID: protocol.MessageID(ref.ID), Topic: ref.Topic, Sender: ref.Sender,
 		Recipient: ref.Recipient, Flag: protocol.MessageFlagAnyDelete, CreatedAt: now, Payload: []byte(payload)}
-	if got := adapter.StoreMessage(envelope, true); got != node.StoreInserted {
+	if got := adapter.StoreMessage(t.Context(), envelope, true); got != node.StoreInserted {
 		t.Fatalf("StoreMessage = %v", got)
 	}
 	readMetadata := func(store *chatlog.Store) string {
@@ -81,7 +81,7 @@ func TestSignedReceiptPolicySurvivesOutboxReopenAndDamagedBody(t *testing.T) {
 	if _, err := db.Executor().ExecContext(ctx, "UPDATE messages SET metadata = '' WHERE id=?", ref.ID); err != nil {
 		t.Fatal(err)
 	}
-	if required, err := adapter.RequiresSignedReceipt(ref); err != nil || !required {
+	if required, err := receiptRequiresSignature(t.Context(), adapter, ref); err != nil || !required {
 		t.Fatalf("v2 row without receipt metadata = %v, %v", required, err)
 	}
 	legacyRef := ref
@@ -89,10 +89,11 @@ func TestSignedReceiptPolicySurvivesOutboxReopenAndDamagedBody(t *testing.T) {
 	legacy := envelope
 	legacy.ID = protocol.MessageID(legacyRef.ID)
 	legacy.Payload = []byte("legacy")
-	if got := adapter.StoreMessage(legacy, true); got != node.StoreInserted {
+	legacy.ReceiptSignature = domain.ReceiptSignatureUnsigned
+	if got := adapter.StoreMessage(t.Context(), legacy, true); got != node.StoreInserted {
 		t.Fatalf("legacy StoreMessage = %v", got)
 	}
-	if required, err := adapter.RequiresSignedReceipt(legacyRef); err != nil || required {
+	if required, err := receiptRequiresSignature(t.Context(), adapter, legacyRef); err != nil || required {
 		t.Fatalf("legacy receipt policy = %v, %v", required, err)
 	}
 	if _, err := db.Executor().ExecContext(ctx, "UPDATE messages SET body = 'damaged', metadata=? WHERE id=?", marker, ref.ID); err != nil {
@@ -104,14 +105,14 @@ func TestSignedReceiptPolicySurvivesOutboxReopenAndDamagedBody(t *testing.T) {
 	db = open()
 	reopenedStore := testChatlogStore(db.Executor(), owner)
 	reopened := NewMessageStoreAdapter(NewChatlogGateway(reopenedStore, owner), author, nil, nil)
-	if required, err := reopened.RequiresSignedReceipt(ref); err != nil || !required {
+	if required, err := receiptRequiresSignature(t.Context(), reopened, ref); err != nil || !required {
 		t.Fatalf("receipt policy after reopen = %v, %v", required, err)
 	}
 	if onWire, known := chatlog.OnWire(readMetadata(reopenedStore)); !known || !onWire {
 		t.Fatal("outbox lost its on-wire mark after reopening")
 	}
 	ref.Recipient = author.Address
-	if required, err := reopened.RequiresSignedReceipt(ref); err != nil || required {
+	if required, err := receiptRequiresSignature(t.Context(), reopened, ref); err != nil || required {
 		t.Fatalf("policy leaked to a different reference = %v, %v", required, err)
 	}
 }

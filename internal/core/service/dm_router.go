@@ -111,6 +111,11 @@ type DMRouter struct {
 	eventBus      *ebus.Bus
 	statusMonitor NodeStatusProvider
 
+	// layerRejections counts the layer_rejected notices this author
+	// received. Atomics: every inbound control DM updates them from its own
+	// goroutine, and nothing else is kept with them.
+	layerRejections layerRejectionCounters
+
 	// prepareAndSend performs the file_announce DM send inside
 	// SendFileAnnounceFromComposer's goroutine. nil in production — the call
 	// site falls back to fileBridge.PrepareAndSend. Overridable ONLY in tests,

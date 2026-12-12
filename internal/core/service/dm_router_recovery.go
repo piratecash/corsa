@@ -11,7 +11,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/piratecash/corsa/internal/core/chatlog"
-	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/ebus"
 	"github.com/piratecash/corsa/internal/core/identity"
@@ -400,7 +399,7 @@ func (m *recoveryManager) Report(failure DecryptFailure) {
 		if store == nil {
 			return
 		}
-		changed, err := store.MarkDecryptFailedRef(ctx, domain.MessageRef{Topic: "dm", ID: failure.MessageID, Sender: failure.Sender, Recipient: failure.Recipient})
+		changed, err := store.MarkDecryptFailedRef(ctx, domain.MessageRef{Topic: "dm", ID: failure.MessageID, Sender: failure.Sender, Recipient: failure.Recipient}, failure.LayerOutcome)
 		if err != nil {
 			log.Warn().Err(err).Str("message_id", failure.MessageID).Msg("decrypt_recovery_flag_failed")
 			return
@@ -986,7 +985,8 @@ func (m *recoveryManager) noticeDue(job chatlog.RecoveryJob, now time.Time) bool
 // attemptNotice runs one receiver-leg attempt for one peer: refresh the
 // sender's keys through the lookup FIRST (a notice encrypted to a stale
 // key would be lost silently — control-DM decrypt errors are dropped),
-// then send decrypt_failed for the oldest flagged row. The slot is held
+// then send decrypt_failed for the oldest flagged row that may be owed one
+// (noticeCandidate). The slot is held
 // only for this call; a parked or unresolved job frees it immediately.
 func (m *recoveryManager) attemptNotice(ctx context.Context, store *chatlog.Store, job chatlog.RecoveryJob) {
 	flagged, err := store.DecryptFailedEntries(ctx, job.Peer, m.router.client.id.Address, recoveryWorksetLimit)
@@ -1001,6 +1001,21 @@ func (m *recoveryManager) attemptNotice(ctx context.Context, store *chatlog.Stor
 		return
 	}
 
+	// The candidate is chosen before the proof is spent: rows whose layer
+	// outcome nobody observed get no notice and must not consume the grant
+	// a notice about another row could use. With no candidate at all the
+	// job rotates like a proof-waiting one and expires with its deadline.
+	candidate, owed := m.noticeCandidate(flagged)
+	if !owed {
+		// Debug, not warn: the usual cause is an lp1. row an older build
+		// flagged without an outcome, which this build reads. chatlog can
+		// unflag a row only through a replacement, so such rows stay until
+		// the job's deadline and this line repeats every pass by design.
+		log.Debug().Str("peer", job.Peer).Int("flagged", len(flagged)).Msg("decrypt_recovery_no_notice_owed")
+		m.rotateNoticeJob(ctx, store, job)
+		return
+	}
+
 	// The mandatory proof-bearing lookup replaces the removed cache_bypass:
 	// a stale-but-valid record is cryptographically indistinguishable from
 	// a fresh one, and only the owner can mint the attempt-bound proof. The
@@ -1009,21 +1024,25 @@ func (m *recoveryManager) attemptNotice(ctx context.Context, store *chatlog.Stor
 	// provisional source, which may be exactly the dead key this notice is
 	// about — encrypting to it would lose the notice silently.
 	if !m.consumeRecoveryProof(job.Peer, recoveryProofScopeJob) {
-		m.requestRecoveryProof(job.Peer, recoveryProofScopeJob, flagged[0].ID)
+		m.requestRecoveryProof(job.Peer, recoveryProofScopeJob, candidate.ID)
 		// The resolver keeps digging; the grant makes the job due again
 		// through noticeDue. The served stamp still advances — a
 		// proof-waiting head must rotate to the back of the queue, not
 		// occupy its slot pass after pass while the tail starves.
-		job.LastNoticeAt = m.clock()
-		if err := store.UpdateRecoveryJob(ctx, job); err != nil {
-			log.Warn().Err(err).Str("peer", job.Peer).Msg("decrypt_recovery_job_update_failed")
-		}
+		m.rotateNoticeJob(ctx, store, job)
 		return
 	}
 
-	payload, err := domain.MarshalDecryptFailedPayload(domain.DecryptFailedPayload{
-		MessageID: domain.MessageID(flagged[0].ID),
-	})
+	// Settled after the lookup: a candidate that waited for the sender's
+	// key reads its envelope with the key the lookup brought.
+	notice, err := m.decryptFailedNoticeFor(candidate)
+	if err != nil {
+		log.Warn().Err(err).Str("peer", job.Peer).Str("message_id", candidate.ID).Msg("decrypt_recovery_notice_outcome_unknown")
+		m.rotateNoticeJob(ctx, store, job)
+		return
+	}
+
+	payload, err := domain.MarshalDecryptFailedPayload(notice)
 	if err != nil {
 		log.Error().Err(err).Str("peer", job.Peer).Msg("decrypt_recovery_notice_marshal_failed")
 		return
@@ -1049,6 +1068,28 @@ func (m *recoveryManager) attemptNotice(ctx context.Context, store *chatlog.Stor
 			}
 		}
 	}
+	if err := store.UpdateRecoveryJob(ctx, job); err != nil {
+		log.Warn().Err(err).Str("peer", job.Peer).Msg("decrypt_recovery_job_update_failed")
+	}
+}
+
+// nonClassicResendRetiredEvents names the retirement of a queued classic
+// re-send by what its original turned out to be.
+var nonClassicResendRetiredEvents = map[ownOriginalForm]string{
+	ownOriginalLayered:      "decrypt_recovery_classic_resend_of_layered_refused",
+	ownOriginalV2:           "decrypt_recovery_v2_resend_retired",
+	ownOriginalUnclassified: "decrypt_recovery_classic_resend_of_unclassified_refused",
+}
+
+func (m *recoveryManager) logNonClassicResendRetired(entry chatlog.Entry, root domain.MessageRef, form ownOriginalForm) {
+	log.Warn().Str("message_id", entry.ID).Str("retry_root", root.ID).Msg(nonClassicResendRetiredEvents[form])
+}
+
+// rotateNoticeJob advances the served stamp of a job that sent nothing this
+// attempt, so it moves to the back of the queue without spending a notice
+// attempt.
+func (m *recoveryManager) rotateNoticeJob(ctx context.Context, store *chatlog.Store, job chatlog.RecoveryJob) {
+	job.LastNoticeAt = m.clock()
 	if err := store.UpdateRecoveryJob(ctx, job); err != nil {
 		log.Warn().Err(err).Str("peer", job.Peer).Msg("decrypt_recovery_job_update_failed")
 	}
@@ -1097,6 +1138,13 @@ func (r *DMRouter) handleInboundDecryptFailed(envelopeSender string, payloadJSON
 	if entry.Sender != r.client.id.Address || entry.Recipient != envelopeSender {
 		// Not our message, or not this peer's: a crafted notice.
 		log.Warn().Str("peer", envelopeSender).Str("message_id", entry.ID).Msg("decrypt_failed_notice_row_mismatch")
+		return
+	}
+	// Only a classic original is re-sent classic, whatever the notice says:
+	// the decision is the author's own copy, not the outcome the notice
+	// reports.
+	if form := r.classifyOwnOriginal(entry); form != ownOriginalClassic {
+		r.settleNonClassicDecryptFailed(entry, form, payload.LayerOutcome)
 		return
 	}
 	marks, _, err := store.EntryRecoveryMarksRef(r.opContext(), domain.MessageRef{Topic: "dm", ID: entry.ID, Sender: entry.Sender, Recipient: entry.Recipient})
@@ -1186,15 +1234,6 @@ func (m *recoveryManager) tryResend(root domain.MessageRef) {
 		m.finishResendTerminal(store, root, resend)
 		return
 	}
-	// The re-send encrypts to the target's CURRENT keys, so it waits for
-	// its OWN per-root proof grant; the resolution event retries it the
-	// moment the grant lands. A missing grant re-arms the request — each
-	// root anchors its own watermark and consumes its own grant, so
-	// several roots of one peer each re-prove the keys they encrypt to.
-	if !m.consumeRecoveryProof(resend.peer, root.ID) {
-		m.requestRecoveryProof(resend.peer, root.ID, resend.originalID)
-		return
-	}
 	// The durable re-check, valid for the rest of the attempt because the
 	// claim blocks every concurrent release: a missing intent means an
 	// eviction won before the claim, and a replacement id that no longer
@@ -1219,15 +1258,33 @@ func (m *recoveryManager) tryResend(root domain.MessageRef) {
 	// sealed copy unreadable — a lost box key) retires the resend WHOLE:
 	// leaving the durable intent behind would re-activate it every pass
 	// and burn proof lookups forever, while the honest outcome is the
-	// manual "send again" fallback.
+	// manual "send again" fallback. An original that is not provably
+	// classic retires the same way and for good: a message sent in two
+	// layers is never re-sent classic, and the layered re-send is not this
+	// path's. Both are decided from the stored row alone, before a proof
+	// is spent on a send that will not happen.
 	entry, found, err := store.EntryByRef(m.opContext(), domain.MessageRef{Topic: "dm", ID: resend.originalID, Sender: root.Sender, Recipient: root.Recipient})
 	if err != nil || !found {
 		m.releaseResendOwned(store, root)
 		return
 	}
+	if form := m.router.classifyOwnOriginal(entry); form != ownOriginalClassic {
+		m.logNonClassicResendRetired(entry, root, form)
+		m.releaseResendOwned(store, root)
+		return
+	}
+	// The re-send encrypts to the target's CURRENT keys, so it waits for
+	// its OWN per-root proof grant; the resolution event retries it the
+	// moment the grant lands. A missing grant re-arms the request — each
+	// root anchors its own watermark and consumes its own grant, so
+	// several roots of one peer each re-prove the keys they encrypt to.
+	if !m.consumeRecoveryProof(resend.peer, root.ID) {
+		m.requestRecoveryProof(resend.peer, root.ID, resend.originalID)
+		return
+	}
 	self := m.router.client.id
 	ref := domain.MessageRef{Topic: "dm", ID: entry.ID, Sender: entry.Sender, Recipient: entry.Recipient}
-	plain, err := directmsg.DecryptForMessage(self, ref, identity.PublicKeyBase64(self.PublicKey), entry.Body)
+	plain, err := m.router.client.dm.envelopes.DecryptForMessage(self, ref, identity.PublicKeyBase64(self.PublicKey), entry.Body)
 	if err != nil {
 		log.Warn().Err(err).Str("message_id", entry.ID).Msg("decrypt_recovery_own_copy_unreadable")
 		m.releaseResendOwned(store, root)

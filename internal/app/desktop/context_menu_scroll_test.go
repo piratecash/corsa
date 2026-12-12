@@ -700,7 +700,10 @@ func TestTheRealMenusScrollTheirFocusedRowIntoView(t *testing.T) {
 	})
 
 	t.Run("message menu", func(t *testing.T) {
-		h := newOverlayHarness(true, 60)
+		// Tall enough for the protection line, its separator and Reply under
+		// them — the open menu shows its top — and still too short for
+		// Delete, which is the row this test is about.
+		h := newOverlayHarness(true, 100)
 		h.frame()
 		h.overflows(t)
 		if !h.focused(&h.w.msgCtxReply) {

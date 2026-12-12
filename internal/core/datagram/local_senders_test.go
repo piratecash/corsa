@@ -290,6 +290,7 @@ func TestLocalSenderNamesAreStable(t *testing.T) {
 		LocalSenderPresenceProber:    "presence_prober",
 		LocalSenderIdentityDiscovery: "identity_discovery",
 		LocalSenderDMControl:         "dm_control",
+		LocalSenderKeyMaterial:       "key_material",
 	}
 	if len(LocalSenders()) != len(want) {
 		t.Fatalf("LocalSenders() = %v, want %d senders", LocalSenders(), len(want))

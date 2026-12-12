@@ -142,14 +142,15 @@ func TestIncomingMessagesAreStoredUnderTheSharedDeletePolicy(t *testing.T) {
 			if tc.topic != "dm" {
 				recipient = "*"
 			}
-			if got := adapter.StoreMessage(protocol.Envelope{
-				ID:        tc.id,
-				Topic:     tc.topic,
-				Sender:    peer.String(),
-				Recipient: recipient,
-				Flag:      tc.flag,
-				CreatedAt: time.Now().UTC(),
-				Payload:   []byte("sealed"),
+			if got := adapter.StoreMessage(t.Context(), protocol.Envelope{
+				ID:               tc.id,
+				Topic:            tc.topic,
+				Sender:           peer.String(),
+				Recipient:        recipient,
+				Flag:             tc.flag,
+				CreatedAt:        time.Now().UTC(),
+				Payload:          []byte("sealed"),
+				ReceiptSignature: domain.ReceiptSignatureUnsigned,
 			}, false); got != node.StoreInserted {
 				t.Fatalf("StoreMessage = %v, want inserted", got)
 			}

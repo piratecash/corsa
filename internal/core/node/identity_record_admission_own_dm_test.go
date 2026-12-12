@@ -485,12 +485,19 @@ type ownDMStoreHold struct {
 	once    sync.Once
 }
 
-func (g *ownDMStoreHold) StoreMessage(protocol.Envelope, bool) StoreResult {
+func (g *ownDMStoreHold) StoreMessage(context.Context, protocol.Envelope, bool) StoreResult {
 	g.once.Do(func() { close(g.entered) })
 	<-g.release
 	return StoreInserted
 }
-func (g *ownDMStoreHold) UpdateDeliveryStatus(protocol.DeliveryReceipt) bool { return true }
+func (g *ownDMStoreHold) UpdateDeliveryStatus(context.Context, protocol.DeliveryReceipt) bool {
+	return true
+}
+
+// ReceiptSignaturePolicy answers as a store without the message would.
+func (*ownDMStoreHold) ReceiptSignaturePolicy(context.Context, domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	return domain.ReceiptSignatureUnsigned, nil
+}
 func TestOwnDMAdmissionPreRunStorageCrossingDoesNotMintAnchor(t *testing.T) {
 	cfg := configtest.WithTempDataDirs(t, config.Node{ListenAddress: freeAddress(t), AllowPrivatePeers: true, Type: domain.NodeTypeFull})
 	s, port, err := NewInactiveOwnDMAdmissionCandidate(cfg, ownDMRecipient(t), nil, OwnDMResidenceProfile{MaxPrestage: time.Minute})

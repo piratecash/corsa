@@ -45,7 +45,13 @@ const (
 	// message is on disk and the receipt may already be on the network —
 	// only the delivery status was refused, so the client must not clear
 	// the unread mark. See docs/protocol/delivery.md.
-	ErrCodeStoreFailed               = "store-failed"
+	ErrCodeStoreFailed = "store-failed"
+	// ErrCodeLayeredEnvelopeRefused answers a local import of a layered
+	// envelope addressed to this node that it refuses for good because of
+	// what its author signed: the envelope is authentic, and no attempt
+	// will make it readable. Distinct from invalid-direct-message-signature,
+	// which says the envelope is not authentic at all.
+	ErrCodeLayeredEnvelopeRefused    = "layered-envelope-refused"
 	ErrCodeFrameTooLarge             = "frame-too-large"
 	ErrCodeDuplicateConnection       = "duplicate-connection"
 	ErrCodeRateLimited               = "rate-limited"
@@ -108,7 +114,10 @@ var (
 	// ErrStoreFailed is the sentinel for ErrCodeStoreFailed. Unlike
 	// ErrStoreDeferred it is not a "not now": the write itself failed, and
 	// the message is on no disk and on no wire.
-	ErrStoreFailed               = errors.New(ErrCodeStoreFailed)
+	ErrStoreFailed = errors.New(ErrCodeStoreFailed)
+	// ErrLayeredEnvelopeRefused is the sentinel for
+	// ErrCodeLayeredEnvelopeRefused.
+	ErrLayeredEnvelopeRefused    = errors.New(ErrCodeLayeredEnvelopeRefused)
 	ErrFrameTooLarge             = errors.New(ErrCodeFrameTooLarge)
 	ErrDuplicateConnection       = errors.New(ErrCodeDuplicateConnection)
 	ErrRateLimited               = errors.New(ErrCodeRateLimited)
@@ -193,6 +202,8 @@ func ErrorCode(err error) string {
 		return ErrCodeStoreDeferred
 	case errors.Is(err, ErrStoreFailed):
 		return ErrCodeStoreFailed
+	case errors.Is(err, ErrLayeredEnvelopeRefused):
+		return ErrCodeLayeredEnvelopeRefused
 	default:
 		return ErrCodeProtocol
 	}
@@ -262,6 +273,8 @@ func ErrorFromCode(code string) error {
 		return ErrStoreDeferred
 	case ErrCodeStoreFailed:
 		return ErrStoreFailed
+	case ErrCodeLayeredEnvelopeRefused:
+		return ErrLayeredEnvelopeRefused
 	default:
 		return ErrProtocol
 	}

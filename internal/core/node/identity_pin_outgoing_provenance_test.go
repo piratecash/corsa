@@ -81,7 +81,7 @@ func TestR2aOwnedPayloadAndOrdinaryNoOrigin(t *testing.T) {
 		e.Payload[i] = 'z'
 	}
 	store := NewMockMessageStore(t)
-	store.EXPECT().StoreMessage(mock.Anything, true).RunAndReturn(func(stored protocol.Envelope, _ bool) StoreResult {
+	store.EXPECT().StoreMessage(mock.Anything, mock.Anything, true).RunAndReturn(func(_ context.Context, stored protocol.Envelope, _ bool) StoreResult {
 		if !bytes.Equal(stored.Payload, original) {
 			t.Error("caller payload altered admitted signature/body")
 		}
@@ -108,7 +108,7 @@ func TestR2aOwnedPayloadAndOrdinaryNoOrigin(t *testing.T) {
 	// A real generic local send still has no origin, even from the same author.
 	s.messageStore = nil
 	next := r2aEnvelope(t, s, recipient)
-	_, _, code := s.storeIncomingMessage(incomingMessage{ID: next.ID, Topic: next.Topic, Sender: next.Sender, Recipient: next.Recipient, Flag: next.Flag, CreatedAt: next.CreatedAt, Body: string(next.Payload)}, true)
+	_, _, code := s.storeIncomingMessage(t.Context(), incomingMessage{ID: next.ID, Topic: next.Topic, Sender: next.Sender, Recipient: next.Recipient, Flag: next.Flag, CreatedAt: next.CreatedAt, Body: string(next.Payload)}, true)
 	if code != "" {
 		t.Fatal(code)
 	}
@@ -139,7 +139,7 @@ func TestR2aGenericDuplicateAndIdempotentTypedOwner(t *testing.T) {
 		t.Fatalf("typed owner changed: %+v %v", again, err)
 	}
 	generic := r2aEnvelope(t, s, recipient)
-	_, _, code := s.storeIncomingMessage(incomingMessage{ID: generic.ID, Topic: generic.Topic, Sender: generic.Sender, Recipient: generic.Recipient, Flag: generic.Flag, CreatedAt: generic.CreatedAt, Body: string(generic.Payload)}, true)
+	_, _, code := s.storeIncomingMessage(t.Context(), incomingMessage{ID: generic.ID, Topic: generic.Topic, Sender: generic.Sender, Recipient: generic.Recipient, Flag: generic.Flag, CreatedAt: generic.CreatedAt, Body: string(generic.Payload)}, true)
 	if code != "" {
 		t.Fatal(code)
 	}
@@ -172,7 +172,7 @@ func TestR2aCancellationAfterStorageRetainsHonestOrdinaryEffect(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	store := NewMockMessageStore(t)
-	store.EXPECT().StoreMessage(mock.Anything, true).RunAndReturn(func(protocol.Envelope, bool) StoreResult { cancel(); return StoreInserted }).Once()
+	store.EXPECT().StoreMessage(mock.Anything, mock.Anything, true).RunAndReturn(func(context.Context, protocol.Envelope, bool) StoreResult { cancel(); return StoreInserted }).Once()
 	s.messageStore = store
 	result, err := s.submitR2aFixtureOwnDM(ctx, p, r2aHopPublication{})
 	if !result.stored || result.stamp != nil || !errors.Is(err, context.Canceled) {
@@ -225,7 +225,11 @@ func TestR2aCancellationDuringOriginalOwnerLockWait(t *testing.T) {
 	entered := make(chan struct{})
 	files := s.secureSessions.store
 	store := NewMockMessageStore(t)
-	store.EXPECT().StoreMessage(mock.Anything, true).RunAndReturn(func(protocol.Envelope, bool) StoreResult { files.mu.Lock(); close(entered); return StoreInserted }).Once()
+	store.EXPECT().StoreMessage(mock.Anything, mock.Anything, true).RunAndReturn(func(context.Context, protocol.Envelope, bool) StoreResult {
+		files.mu.Lock()
+		close(entered)
+		return StoreInserted
+	}).Once()
 	s.messageStore = store
 	type answer struct {
 		result r2aSubmissionResult

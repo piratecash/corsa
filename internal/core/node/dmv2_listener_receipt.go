@@ -21,10 +21,12 @@ const (
 	DirectDMV2ReceiptDuplicate
 )
 
-type directDMV2ReceiptStore func(protocol.Envelope, string, string) (DirectDMV2ReceiptOutcome, error)
+// The dm-v2 store extensions take the caller's context for the same reason
+// MessageStore does: they write through it.
+type directDMV2ReceiptStore func(context.Context, protocol.Envelope, string, string) (DirectDMV2ReceiptOutcome, error)
 
 type directDMV2ListenerStore interface {
-	StoreDirectDMV2ForReceipt(protocol.Envelope, string, string) (DirectDMV2ReceiptOutcome, error)
+	StoreDirectDMV2ForReceipt(context.Context, protocol.Envelope, string, string) (DirectDMV2ReceiptOutcome, error)
 }
 
 func (s *Service) directDMV2ListenerEnabled() bool {
@@ -71,8 +73,9 @@ func (s *Service) receiveDirectDMV2OnListener(ctx context.Context, id domain.Con
 	envelope := protocol.Envelope{
 		ID: msg.ID, Topic: msg.Topic, Sender: msg.Sender, Recipient: msg.Recipient,
 		Flag: msg.Flag, CreatedAt: msg.CreatedAt, TTLSeconds: msg.TTLSeconds, Payload: []byte(msg.Body),
+		ReceiptSignature: domain.ReceiptSignatureStrict,
 	}
-	stored, err := store(envelope, networkName, auth.Hello.PubKey)
+	stored, err := store(ctx, envelope, networkName, auth.Hello.PubKey)
 	if err != nil {
 		return err
 	}
@@ -87,7 +90,7 @@ func (s *Service) receiveDirectDMV2OnListener(ctx context.Context, id domain.Con
 		}
 		s.emitLocalChange(event)
 	}
-	receipt, ok := s.prepareOwnDeliveryReceipt(deliveredReceiptFor(s.identity.Address, msg), true)
+	receipt, ok := s.prepareOwnDeliveryReceipt(ctx, deliveredReceiptFor(s.identity.Address, msg), true)
 	if !ok {
 		return errDirectDMV2Message
 	}

@@ -296,6 +296,7 @@ Retrieves aggregated network traffic statistics for the entire node.
 | `key_hygiene.unattributed_non_dm_drops` | integer | Non-DM pushes refused because the author's key is unknown (no ban to the forwarder) |
 | `key_hygiene.non_dm_key_sync_passes` | integer | Key-sync passes those refusals started |
 | `key_hygiene.non_dm_key_sync_skipped` | integer | Key-sync triggers the non-DM budget turned away (see `realtime.md`) |
+| `key_hygiene.refused_layered_envelopes` | integer | Authentic direct messages to this node refused for good because of what their author signed under a layer profile. Counts distinct envelopes: a repeat of one already refused within 24 hours is not counted again. The author is sent a `layer_rejected` notice, within a budget (see `layered-encryption.md` §15–§16) |
 
 The totals above are per-peer attribution (persisted health plus live verified connections) and can dip within one process — a session leaving the registry before its bytes reach health, an evicted health row. This answer carries **no** `transport` block: the monotonic socket-level byte counters are served by the in-process `fetch_traffic_totals` frame and, for other processes, by `fetchRouteSummary` → `transport_traffic` (see `docs/metrics.md`, "Transport totals").
 
@@ -784,6 +785,7 @@ graph TB
 | `key_hygiene.unattributed_non_dm_drops` | целое число | Не-DM-пуши, отвергнутые из-за неизвестного ключа автора (пересылающему бан не начисляется) |
 | `key_hygiene.non_dm_key_sync_passes` | целое число | Проходы синхронизации ключей, запущенные этими отказами |
 | `key_hygiene.non_dm_key_sync_skipped` | целое число | Поводы для синхронизации, отклонённые бюджетом не-DM (см. `realtime.md`) |
+| `key_hygiene.refused_layered_envelopes` | целое число | Подлинные личные сообщения этому узлу, окончательно отвергнутые из-за того, что автор подписал под профилем слоя. Считаются различные конверты: повтор уже отвергнутого в течение 24 часов не считается снова. Автору отправляется уведомление `layer_rejected` в пределах бюджета (см. `layered-encryption.md` §15–§16) |
 
 Итоги выше — атрибуция по пирам (persisted health плюс живые проверенные соединения), и внутри одного процесса они могут проседать: сессия покидает реестр раньше, чем её байты попадают в health; вытесняется health-запись. Блока `transport` в этом ответе **нет**: монотонные счётчики байтов уровня сокета отдаёт кадр `fetch_traffic_totals` внутри процесса, а другим процессам — `fetchRouteSummary` → `transport_traffic` (см. `docs/metrics.md`, «Транспортные итоги»).
 

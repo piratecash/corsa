@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"strings"
@@ -63,7 +64,7 @@ func (f transitDMFixture) message(t *testing.T, id protocol.MessageID) incomingM
 // store admits a transit DM and fails the test unless it was stored.
 func (f transitDMFixture) store(t *testing.T, msg incomingMessage) {
 	t.Helper()
-	stored, _, errCode := f.svc.storeIncomingMessage(msg, false)
+	stored, _, errCode := f.svc.storeIncomingMessage(t.Context(), msg, false)
 	if !stored || errCode != "" {
 		t.Fatalf("transit DM %s must be admitted: stored=%v errCode=%q", msg.ID, stored, errCode)
 	}
@@ -262,7 +263,7 @@ func TestStoreIncomingMessage_OriginAuthoredAdmissionArmsNoRelayRetry(t *testing
 	registerForeignKey(t, svc, recipient)
 	const id = protocol.MessageID("origin-authored-admission-1")
 
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:        id,
 		Topic:     "dm",
 		Sender:    svc.identity.Address,
@@ -377,7 +378,7 @@ type admissionOutcome struct {
 }
 
 func admit(svc *Service, msg incomingMessage) admissionOutcome {
-	stored, count, errCode := svc.storeIncomingMessage(msg, false)
+	stored, count, errCode := svc.storeIncomingMessage(context.Background(), msg, false)
 	return admissionOutcome{stored: stored, count: count, errCode: errCode}
 }
 

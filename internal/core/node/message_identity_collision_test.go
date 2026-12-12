@@ -143,7 +143,7 @@ func TestReceiptForAnotherMessageLeavesTransitDeliveryStateAlone(t *testing.T) {
 			t.Parallel()
 			f := newArmedTransitWithQueuedFrame(t, shared)
 			receipt, settled := tc.receipt(t, f)
-			outcome := f.svc.storeDeliveryReceipt(receipt)
+			outcome := f.svc.storeDeliveryReceipt(t.Context(), receipt)
 			f.svc.WaitBackground()
 			if !outcome.stored {
 				t.Fatalf("fixture: the receipt must be committed, got %+v", outcome)
@@ -165,7 +165,7 @@ func TestReceiptForTheTransitMessageEndsItsRelay(t *testing.T) {
 	f := newArmedTransitWithQueuedFrame(t, id)
 	_ = attachPushObserver(t, f.svc, f.sender.Address, netcore.ConnID(9613))
 
-	outcome := f.svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	outcome := f.svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID: id, Sender: f.recipient.Address, Recipient: f.sender.Address,
 		Status: protocol.ReceiptStatusDelivered, DeliveredAt: time.Now().UTC(),
 	})
@@ -275,7 +275,7 @@ func TestConfirmedMessageOfReadsTheRolesByStatus(t *testing.T) {
 // it was committed.
 func storeTestReceipt(t *testing.T, svc *Service, receipt protocol.DeliveryReceipt) {
 	t.Helper()
-	outcome := svc.storeDeliveryReceipt(receipt)
+	outcome := svc.storeDeliveryReceipt(t.Context(), receipt)
 	svc.WaitBackground()
 	if !outcome.stored {
 		t.Fatalf("fixture: the receipt must be committed, got %+v", outcome)
@@ -344,7 +344,7 @@ func TestReceiptClearsOutboundOnlyForTheOwnMessageItConfirms(t *testing.T) {
 				// Knowing the wire ID of one own message must not admit a
 				// receipt from another recipient. The refusal must not poison
 				// the key: after a factual second send it becomes meaningful.
-				outcome := f.svc.storeDeliveryReceipt(receipt)
+				outcome := f.svc.storeDeliveryReceipt(t.Context(), receipt)
 				f.svc.WaitBackground()
 				if outcome.stored || !outcome.ackable {
 					t.Fatalf("unseeded exact own reference was admitted: %+v", outcome)

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 
 	"github.com/piratecash/corsa/internal/core/chatlog"
@@ -23,9 +24,15 @@ const (
 // transport capability, proved identity, freshness and envelope size checks.
 // The supplied key must come from that authorized direct session's identity.
 // Only Inserted and AlreadyStored provide evidence for a delivery receipt.
-func (a *MessageStoreAdapter) storeDirectDMV2ForReceipt(envelope protocol.Envelope, network, authorPublicKey string) (directDMV2StoreOutcome, error) {
+func (a *MessageStoreAdapter) storeDirectDMV2ForReceipt(ctx context.Context, envelope protocol.Envelope, network, authorPublicKey string) (directDMV2StoreOutcome, error) {
 	if a == nil || a.id == nil || a.chatlog == nil || a.chatlog.Store() == nil {
 		return directDMV2Pending, errors.New("direct DM storage unavailable")
+	}
+	// One door for the insert and the duplicate check after it: past it, the
+	// two run to completion together (see beginStoreCall).
+	ctx, err := beginStoreCall(ctx)
+	if err != nil {
+		return directDMV2Pending, err
 	}
 	if envelope.Topic != "dm" || envelope.Recipient != a.id.Address || envelope.Sender == a.id.Address {
 		return directDMV2Rejected, errors.New("direct DM is outside this recipient path")
@@ -51,11 +58,11 @@ func (a *MessageStoreAdapter) storeDirectDMV2ForReceipt(envelope protocol.Envelo
 	// successful insert here comes from the real adapter, never from the
 	// generic node path's default in-memory result.
 	envelope.Payload = []byte(encoded)
-	switch a.StoreMessage(envelope, false) {
+	switch a.StoreMessage(ctx, envelope, false) {
 	case node.StoreInserted:
 		return directDMV2Inserted, nil
 	case node.StoreDuplicate:
-		row, found, err := a.chatlog.Store().EntryByRef(a.opContext(), ref)
+		row, found, err := a.chatlog.Store().EntryByRef(ctx, ref)
 		if err != nil {
 			return directDMV2Pending, err
 		}
@@ -72,8 +79,8 @@ func (a *MessageStoreAdapter) storeDirectDMV2ForReceipt(envelope protocol.Envelo
 }
 
 // StoreDirectDMV2ForReceipt bridges only the verified storage outcomes to Node.
-func (a *MessageStoreAdapter) StoreDirectDMV2ForReceipt(envelope protocol.Envelope, network, authorPublicKey string) (node.DirectDMV2ReceiptOutcome, error) {
-	outcome, err := a.storeDirectDMV2ForReceipt(envelope, network, authorPublicKey)
+func (a *MessageStoreAdapter) StoreDirectDMV2ForReceipt(ctx context.Context, envelope protocol.Envelope, network, authorPublicKey string) (node.DirectDMV2ReceiptOutcome, error) {
+	outcome, err := a.storeDirectDMV2ForReceipt(ctx, envelope, network, authorPublicKey)
 	switch outcome {
 	case directDMV2Inserted:
 		return node.DirectDMV2ReceiptInserted, err
@@ -85,11 +92,15 @@ func (a *MessageStoreAdapter) StoreDirectDMV2ForReceipt(envelope protocol.Envelo
 }
 
 // StoredDirectDMV2Outgoing confirms that a duplicate names the original row.
-func (a *MessageStoreAdapter) StoredDirectDMV2Outgoing(ref domain.MessageRef, body string) (string, bool, error) {
+func (a *MessageStoreAdapter) StoredDirectDMV2Outgoing(ctx context.Context, ref domain.MessageRef, body string) (string, bool, error) {
 	if a == nil || a.id == nil || a.id.Address != ref.Sender || a.chatlog == nil || a.chatlog.Store() == nil {
 		return "", false, errors.New("direct dm-v2 outbox unavailable")
 	}
-	row, found, err := a.chatlog.Store().EntryByRef(a.opContext(), ref)
+	ctx, err := beginStoreCall(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	row, found, err := a.chatlog.Store().EntryByRef(ctx, ref)
 	if err != nil || !found || row.Body != body {
 		return "", false, err
 	}

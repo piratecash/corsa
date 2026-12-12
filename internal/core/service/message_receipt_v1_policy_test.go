@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -34,13 +35,13 @@ func TestDMV1SignedReceiptPolicyRestoredOnBothSides(t *testing.T) {
 	}
 	protected := protocol.Envelope{ID: protocol.MessageID(ref.ID), Topic: ref.Topic, Sender: ref.Sender,
 		Recipient: ref.Recipient, Flag: protocol.MessageFlagAnyDelete, CreatedAt: time.Now().UTC(),
-		Payload: []byte(payload), SignedReceiptRequired: true}
+		Payload: []byte(payload), ReceiptSignature: domain.ReceiptSignatureNegotiated}
 	legacyRef := ref
 	legacyRef.ID = "08c79c6e-8e95-4429-b293-499018eaa6af"
 	legacy := protected
 	legacy.ID = protocol.MessageID(legacyRef.ID)
 	legacy.Payload = []byte("legacy payload")
-	legacy.SignedReceiptRequired = false
+	legacy.ReceiptSignature = domain.ReceiptSignatureUnsigned
 	for _, tc := range []struct {
 		name     string
 		self     *identity.Identity
@@ -64,7 +65,7 @@ func TestDMV1SignedReceiptPolicyRestoredOnBothSides(t *testing.T) {
 			}
 			db, adapter := open()
 			for _, msg := range []protocol.Envelope{protected, legacy} {
-				if got := adapter.StoreMessage(msg, tc.outgoing); got != node.StoreInserted {
+				if got := adapter.StoreMessage(t.Context(), msg, tc.outgoing); got != node.StoreInserted {
 					t.Fatalf("StoreMessage(%s) = %v", msg.ID, got)
 				}
 			}
@@ -72,10 +73,10 @@ func TestDMV1SignedReceiptPolicyRestoredOnBothSides(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, adapter = open()
-			if required, err := adapter.RequiresSignedReceipt(ref); err != nil || !required {
+			if required, err := receiptRequiresSignature(t.Context(), adapter, ref); err != nil || !required {
 				t.Fatalf("protected receipt policy after reopening = %v, %v", required, err)
 			}
-			if required, err := adapter.RequiresSignedReceipt(legacyRef); err != nil || required {
+			if required, err := receiptRequiresSignature(t.Context(), adapter, legacyRef); err != nil || required {
 				t.Fatalf("legacy receipt policy after reopening = %v, %v", required, err)
 			}
 			if tc.outgoing {
@@ -84,11 +85,18 @@ func TestDMV1SignedReceiptPolicyRestoredOnBothSides(t *testing.T) {
 					t.Fatalf("reseeded outbox rows = %d, %v", len(rows), err)
 				}
 				for _, row := range rows {
-					if want := row.Envelope.ID == protected.ID; row.Envelope.SignedReceiptRequired != want {
-						t.Fatalf("reseeded receipt policy for %s = %v, want %v", row.Envelope.ID, row.Envelope.SignedReceiptRequired, want)
+					if want := row.Envelope.ID == protected.ID; row.Envelope.ReceiptSignature.RequiresSignature() != want {
+						t.Fatalf("reseeded receipt policy for %s = %v, want signature required %v", row.Envelope.ID, row.Envelope.ReceiptSignature, want)
 					}
 				}
 			}
 		})
 	}
+}
+
+// receiptRequiresSignature is the question the boolean policy method used to
+// answer, asked of the enum.
+func receiptRequiresSignature(ctx context.Context, adapter *MessageStoreAdapter, ref domain.MessageRef) (bool, error) {
+	policy, err := adapter.ReceiptSignaturePolicy(ctx, ref)
+	return policy.RequiresSignature(), err
 }

@@ -454,7 +454,7 @@ over the backdrop and reads worse than its absence.
 
 **Message bubble** (`message_bubble.go`) is the frame around one chat message
 and, above all, the ORDER of the five things it can hold: reply quote, header,
-body, reaction chips, delivery status, with 4/4/8/6dp between them. It used to
+body, reaction chips, status line, with 4/4/8/6dp between them. It used to
 be a sequence of appends inside one 180-line function, where a fifth part could
 be added in four places and three of them would have looked almost right. A
 slot the caller leaves nil takes its spacer with it, so a message with no
@@ -469,6 +469,67 @@ rather than repainted. It is a level and not a flag because the only thing that
 ever sets it is a fade, and a caller holding a flag would have to own the
 fade's colours to animate it. This is not the general fill proposed in
 `docs/design/CHANGES-reactions.md` §4 and does not decide it.
+
+**Status line** (`ui.MessageStatusRow`, `message_bubble.go`) is the bubble's
+last slot: the protection mark at the left edge and the delivery status (ticks,
+time, `queued`/`sent`/…) at the right, either part optional. The row is a
+horizontal flex — `Rigid(mark)`, `Flexed(1)`, `Rigid(status)` — so it spans the
+bubble, which is always as wide as its header, and the empty middle pushes the
+status to the right edge. That is a visible change: the status used to sit at
+the LEFT edge, because the bubble's vertical flex passes no minimum width and a
+`layout.E` around it had nothing to align against. The row is laid out left to
+right in every locale, the Arabic build included: it is technical text, like
+the ticks it carries, and the mark stays on the left. When both parts are
+absent the row is nil, and the bubble drops the 6dp gap with it — a classic
+incoming message has neither (an incoming message has no delivery status), so
+it looks exactly as it did before the mark existed. An outgoing message has a
+row when it has a status OR a mark; an incoming one only when it has a mark.
+
+**Protection mark** (`protection_mark.go`; the mapping in
+`desktop/message_protection.go`) says that a message was read under more than
+one encryption layer: a 14dp icon and the exact number of layers in Caption
+digits right after it, one colour for both. Two layers draw the Material
+`layers` icon; three and more draw a three-leaf icon of the same 24-unit grid,
+filled from a `clip.Path` (a rhombus over two chevron bands, gap and band 2
+units along x = 12, every edge at the `layers` slope 5.5/9). The colour says
+where the layer list came from (`ui.ProtectionMarkColor`): `#b482ff` for a
+profile of the protocol's registry, `#40c4c8` for one the user put together.
+No data produces the second today — there is no profile editor yet — but the
+component takes it already. The mark does not depend on the delivery status:
+it is drawn at every status and on incoming messages alike.
+
+What the mark says comes from `service.DirectMessage.Protection`
+(`domain.MessageProtection`): the protection the message was read under,
+filled by every read path (history, live event, sidebar) and by the send echo.
+`describeProtection` maps it to a view: no mark and the phrase
+`chat.protection.classic` for the classic layer alone (a classic dm-v1 envelope
+and every dm-v2 message); no mark and `chat.protection.unknown` when nothing
+determined it; for a layered message the mark with the profile's layer count
+and the phrase `chat.protection.builtin` — the count, the layers from the
+innermost out joined with " + ", and the profile number. Count and composition
+come from the profile registry (`LayerProfileID.Layers()`), never from the
+message. Only `classic` is translated (`chat.protection.layer.classic`); the
+algorithm name `ML-KEM-768` is the same in every language and is held on one
+line with word joiners, so the wrapping menu never splits it at a hyphen.
+Every catalogue also joins a number to its unit and keeps a parenthesised part
+whole with no-break spaces (`1 layer`, `(profile 1)`), so a wrapped line never
+ends in "(1" with "layer)" below it. A
+profile this build cannot name is shown as undetermined rather than as anything
+it might not be.
+
+The phrase reaches the reader three ways. On a desktop build the mark wears a
+`component.TipArea` with `component.PlatformTooltip`, like the console's `dht`
+badge; its state is per message, in `msgProtectionTips`, emptied with
+`messageSelectables` on a conversation switch and pruned with the other
+per-message maps when a message goes. On a phone there is no TipArea: a long
+press on the bubble opens the message menu, and a TipArea passes the press
+through and fires on the same 500 ms threshold, so one press would open both.
+On every build the message menu opens with a header line — the mark when there
+is one, 6dp, then the phrase in the header colour — and a separator under it;
+the line takes no press and is not a stop of the menu's focus ring. That line
+is the only place a classic message and an undetermined one are told apart,
+since neither has a mark. The mark also carries the phrase as its semantic
+description for a screen reader.
 
 **Jumping to a quoted message** (`chat_jump.go`) is what a click on a reply
 quote does: the conversation moves so the quoted message is centred, and that
@@ -2180,8 +2241,8 @@ hover: компонент, скопированный на глаз, — это 
 а имитация слоями рисуется поверх подложки и выглядит хуже, чем её отсутствие.
 
 **Пузырь сообщения** (`message_bubble.go`) — рамка вокруг одного сообщения и,
-главное, ПОРЯДОК пяти его частей: цитата, шапка, тело, чипы реакций, статус
-доставки, с промежутками 4/4/8/6dp. Раньше это была череда append внутри
+главное, ПОРЯДОК пяти его частей: цитата, шапка, тело, чипы реакций, строка
+статуса, с промежутками 4/4/8/6dp. Раньше это была череда append внутри
 функции на 180 строк, где пятую часть можно было вставить в четыре разных
 места, и три из них выглядели бы почти правильно. Слот, оставленный nil,
 забирает с собой и свой отступ, поэтому сообщение без реакций за слот не
@@ -2195,6 +2256,66 @@ ref сообщения по ID, телом может быть карточка 
 ставит, — затухание, и вызывающему с флагом пришлось бы владеть цветами
 затухания, чтобы его анимировать. Это не общая заливка из §4
 `docs/design/CHANGES-reactions.md` и её не решает.
+
+**Строка статуса** (`ui.MessageStatusRow`, `message_bubble.go`) — последний
+слот пузыря: значок защиты у левого края и статус доставки (галочки, время,
+`в очереди`/`отправлено`/…) у правого, любая из частей необязательна. Строка —
+горизонтальный flex `Rigid(значок)`, `Flexed(1)`, `Rigid(статус)`, поэтому она
+тянется на всю ширину пузыря (а пузырь всегда шириной с шапку), и пустая
+середина прижимает статус к правому краю. Это видимое изменение: раньше статус
+стоял у ЛЕВОГО края — вертикальный flex пузыря не передаёт минимальную ширину,
+и `layout.E` вокруг статуса было не к чему выравнивать. Строка раскладывается
+слева направо в любой локали, включая арабскую: это технический текст, как
+галочки в ней, и значок остаётся слева. Если обеих частей нет, строка — nil, и
+пузырь убирает вместе с ней отступ 6dp: у классического входящего нет ни того,
+ни другого (статуса доставки у входящих нет), и он выглядит ровно как до
+появления значка. У своего сообщения строка есть, если есть статус ИЛИ значок;
+у входящего — только если есть значок.
+
+**Значок защиты** (`protection_mark.go`; отображение — в
+`desktop/message_protection.go`) говорит, что сообщение прочитано из-под
+нескольких слоёв шифрования: иконка 14dp и сразу за ней точное число слоёв
+цифрами Caption, обе одним цветом. Для двух слоёв — Material-иконка `layers`;
+для трёх и больше — трёхлистовая иконка в той же 24-сетке, залитая через
+`clip.Path` (ромб над двумя лентами-шевронами, промежуток и толщина ленты 2
+единицы по линии x = 12, все грани с наклоном `layers` 5.5/9). Цвет говорит, откуда
+список слоёв (`ui.ProtectionMarkColor`): `#b482ff` — профиль из реестра
+протокола, `#40c4c8` — собранный пользователем. Второго сейчас не порождают
+никакие данные — конструктора профилей ещё нет, — но компонент его уже
+принимает. Значок не зависит от статуса доставки: он рисуется при любом статусе
+и у входящих тоже.
+
+Что говорит значок, берётся из `service.DirectMessage.Protection`
+(`domain.MessageProtection`): защита, под которой сообщение прочитано; её
+заполняют все пути чтения (история, live-событие, сайдбар) и эхо отправки.
+`describeProtection` превращает её в представление: без значка и с фразой
+`chat.protection.classic` — один классический слой (классический конверт dm-v1
+и любое сообщение dm-v2); без значка и с `chat.protection.unknown` — если
+определить не удалось; у многослойного — значок с числом слоёв профиля и фраза
+`chat.protection.builtin`: число, слои от внутреннего к внешнему через « + » и
+номер профиля. Число и состав берутся из реестра профилей
+(`LayerProfileID.Layers()`), а не из сообщения. Переводится только `classic`
+(`chat.protection.layer.classic`); имя алгоритма `ML-KEM-768` одинаково во всех
+языках и удерживается на одной строке символами word joiner, чтобы меню при
+переносе не разорвало его по дефису. Число с единицей и часть в скобках во
+всех каталогах тоже скреплены неразрывными пробелами (`1 слой`, `(профиль 1)`),
+чтобы перенесённая строка не кончалась на «(1» с «слой)» ниже. Профиль, слой которого эта сборка назвать
+не может, показывается как «не определено», а не как то, чем он, возможно, не
+является.
+
+Фраза доходит до читателя тремя путями. На desktop-сборке у значка
+`component.TipArea` с `component.PlatformTooltip`, как у бейджа `dht` в консоли;
+состояние — на сообщение, в `msgProtectionTips`, сбрасывается вместе с
+`messageSelectables` при смене собеседника и чистится с остальными картами
+сообщений, когда сообщение уходит. На телефоне TipArea нет: долгое нажатие на
+пузырь открывает меню сообщения, а TipArea пропускает нажатие насквозь и
+срабатывает на тот же порог 500 мс — одно нажатие открыло бы и то, и другое. На
+всех сборках меню сообщения начинается со строки-заголовка — значок, если он
+есть, 6dp, затем фраза цветом заголовка — и разделителя под ней; строка не
+нажимается и не входит в фокусное кольцо меню. Только там различаются
+классическое сообщение и сообщение с неопределённой защитой: значка нет ни у
+того, ни у другого. Для экранного диктора значок несёт ту же фразу как
+семантическое описание.
 
 **Прыжок к цитируемому сообщению** (`chat_jump.go`) — то, что делает клик по
 цитате: диалог сдвигается так, чтобы цитируемое сообщение оказалось по центру,

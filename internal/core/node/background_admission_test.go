@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"runtime"
@@ -212,7 +213,7 @@ func newSessionParkingStore() *sessionParkingStore {
 	}
 }
 
-func (s *sessionParkingStore) StoreMessage(protocol.Envelope, bool) StoreResult {
+func (s *sessionParkingStore) StoreMessage(context.Context, protocol.Envelope, bool) StoreResult {
 	if calledFromOutboundSessionGoroutine() {
 		s.parkOnce.Do(func() { close(s.parked) })
 		<-s.release
@@ -220,7 +221,14 @@ func (s *sessionParkingStore) StoreMessage(protocol.Envelope, bool) StoreResult 
 	return StoreInserted
 }
 
-func (s *sessionParkingStore) UpdateDeliveryStatus(protocol.DeliveryReceipt) bool { return true }
+func (s *sessionParkingStore) UpdateDeliveryStatus(context.Context, protocol.DeliveryReceipt) bool {
+	return true
+}
+
+// ReceiptSignaturePolicy answers as a store without the message would.
+func (*sessionParkingStore) ReceiptSignaturePolicy(context.Context, domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	return domain.ReceiptSignatureUnsigned, nil
+}
 
 func (s *sessionParkingStore) releaseAll() {
 	s.releaseOnce.Do(func() { close(s.release) })

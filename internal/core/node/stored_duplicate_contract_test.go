@@ -24,7 +24,7 @@ func TestDurableDuplicateIsAcceptedWithoutAnotherArrival(t *testing.T) {
 		Body: sealDMBody(t, f.sender, f.svc.Address(), identity.BoxPublicKeyBase64(f.svc.identity.BoxPublicKey)),
 	}
 	envelope := protocol.Envelope{ID: msg.ID, Topic: msg.Topic, Sender: msg.Sender, Recipient: msg.Recipient, Flag: msg.Flag, Payload: []byte(msg.Body), CreatedAt: msg.CreatedAt}
-	if result := f.store.StoreMessage(envelope, false); result != StoreInserted {
+	if result := f.store.StoreMessage(t.Context(), envelope, false); result != StoreInserted {
 		t.Fatalf("seed durable row=%v", result)
 	}
 	ref := admissionRef(msg)
@@ -43,7 +43,7 @@ func TestDurableDuplicateIsAcceptedWithoutAnotherArrival(t *testing.T) {
 				f.svc.seen = newRotatingBloomDedup(bloomDedupBits, bloomDedupHashes, bloomDedupRotation, nil)
 				f.svc.gossipMu.Unlock()
 			}
-			if accepted, count, code := f.svc.storeIncomingMessage(msg, true); !accepted || count != 0 || code != "" {
+			if accepted, count, code := f.svc.storeIncomingMessage(t.Context(), msg, true); !accepted || count != 0 || code != "" {
 				t.Fatalf("durable duplicate must be accepted without an arrival: accepted=%v count=%d code=%q", accepted, count, code)
 			}
 			receipt := readPushedFrame(t, reader, "push_delivery_receipt", 3*time.Second)
@@ -104,7 +104,7 @@ func TestBloomWithoutPositiveWitnessCannotAcceptDeferredStore(t *testing.T) {
 			output <- line
 		}
 	}()
-	accepted, count, code := f.svc.storeIncomingMessage(msg, true)
+	accepted, count, code := f.svc.storeIncomingMessage(t.Context(), msg, true)
 	f.svc.WaitBackground()
 	// Join the actual reader after every producer has finished, so the
 	// no-receipt assertion does not depend on a short observation sleep.

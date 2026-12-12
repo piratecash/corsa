@@ -43,7 +43,7 @@ func TestTheBadgeShowsWhenWeLearnedOfDelivery(t *testing.T) {
 	claimed := receipt.DeliveredAt
 
 	before := time.Now().UTC().Add(-time.Second)
-	if !svc.storeDeliveryReceipt(receipt).stored {
+	if !svc.storeDeliveryReceipt(t.Context(), receipt).stored {
 		t.Fatal("receipt was not stored")
 	}
 	after := time.Now().UTC().Add(time.Second)

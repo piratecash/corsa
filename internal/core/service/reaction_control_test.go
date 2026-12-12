@@ -428,9 +428,10 @@ func TestAReofferAfterTheMessageLandsShowsAndWakesTheUI(t *testing.T) {
 	bus.Subscribe(ebus.TopicReactionsChanged, func(peer domain.PeerIdentity) { woken <- peer })
 
 	// The message lands through the door the node really uses.
-	result := messages.StoreMessage(protocol.Envelope{
+	result := messages.StoreMessage(t.Context(), protocol.Envelope{
 		ID: "late", Topic: "dm", Sender: sender.String(), Recipient: self.String(),
 		Payload: []byte("hi"), Flag: protocol.MessageFlagSenderDelete, CreatedAt: time.Now().UTC(),
+		ReceiptSignature: domain.ReceiptSignatureUnsigned,
 	}, false)
 	if result != node.StoreInserted {
 		t.Fatalf("the message was not inserted: %v", result)
@@ -476,8 +477,9 @@ func TestARedeliveredMessageReleasesWhatAnEarlierPassLeftPending(t *testing.T) {
 	envelope := protocol.Envelope{
 		ID: "m1", Topic: "dm", Sender: sender.String(), Recipient: self.String(),
 		Payload: []byte("hi"), Flag: protocol.MessageFlagSenderDelete, CreatedAt: time.Now().UTC(),
+		ReceiptSignature: domain.ReceiptSignatureUnsigned,
 	}
-	if got := messages.StoreMessage(envelope, false); got != node.StoreInserted {
+	if got := messages.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
 		t.Fatalf("first store: %v", got)
 	}
 	// The state a lost release leaves behind: a pending fact on a message that
@@ -489,7 +491,7 @@ func TestARedeliveredMessageReleasesWhatAnEarlierPassLeftPending(t *testing.T) {
 		t.Fatal("the fixture did not leave the fact pending")
 	}
 
-	if got := messages.StoreMessage(envelope, false); got != node.StoreDuplicate {
+	if got := messages.StoreMessage(t.Context(), envelope, false); got != node.StoreDuplicate {
 		t.Fatalf("the re-delivery was not classified as a duplicate: %v", got)
 	}
 	if shown := reactionsOn(t, store, "m1", self); len(shown) != 1 {

@@ -174,6 +174,7 @@ func TestNoRegisteredDatagramTypeRequiresAProvenNeighbour(t *testing.T) {
 	registered := 0
 	for _, dtype := range []domain.DType{
 		domain.DTypeGetIdentity, domain.DTypePostIdentity, domain.DTypePushIdentity, domain.DTypeDMControl,
+		domain.DTypeKeyMaterial,
 	} {
 		entry, ok := svc.datagramLayer().types.Lookup(dtype)
 		if !ok {

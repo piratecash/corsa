@@ -47,6 +47,7 @@ package node
 // ---------------------------------------------------------------------------
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strconv"
@@ -1310,8 +1311,9 @@ func (s *Service) RegisterDeliveryOutbox(outbox DeliveryOutbox) {
 			}
 			if v2 {
 				e.Flag = protocol.MessageFlag(metadata.Flag)
-			} else if message, err := directmsg.DecryptForMessage(s.identity, envelopeRef(*e), localKey, string(e.Payload)); err == nil {
-				e.SignedReceiptRequired = e.SignedReceiptRequired || message.SignedReceiptRequired
+				e.ReceiptSignature = domain.ReceiptSignatureStrict
+			} else {
+				e.ReceiptSignature = s.reseededReceiptSignature(*e, localKey)
 			}
 			eligible = append(eligible, row)
 		}
@@ -1397,7 +1399,10 @@ func (s *Service) RegisterDeliveryOutbox(outbox DeliveryOutbox) {
 	}
 	eligibleReceipts := make([]protocol.DeliveryReceipt, 0, len(receipts))
 	for _, receipt := range receipts {
-		receipt, ok := s.prepareOwnDeliveryReceipt(receipt, false)
+		// Registration runs before Run and takes no context of its own; the
+		// Service lifecycle already exists (NewService mints it) and is the
+		// owner of this reseed.
+		receipt, ok := s.prepareOwnDeliveryReceipt(s.runCtx, receipt, false)
 		if ok {
 			eligibleReceipts = append(eligibleReceipts, receipt)
 		}
@@ -3414,8 +3419,9 @@ func (s *Service) failDelivery(envelope protocol.Envelope, status, reason string
 // seen_ack confirmation (ReceiptStatusSeenAck) so the seen-sender's retry
 // loop stops. No local retry state is kept for the ack itself: every
 // (re)arrival of the seen receipt re-triggers it, mirroring the
-// duplicate-DM → delivered re-send contract.
-func (s *Service) sendSeenAckVia(seen protocol.DeliveryReceipt, directReply func(protocol.DeliveryReceipt)) {
+// duplicate-DM → delivered re-send contract. It runs as a background job, so
+// ctx is the Service lifecycle.
+func (s *Service) sendSeenAckVia(ctx context.Context, seen protocol.DeliveryReceipt, directReply func(protocol.DeliveryReceipt)) {
 	defer crashlog.DeferRecover()
 	ack := protocol.DeliveryReceipt{
 		MessageID:   seen.MessageID,
@@ -3424,7 +3430,7 @@ func (s *Service) sendSeenAckVia(seen protocol.DeliveryReceipt, directReply func
 		Status:      protocol.ReceiptStatusSeenAck,
 		DeliveredAt: time.Now().UTC(),
 	}
-	ack, ok := s.prepareOwnDeliveryReceipt(ack, seen.Signature != "")
+	ack, ok := s.prepareOwnDeliveryReceipt(ctx, ack, seen.Signature != "")
 	if !ok {
 		return
 	}

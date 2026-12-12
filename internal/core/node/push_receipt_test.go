@@ -1156,7 +1156,7 @@ func TestRelayDeliveryReceiptAcceptsActiveSubscriber(t *testing.T) {
 	}
 	// And what the fast path does with it, both as the call reports it and
 	// as the backlog holds it once the background push has settled.
-	outcome := svc.storeDeliveryReceipt(receipt)
+	outcome := svc.storeDeliveryReceipt(t.Context(), receipt)
 	if !outcome.stored {
 		t.Fatal("relay receipt for active subscriber should be stored")
 	}

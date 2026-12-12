@@ -42,6 +42,9 @@ const (
 	// LocalSenderDMControl sends direct-message control frames (routed
 	// dm_control).
 	LocalSenderDMControl
+	// LocalSenderKeyMaterial asks a contact for its layer encapsulation key
+	// (key_material requests).
+	LocalSenderKeyMaterial
 
 	// localSenderBound is one past the last sender; new senders go above it.
 	localSenderBound
@@ -56,6 +59,7 @@ var localSenderNames = map[LocalSender]string{
 	LocalSenderPresenceProber:    "presence_prober",
 	LocalSenderIdentityDiscovery: "identity_discovery",
 	LocalSenderDMControl:         "dm_control",
+	LocalSenderKeyMaterial:       "key_material",
 }
 
 // ErrLocalSenderUnset is the error of a SendLocal call that named no sender.

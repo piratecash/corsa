@@ -2375,7 +2375,7 @@ func TestRecipientNodeDoesNotRouteMessageAddressedToSelf(t *testing.T) {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
 	}
 
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:         protocol.MessageID("self-dm-1"),
 		Topic:      "dm",
 		Sender:     senderID.Address,
@@ -5190,8 +5190,8 @@ func newRecordingMockMessageStore(t *testing.T) (*MockMessageStore, *storeRecord
 	t.Helper()
 	rec := &storeRecorder{}
 	m := NewMockMessageStore(t)
-	m.EXPECT().StoreMessage(mock.Anything, mock.Anything).RunAndReturn(
-		func(e protocol.Envelope, isOutgoing bool) StoreResult {
+	m.EXPECT().StoreMessage(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, e protocol.Envelope, isOutgoing bool) StoreResult {
 			rec.mu.Lock()
 			rec.stored = append(rec.stored, e)
 			rec.outFlags = append(rec.outFlags, isOutgoing)
@@ -5199,14 +5199,17 @@ func newRecordingMockMessageStore(t *testing.T) (*MockMessageStore, *storeRecord
 			return StoreInserted
 		},
 	).Maybe()
-	m.EXPECT().UpdateDeliveryStatus(mock.Anything).RunAndReturn(
-		func(r protocol.DeliveryReceipt) bool {
+	m.EXPECT().UpdateDeliveryStatus(mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, r protocol.DeliveryReceipt) bool {
 			rec.mu.Lock()
 			rec.receipts = append(rec.receipts, r)
 			rec.mu.Unlock()
 			return true
 		},
 	).Maybe()
+	// Every message these fixtures store is a legacy DM: the durable answer
+	// for its receipts is unsigned.
+	m.EXPECT().ReceiptSignaturePolicy(mock.Anything, mock.Anything).Return(domain.ReceiptSignatureUnsigned, nil).Maybe()
 	return m, rec
 }
 
@@ -5258,7 +5261,7 @@ func TestMessageStoreCalledForLocalDM(t *testing.T) {
 	msgID, _ := protocol.NewMessageID()
 	now := time.Now().UTC()
 
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:         msgID,
 		Topic:      "dm",
 		Sender:     peerAddr,
@@ -5362,7 +5365,7 @@ func TestMessageStoreDuplicateSuppressesEvent(t *testing.T) {
 	}
 
 	// First store — StoreMessage returns true → event emitted.
-	stored1, _, code1 := svc.storeIncomingMessage(msg, false)
+	stored1, _, code1 := svc.storeIncomingMessage(t.Context(), msg, false)
 	if !stored1 || code1 != "" {
 		t.Fatalf("first store failed: stored=%v code=%q", stored1, code1)
 	}
@@ -5407,7 +5410,7 @@ func TestMessageStoreDuplicateSuppressesEvent(t *testing.T) {
 	// in-memory seen check passes (we cleared s.seen above) and
 	// the message is accepted at the node level even though it
 	// doesn't enter s.topics.
-	stored2, _, code2 := svc.storeIncomingMessage(msg, false)
+	stored2, _, code2 := svc.storeIncomingMessage(t.Context(), msg, false)
 	if !stored2 {
 		t.Fatal("second store should still return true (accepted by node)")
 	}
@@ -5502,7 +5505,7 @@ func TestDuplicateMessageExcludedFromDMHeaders(t *testing.T) {
 	}
 
 	// First store — StoreInserted → message appears in DMHeaders.
-	svc.storeIncomingMessage(msg, false)
+	svc.storeIncomingMessage(t.Context(), msg, false)
 
 	resp1 := svc.HandleLocalFrame(protocol.Frame{Type: "fetch_dm_headers"})
 	found1 := 0
@@ -5525,7 +5528,7 @@ func TestDuplicateMessageExcludedFromDMHeaders(t *testing.T) {
 	svc.gossipMu.Unlock()
 
 	// Second store — StoreDuplicate → must NOT add another copy to DMHeaders.
-	svc.storeIncomingMessage(msg, false)
+	svc.storeIncomingMessage(t.Context(), msg, false)
 
 	resp2 := svc.HandleLocalFrame(protocol.Frame{Type: "fetch_dm_headers"})
 	found2 := 0
@@ -5545,8 +5548,13 @@ func TestDuplicateMessageExcludedFromDMHeaders(t *testing.T) {
 func newCustomStoreMock(t *testing.T, storeFunc func(protocol.Envelope, bool) StoreResult) *MockMessageStore {
 	t.Helper()
 	m := NewMockMessageStore(t)
-	m.EXPECT().StoreMessage(mock.Anything, mock.Anything).RunAndReturn(storeFunc).Maybe()
-	m.EXPECT().UpdateDeliveryStatus(mock.Anything).Return(true).Maybe()
+	m.EXPECT().StoreMessage(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, envelope protocol.Envelope, isOutgoing bool) StoreResult {
+		return storeFunc(envelope, isOutgoing)
+	}).Maybe()
+	m.EXPECT().UpdateDeliveryStatus(mock.Anything, mock.Anything).Return(true).Maybe()
+	// Every message these fixtures store is a legacy DM: the durable answer
+	// for its receipts is unsigned.
+	m.EXPECT().ReceiptSignaturePolicy(mock.Anything, mock.Anything).Return(domain.ReceiptSignatureUnsigned, nil).Maybe()
 	return m
 }
 
@@ -5595,7 +5603,7 @@ func TestMessageStoreNotCalledForTransitDM(t *testing.T) {
 	}
 
 	msgID, _ := protocol.NewMessageID()
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:         msgID,
 		Topic:      "dm",
 		Sender:     senderID.Address,
@@ -5668,7 +5676,7 @@ func TestFetchDMHeadersIncludesLocalExcludesTransit(t *testing.T) {
 		t.Fatalf("seal local envelope: %v", err)
 	}
 	localMsgID, _ := protocol.NewMessageID()
-	svc.storeIncomingMessage(incomingMessage{
+	svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID: localMsgID, Topic: "dm",
 		Sender: senderID.Address, Recipient: relayID.Address,
 		Flag: protocol.MessageFlagSenderDelete, CreatedAt: time.Now().UTC(),
@@ -5689,7 +5697,7 @@ func TestFetchDMHeadersIncludesLocalExcludesTransit(t *testing.T) {
 	}
 	svc.addKnownPubKey(foreignID.Address, identity.PublicKeyBase64(foreignID.PublicKey))
 	transitMsgID, _ := protocol.NewMessageID()
-	svc.storeIncomingMessage(incomingMessage{
+	svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID: transitMsgID, Topic: "dm",
 		Sender: foreignID.Address, Recipient: recipientID.Address,
 		Flag: protocol.MessageFlagSenderDelete, CreatedAt: time.Now().UTC(),
@@ -5757,7 +5765,7 @@ func TestReceiptDelegatedToMessageStoreBeforeEvent(t *testing.T) {
 		t.Fatalf("encrypt: %v", err)
 	}
 
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:        "race-msg-1",
 		Topic:     "dm",
 		Sender:    senderID.Address,
@@ -5865,7 +5873,7 @@ func TestNodeWithoutMessageStoreStillRelays(t *testing.T) {
 	defer cancelSub()
 
 	msgID, _ := protocol.NewMessageID()
-	stored, _, errCode := svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID: msgID, Topic: "dm",
 		Sender: peerAddr, Recipient: svc.identity.Address,
 		Flag: protocol.MessageFlagImmutable, CreatedAt: time.Now().UTC(),

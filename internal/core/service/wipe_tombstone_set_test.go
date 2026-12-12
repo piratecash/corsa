@@ -137,14 +137,15 @@ func TestUnknownRefusalDefersTheMessage(t *testing.T) {
 		NewChatlogGateway(newTestChatlogStore(t, owner), owner), self, set, nil)
 
 	envelope := protocol.Envelope{
-		ID:        "33333333-3333-4333-8333-333333333333",
-		Topic:     "dm",
-		Sender:    domain.PeerIdentityFromWire("4444444444444444444444444444444444444444").String(),
-		Recipient: self.Address,
-		Payload:   []byte("sealed"),
-		CreatedAt: time.Now().UTC(),
+		ID:               "33333333-3333-4333-8333-333333333333",
+		Topic:            "dm",
+		ReceiptSignature: domain.ReceiptSignatureUnsigned,
+		Sender:           domain.PeerIdentityFromWire("4444444444444444444444444444444444444444").String(),
+		Recipient:        self.Address,
+		Payload:          []byte("sealed"),
+		CreatedAt:        time.Now().UTC(),
 	}
-	if got := adapter.StoreMessage(envelope, false); got != node.StoreDeferred {
+	if got := adapter.StoreMessage(t.Context(), envelope, false); got != node.StoreDeferred {
 		t.Fatalf("StoreMessage = %v, want %v: an undecidable refusal must not be read as permission", got, node.StoreDeferred)
 	}
 	if _, found, err := adapter.chatlog.Store().EntryByID(context.Background(), domain.MessageID(envelope.ID)); err != nil || found {
@@ -157,7 +158,7 @@ func TestUnknownRefusalDefersTheMessage(t *testing.T) {
 	if refused, known := set.Refuses(domain.MessageID(envelope.ID), later); refused || !known {
 		t.Fatalf("after recovery: refused=%v known=%v, want false/true", refused, known)
 	}
-	if got := adapter.StoreMessage(envelope, false); got != node.StoreInserted {
+	if got := adapter.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
 		t.Fatalf("StoreMessage after recovery = %v, want %v", got, node.StoreInserted)
 	}
 }
@@ -219,7 +220,7 @@ func TestNonDMTopicIsNotGatedByRefusals(t *testing.T) {
 		Payload:   []byte("sealed"),
 		CreatedAt: time.Now().UTC(),
 	}
-	if got := adapter.StoreMessage(envelope, false); got != node.StoreInserted {
+	if got := adapter.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
 		t.Fatalf("StoreMessage = %v, want %v: an unreadable DM refusal set must not hold up other topics", got, node.StoreInserted)
 	}
 
@@ -227,7 +228,7 @@ func TestNonDMTopicIsNotGatedByRefusals(t *testing.T) {
 	envelope.Topic = "dm"
 	envelope.Recipient = self.Address
 	envelope.ID = "77777777-7777-4777-8777-777777777777"
-	if got := adapter.StoreMessage(envelope, false); got != node.StoreDeferred {
+	if got := adapter.StoreMessage(t.Context(), envelope, false); got != node.StoreDeferred {
 		t.Fatalf("StoreMessage(dm) = %v, want %v", got, node.StoreDeferred)
 	}
 }

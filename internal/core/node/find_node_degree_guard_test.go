@@ -287,6 +287,8 @@ func TestDegreeWitnessOriginGuardRejectsOmissionNilAndLateRewrite(t *testing.T) 
 // Exact static Node origin identifier/role/line closure, including unrelated
 // clocks and routing provenance. Expected rows are literal reviewed inputs.
 // Two exact terminal origin predicate reads are added; all prior97 rows remain pinned.
+// The local message origins add two writes (importMessageFrame,
+// storeMessageFrame) and one read (refuseLayeredEnvelope).
 // This is not whole-program unsafe/reflection or dynamic alias analysis.
 func degreeOriginReferenceErrors(sources map[string][]byte) []string {
 	expected := map[string]int{
@@ -375,7 +377,10 @@ func degreeOriginReferenceErrors(sources map[string][]byte) []string {
 		"routing_relay.go:sendTableRoutedRelayToAddressWithR2a|field|func(s*Service)sendTableRoutedRelayToAddressWithR2a(ctxcontext.Context,addressdomain.PeerAddress,msgprotocol.Envelope,dispatchedAttime.Time,origin*r2aDirectedDispatch)relaySendOutcome{":                                      1,
 		"routing_relay.go:sendTableRoutedRelayToAddressWithR2a|reference/read|iforigin==nil{":                                                                                                                                                                                                       1,
 		"routing_relay.go:sendTableRoutedRelayToAddressWithR2a|reference/read|returns.sendTableRoutedRelayMessageWithR2a(address,msg,dispatchedAt,origin)":                                                                                                                                          1,
-		"service.go:<package>|field|originmessageOrigin": 1,
+		"service.go:<package>|field|originmessageOrigin":                                                  1,
+		"service.go:importMessageFrame|selector/assignment-lhs|msg.origin=messageOriginLocalImport":       1,
+		"service.go:storeMessageFrame|selector/assignment-lhs|msg.origin=messageOriginLocalSend":          1,
+		"layered_admission.go:refuseLayeredEnvelope|selector/read|ifmsg.origin.answersRefusalToCaller(){": 1,
 		"service.go:applyTrustedContactOrigin|field|func(s*Service)applyTrustedContactOrigin(ctxcontext.Context,address,pubKey,boxKey,boxSig,sourcestring,origincontactApplyOrigin)(bool,localContactRowStamp,error){": 1,
 		"service.go:applyTrustedContactOrigin|reference/read|},origin)": 1,
 		"service.go:learnIdentityFromWelcome|field|func(s*Service)learnIdentityFromWelcome(frameprotocol.Frame,dialAddressdomain.PeerAddress,origindomain.PeerIdentityOrigin){":                                      1,

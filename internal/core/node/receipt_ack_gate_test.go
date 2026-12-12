@@ -43,6 +43,7 @@ func TestRefusedStatusWriteCommitsNothing(t *testing.T) {
 	svc.deliveryMu.Lock()
 	svc.registerAwaitingDeliveredLocked(protocol.Envelope{
 		ID: target, Topic: "dm", Sender: svc.Address(), Recipient: recipient, CreatedAt: now,
+		ReceiptSignature: domain.ReceiptSignatureUnsigned,
 	}, now, true)
 	svc.deliveryMu.Unlock()
 
@@ -54,7 +55,7 @@ func TestRefusedStatusWriteCommitsNothing(t *testing.T) {
 		DeliveredAt: now,
 	}
 
-	if outcome := svc.storeDeliveryReceipt(receipt); outcome.ackable {
+	if outcome := svc.storeDeliveryReceipt(t.Context(), receipt); outcome.ackable {
 		t.Error("a receipt whose status write failed was declared ackable")
 	}
 	if svc.receiptAlreadySeen(receipt) {
@@ -76,7 +77,7 @@ func TestRefusedStatusWriteCommitsNothing(t *testing.T) {
 	store.mu.Lock()
 	store.accept = true
 	store.mu.Unlock()
-	outcome := svc.storeDeliveryReceipt(receipt)
+	outcome := svc.storeDeliveryReceipt(t.Context(), receipt)
 	svc.WaitBackground()
 
 	if !outcome.ackable {
@@ -113,7 +114,7 @@ func TestLocalReceiptRpcReportsAFailedWrite(t *testing.T) {
 	svc := newTestService(t, config.NodeTypeFull)
 	svc.RegisterMessageStore(&receiptStatusStore{accept: false})
 
-	reply := svc.storeDeliveryReceiptFrame(protocol.Frame{
+	reply := svc.storeDeliveryReceiptFrame(t.Context(), protocol.Frame{
 		Type:        "send_delivery_receipt",
 		ID:          "local-seen-1",
 		Address:     svc.Address(),
@@ -491,7 +492,7 @@ func TestCommitIsTheSerialisationPoint(t *testing.T) {
 		svc := newTestService(t, config.NodeTypeFull)
 		svc.RegisterMessageStore(&receiptStatusStore{accept: true})
 
-		reply := svc.storeDeliveryReceiptFrame(protocol.Frame{
+		reply := svc.storeDeliveryReceiptFrame(t.Context(), protocol.Frame{
 			Type:        "send_delivery_receipt",
 			ID:          "count-after-commit",
 			Address:     svc.Address(),
@@ -527,7 +528,7 @@ func TestCommitIsTheSerialisationPoint(t *testing.T) {
 
 		entered, release := store.park()
 		outcomes := make(chan receiptOutcome, 2)
-		go func() { outcomes <- svc.storeDeliveryReceipt(receipt) }()
+		go func() { outcomes <- svc.storeDeliveryReceipt(t.Context(), receipt) }()
 		select {
 		case <-entered:
 		case <-time.After(3 * time.Second):
@@ -539,7 +540,7 @@ func TestCommitIsTheSerialisationPoint(t *testing.T) {
 		// on a slow machine a sleep would let the first copy finish and
 		// commit, and the second would then take the ordinary duplicate
 		// fast-path, which is not what this test is about.
-		go func() { outcomes <- svc.storeDeliveryReceipt(receipt) }()
+		go func() { outcomes <- svc.storeDeliveryReceipt(t.Context(), receipt) }()
 		select {
 		case <-entered:
 		case <-time.After(3 * time.Second):
@@ -602,7 +603,7 @@ func TestCommitIsTheSerialisationPoint(t *testing.T) {
 
 		entered, release := store.park()
 		done := make(chan receiptOutcome, 1)
-		go func() { done <- svc.storeDeliveryReceipt(receipt) }()
+		go func() { done <- svc.storeDeliveryReceipt(t.Context(), receipt) }()
 		select {
 		case <-entered:
 		case <-time.After(3 * time.Second):
@@ -676,7 +677,7 @@ func TestSeenAfterRestartIsAcceptedForADeliveredMessage(t *testing.T) {
 	svc.WaitBackground()
 
 	reader := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	outcome := svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	outcome := svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID:   delivered,
 		Sender:      reader,
 		Recipient:   svc.Address(),
@@ -714,10 +715,11 @@ func TestReceiptFromAnyoneElseDoesNotEndTheDelivery(t *testing.T) {
 	svc.deliveryMu.Lock()
 	svc.registerAwaitingDeliveredLocked(protocol.Envelope{
 		ID: target, Topic: "dm", Sender: svc.Address(), Recipient: recipient, CreatedAt: now,
+		ReceiptSignature: domain.ReceiptSignatureUnsigned,
 	}, now, true)
 	svc.deliveryMu.Unlock()
 
-	svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID: target, Sender: stranger, Recipient: svc.Address(),
 		Status: protocol.ReceiptStatusDelivered, DeliveredAt: now,
 	})
@@ -731,7 +733,7 @@ func TestReceiptFromAnyoneElseDoesNotEndTheDelivery(t *testing.T) {
 	}
 
 	// The real recipient's word does end it.
-	svc.storeDeliveryReceipt(protocol.DeliveryReceipt{
+	svc.storeDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{
 		MessageID: target, Sender: recipient, Recipient: svc.Address(),
 		Status: protocol.ReceiptStatusDelivered, DeliveredAt: now,
 	})

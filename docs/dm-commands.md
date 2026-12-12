@@ -104,6 +104,8 @@ const (
     DMCommandMessageDeleteAck      DMCommand = "message_delete_ack"
     DMCommandConversationDelete    DMCommand = "conversation_delete"
     DMCommandConversationDeleteAck DMCommand = "conversation_delete_ack"
+    DMCommandDecryptFailed         DMCommand = "decrypt_failed"
+    DMCommandLayerRejected         DMCommand = "layer_rejected"
 )
 
 // Valid accepts the empty command (the regular text-DM case) plus the
@@ -191,7 +193,37 @@ flag reserves it to its author, while a thread wipe is not about any one
 message. Refusing the ones the requester did not write is what used to
 leave each side holding half a conversation the user believed was gone.
 
-Both payloads are encoded as JSON in the encrypted plaintext's
+Two control commands are notices about one direct message rather than
+requests, and are answered by nothing:
+
+```
+package domain
+
+// decrypt_failed: the recipient could not read the message (decrypt
+// recovery, docs/protocol/identity-lookup.md §4.10). layer_open_outcome
+// is "outer_opened" or "not_layered"; a build that predates the field
+// leaves it out, which decodes as LayerOpenAbsent.
+type DecryptFailedPayload struct {
+    MessageID    MessageID        // "message_id"
+    LayerOutcome LayerOpenOutcome // "layer_open_outcome", omitted for Absent
+}
+
+// layer_rejected: the recipient's node refused the layered envelope for
+// good. fingerprint is the envelope fingerprint, 64 lowercase hex digits.
+type LayerRejectedPayload struct {
+    MessageID   MessageID           `json:"message_id"`
+    Fingerprint EnvelopeFingerprint `json:"fingerprint"`
+}
+```
+
+`layer_rejected` is sent by the recipient's NODE, not by its application:
+only the node sees an envelope it refuses before any row exists. The
+author's application accepts it only from the recipient of its own row with
+that id and with the fingerprint of that row's envelope; the effect of an
+accepted notice (an "undeliverable" status, stopping delivery) is not
+enabled yet. See [layered-encryption.md](protocol/layered-encryption.md) §16.
+
+All these payloads are encoded as JSON in the encrypted plaintext's
 `command_data`. `Body` is empty for control DMs — control DMs travel on a
 dedicated wire topic (see Send / Receive paths) and the body validation
 that `DMCrypto.SendDirectMessage` performs for data DMs is bypassed by the
@@ -356,6 +388,8 @@ cross-domain edge is introduced. The control-specific behaviour is:
    per `DMCommand`:
    - `message_delete` → `handleInboundMessageDelete`
    - `message_delete_ack` → `handleInboundMessageDeleteAck`
+   - `decrypt_failed` → `handleInboundDecryptFailed`
+   - `layer_rejected` → `handleInboundLayerRejected`
 5. Unknown commands are logged at debug and dropped.
 
 The chatlog is **never** touched on the inbound control path until the
@@ -1635,6 +1669,8 @@ const (
     DMCommandMessageDeleteAck      DMCommand = "message_delete_ack"
     DMCommandConversationDelete    DMCommand = "conversation_delete"
     DMCommandConversationDeleteAck DMCommand = "conversation_delete_ack"
+    DMCommandDecryptFailed         DMCommand = "decrypt_failed"
+    DMCommandLayerRejected         DMCommand = "layer_rejected"
 )
 
 // Valid принимает пустую команду (обычный текстовый DM) плюс
@@ -1737,7 +1773,37 @@ type ConversationDeleteAckPayload struct {
 стороны оставалась половина переписки, которую пользователь считал
 удалённой.
 
-Обе нагрузки кодируются JSON в `command_data` зашифрованного plaintext.
+Две control-команды — не запросы, а уведомления об одном личном сообщении, и
+на них ничего не отвечают:
+
+```
+package domain
+
+// decrypt_failed: получатель не смог прочитать сообщение (восстановление
+// после неудачной расшифровки, docs/protocol/identity-lookup.md §4.10).
+// layer_open_outcome — "outer_opened" или "not_layered"; сборка, появившаяся
+// до поля, его не пишет, и это декодируется как LayerOpenAbsent.
+type DecryptFailedPayload struct {
+    MessageID    MessageID        // "message_id"
+    LayerOutcome LayerOpenOutcome // "layer_open_outcome", опускается для Absent
+}
+
+// layer_rejected: узел получателя окончательно отверг многослойный конверт.
+// fingerprint — отпечаток конверта, 64 hex-цифры в нижнем регистре.
+type LayerRejectedPayload struct {
+    MessageID   MessageID           `json:"message_id"`
+    Fingerprint EnvelopeFingerprint `json:"fingerprint"`
+}
+```
+
+`layer_rejected` отправляет УЗЕЛ получателя, а не его приложение: только
+узел видит конверт, который отвергает до появления какой-либо строки.
+Приложение автора принимает его только от получателя собственной строки с
+этим ID и с отпечатком конверта этой строки; последствие принятого
+уведомления (статус «недоставляемо», остановка доставки) пока не включено.
+См. [layered-encryption.md](protocol/layered-encryption.md) §16.
+
+Все эти нагрузки кодируются JSON в `command_data` зашифрованного plaintext.
 `Body` для control DM пустой — control DM едут на отдельном wire-топике
 (см. Send / Receive paths), и проверка «body != empty», которую
 `DMCrypto.SendDirectMessage` делает для data DM, в control-пути обходится.
@@ -1905,6 +1971,8 @@ data-DM и ни одного нового cross-domain edge не появило�
    диспетчеризует по `DMCommand`:
    - `message_delete` → `handleInboundMessageDelete`
    - `message_delete_ack` → `handleInboundMessageDeleteAck`
+   - `decrypt_failed` → `handleInboundDecryptFailed`
+   - `layer_rejected` → `handleInboundLayerRejected`
 5. Неизвестные команды логируются на debug и отбрасываются.
 
 Chatlog **не** трогается на входящем control-пути до тех пор, пока

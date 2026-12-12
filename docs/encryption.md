@@ -249,6 +249,13 @@ Hidden from relays:
 - plaintext body
 - plaintext timestamp
 
+A post-quantum outer layer (HPKE with ML-KEM-768 over the `dm-v1`
+ciphertext, profile `lp1.`) is specified in
+[protocol/layered-encryption.md](protocol/layered-encryption.md). Its format,
+key derivation and the profile-1 `dm-v1` envelope (sealing and reading in
+`directmsg`) are implemented. Nodes and the application read it (admission,
+storage, display, signed receipts only); no build sends it yet.
+
 ### Direct-message flow
 
 ```mermaid
@@ -705,6 +712,13 @@ identity-ключом получателя, так что третья стор�
 
 - plaintext body
 - plaintext timestamp
+
+Постквантовый внешний слой (HPKE с ML-KEM-768 поверх шифротекста `dm-v1`,
+профиль `lp1.`) описан в
+[protocol/layered-encryption.md](protocol/layered-encryption.md). Реализованы
+формат, вывод ключа и конверт `dm-v1` профиля 1 (запечатывание и чтение в
+`directmsg`). Узлы и приложение его читают (приём, хранение, показ, только
+подписанные квитанции); ни одна сборка его пока не отправляет.
 
 ### Поток direct message
 

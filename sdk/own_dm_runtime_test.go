@@ -158,7 +158,7 @@ type ownDMReceiptBarrier struct {
 	once    sync.Once
 }
 
-func (s *ownDMReceiptBarrier) UpdateDeliveryStatus(receipt protocol.DeliveryReceipt) bool {
+func (s *ownDMReceiptBarrier) UpdateDeliveryStatus(ctx context.Context, receipt protocol.DeliveryReceipt) bool {
 	if receipt.Sender == s.author && receipt.Status == protocol.ReceiptStatusDelivered {
 		s.once.Do(func() { s.entered <- receipt })
 		select {
@@ -167,7 +167,7 @@ func (s *ownDMReceiptBarrier) UpdateDeliveryStatus(receipt protocol.DeliveryRece
 			return false
 		}
 	}
-	return s.MessageStoreAdapter.UpdateDeliveryStatus(receipt)
+	return s.MessageStoreAdapter.UpdateDeliveryStatus(ctx, receipt)
 }
 
 func TestOwnDMRuntimeOriginalSDKSQLiteAndNonContactHopR(t *testing.T) {

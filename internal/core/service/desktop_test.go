@@ -104,6 +104,18 @@ func TestMessageRecordsFromFramesSkipsInvalid(t *testing.T) {
 	}
 }
 
+// decryptHistoryForTest runs the history decrypt with the reader a node of
+// layerNoticeNetwork builds, the one DMCrypto hands it in production, and
+// no recovery hooks.
+func decryptHistoryForTest(t *testing.T, id *identity.Identity, contacts map[string]Contact, messages []MessageRecord, receipts []DeliveryReceipt, pending []PendingMessage) []DirectMessage {
+	t.Helper()
+	reader, err := directmsg.NewEnvelopeReader(layerNoticeNetwork)
+	if err != nil {
+		t.Fatalf("envelope reader: %v", err)
+	}
+	return decryptDirectMessagesWithOpener(id, applicationDMOpener{envelopes: reader}, contacts, messages, receipts, pending, nil, nil)
+}
+
 func TestDecryptDirectMessages(t *testing.T) {
 	t.Parallel()
 
@@ -129,7 +141,7 @@ func TestDecryptDirectMessages(t *testing.T) {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
 	}
 
-	got := decryptDirectMessages(recipient, map[string]Contact{
+	got := decryptHistoryForTest(t, recipient, map[string]Contact{
 		sender.Address: {
 			BoxKey: identity.BoxPublicKeyBase64(sender.BoxPublicKey),
 			PubKey: identity.PublicKeyBase64(sender.PublicKey),
@@ -149,6 +161,8 @@ func TestDecryptDirectMessages(t *testing.T) {
 		Recipient: domain.PeerIdentityFromWire(recipient.Address),
 		Body:      "secret phrase",
 		Timestamp: mustTime(t, "2026-03-19T10:00:00Z"),
+		// A classic dm-v1 envelope reads as the classic layer alone.
+		Protection: domain.ClassicMessageProtection(),
 	}}
 
 	if !reflect.DeepEqual(got, want) {
@@ -221,7 +235,7 @@ func TestDecryptDirectMessagesSanitizesDanglingReplyTo(t *testing.T) {
 		{ID: id4, Sender: sender.Address, Recipient: recipient.Address, Body: ct4, Timestamp: ts},
 	}
 
-	got := decryptDirectMessages(recipient, contacts, messages, nil, nil)
+	got := decryptHistoryForTest(t, recipient, contacts, messages, nil, nil)
 
 	if len(got) != 4 {
 		t.Fatalf("expected 4 messages, got %d", len(got))
@@ -238,7 +252,7 @@ func TestDecryptDirectMessagesSanitizesDanglingReplyTo(t *testing.T) {
 	}
 
 	// msg-3: reply_to=idOrphan — valid UUID but not in batch — preserved by
-	// decryptDirectMessages (dangling-reference checks require the chatlog
+	// decryptDirectMessagesWithOpener (dangling-reference checks require the chatlog
 	// store and happen in sanitizeReplyReferences, called by FetchConversation).
 	if got[2].ReplyTo != domain.MessageID(idOrphan) {
 		t.Errorf("msg-3: expected ReplyTo=%s (dangling but valid format preserved), got %q", idOrphan, got[2].ReplyTo)
@@ -274,7 +288,7 @@ func TestDecryptDirectMessagesMarksLifecycleStatuses(t *testing.T) {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
 	}
 
-	got := decryptDirectMessages(sender, map[string]Contact{
+	got := decryptHistoryForTest(t, sender, map[string]Contact{
 		sender.Address: {
 			BoxKey: identity.BoxPublicKeyBase64(sender.BoxPublicKey),
 			PubKey: identity.PublicKeyBase64(sender.PublicKey),
@@ -316,7 +330,7 @@ func TestDecryptDirectMessagesMarksLifecycleStatuses(t *testing.T) {
 	}
 }
 
-// TestDecryptOutgoingWithoutSelfInContacts verifies that decryptDirectMessages
+// TestDecryptOutgoingWithoutSelfInContacts verifies that decryptDirectMessagesWithOpener
 // correctly decrypts outgoing messages (sender == self) even when the node's
 // own address is NOT in the contacts map. Before the fix, such messages were
 // silently dropped, making the conversation one-sided after reload/restart.
@@ -367,7 +381,7 @@ func TestDecryptOutgoingWithoutSelfInContacts(t *testing.T) {
 		},
 	}
 
-	got := decryptDirectMessages(self, contacts, []MessageRecord{
+	got := decryptHistoryForTest(t, self, contacts, []MessageRecord{
 		{ID: "out-1", Timestamp: mustTime(t, "2026-03-19T10:00:00Z"), Sender: self.Address, Recipient: peer.Address, Body: outCipher},
 		{ID: "in-1", Timestamp: mustTime(t, "2026-03-19T10:01:00Z"), Sender: peer.Address, Recipient: self.Address, Body: inCipher},
 	}, nil, nil)
@@ -387,7 +401,7 @@ func TestDecryptOutgoingWithoutSelfInContacts(t *testing.T) {
 }
 
 // TestPersistedStatusSurvivesRestart verifies that delivery_status persisted
-// in SQLite is used as the baseline when decryptDirectMessages reconstructs
+// in SQLite is used as the baseline when decryptDirectMessagesWithOpener reconstructs
 // the conversation after a node restart. In-memory receipts are layered on
 // top monotonically: they can advance the status but never regress it.
 func TestPersistedStatusSurvivesRestart(t *testing.T) {
@@ -434,7 +448,7 @@ func TestPersistedStatusSurvivesRestart(t *testing.T) {
 			{ID: "msg-delivered", Sender: sender.Address, Recipient: recipient.Address, Body: ciphertext, Timestamp: ts, PersistedStatus: "delivered"},
 			{ID: "msg-seen", Sender: sender.Address, Recipient: recipient.Address, Body: ciphertext, Timestamp: ts, PersistedStatus: "seen"},
 		}
-		got := decryptDirectMessages(recipient, contacts, records, nil, nil)
+		got := decryptHistoryForTest(t, recipient, contacts, records, nil, nil)
 		if len(got) != 2 {
 			t.Fatalf("expected 2 messages, got %d", len(got))
 		}
@@ -454,7 +468,7 @@ func TestPersistedStatusSurvivesRestart(t *testing.T) {
 		receipts := []DeliveryReceipt{
 			{MessageID: "msg-adv", Sender: domain.PeerIdentityFromWire(recipient.Address), Recipient: domain.PeerIdentityFromWire(sender.Address), Status: "seen", DeliveredAt: time.Now()},
 		}
-		got := decryptDirectMessages(recipient, contacts, records, receipts, nil)
+		got := decryptHistoryForTest(t, recipient, contacts, records, receipts, nil)
 		if got[0].ReceiptStatus != "seen" {
 			t.Fatalf("expected receipt to advance to seen, got %q", got[0].ReceiptStatus)
 		}
@@ -468,7 +482,7 @@ func TestPersistedStatusSurvivesRestart(t *testing.T) {
 		receipts := []DeliveryReceipt{
 			{MessageID: "msg-noreg", Sender: domain.PeerIdentityFromWire(recipient.Address), Recipient: domain.PeerIdentityFromWire(sender.Address), Status: "delivered", DeliveredAt: time.Now()},
 		}
-		got := decryptDirectMessages(recipient, contacts, records, receipts, nil)
+		got := decryptHistoryForTest(t, recipient, contacts, records, receipts, nil)
 		if got[0].ReceiptStatus != "seen" {
 			t.Fatalf("expected status to stay seen (no regression), got %q", got[0].ReceiptStatus)
 		}
@@ -482,7 +496,7 @@ func TestPersistedStatusSurvivesRestart(t *testing.T) {
 		pending := []PendingMessage{
 			{ID: "msg-out", Recipient: recipient.Address, Status: "queued"},
 		}
-		got := decryptDirectMessages(sender, contacts, records, nil, pending)
+		got := decryptHistoryForTest(t, sender, contacts, records, nil, pending)
 		if got[0].ReceiptStatus != "delivered" {
 			t.Fatalf("expected persisted delivered to override pending queued, got %q", got[0].ReceiptStatus)
 		}
@@ -785,7 +799,7 @@ func TestNodeStatusHasNoDMBodyFields(t *testing.T) {
 	}
 }
 
-// TestDeliveredAtSynthesizedAfterRestart verifies that decryptDirectMessages
+// TestDeliveredAtSynthesizedAfterRestart verifies that decryptDirectMessagesWithOpener
 // synthesizes a non-nil DeliveredAt for messages whose persisted status is
 // "delivered" or "seen" but have no in-memory receipt (the restart scenario).
 func TestDeliveredAtSynthesizedAfterRestart(t *testing.T) {
@@ -847,7 +861,7 @@ func TestDeliveredAtSynthesizedAfterRestart(t *testing.T) {
 			}}
 
 			// No in-memory receipts — simulates restart.
-			result := decryptDirectMessages(sender, contacts, records, nil, nil)
+			result := decryptHistoryForTest(t, sender, contacts, records, nil, nil)
 			if len(result) != 1 {
 				t.Fatalf("expected 1 message, got %d", len(result))
 			}
@@ -1378,7 +1392,7 @@ func TestFetchConversationPreviewsIncludesUnreadCount(t *testing.T) {
 // fetch_contacts fails (network contacts needed but unavailable), the error
 // propagates to callers instead of silently returning trusted-only contacts.
 // With trusted-only contacts, messages from unknown senders would be silently
-// dropped in decryptDirectMessages, producing incomplete history/previews.
+// dropped in decryptDirectMessagesWithOpener, producing incomplete history/previews.
 //
 // We simulate this by using a DesktopClient with localNode=nil (no embedded
 // node) — localRequestFrameCtx will fail for both fetch_trusted_contacts and

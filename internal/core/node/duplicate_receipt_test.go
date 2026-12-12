@@ -2,6 +2,7 @@ package node
 
 import (
 	"bufio"
+	"context"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -118,7 +119,7 @@ func TestDuplicateInboundDMResendsDeliveredReceipt(t *testing.T) {
 		Body:      body,
 	}
 
-	stored, _, errCode := svc.storeIncomingMessage(msg, true)
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), msg, true)
 	if !stored || errCode != "" {
 		t.Fatalf("first arrival must be stored, got stored=%v errCode=%q", stored, errCode)
 	}
@@ -128,7 +129,7 @@ func TestDuplicateInboundDMResendsDeliveredReceipt(t *testing.T) {
 	}
 
 	// The retry: same MessageID, deduped by s.seen.
-	stored, _, errCode = svc.storeIncomingMessage(msg, true)
+	stored, _, errCode = svc.storeIncomingMessage(t.Context(), msg, true)
 	if stored || errCode != "" {
 		t.Fatalf("duplicate must be deduped, got stored=%v errCode=%q", stored, errCode)
 	}
@@ -185,7 +186,7 @@ func TestStoreDuplicateResendsDeliveredReceipt(t *testing.T) {
 		Body:      body,
 	}
 
-	stored, _, errCode := svc.storeIncomingMessage(msg, true)
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), msg, true)
 	if !stored || errCode != "" {
 		t.Fatalf("StoreDuplicate arrival reports stored=%v errCode=%q", stored, errCode)
 	}
@@ -238,7 +239,7 @@ func TestBloomDupClearedFromBacklogStillResendsReceipt(t *testing.T) {
 		Body:      body,
 	}
 
-	stored, _, errCode := svc.storeIncomingMessage(msg, true)
+	stored, _, errCode := svc.storeIncomingMessage(t.Context(), msg, true)
 	if !stored || errCode != "" {
 		t.Fatalf("first arrival must be stored, got stored=%v errCode=%q", stored, errCode)
 	}
@@ -255,7 +256,7 @@ func TestBloomDupClearedFromBacklogStillResendsReceipt(t *testing.T) {
 
 	// The retry: bloom hit + absent from topics + durable store present →
 	// fall through to chatlog, which reports StoreDuplicate.
-	stored, _, errCode = svc.storeIncomingMessage(msg, true)
+	stored, _, errCode = svc.storeIncomingMessage(t.Context(), msg, true)
 	if !stored || errCode != "" {
 		t.Fatalf("retry must be accepted via the durable-store arm, got stored=%v errCode=%q", stored, errCode)
 	}
@@ -275,9 +276,16 @@ func TestBloomDupClearedFromBacklogStillResendsReceipt(t *testing.T) {
 // configured StoreResult and accepts every receipt update.
 type staticResultMessageStore struct{ result StoreResult }
 
-func (s staticResultMessageStore) StoreMessage(protocol.Envelope, bool) StoreResult { return s.result }
-func (s staticResultMessageStore) UpdateDeliveryStatus(protocol.DeliveryReceipt) bool {
+func (s staticResultMessageStore) StoreMessage(context.Context, protocol.Envelope, bool) StoreResult {
+	return s.result
+}
+func (s staticResultMessageStore) UpdateDeliveryStatus(context.Context, protocol.DeliveryReceipt) bool {
 	return true
+}
+
+// ReceiptSignaturePolicy answers as a store without the message would.
+func (staticResultMessageStore) ReceiptSignaturePolicy(context.Context, domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	return domain.ReceiptSignatureUnsigned, nil
 }
 
 // sequenceMessageStore is a MessageStore stub that replays the configured
@@ -289,7 +297,7 @@ type sequenceMessageStore struct {
 	calls   int
 }
 
-func (s *sequenceMessageStore) StoreMessage(protocol.Envelope, bool) StoreResult {
+func (s *sequenceMessageStore) StoreMessage(context.Context, protocol.Envelope, bool) StoreResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	idx := s.calls
@@ -300,4 +308,11 @@ func (s *sequenceMessageStore) StoreMessage(protocol.Envelope, bool) StoreResult
 	return s.results[idx]
 }
 
-func (s *sequenceMessageStore) UpdateDeliveryStatus(protocol.DeliveryReceipt) bool { return true }
+func (s *sequenceMessageStore) UpdateDeliveryStatus(context.Context, protocol.DeliveryReceipt) bool {
+	return true
+}
+
+// ReceiptSignaturePolicy answers as a store without the message would.
+func (*sequenceMessageStore) ReceiptSignaturePolicy(context.Context, domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	return domain.ReceiptSignatureUnsigned, nil
+}

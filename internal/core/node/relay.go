@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -1228,7 +1229,9 @@ func (s *Service) deliverRelayedMessage(senderAddress domain.PeerAddress, syncSe
 	// injection-defense rationale and the MaxHops normalization
 	// contract).
 	msg.Hops = relayChainGossipBudget(frame.HopCount, frame.MaxHops)
-	stored, _, errCode := s.storeIncomingMessage(msg, false)
+	// Relayed traffic is owned by no request: the Service lifecycle is the
+	// context of the store work it starts, on both directions of the hop.
+	stored, _, errCode := s.storeIncomingMessage(s.runCtx, msg, false)
 	if !stored && errCode == protocol.ErrCodeUnknownSenderKey && senderAddress != "" {
 		// Keyless frame for an unknown sender (a hop could not attach the
 		// keys, dropped oversized ones or stripped them — see
@@ -2620,13 +2623,16 @@ func (s *Service) clearRelayRetryForOutbound(frame protocol.Frame) {
 	log.Trace().Str("site", "clearRelayRetryForOutbound").Str("phase", "lock_released").Str("key", key).Str("msg_id", frame.ID).Msg("delivery_mu_writer")
 }
 
-func (s *Service) emitDeliveryReceipt(msg incomingMessage) {
+// emitDeliveryReceipt runs as a background job (goBackground), so ctx is the
+// Service lifecycle rather than the arrival that started it: a local send's
+// request is already answered by the time the receipt is recorded.
+func (s *Service) emitDeliveryReceipt(ctx context.Context, msg incomingMessage) {
 	defer crashlog.DeferRecover()
-	receipt, ok := s.prepareOwnDeliveryReceipt(deliveredReceiptFor(s.identity.Address, msg), msg.signedReceiptRequired || directmsg.HasV2EnvelopePrefix([]byte(msg.Body)))
+	receipt, ok := s.prepareOwnDeliveryReceipt(ctx, deliveredReceiptFor(s.identity.Address, msg), msg.receiptPolicy.RequiresSignature() || directmsg.HasV2EnvelopePrefix([]byte(msg.Body)))
 	if ok {
-		outcome := s.storeDeliveryReceipt(receipt)
+		outcome := s.storeDeliveryReceipt(ctx, receipt)
 		if outcome.stored {
-			s.sendSignedDirectDelivery(receipt)
+			s.sendSignedDirectDelivery(ctx, receipt)
 		}
 	}
 }
@@ -2637,15 +2643,16 @@ func (s *Service) emitDeliveryReceipt(msg incomingMessage) {
 // second emit into a complete no-op — but a duplicate arrival means the
 // sender most likely never received the original receipt and is retrying
 // end-to-end. Push the receipt outward again without touching local
-// receipt state.
-func (s *Service) resendDeliveryReceipt(msg incomingMessage) {
+// receipt state. A background job like emitDeliveryReceipt, so ctx is the
+// Service lifecycle.
+func (s *Service) resendDeliveryReceipt(ctx context.Context, msg incomingMessage) {
 	defer crashlog.DeferRecover()
-	receipt, ok := s.prepareOwnDeliveryReceipt(deliveredReceiptFor(s.identity.Address, msg), msg.signedReceiptRequired || directmsg.HasV2EnvelopePrefix([]byte(msg.Body)))
+	receipt, ok := s.prepareOwnDeliveryReceipt(ctx, deliveredReceiptFor(s.identity.Address, msg), msg.receiptPolicy.RequiresSignature() || directmsg.HasV2EnvelopePrefix([]byte(msg.Body)))
 	if !ok {
 		return
 	}
 	log.Info().Str("message_id", string(receipt.MessageID)).Str("recipient", receipt.Recipient).Msg("resending delivered receipt for duplicate DM")
-	s.sendSignedDirectDelivery(receipt)
+	s.sendSignedDirectDelivery(ctx, receipt)
 	s.distributeReceipt(receipt)
 }
 
@@ -2674,7 +2681,7 @@ func (s *Service) distributeReceipt(receipt protocol.DeliveryReceipt) {
 // remote sender of msg.
 func deliveredReceiptFor(localAddress string, msg incomingMessage) protocol.DeliveryReceipt {
 	return protocol.DeliveryReceipt{
-		NegotiatedSignature: msg.signedReceiptRequired,
+		NegotiatedSignature: msg.receiptPolicy.AllowsNegotiatedDelivery(),
 		MessageID:           msg.ID,
 		Sender:              localAddress,
 		Recipient:           msg.Sender,

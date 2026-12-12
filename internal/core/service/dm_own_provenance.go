@@ -13,11 +13,11 @@ import (
 // Unused private composition. Public NewDMCrypto remains zero-origin. The
 // observer is synchronous and receives only a genuine opaque receipt after
 // node Submit releases every owner lock; it installs no asynchronous consumer.
-func newDMCryptoWithOwnDMProvenance(rpc *LocalRPCClient, chatlog *ChatlogGateway, id *identity.Identity, port node.OwnDMProvenancePort, observer func(node.OwnDMSubmission)) (*DMCrypto, error) {
+func newDMCryptoWithOwnDMProvenance(rpc *LocalRPCClient, chatlog *ChatlogGateway, id *identity.Identity, opts DMCryptoOpts, port node.OwnDMProvenancePort, observer func(node.OwnDMSubmission)) (*DMCrypto, error) {
 	if rpc == nil || !port.ValidFor(rpc.LocalNode(), id) {
 		return nil, fmt.Errorf("own DM provenance owner mismatch")
 	}
-	d := NewDMCrypto(rpc, chatlog, id)
+	d := NewDMCrypto(rpc, chatlog, id, opts)
 	d.ownDMPort = port
 	d.ownDMObserver = observer
 	return d, nil

@@ -78,7 +78,7 @@ func newChatlogBackedStore(t *testing.T, self domain.PeerIdentity) *chatlogBacke
 
 // StoreMessage writes through to the real chatlog and reports whether the row
 // was new.
-func (s *chatlogBackedStore) StoreMessage(envelope protocol.Envelope, _ bool) StoreResult {
+func (s *chatlogBackedStore) StoreMessage(_ context.Context, envelope protocol.Envelope, _ bool) StoreResult {
 	entry := chatlog.Entry{
 		ID:        string(envelope.ID),
 		Sender:    string(envelope.Sender),
@@ -86,6 +86,14 @@ func (s *chatlogBackedStore) StoreMessage(envelope protocol.Envelope, _ bool) St
 		Body:      string(envelope.Payload),
 		Flag:      string(envelope.Flag),
 		CreatedAt: envelope.CreatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if envelope.Topic == "dm" && envelope.ReceiptSignature.Valid() {
+		metadata, err := chatlog.AppendReceiptSignatureMetadata("", envelope.ReceiptSignature)
+		if err != nil {
+			s.t.Errorf("receipt policy metadata: %v", err)
+			return StoreDeferred
+		}
+		entry.Metadata = metadata
 	}
 	inserted, err := s.store.AppendReportNew(context.Background(), envelope.Topic, s.self, entry)
 	if err != nil {
@@ -102,7 +110,14 @@ func (s *chatlogBackedStore) StoreMessage(envelope protocol.Envelope, _ bool) St
 }
 
 // UpdateDeliveryStatus is not the subject here; receipts have their own tests.
-func (s *chatlogBackedStore) UpdateDeliveryStatus(protocol.DeliveryReceipt) bool { return true }
+func (s *chatlogBackedStore) UpdateDeliveryStatus(context.Context, protocol.DeliveryReceipt) bool {
+	return true
+}
+
+// ReceiptSignaturePolicy reads the real chatlog, like the production store.
+func (s *chatlogBackedStore) ReceiptSignaturePolicy(_ context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
+	return s.store.ReceiptSignaturePolicy(context.Background(), ref)
+}
 
 // rows reads back what the database actually holds for one conversation.
 func (s *chatlogBackedStore) rows(topic string, peer domain.PeerIdentity) []chatlog.Entry {
@@ -220,7 +235,7 @@ func (f *crossPathFixture) relayArrival(t *testing.T, id, body, previousHop stri
 // has seen this message, not in the test.
 func (f *crossPathFixture) pushArrival(t *testing.T, id, body string) (bool, string) {
 	t.Helper()
-	stored, _, errCode := f.svc.storeIncomingMessage(incomingMessage{
+	stored, _, errCode := f.svc.storeIncomingMessage(t.Context(), incomingMessage{
 		ID:        protocol.MessageID(id),
 		Topic:     "dm",
 		Sender:    f.sender.Address,

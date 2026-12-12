@@ -121,8 +121,9 @@ func TestOutgoingRowIsBornNeverEmitted(t *testing.T) {
 		ID: "born-queued", Topic: "dm",
 		Sender: self.Address, Recipient: strings.Repeat("e", 40),
 		Payload: []byte("sealed"), CreatedAt: now,
+		ReceiptSignature: domain.ReceiptSignatureUnsigned,
 	}
-	if got := adapter.StoreMessage(outgoing, true); got != node.StoreInserted {
+	if got := adapter.StoreMessage(t.Context(), outgoing, true); got != node.StoreInserted {
 		t.Fatalf("StoreMessage = %v, want StoreInserted", got)
 	}
 
@@ -249,7 +250,7 @@ func TestUnconfirmedRowReadsAsQueued(t *testing.T) {
 				PersistedStatus: tc.persistedStatus,
 				AwaitingWire:    tc.awaitingWire,
 			}}
-			got := decryptDirectMessages(sender, contacts, records, nil, nil)
+			got := decryptHistoryForTest(t, sender, contacts, records, nil, nil)
 			if len(got) != 1 {
 				t.Fatalf("expected 1 message, got %d", len(got))
 			}

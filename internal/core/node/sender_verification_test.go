@@ -335,7 +335,7 @@ func TestStoreIncomingMessage_NonDM_DoesNotPoisonKnown(t *testing.T) {
 		Body:       "test payload",
 	}
 
-	svc.storeIncomingMessage(msg, false)
+	svc.storeIncomingMessage(t.Context(), msg, false)
 
 	// s.known lives under s.knowledgeMu.
 	svc.knowledgeMu.RLock()
@@ -375,7 +375,7 @@ func TestStoreIncomingMessage_NonDM_VerifiedSenderAddedToKnown(t *testing.T) {
 		Body:       "test payload",
 	}
 
-	svc.storeIncomingMessage(msg, false)
+	svc.storeIncomingMessage(t.Context(), msg, false)
 
 	// s.known lives under s.knowledgeMu.
 	svc.knowledgeMu.RLock()

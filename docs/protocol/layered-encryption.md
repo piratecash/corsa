@@ -1,0 +1,1180 @@
+# Layered encryption: layer keys and the `lp1.` outer layer
+
+## English
+
+### 1. Status
+
+**Read, not sent.** This page fixes the byte-level contract of the post-quantum outer layer: how a
+layer key is derived from the identity, how the ciphertext context is built, how the sealed result
+is encoded, and how a direct-message envelope of profile 1 is built and read (§11–§14). The code
+implementing it lives in `internal/core/domain/layer.go`, `internal/core/identity/layer.go`,
+`internal/crypto/layered` and `internal/core/directmsg`.
+
+- **Reading is on.** The node and the application read every `dm-v1` envelope through one
+  `EnvelopeReader` bound to the node's network: a profile-1 message addressed to this node, or the
+  author's own copy, is admitted, stored and shown like a classic one, and is confirmed only by a
+  signed receipt (§15).
+- **Sending is not.** No build seals an envelope of profile 1 yet: messages leave with the classic
+  `dm-v1` encryption ([encryption.md](../encryption.md)).
+- **The refusal notice is sent, not yet acted on.** A final refusal (§15) sends the author a
+  `layer_rejected` control DM (§16). The author verifies it and records it in its log and a counter;
+  the end status of the message on the author's side ("undeliverable") and stopping its delivery are
+  not enabled yet.
+- **Decrypt recovery knows the layer.** A `decrypt_failed` notice names what the recipient learned
+  about the outer layer, and the author never answers a notice about a layered message with a
+  classic re-send (§16).
+- **Layer keys can be fetched, not yet published.** A node answers the `key_material` datagram
+  with its own encapsulation key and can fetch a contact's key by the kid of its record, and it
+  reads the `layer_keys` field of identity records (§17). No build issues a record with
+  `layer_keys` yet, so nothing asks in practice, and nothing is sealed under the layer.
+- Two metadata keys are new on disk: the receipt policy key of a stored message (§15) and
+  `layer_open_outcome` of a row flagged unreadable (§16), which recovery also back-fills on a row
+  an older build flagged without it ([chatlog.md](../chatlog.md)). The identity file and the backup
+  format are unchanged.
+
+Every value on this page is nevertheless frozen from now on: the test vectors listed in §9 pin it,
+because once a node starts reading `lp1.` data, the history it stores is readable only with exactly
+this derivation and this context.
+
+### 2. Model
+
+A message is encrypted in **layers**. A layer is an independent bytes-to-bytes transformation with
+its own **kind** and its own source of keys; it knows nothing about what is inside or outside it.
+
+| Kind | Name | Keys |
+| --- | --- | --- |
+| `0` | classic | the existing `dm-v1` encryption (X25519 + AES-256-GCM), keyed by the identity record's box key |
+| `1` | ML-KEM-768 | HPKE with ML-KEM-768, keys derived from the identity seed per generation (§3) |
+
+A **profile** is an entry of a closed registry: an ordered list of layers (innermost first) and the
+prefix that marks it on the wire. Profiles are identified, not ranked.
+
+| Profile | Layers (innermost first) | Wire prefix |
+| --- | --- | --- |
+| `1` | `[kind 0, kind 1]` | `lp1.` |
+
+Any other profile number is invalid. The **layer index** of a kind is its zero-based position in the
+profile's list: in profile 1, kind 0 has index 0 and kind 1 has index 1.
+
+A message has two encrypted **copies**, identified by **role**: `1` — the recipient's copy,
+`2` — the author's own copy. Zero is not a role.
+
+A **generation** (`gen`) is the index of a derived layer key: an unsigned integer, the first is 1,
+the protocol range is `1 ≤ gen ≤ 2^32`. Each build accepts generations up to its compile-time
+constant `MaxSupportedLayerGen` (currently **1**), independent of what the identity publishes. A
+generation outside the protocol range is malformed; one above `MaxSupportedLayerGen` is a
+well-formed value this build does not read. Both are refused before any key is derived.
+
+### 3. Layer key derivation (kind 1)
+
+```
+seed_gen = HKDF-SHA-256(
+    IKM  = Ed25519 seed (32 bytes, the private key's seed),
+    salt = "corsa-layer-keygen-salt-v1",
+    info = "corsa-layer-keygen-v1" ∥ 0x00 ∥ u16be(len(network)) ∥ network ∥ kind(1) ∥ kem_id(u16be) ∥ gen(u64be),
+    L    = 64)
+dk  = ML-KEM-768 decapsulation key from the 64-byte FIPS 203 seed seed_gen (d ∥ z)
+ek  = dk's encapsulation key, 1184 bytes
+kid = SHA-256(ek), 32 bytes
+```
+
+- `network` is the node's network id as UTF-8 bytes: non-empty, valid UTF-8, no byte order mark,
+  at most 65 535 bytes; its length prefix counts bytes, not characters.
+- `kind` is `0x01`; `kem_id` is the HPKE KEM identifier of ML-KEM-768, `0x0041`. Both are in the
+  context, so a different algorithm yields independent keys.
+- The key is built from the FIPS 203 seed format, not from the HPKE draft's `DeriveKeyPair`: a
+  change of the draft must not change `ek` or `kid`.
+- The source is the Ed25519 **seed**, not the signing scalar and not the X25519 box key. HKDF-Extract
+  with a constant salt is HMAC(salt, seed); it shares no computation with Ed25519 signing (SHA-512)
+  or with the box key derivation (HMAC keyed by `corsa-box-key-derivation-v1`).
+- Every copy of the same identity derives the same key for the same `(network, kind, gen)`; the
+  key is never stored, only recomputed.
+
+**What leaves the identity.** Only `ek` and `kid` (the public projection `LayerPublicKey`:
+`kind`, `gen`, `ek`, `kid`) and the plaintext of a successful open. `seed_gen`, the ML-KEM key, the
+HPKE private key built on it (whose serialisation is `seed_gen` itself) and the HKDF PRK never leave
+the package and are not cached.
+
+The text form of a `kid` is unpadded base64url, exactly 43 characters, zero trailing bits; any
+other spelling — padding, line breaks, the standard alphabet — is refused, so one id has exactly
+one spelling. The all-zero id is never valid.
+
+The JSON form of a public layer key (`LayerPublicKey`) is
+
+```
+{"kind":1,"gen":1,"ek":"<standard base64 with padding>","kid":"<43 characters of base64url>"}
+```
+
+Decoding is fail-closed: a decoded key must pass the same checks as a constructed one — a
+registered `kind`, `gen` in the protocol range, a non-empty `ek`, and `kid = SHA-256(ek)` — or the
+decoder returns that error. A key read from the network is untrusted input until then.
+
+### 4. HPKE suite
+
+Base mode of HPKE (RFC 9180) with KEM ML-KEM-768 (`0x0041`, draft-ietf-hpke-pq), KDF HKDF-SHA256,
+AEAD AES-256-GCM, empty AAD, a single seal per context. `enc` is the ML-KEM ciphertext, 1088 bytes.
+
+Base mode does **not** authenticate the sender. Authorship of a message remains the job of the
+message signature; the outer layer only decides who can read.
+
+### 5. Ciphertext context `H`
+
+```
+H = tag ∥ 0x00 ∥ u16be(len(network)) ∥ network ∥ profile(1) ∥ layer_index(1) ∥ kind(1)
+    ∥ from(20) ∥ to(20) ∥ role(1) ∥ gen(u64be) ∥ kid(32) ∥ ephemeral(32) ∥ nonce(12)
+info = SHA-256(H)
+```
+
+| Field | Value |
+| --- | --- |
+| `tag` | the subsystem's tag; direct messages use `corsa-layer-data-v1`. Each subsystem that adopts the layer gets its own tag, so one subsystem's ciphertext never opens in another |
+| `network` | as in §3 |
+| `profile`, `layer_index`, `kind` | the profile number, the zero-based index of the layer in it, the layer kind |
+| `from`, `to` | the 20-byte binary author and recipient addresses |
+| `role` | `1` recipient's copy, `2` author's copy |
+| `gen`, `kid` | the generation and id of the key the copy is sealed to |
+| `ephemeral`, `nonce` | the inner layer's X25519 ephemeral public key and AES-GCM nonce of the same copy |
+
+Only authenticated values enter `H`: `from`, `to`, `ephemeral` and `nonce` are covered by the
+message signature, `kind` and `gen` are inside the signed blob, and the network, profile, layer
+index, role and `kid` are local state of the reader. A value an intermediary could change would let
+it make an honest recipient refuse an honest message.
+
+`kid` never travels: the recipient derives its own key for the blob's `gen` and builds `H` from
+that key's id, so a blob sealed to any other key fails to open. `info` is the hash of `H` rather
+than `H` itself because RFC 9180 allows implementations to bound the length of `info`.
+
+### 6. Blob and the `lp1.` text form
+
+```
+blob = kind(1) ∥ gen(u64be) ∥ enc(1088) ∥ outer
+outer = AES-256-GCM seal of the inner ciphertext (inner ciphertext ∥ 16-byte tag)
+data  = "lp1." ∥ base64url-without-padding(blob)
+```
+
+A reader accepts `data` only if all of the following hold, and refuses it before any key is derived
+otherwise:
+
+1. it starts with the profile's prefix (`lp1.`, case-sensitive, nothing before it);
+2. the rest is canonical unpadded base64url: no padding, no line breaks, no characters outside the
+   URL alphabet, zero trailing bits;
+3. the decoded blob is at least `1 + 8 + 1088 + 16 = 1113` bytes;
+4. `kind` is the profile's outer layer (kind 1 for profile 1);
+5. `gen` is in `1 … MaxSupportedLayerGen` of the reading build.
+
+A blob that passes these checks but does not open — another recipient, another context, corrupted
+`enc` or `outer` — is a separate failure class from a malformed blob.
+
+### 7. Size
+
+The outer layer adds exactly **1113 bytes** (`1 + 8 + 1088 + 16`) to the inner ciphertext, before
+base64url and the four-byte prefix. The text form of a copy is
+`4 + ceil((len(inner) + 1113) · 4 / 3)` characters.
+
+### 8. Security notes
+
+- **The seed must never leak.** There is no forward secrecy: whoever holds the Ed25519 seed (for
+  example from a backup) can derive every generation and read every stored message.
+- **Passive adversary.** The layer protects against recording traffic now and breaking X25519 later.
+  Key authenticity still rests on Ed25519; a quantum adversary with active access could substitute
+  a key it controls.
+- **The KEM comes from a draft standard.** The test vectors of §9 are a hard gate on every Go
+  toolchain update: if the derivation or HPKE changes, the gate fails, and the old implementation is
+  vendored rather than the new one accepted.
+- The signing key cannot move into an HSM or any store that does not expose the seed: the layer
+  needs the seed.
+
+### 9. Test vectors and executable checks
+
+| File | Pins |
+| --- | --- |
+| `internal/core/identity/testdata/layer_keygen_golden.json` | Ed25519 seed + network → HKDF `info`, `seed_gen`, `ek`, `kid` (ASCII and non-ASCII network) |
+| `internal/crypto/layered/testdata/layer_open_golden.json` | a full context → `H`, `info`, and a fixed `enc`/`outer` that must keep opening to the stored inner bytes |
+| `internal/core/identity/testdata/hpke-pq-mlkem768.json` | the published draft-ietf-hpke-pq vector for `kem_id 0x0041` (copied from Go's `crypto/hpke` testdata with its licence): key from seed, decapsulation, key schedule, exports. Its AEAD is AES-128-GCM, so the AES-256-GCM pairing is covered by the golden vectors |
+
+The golden files were generated once and are never regenerated; the HKDF output and `H` in them
+were cross-checked against an independent implementation.
+
+### 10. Code
+
+- `internal/core/domain/layer.go` — `LayerKind`, `LayerGeneration`, `MaxSupportedLayerGen`,
+  `LayerKeyID`, `LayerPublicKey`, `LayerProfileID`, `LayerRole`, the network segment encoder.
+- `internal/core/identity/layer.go` — `(*Identity).LayerEncapsulationKey`, `(*Identity).OpenLayer`.
+- `internal/crypto/layered` — `H`, `Seal`, `Open`, blob parsing; opening goes through the `Opener`
+  interface, which the identity implements. `Open` does not bound the size of its input: the size
+  belongs to the message that carries it and is checked by the caller first (§12).
+- `internal/core/directmsg` — the profile-1 envelope: `EncryptLayeredForMessage`, `EnvelopeReader`,
+  `ClassicEnvelopeReader`, `InspectEnvelope`, `SealedUnreadableOutcome` (§11–§14, §16).
+  `EncryptLayeredForMessage` has no production caller, and a guard test keeps it so until sending
+  under two layers is enabled; tests of other packages use it to build real layered envelopes.
+- `internal/core/node/layer_rejection.go` — the refused-envelope set and the notice budget (§16).
+- `internal/core/domain/layer_keys.go` — `LayerKeyAnnouncement`, `RecordLayerKeys` and its states,
+  `DecideLayerKeyPin` (§17).
+- `internal/core/protocol/key_material.go` — the `key_material` payloads;
+  `internal/core/protocol/identity_record_layer_keys.go` — reading `layer_keys` (§17).
+- `internal/core/node/layer_key_exchange.go` — answering `key_material` and `RequestLayerKey` (§17).
+- `internal/core/service/dm_router_layer_recovery.go` — the author's side of `layer_rejected` and of
+  `decrypt_failed` about a layered message (§16).
+
+Every failure is a sentinel error, distinguishable with `errors.Is`; the text is for humans.
+
+| Error | Meaning |
+| --- | --- |
+| `domain.ErrInvalidLayerKind`, `ErrInvalidLayerGeneration`, `ErrUnsupportedLayerGeneration`, `ErrInvalidLayerKeyID`, `ErrInvalidLayerPublicKey`, `ErrInvalidLayerProfile`, `ErrInvalidLayerRole` | a field value is malformed; `ErrUnsupportedLayerGeneration` is a well-formed generation above `MaxSupportedLayerGen` |
+| `identity.ErrUnsupportedLayerKind` | a registered kind without a derived key (the classic kind) |
+| `identity.ErrLayerSigningKeyMissing` | the identity has no complete Ed25519 private key to derive from |
+| `domain.ErrLayerCiphertextRejected` | the contract of every layer key holder: the ciphertext did not open under a key the holder does have. Any other failure of the holder is its own (§13) |
+| `identity.ErrLayerOpen` | the HPKE open under the derived key failed; wraps `domain.ErrLayerCiphertextRejected` |
+| `layered.ErrLayerBindingInvalid` | the caller's context cannot be encoded (tag, profile, role, network, zero address) |
+| `layered.ErrLayerKeyInvalid` | `Seal` cannot seal to the recipient key |
+| `layered.ErrLayerBlobInvalid` | `data` is not a well-formed blob (§6) |
+| `layered.ErrLayerOpenFailed` | a well-formed blob did not open; wraps `identity.ErrLayerOpen` |
+| `layered.ErrLayerOpenerFailed` | the key holder failed on its own side: no opener, no complete signing key, a key it cannot derive. Says nothing about the blob |
+| `directmsg.ErrLayerEnvelopeInvalid`, `ErrLayerReaderUnavailable`, `ErrEnvelopeTooLarge`, `ErrLayeredSendInvalid` | the envelope classes of §13 and the sending refusals of §11 |
+| `protocol.ErrKeyMaterialMalformed`, `ErrKeyMaterialVersionUnsupported`, `ErrKeyMaterialOpMismatch`, `ErrKeyMaterialKindUnsupported` | a `key_material` payload is refused (§17) |
+| `node.ErrLayerKeyChannelUnavailable`, `ErrLayerKeyRequestInvalid`, `ErrLayerKeyRequestsBusy`, `ErrLayerKeyRequestFailed`, `ErrLayerKeyNotReceived` | `RequestLayerKey` returned no key (§17); `ErrLayerKeyRequestFailed` is this node failing to form a request, not the caller's mistake |
+
+### 11. Direct-message envelope of profile 1
+
+The envelope is the unchanged `dm-v1` envelope of [encryption.md](../encryption.md): `version`,
+`from`, `to`, the `recipient` and `sender` copies `{ephemeral, nonce, data}`, and the Ed25519
+`signature` over all of them. Profile 1 changes only what the copies contain.
+
+- **Inner plaintext.** The `dm-v1` JSON with `signed_receipts: true` and a mandatory `message_ref`
+  `{topic: "dm", id, sender, recipient}`. Profile 1 carries only the `dm` topic; a control command is
+  refused at sealing time. `created_at` is supplied by the caller, not read from a clock inside the
+  package.
+- **Each copy, independently.** The inner layer is the `dm-v1` seal (a fresh X25519 ephemeral key,
+  a 12-byte nonce, AES-256-GCM, label `corsa-dm-v1`). Its ciphertext is then sealed by the outer
+  layer (§4–§6) with the context: tag `corsa-layer-data-v1`, the network, profile 1, `from`, `to`,
+  the copy's role (`1` recipient's copy, `2` author's copy), and the inner ephemeral key and nonce
+  of **that** copy. The recipient's copy is sealed to the recipient's layer key; the author's copy
+  to the author's own key, which must equal the key the author derives itself for that generation.
+  `ephemeral` and `nonce` stay as in `dm-v1`; `data` becomes the `lp1.` text (§6).
+- **Signature last.** The `dm-v1` signature is computed after both copies are filled, so it covers
+  the outer layer. A relay that does not know the layer verifies and forwards the envelope as any
+  other `dm-v1`.
+- A message to oneself still has two copies under two roles, sealed to the same key.
+- **Size.** The encoded body is measured after sealing and must not exceed 65 536 bytes
+  (`MaxRelayMessageBodyBytes`); otherwise nothing is produced (`ErrEnvelopeTooLarge`). The length
+  depends only on the length of the inner JSON: 17 137 bytes give a body of 65 535, 17 138 give
+  65 538 and are refused (the classic limit is 18 253). Multibyte and escaped characters count by
+  their encoded length.
+
+### 12. Classification and reading order
+
+**Classification** works on the parse whose signature was verified, never on the raw bytes: the
+prefix lies inside base64url(JSON). Classic `data` is unpadded base64url, whose alphabet has no
+`.`, so a `.` in a copy's `data` marks a layered copy, and the text up to and including the first
+`.` must be a registered profile prefix.
+
+| Recipient copy | Author copy | Result |
+| --- | --- | --- |
+| no prefix | no prefix | classic |
+| `lp1.` | `lp1.` | profile 1 |
+| one prefix, or two different, or an unregistered one | | `ErrLayerEnvelopeInvalid` |
+
+**Reading a profile-1 envelope** (`EnvelopeReader`, bound to the node's network) runs these steps
+in order; the first failure decides the class:
+
+1. Signature and both addresses — as for every `dm-v1`.
+2. Classification.
+3. The profile must be one that is read for direct messages (profile 1); any other registered
+   profile is `ErrLayerEnvelopeInvalid`.
+4. Size of the **signed** form — the canonical re-encoding of the verified parse — at most 65 536
+   bytes, before any blob is parsed. The received bytes are not judged: JSON whitespace and line
+   breaks in base64url lengthen them without touching the signature, and judging them would let
+   transit cause a final refusal. The received body is bounded separately: a `relay_message` body by
+   the same 65 536 bytes at admission, a body pushed over a session only by the frame line limit of
+   the connection. The check cannot come before the signature: the profile is known only after
+   classification, and classic bodies above the limit stay readable on the direct path as before.
+5. The frame's topic must be one the profile carries (`dm`), and the frame's id must be present.
+6. The copy is chosen by address, never by trying both: `to` reads the recipient's copy (a message
+   to oneself too), `from` reads the author's copy, anybody else is refused.
+7. The copy's `ephemeral` and `nonce` are decoded (canonical base64url, 32 and 12 bytes), the
+   outer layer is opened through the identity's `Opener`, then the inner layer.
+8. The sealed `message_ref` must be present and equal `{frame topic, frame id, from, to}`.
+9. `signed_receipts` must be `true`.
+
+A profile-1 envelope always requires signed receipts: its receipt policy is `layered_strict` from
+the classification alone, including when the inner layer does not open (§15).
+
+The package-level readers (`DecryptForMessage`, `DecryptForIdentity`, `DataEnvelopeReceiptPolicy`,
+`VerifyDataEnvelopeForRecipient`) have no network. They read classic envelopes exactly as before and
+refuse a layered one with `ErrLayerReaderUnavailable`, which says nothing about the envelope. The
+node and the application no longer call them for direct messages; they hold the node's reader.
+`VerifyEnvelope` (signature only, used in transit) does not classify.
+
+The application opens a direct message with `EnvelopeReader.OpenForMessage`, which returns the
+opened message together with the classification of that same read, so what protected a message is
+never learned by a second parse that could disagree with the one that opened it. The application
+keeps it on the message as `domain.MessageProtection` — classic, or the layers of a registered
+profile, or undetermined — and shows it as the protection mark ([ui.md](../ui.md)). That type is
+separate from `EnvelopeProtection` because a `dm-v2` message has no `dm-v1` envelope: it is sealed
+once per copy with the classic layer and has no outer layer, so it is shown as classic without
+being described as a classic envelope to the receipt rules.
+
+### 13. Failure classes
+
+| Class | When | Who can cause it |
+| --- | --- | --- |
+| `ErrLayerEnvelopeInvalid` | unregistered profile, different prefixes, signed form over the limit, malformed `ephemeral`/`nonce`/blob, `gen` above `MaxSupportedLayerGen`, outer layer does not open (another key, network, role or corruption), inner payload not a direct message, `signed_receipts` not `true` | only the author: every input is signed or local, which is what makes it a final refusal |
+| `ErrSealedUnreadable` | the outer layer opened, the inner did not | the author's view of the recipient's box key is stale — the recoverable class |
+| `ErrEnvelopeAuth` | signature or addresses, a topic the profile does not carry, a missing frame id, a reader outside the pair, a missing or different sealed `message_ref` | anybody on the path — never reported to the author |
+| `ErrEnvelopeMalformed` | the bytes are not a `dm-v1` envelope | anybody on the path |
+| `ErrLayerReaderUnavailable` | a layered envelope read without a network; the layer key holder failed on its own side (`layered.ErrLayerOpenerFailed`: no complete signing key, a key it cannot derive) | the local node — never final: the same envelope may open on the next attempt |
+
+The outer layer's failure is the author's only when the key holder says the ciphertext itself was
+rejected (`domain.ErrLayerCiphertextRejected`) or the blob is malformed. A holder that cannot do
+its part at all says nothing about what the author signed, and turning it into a final refusal
+would let a local fault drop genuine messages for good.
+
+Steps 5 and 6 run before the layers, so an intermediary that changes the frame's topic or empties
+its id still produces `ErrEnvelopeAuth`, not a final refusal. An intermediary that replaces the id
+with another non-empty one passes those steps: an envelope the author broke is then refused as
+`ErrLayerEnvelopeInvalid` under a reference the intermediary chose. That is harmless — the refusal
+marks nothing under that reference (§15), and it names the envelope by its fingerprint (§14), which
+only the signed content determines.
+
+### 14. Envelope fingerprint
+
+`fingerprint = SHA-256(unsigned ∥ signature)`, where `unsigned` is the canonical JSON the signature
+is verified against (the envelope without `signature`) and `signature` is the decoded 64-byte
+signature — both taken from the parse that was verified, not from the received bytes.
+`InspectEnvelope` returns it together with the classification, and returns it also when the
+classification refuses the envelope. The node's admission does not call it: it takes the fingerprint
+from its own read (`EnvelopeReader.AdmitDataEnvelope`), so an envelope is verified once on the
+receive path. `InspectEnvelope` is the application's classifier of rows it already stores — the
+decrypt-recovery notice and the author's own original (§16) — and the tests' oracle.
+
+Transit can re-encode an envelope without touching the signature. Measured behaviour of the
+decoder, pinned by tests:
+
+| Variant of a genuine envelope | Outcome |
+| --- | --- |
+| line breaks in the base64url of the body | accepted, same fingerprint |
+| different case of JSON keys | accepted, same fingerprint |
+| JSON whitespace | accepted, same fingerprint |
+| a duplicated key (the last one wins) | accepted, same fingerprint |
+| non-zero trailing bits in the signature text | accepted, same fingerprint |
+| any change of a decoded signed string, e.g. an escaped line break inside `data` | refused, `ErrEnvelopeAuth` |
+
+### 15. Admission on the node and the receipt policy
+
+The node holds one `EnvelopeReader`, built once from its network at construction and never
+replaced; the application (`DMCrypto`) is given the same reader, so a message is never bound to one
+network when admitted and to another when shown. A node without a reader (a struct-literal test
+fixture, a client without a node) reads classic envelopes only.
+
+What the node does with a `dm` envelope addressed to itself, by the class of §13:
+
+| Outcome | Row in the chatlog | Receipt | Previous hop | Dedup set |
+| --- | --- | --- | --- | --- |
+| read (classic or profile 1) | stored | delivered, signed when the policy requires it | acknowledged | marked |
+| `ErrSealedUnreadable` | stored, then recovered by the application ([encryption.md](../encryption.md)) | delivered | acknowledged | marked |
+| `ErrLayerEnvelopeInvalid` | **none** | **none** | **acknowledged** | **not marked** |
+| `ErrEnvelopeAuth`, `ErrEnvelopeMalformed`, `ErrLayerReaderUnavailable` | none | none | refused (`invalid-direct-message-signature`); the sender retries | not marked |
+
+A final refusal leaves no `decrypt_failed` mark either: there is no row to carry it. The previous
+hop is acknowledged so it stops retrying a message no attempt will change. The dedup set and the
+backlog scan are deliberately untouched: both are keyed by the message reference, which the author
+does not sign, so marking it would let a forged frame with a genuine message's id suppress that
+message. The refusal is logged as `layered_envelope_refused` with the message id, the sender and
+the envelope fingerprint, and counted in `refused_layered_envelopes` of `fetch_network_stats`
+([peers.md](peers.md)); a repeat of an envelope already refused is neither logged as a new refusal
+nor counted, but the author is notified again (§16). An oversized signed form is in the final class
+as `ErrLayerEnvelopeInvalid` (§13): the reader judges the signed form, which transit cannot
+lengthen, so only the author makes it too large. `ErrEnvelopeTooLarge` is the sending refusal of
+§11 and never reaches admission.
+
+A local reader failure (`ErrLayerReaderUnavailable`) is refused like an invalid signature so the
+previous hop keeps the message, and is logged as `dm_envelope_reader_unavailable` with the message
+id and the sender so it is not mistaken for a forgery.
+
+Transit is unchanged: a node that is neither the author nor the recipient checks the signature only
+and forwards.
+
+**Receipt policy.** Admission records the policy of every direct message it reads, as
+`domain.ReceiptSignaturePolicy`:
+
+| Policy | Decided by | Unsigned receipt accepted | Negotiated channel |
+| --- | --- | --- | --- |
+| `unsigned` | classic `dm-v1` without `signed_receipts` | yes | no |
+| `negotiated` | classic `dm-v1` with `signed_receipts` | only over a proved direct session with a build that cannot sign | yes |
+| `strict` | `dm-v2` | never | no |
+| `layered_strict` | the profile-1 classification alone, without decryption | **never**, the proved-direct relaxation included | yes |
+
+The relaxation for a proved legacy session does not apply to `layered_strict`: every build that
+reads the profile signs its receipts. The policy is stored with the message on both sides under its
+own metadata key ([chatlog.md](../chatlog.md)), so it holds after a restart and does not depend on
+the body still opening; a node without a message store (`corsa-node`) keeps it in memory from
+admission. A message restored from the outbox takes the stricter of its stored policy and the one
+its own envelope reads to; a stored policy that was lost is replaced by the envelope's, and an
+envelope that reads to nothing leaves the stored one as it is. A classic envelope states its policy
+only inside the sealed copy, so a classic copy that no longer opens reads to nothing as well: it does
+not turn a lost stored policy into `unsigned`.
+
+The cost of that choice is explicit. An outbox row whose policy metadata does not parse, and whose
+classic copy no longer opens, has no policy at all, and is held to `strict`: an unsigned receipt for
+it is refused — from a legacy build over a proved direct session too — so the message is retried
+until its delivery deadline even though the recipient may already have it. Reading it as `unsigned`
+instead would let a relayed unsigned receipt close a message that may have been `layered_strict`.
+
+Every carrier states its policy: a transit envelope and a broadcast message (`global` and every other
+topic that is not a direct message) are `unsigned` — neither owes this node a receipt — and a `dm-v2`
+envelope is `strict`. A
+value that is not a policy — the zero value, an unknown number, a lost answer — is never read as
+`unsigned`: the predicates answer for it as for `strict`, a store refuses to write a row with it
+(the message stays with the sender), and an unreadable stored policy reseeds as no policy.
+
+### 16. Refusal notice and decrypt recovery
+
+**`layer_rejected`.** The node that refuses an envelope for good (§15) sends its author the
+control command `layer_rejected` ([dm-commands.md](../dm-commands.md)) with the payload
+`{message_id, fingerprint}`, `fingerprint` being the envelope fingerprint of §14 in lowercase hex.
+It is sent only for a `dm` addressed to this node by somebody else, never for a control DM, and to
+the author's box key from knowledge or the verified pair the frame carried. The fingerprint is the
+one the admission read computed, so the refused envelope is not verified a second time; the budget
+below is spent on the receive path, and the notice is then sealed and sent by a background job, so a
+stream of refused envelopes never holds up the session that delivers them. The budget bounds how
+fast such jobs start, not how many run at once; at most 4 run at once, and a notice beyond that is
+dropped without waiting and without spending budget, so a send path that stops returning holds at
+most 4 jobs. A refusal met by a local
+`import_message` or `send_message` sends nothing: a local frame did not come from the author, and
+its caller is answered with `layered-envelope-refused` instead of `message_known`
+([errors.md](errors.md)).
+
+- **Refused set.** The node remembers refused envelopes by their fingerprint alone for 24 hours, at
+  most 4096 of them, oldest first out. A repeat inside that window — under the same message id or
+  any other — is classified again (the classification is never skipped) but is not logged or counted
+  as a new refusal; after it, the same envelope is a new refusal again. The message id is not part of
+  the key because it is not signed: whoever holds a refused envelope can replay it under fresh ids,
+  and keying by the id turned each replay into a new refusal.
+- **Who is told.** The author accepts a notice only under the id it sent, and this node cannot tell
+  that id from a replayed one, so every id an envelope arrives under is told, each at most once per 10
+  minutes (the author may have missed a notice and keep re-sending). An envelope remembers its last 4
+  told ids; an id that left may be told again, so the bound limits memory, not who is told.
+- **Budget.** Each author has a bucket of 2 notices refilled at one a minute; it pays only for the
+  first notice of each envelope. Every notice, first or later, also spends the bucket of all authors
+  together: 20 refilled at one every six seconds. A replay under foreign ids therefore never drains
+  its author's bucket and never holds back the genuine id by itself. The shared bucket can be drained
+  by anything cheap — replays under fresh ids, refusals from fresh identities — and that is expected:
+  it is the cap on what this node sends at all, and draining it delays notices, it does not let
+  anything else through. At most 1024 author buckets are kept, and a full map forgets only buckets
+  that have refilled completely. A refusal past the budget sends nothing, and the budget is asked
+  only once the notice can be sealed: a refusal whose author's box key is not known yet spends
+  nothing and marks no id as told, so its repeat is answered once the key is known.
+- **Author.** The application accepts the notice only from the recipient of its own row with that
+  id, only when the fingerprint equals the fingerprint of its stored envelope, and only when that
+  envelope is not classic. Anything else is logged as `layer_rejected_notice_refused` and counted
+  as refused. An accepted notice is logged as `layer_rejected_notice_accepted` and counted as
+  accepted; each line carries the running count of its kind, which is the only place the count is
+  shown. **Not enabled yet:** the end status "undeliverable" and stopping the message's outgoing
+  delivery; until then the notice changes nothing else.
+
+A build that predates the command drops it with the other unknown control commands.
+
+**`decrypt_failed` with the layer outcome.** The notice of decrypt recovery
+([identity-lookup.md](identity-lookup.md) §4.10) carries `layer_open_outcome`:
+
+| Value | Meaning |
+| --- | --- |
+| `outer_opened` | the envelope is layered, its outer layer opened and the inner did not: the recipient's box key changed |
+| `not_layered` | the envelope is classic |
+| field absent | a build that predates the field; it cannot read layered envelopes |
+
+The reader that flags a row stores the outcome in the row's metadata (`layer_open_outcome`) in the
+same write, and the notice copies it from there. A row flagged by an older build gets `not_layered`
+when its envelope is classic and no notice otherwise. Classifying such an envelope needs the
+author's key; a key this node does not know yet is what the job's own identity lookup brings, so the
+row waits for that lookup and is classified after it, as the classic notice always was. Each attempt
+notifies the oldest row that may be owed a notice: a row whose outcome nobody observed is passed
+over and never holds back a younger one. A build that predates the field reads the notice by its id
+alone.
+
+The author decides from its own stored copy, never from the notice: only an envelope it proves
+classic is answered with the classic re-send. A notice about a layered message — whatever outcome
+it carries — admits no re-send; it is logged as `decrypt_failed_layered_original_held` with its
+outcome, and a queued re-send of such a message is retired without spending its proof. A `dm-v2`
+message is not a dm-v1 envelope at all and is recognised by its prefix: a notice about one is logged
+as `decrypt_failed_v2_original_held`, a queued re-send of one is retired as
+`decrypt_recovery_v2_resend_retired`, and neither is ever re-sent classic — this path never re-sent
+one. An own dm-v1 copy that does not classify is logged as `decrypt_recovery_original_unclassified`
+and is not re-sent either. A re-send under the layer and the status for a recipient that cannot read
+layers are not enabled yet.
+
+### 17. Key exchange
+
+**Status.** A node answers requests for its own layer keys and can fetch a contact's key; it reads
+the `layer_keys` field of identity records. Publishing `layer_keys` in the node's own record and
+sending under two layers are **not enabled yet**, and nothing is written to disk.
+
+**Announcement in the record.** The owner's signed identity record names its keys in the optional
+`layer_keys` field ([identity-lookup.md](identity-lookup.md), §2): `{kind, gen, kid}` per key, where
+`kid = SHA-256(ek)` (§3). The record carries the name, not the 1184-byte key, so it stays inside the
+body cap, and the signature over the body is what makes `kid` the owner's word.
+
+**The datagram.** One type, `key_material`, in the `request` and `response` modes, control class,
+`AnswersTo = [key_material]` (it answers itself), sender proof in the payload
+([datagram.md](datagram.md)):
+
+| Mode | Header | Payload |
+| --- | --- | --- |
+| `request` | `src` — a fresh random non-zero 20-byte label, `dst` — the owner, `route_policy` `best` (a retry: `explore`) | `v(1)=1 ∥ op(1)=1 ∥ kind(1) ∥ gen(8, big-endian) ∥ zero padding` |
+| `response` | `src` — the owner, `dst` — the label | `v(1)=1 ∥ op(1)=2 ∥ kind(1) ∥ gen(8, big-endian) ∥ ek` |
+
+The length is fixed by `kind` and the request is padded to the response's length — 1195 bytes for
+`kind 1` — so the exchange amplifies nothing. Neither direction carries an address of the asker or a
+signature: the label binds the answer to the question, and `kid` from the signed record authenticates
+`ek`. A payload is read strictly: its exact length, `v`, `op` of its direction, a kind that has keys,
+a zero padding and a generation in `1..MaxSupportedLayerGen`; anything else is refused before the
+layer takes any slot.
+
+**Answering.** The node answers only a request addressed to itself, with its own key of the asked
+generation, derived once at start-up (never per request) — only the public key leaves the
+derivation. A node that accepts no direct messages serves no key. An invalid request gets silence.
+The answer is rate-limited before it is produced: a bucket per incoming channel (8 at once, then one
+per 5 s; at most 1024 buckets, and a full set forgets only buckets that have refilled completely)
+and one global bucket (32 at once, then one per second). A limited request fails retryably, so its
+replay key is not committed.
+
+**Asking.** `RequestLayerKey(ctx, target, announcement)` takes the `{kind, gen, kid}` the caller read
+from the target's verified record. It refuses at once a request that could not be answered (no
+target, the node itself, a kind without keys, an unsupported generation, a zero kid). One call sends
+at most 3 requests, each under a fresh label registered before the send, waits up to 2 s for each and
+pauses about 1 s and 2 s (±25 %) between them; a retry uses `explore` and avoids the first hop the
+previous request left through. An answer is accepted only for a label of a call in flight, from the
+target that call asked, and only when it parses, matches the kind and generation, hashes to the
+expected `kid` and is a valid ML-KEM-768 encapsulation key — all checked before the layer claims the
+reverse slot, so a wrong answer costs only the record's probe budget and the next valid answer is
+still accepted while a probe is left: the reverse record of a label allows 4 refused answers
+([datagram.md](datagram.md) §4.3), and an answer after the fourth refusal is dropped by the layer
+even if valid, so the call waits for its next request. An attempt has no deadline of its own: its
+labels live exactly as long as the call — about 9 s at most, or less when the caller's context ends —
+and are forgotten when the call returns, which also frees their reverse slots. A late answer, after
+the call ended, finds no label and changes nothing. At most 16 calls are in flight.
+
+**Metadata, accepted.** The request is not encrypted and travels the ordinary route: every transit
+node on the path sees that some node asks `dst` for its layer key — not which node, because `src` is
+a fresh random label, but that `dst` is being contacted and, from timing, roughly when a sender is
+about to write to it. This is accepted on purpose: the same transit already sees the `get_identity`
+lookup that precedes a first message, and hiding the key exchange alone would hide nothing. Without the datagram plane (`CORSA_ENABLE_DATAGRAM_V1` off) nothing is asked or
+answered and `RequestLayerKey` fails with `ErrLayerKeyChannelUnavailable`.
+
+**Not yet.** Where the fetched key is kept, pinning a contact's `kid` and the conflict rule between
+pinned and announced keys need the contact store to learn layer keys; the decision rule
+(`domain.DecideLayerKeyPin`: first sighting pins, the same kid keeps, another kid is a conflict) is
+in place, its storage is not.
+
+```mermaid
+sequenceDiagram
+    participant A as Asker
+    participant N as Mesh
+    participant B as Owner
+    A->>A: read {kind, gen, kid} from B's signed record
+    A->>A: register label L for the call
+    A->>N: request L → B, kind, gen, padding
+    N->>B: request
+    B->>B: rate limit (channel, global)
+    B-->>N: response B → L, ek (precomputed)
+    N-->>A: response
+    A->>A: authorize: L in flight, subject B, SHA-256(ek) = kid, ek is a KEM key
+    A->>A: handler completes the call
+```
+
+key_material: the asker fetches the owner's encapsulation key by the kid of its record
+
+---
+
+## Русский
+
+### 1. Статус
+
+**Читается, но не отправляется.** Эта страница фиксирует побайтовый контракт постквантового
+внешнего слоя: как ключ слоя выводится из идентичности, как строится контекст шифротекста, как
+кодируется результат и как собирается и читается конверт личного сообщения профиля 1 (§11–§14).
+Код, который это реализует, — `internal/core/domain/layer.go`, `internal/core/identity/layer.go`,
+`internal/crypto/layered` и `internal/core/directmsg`.
+
+- **Чтение включено.** Узел и приложение читают любой конверт `dm-v1` через один `EnvelopeReader`,
+  привязанный к сети узла: сообщение профиля 1, адресованное этому узлу, и собственная копия автора
+  принимаются, сохраняются и показываются как классические и подтверждаются только подписанной
+  квитанцией (§15).
+- **Отправка — нет.** Ни одна сборка пока не запечатывает конверт профиля 1: сообщения уходят
+  классическим `dm-v1` ([encryption.md](../encryption.md)).
+- **Уведомление об отказе отправляется, но пока ни к чему не ведёт.** Окончательный отказ (§15)
+  отправляет автору control-DM `layer_rejected` (§16). Автор проверяет его и фиксирует в логе и
+  счётчике; конечный статус сообщения у автора («недоставляемо») и остановка его доставки пока не
+  включены.
+- **Восстановление после неудачной расшифровки знает о слое.** Уведомление `decrypt_failed`
+  называет, что получатель узнал о внешнем слое, и автор никогда не отвечает на уведомление о
+  многослойном сообщении классической переотправкой (§16).
+- **Ключи слоя можно запросить, но они ещё не публикуются.** Узел отвечает на датаграмму
+  `key_material` своим ключом инкапсуляции и умеет получить ключ контакта по kid из его записи, а
+  поле `layer_keys` записей идентичности читает (§17). Ни одна сборка пока не выпускает запись с
+  `layer_keys`, поэтому на практике запросов нет, и под слоем ничего не запечатывается.
+- На диске появились два новых ключа metadata: ключ политики квитанций у сохранённого сообщения
+  (§15) и `layer_open_outcome` у строки, помеченной нечитаемой (§16); recovery также дописывает его
+  в строку, которую старая сборка пометила без него ([chatlog.md](../chatlog.md)). Файл
+  идентичности и формат бэкапа не меняются.
+
+Тем не менее все значения на этой странице с этого момента заморожены: их закрепляют тестовые
+векторы из §9, потому что как только узел начнёт читать данные `lp1.`, сохранённая им история будет
+читаться только ровно этим выводом и этим контекстом.
+
+### 2. Модель
+
+Сообщение шифруется **слоями**. Слой — независимое преобразование «байты → байты» со своим
+**kind** и своим источником ключей; он не знает, что внутри и что снаружи.
+
+| Kind | Название | Ключи |
+| --- | --- | --- |
+| `0` | классический | действующее шифрование `dm-v1` (X25519 + AES-256-GCM) на box-ключе записи идентичности |
+| `1` | ML-KEM-768 | HPKE с ML-KEM-768, ключи выводятся из зерна идентичности по поколению (§3) |
+
+**Профиль** — запись закрытого реестра: упорядоченный список слоёв (изнутри наружу) и префикс,
+которым он помечен на проводе. Профили идентифицируются, а не ранжируются.
+
+| Профиль | Слои (изнутри наружу) | Префикс |
+| --- | --- | --- |
+| `1` | `[kind 0, kind 1]` | `lp1.` |
+
+Любой другой номер профиля недопустим. **Индекс слоя** — позиция kind в списке профиля, считая
+с нуля: в профиле 1 у kind 0 индекс 0, у kind 1 индекс 1.
+
+У сообщения две зашифрованные **копии**, различаемые **ролью**: `1` — копия получателя,
+`2` — собственная копия автора. Ноль ролью не является.
+
+**Поколение** (`gen`) — индекс выведенного ключа слоя: целое без знака, первое равно 1, допустимый
+диапазон протокола `1 ≤ gen ≤ 2^32`. Каждая сборка принимает поколения до своей константы
+`MaxSupportedLayerGen` (сейчас **1**), независимо от того, что публикует идентичность. Поколение вне
+диапазона протокола — повреждённое значение; поколение выше `MaxSupportedLayerGen` — корректное
+значение, которое эта сборка не читает. Оба отвергаются до вычисления ключа.
+
+### 3. Вывод ключа слоя (kind 1)
+
+```
+seed_gen = HKDF-SHA-256(
+    IKM  = зерно Ed25519 (32 байта, seed приватного ключа),
+    salt = "corsa-layer-keygen-salt-v1",
+    info = "corsa-layer-keygen-v1" ∥ 0x00 ∥ u16be(len(network)) ∥ network ∥ kind(1) ∥ kem_id(u16be) ∥ gen(u64be),
+    L    = 64)
+dk  = ключ декапсуляции ML-KEM-768 из 64-байтового зерна FIPS 203 seed_gen (d ∥ z)
+ek  = ключ инкапсуляции dk, 1184 байта
+kid = SHA-256(ek), 32 байта
+```
+
+- `network` — идентификатор сети узла в байтах UTF-8: непустой, корректный UTF-8, без BOM, не
+  длиннее 65 535 байт; префикс длины считает байты, а не символы.
+- `kind` равен `0x01`; `kem_id` — идентификатор KEM ML-KEM-768 в HPKE, `0x0041`. Оба входят в
+  контекст, поэтому другой алгоритм даёт независимые ключи.
+- Ключ строится из формата зерна FIPS 203, а не через `DeriveKeyPair` из черновика HPKE: изменение
+  черновика не должно менять `ek` и `kid`.
+- Источник — **зерно** Ed25519, а не скаляр подписи и не box-ключ X25519. HKDF-Extract с постоянной
+  солью — это HMAC(соль, зерно); он не пересекается ни с подписью Ed25519 (SHA-512), ни с выводом
+  box-ключа (HMAC с ключом `corsa-box-key-derivation-v1`).
+- Любая копия одной идентичности выводит один и тот же ключ для одной тройки
+  `(network, kind, gen)`; ключ не хранится, а только вычисляется заново.
+
+**Что покидает идентичность.** Только `ek` и `kid` (публичная проекция `LayerPublicKey`: `kind`,
+`gen`, `ek`, `kid`) и открытый текст успешного открытия. `seed_gen`, ключ ML-KEM, построенный на нём
+закрытый ключ HPKE (его сериализация и есть `seed_gen`) и PRK HKDF пакет не покидают и не кешируются.
+
+Текстовая форма `kid` — base64url без дополнения, ровно 43 символа, нулевые хвостовые биты; любое
+другое написание — дополнение, переводы строк, стандартный алфавит — отвергается, поэтому у одного
+идентификатора ровно одно написание. Нулевой идентификатор недопустим никогда.
+
+JSON-форма открытого ключа слоя (`LayerPublicKey`):
+
+```
+{"kind":1,"gen":1,"ek":"<стандартный base64 с дополнением>","kid":"<43 символа base64url>"}
+```
+
+Декодирование закрыто по умолчанию: декодированный ключ обязан пройти те же проверки, что и
+построенный, — зарегистрированный `kind`, `gen` в диапазоне протокола, непустой `ek` и
+`kid = SHA-256(ek)`, — иначе декодер возвращает эту ошибку. До этого ключ из сети — недоверенные
+входные данные.
+
+### 4. Набор HPKE
+
+Базовый режим HPKE (RFC 9180) с KEM ML-KEM-768 (`0x0041`, draft-ietf-hpke-pq), KDF HKDF-SHA256,
+AEAD AES-256-GCM, пустым AAD и одним запечатыванием на контекст. `enc` — шифротекст ML-KEM,
+1088 байт.
+
+Базовый режим **не** аутентифицирует отправителя. Авторство сообщения по-прежнему доказывает подпись
+сообщения; внешний слой решает только, кто может прочитать.
+
+### 5. Контекст шифротекста `H`
+
+```
+H = tag ∥ 0x00 ∥ u16be(len(network)) ∥ network ∥ profile(1) ∥ layer_index(1) ∥ kind(1)
+    ∥ from(20) ∥ to(20) ∥ role(1) ∥ gen(u64be) ∥ kid(32) ∥ ephemeral(32) ∥ nonce(12)
+info = SHA-256(H)
+```
+
+| Поле | Значение |
+| --- | --- |
+| `tag` | тег подсистемы; личные сообщения используют `corsa-layer-data-v1`. Каждая подсистема, подключающая слой, получает свой тег, поэтому шифротекст одной подсистемы не открывается в другой |
+| `network` | как в §3 |
+| `profile`, `layer_index`, `kind` | номер профиля, индекс слоя в нём с нуля, kind слоя |
+| `from`, `to` | 20-байтовые двоичные адреса автора и получателя |
+| `role` | `1` копия получателя, `2` копия автора |
+| `gen`, `kid` | поколение и идентификатор ключа, на который запечатана копия |
+| `ephemeral`, `nonce` | эфемерный открытый ключ X25519 и nonce AES-GCM внутреннего слоя той же копии |
+
+В `H` входят только аутентифицированные значения: `from`, `to`, `ephemeral` и `nonce` покрыты
+подписью сообщения, `kind` и `gen` лежат внутри подписанного блоба, а сеть, профиль, индекс слоя,
+роль и `kid` — локальное состояние читающего. Значение, которое может изменить посредник, позволило
+бы ему заставить честного получателя отвергнуть честное сообщение.
+
+`kid` на проводе не передаётся: получатель выводит собственный ключ для `gen` из блоба и строит `H`
+по идентификатору этого ключа, поэтому блоб, запечатанный на любой другой ключ, не открывается.
+`info` — хеш `H`, а не сам `H`, потому что RFC 9180 разрешает реализациям ограничивать длину `info`.
+
+### 6. Блоб и текстовая форма `lp1.`
+
+```
+blob  = kind(1) ∥ gen(u64be) ∥ enc(1088) ∥ outer
+outer = запечатывание AES-256-GCM внутреннего шифротекста (внутренний шифротекст ∥ тег 16 байт)
+data  = "lp1." ∥ base64url-без-дополнения(blob)
+```
+
+Читающий принимает `data`, только если выполнено всё перечисленное, и иначе отвергает его до
+вычисления ключа:
+
+1. строка начинается с префикса профиля (`lp1.`, с учётом регистра, перед ним ничего);
+2. остаток — канонический base64url без дополнения: без `=`, без переводов строк, без символов вне
+   URL-алфавита, с нулевыми хвостовыми битами;
+3. декодированный блоб не короче `1 + 8 + 1088 + 16 = 1113` байт;
+4. `kind` — внешний слой профиля (kind 1 для профиля 1);
+5. `gen` лежит в `1 … MaxSupportedLayerGen` читающей сборки.
+
+Блоб, прошедший эти проверки, но не открывшийся — другой получатель, другой контекст, испорченный
+`enc` или `outer`, — это отдельный класс неудачи, а не повреждённый блоб.
+
+### 7. Размер
+
+Внешний слой добавляет к внутреннему шифротексту ровно **1113 байт** (`1 + 8 + 1088 + 16`) до
+base64url и четырёхбайтового префикса. Текстовая форма копии занимает
+`4 + ceil((len(inner) + 1113) · 4 / 3)` символов.
+
+### 8. Замечания о безопасности
+
+- **Зерно не должно утечь никогда.** Прямой секретности нет: владелец зерна Ed25519 (например, из
+  бэкапа) выводит любое поколение и читает всю сохранённую переписку.
+- **Пассивный противник.** Слой защищает от записи трафика сейчас и взлома X25519 потом. Подлинность
+  ключей по-прежнему держится на Ed25519; квантовый противник с активным доступом сможет подставить
+  свой ключ.
+- **KEM взят из черновика стандарта.** Тестовые векторы из §9 — жёсткий гейт для каждого обновления
+  тулчейна Go: если вывод или HPKE изменились, гейт падает, и старая реализация вендорится, а не
+  принимается новая.
+- Ключ подписи нельзя перенести в HSM или иное хранилище, не отдающее зерно: слою нужно зерно.
+
+### 9. Тестовые векторы и исполнимые проверки
+
+| Файл | Что закрепляет |
+| --- | --- |
+| `internal/core/identity/testdata/layer_keygen_golden.json` | зерно Ed25519 + сеть → `info` HKDF, `seed_gen`, `ek`, `kid` (сеть в ASCII и не в ASCII) |
+| `internal/crypto/layered/testdata/layer_open_golden.json` | полный контекст → `H`, `info` и фиксированные `enc`/`outer`, которые обязаны открываться в сохранённые внутренние байты |
+| `internal/core/identity/testdata/hpke-pq-mlkem768.json` | опубликованный вектор draft-ietf-hpke-pq для `kem_id 0x0041` (скопирован из testdata `crypto/hpke` Go вместе с лицензией): ключ из зерна, декапсуляция, расписание ключей, экспорт. AEAD там AES-128-GCM, поэтому связку с AES-256-GCM покрывают «золотые» векторы |
+
+«Золотые» файлы сгенерированы один раз и никогда не перегенерируются; выход HKDF и `H` в них сверены
+с независимой реализацией.
+
+### 10. Код
+
+- `internal/core/domain/layer.go` — `LayerKind`, `LayerGeneration`, `MaxSupportedLayerGen`,
+  `LayerKeyID`, `LayerPublicKey`, `LayerProfileID`, `LayerRole`, кодировщик сегмента сети.
+- `internal/core/identity/layer.go` — `(*Identity).LayerEncapsulationKey`, `(*Identity).OpenLayer`.
+- `internal/crypto/layered` — `H`, `Seal`, `Open`, разбор блоба; открытие идёт через интерфейс
+  `Opener`, который реализует идентичность. `Open` не ограничивает размер входа: размер — свойство
+  несущего сообщения, и его первым проверяет вызывающий (§12).
+- `internal/core/directmsg` — конверт профиля 1: `EncryptLayeredForMessage`, `EnvelopeReader`,
+  `ClassicEnvelopeReader`, `InspectEnvelope`, `SealedUnreadableOutcome` (§11–§14, §16).
+  У `EncryptLayeredForMessage` нет вызывающих в продакшене, и тест-сторож держит это так, пока
+  отправка под двумя слоями не включена; тесты других пакетов строят им настоящие многослойные
+  конверты.
+- `internal/core/node/layer_rejection.go` — множество отвергнутых конвертов и бюджет уведомлений (§16).
+- `internal/core/domain/layer_keys.go` — `LayerKeyAnnouncement`, `RecordLayerKeys` и его состояния,
+  `DecideLayerKeyPin` (§17).
+- `internal/core/protocol/key_material.go` — полезные нагрузки `key_material`;
+  `internal/core/protocol/identity_record_layer_keys.go` — чтение `layer_keys` (§17).
+- `internal/core/node/layer_key_exchange.go` — ответ на `key_material` и `RequestLayerKey` (§17).
+- `internal/core/service/dm_router_layer_recovery.go` — сторона автора для `layer_rejected` и для
+  `decrypt_failed` о многослойном сообщении (§16).
+
+Каждая неудача — sentinel-ошибка, различимая через `errors.Is`; текст — для человека.
+
+| Ошибка | Смысл |
+| --- | --- |
+| `domain.ErrInvalidLayerKind`, `ErrInvalidLayerGeneration`, `ErrUnsupportedLayerGeneration`, `ErrInvalidLayerKeyID`, `ErrInvalidLayerPublicKey`, `ErrInvalidLayerProfile`, `ErrInvalidLayerRole` | значение поля повреждено; `ErrUnsupportedLayerGeneration` — корректное поколение выше `MaxSupportedLayerGen` |
+| `identity.ErrUnsupportedLayerKind` | зарегистрированный kind без выводимого ключа (классический) |
+| `identity.ErrLayerSigningKeyMissing` | у идентичности нет полного закрытого ключа Ed25519, из которого выводить |
+| `domain.ErrLayerCiphertextRejected` | контракт любого держателя ключа слоя: шифротекст не открылся ключом, который у держателя есть. Любая другая неудача держателя — его собственная (§13) |
+| `identity.ErrLayerOpen` | открытие HPKE выведенным ключом не удалось; оборачивает `domain.ErrLayerCiphertextRejected` |
+| `layered.ErrLayerBindingInvalid` | контекст вызывающего нельзя закодировать (тег, профиль, роль, сеть, нулевой адрес) |
+| `layered.ErrLayerKeyInvalid` | `Seal` не может запечатать на ключ получателя |
+| `layered.ErrLayerBlobInvalid` | `data` — не корректный блоб (§6) |
+| `layered.ErrLayerOpenFailed` | корректный блоб не открылся; оборачивает `identity.ErrLayerOpen` |
+| `layered.ErrLayerOpenerFailed` | держатель ключа сломался на своей стороне: нет открывателя, нет полного ключа подписи, ключ не выводится. О блобе ничего не говорит |
+| `directmsg.ErrLayerEnvelopeInvalid`, `ErrLayerReaderUnavailable`, `ErrEnvelopeTooLarge`, `ErrLayeredSendInvalid` | классы конверта из §13 и отказы отправки из §11 |
+| `protocol.ErrKeyMaterialMalformed`, `ErrKeyMaterialVersionUnsupported`, `ErrKeyMaterialOpMismatch`, `ErrKeyMaterialKindUnsupported` | полезная нагрузка `key_material` отвергнута (§17) |
+| `node.ErrLayerKeyChannelUnavailable`, `ErrLayerKeyRequestInvalid`, `ErrLayerKeyRequestsBusy`, `ErrLayerKeyRequestFailed`, `ErrLayerKeyNotReceived` | `RequestLayerKey` не вернул ключ (§17); `ErrLayerKeyRequestFailed` — узел не смог сформировать запрос, это не ошибка вызывающего |
+
+### 11. Конверт личного сообщения профиля 1
+
+Конверт — неизменный конверт `dm-v1` из [encryption.md](../encryption.md): `version`, `from`, `to`,
+копии `recipient` и `sender` вида `{ephemeral, nonce, data}` и подпись Ed25519 `signature` над всем
+этим. Профиль 1 меняет только содержимое копий.
+
+- **Внутренний открытый текст.** JSON `dm-v1` с `signed_receipts: true` и обязательным
+  `message_ref` `{topic: "dm", id, sender, recipient}`. Профиль 1 несёт только тему `dm`;
+  управляющая команда отвергается при запечатывании. `created_at` передаёт вызывающий, а не
+  читают часы внутри пакета.
+- **Каждая копия — независимо.** Внутренний слой — запечатывание `dm-v1` (свежий эфемерный ключ
+  X25519, nonce 12 байт, AES-256-GCM, метка `corsa-dm-v1`). Его шифротекст затем запечатывается
+  внешним слоем (§4–§6) с контекстом: тег `corsa-layer-data-v1`, сеть, профиль 1, `from`, `to`,
+  роль копии (`1` копия получателя, `2` копия автора), эфемерный ключ и nonce внутреннего слоя
+  **этой же** копии. Копия получателя запечатывается на ключ слоя получателя, копия автора — на
+  собственный ключ автора, который обязан совпадать с ключом, выводимым самим автором для этого
+  поколения. `ephemeral` и `nonce` остаются как в `dm-v1`; `data` становится текстом `lp1.` (§6).
+- **Подпись последней.** Подпись `dm-v1` вычисляется после заполнения обеих копий и поэтому
+  покрывает внешний слой. Ретранслятор, не знающий слоя, проверяет и пересылает конверт как любой
+  `dm-v1`.
+- У сообщения себе по-прежнему две копии с двумя ролями, запечатанные на один ключ.
+- **Размер.** Закодированное тело измеряется после запечатывания и не должно превышать 65 536 байт
+  (`MaxRelayMessageBodyBytes`); иначе ничего не создаётся (`ErrEnvelopeTooLarge`). Длина зависит
+  только от длины внутреннего JSON: 17 137 байт дают тело 65 535, 17 138 — 65 538 и отвергаются
+  (классический предел — 18 253). Многобайтовые и экранируемые символы считаются по длине кодировки.
+
+### 12. Классификация и порядок чтения
+
+**Классификация** работает на том разборе, чья подпись проверена, а не на сырых байтах: префикс
+лежит внутри base64url(JSON). Классическое `data` — base64url без дополнения, в его алфавите нет
+`.`, поэтому `.` в `data` копии помечает многослойную копию, и текст до первой `.` включительно
+обязан быть префиксом зарегистрированного профиля.
+
+| Копия получателя | Копия автора | Результат |
+| --- | --- | --- |
+| без префикса | без префикса | классика |
+| `lp1.` | `lp1.` | профиль 1 |
+| префикс у одной, два разных или незарегистрированный | | `ErrLayerEnvelopeInvalid` |
+
+**Чтение конверта профиля 1** (`EnvelopeReader`, привязанный к сети узла) выполняет шаги по порядку;
+класс определяет первая неудача:
+
+1. Подпись и оба адреса — как для любого `dm-v1`.
+2. Классификация.
+3. Профиль обязан быть из тех, что читаются для личных сообщений (профиль 1); любой другой
+   зарегистрированный профиль — `ErrLayerEnvelopeInvalid`.
+4. Размер **подписанной** формы — канонической перекодировки проверенного разбора — не больше
+   65 536 байт, до разбора какого-либо блоба. Полученные байты не оцениваются: пробелы JSON и
+   переводы строк в base64url удлиняют их, не задевая подписи, и их оценка позволила бы транзиту
+   вызвать окончательный отказ. Полученное тело ограничивается отдельно: тело `relay_message` — теми
+   же 65 536 байтами при приёме, тело, пришедшее push-ем по сессии, — только пределом строки кадра
+   соединения. Раньше подписи проверку поставить нельзя: профиль известен только после
+   классификации, а классические тела выше предела на прямом пути по-прежнему читаются.
+5. Тема кадра должна быть из тех, что несёт профиль (`dm`), и ID кадра должен быть задан.
+6. Копия выбирается по адресу, без перебора: `to` читает копию получателя (в том числе сообщение
+   себе), `from` — копию автора, остальным отказ.
+7. `ephemeral` и `nonce` копии декодируются (канонический base64url, 32 и 12 байт), внешний слой
+   открывается через `Opener` идентичности, затем внутренний.
+8. Запечатанный `message_ref` обязан быть и совпадать с `{тема кадра, ID кадра, from, to}`.
+9. `signed_receipts` обязан быть `true`.
+
+Конверт профиля 1 всегда требует подписанных квитанций: его политика квитанций — `layered_strict`
+по одной классификации, в том числе когда внутренний слой не открылся (§15).
+
+Функции уровня пакета (`DecryptForMessage`, `DecryptForIdentity`, `DataEnvelopeReceiptPolicy`,
+`VerifyDataEnvelopeForRecipient`) сети не знают. Классические конверты они читают ровно как раньше, а
+многослойный отвергают с `ErrLayerReaderUnavailable`, которая ничего не говорит о самом конверте.
+Узел и приложение для личных сообщений их больше не вызывают: у них есть читатель узла.
+`VerifyEnvelope` (только подпись, используется в транзите) не классифицирует.
+
+Приложение открывает личное сообщение через `EnvelopeReader.OpenForMessage`, который возвращает
+открытое сообщение вместе с классификацией из того же чтения, — защита сообщения никогда не узнаётся
+повторным разбором, который мог бы разойтись с открывшим. Приложение хранит её в сообщении как
+`domain.MessageProtection` — классика, слои зарегистрированного профиля или «не определено» — и
+показывает значком защиты ([ui.md](../ui.md)). Этот тип отделён от `EnvelopeProtection`, потому что у
+сообщения `dm-v2` нет конверта `dm-v1`: каждая его копия запечатана один раз классическим слоем, внешнего
+слоя нет, поэтому оно показывается как классика, но правилам квитанций не выдаётся за классический
+конверт.
+
+### 13. Классы неудач
+
+| Класс | Когда | Кто может вызвать |
+| --- | --- | --- |
+| `ErrLayerEnvelopeInvalid` | незарегистрированный профиль, разные префиксы, подписанная форма больше предела, повреждённые `ephemeral`/`nonce`/блоб, `gen` выше `MaxSupportedLayerGen`, внешний слой не открылся (другой ключ, сеть, роль или порча), внутреннее содержимое — не личное сообщение, `signed_receipts` не `true` | только автор: каждый вход подписан или локален, поэтому это окончательный отказ |
+| `ErrSealedUnreadable` | внешний слой открылся, внутренний — нет | у автора устаревший box-ключ получателя — восстанавливаемый класс |
+| `ErrEnvelopeAuth` | подпись или адреса, тема, которую профиль не несёт, отсутствующий ID кадра, читающий вне пары, отсутствующий или другой запечатанный `message_ref` | любой на пути — автору не сообщается |
+| `ErrEnvelopeMalformed` | байты — не конверт `dm-v1` | любой на пути |
+| `ErrLayerReaderUnavailable` | многослойный конверт прочитан без сети; держатель ключа слоя сломался на своей стороне (`layered.ErrLayerOpenerFailed`: нет полного ключа подписи, ключ не выводится) | локальный узел — никогда не окончательно: тот же конверт может открыться при следующей попытке |
+
+Неудача внешнего слоя — вина автора, только когда держатель ключа сообщает, что отвергнут сам
+шифротекст (`domain.ErrLayerCiphertextRejected`), или блоб повреждён. Держатель, который вообще не
+может выполнить свою часть, ничего не говорит о подписанном автором, и превращение этого в
+окончательный отказ позволило бы локальной неисправности навсегда терять подлинные сообщения.
+
+Шаги 5 и 6 выполняются до слоёв, поэтому посредник, сменивший тему кадра или опустошивший его ID,
+всё равно получает `ErrEnvelopeAuth`, а не окончательный отказ. Посредник, заменивший ID другим
+непустым, эти шаги проходит: конверт, испорченный самим автором, тогда отвергается как
+`ErrLayerEnvelopeInvalid` под ссылкой, выбранной посредником. Это безвредно — отказ ничего не
+помечает под этой ссылкой (§15) и называет конверт его отпечатком (§14), который определяется только
+подписанным содержимым.
+
+### 14. Отпечаток конверта
+
+`fingerprint = SHA-256(unsigned ∥ signature)`, где `unsigned` — канонический JSON, по которому
+проверяется подпись (конверт без `signature`), а `signature` — декодированная 64-байтовая подпись;
+обе части берутся из проверенного разбора, а не из полученных байтов. `InspectEnvelope` возвращает
+отпечаток вместе с классификацией и возвращает его и тогда, когда классификация конверт отвергла.
+Приём на узле его не вызывает: отпечаток берётся из собственного чтения
+(`EnvelopeReader.AdmitDataEnvelope`), так что на пути приёма конверт проверяется один раз.
+`InspectEnvelope` — классификатор приложения для уже сохранённых строк (уведомление восстановления
+расшифровки и собственный оригинал автора, §16) и оракул тестов.
+
+Транзит может перекодировать конверт, не задевая подписи. Измеренное поведение декодера,
+закреплённое тестами:
+
+| Вариант подлинного конверта | Исход |
+| --- | --- |
+| переводы строк в base64url тела | принимается, тот же отпечаток |
+| другой регистр ключей JSON | принимается, тот же отпечаток |
+| пробелы JSON | принимается, тот же отпечаток |
+| повтор ключа (побеждает последний) | принимается, тот же отпечаток |
+| ненулевые хвостовые биты в тексте подписи | принимается, тот же отпечаток |
+| любое изменение декодированной подписанной строки, например экранированный перевод строки внутри `data` | отвергается, `ErrEnvelopeAuth` |
+
+### 15. Приём на узле и политика квитанций
+
+У узла один `EnvelopeReader`: он строится один раз из сети узла при конструировании и больше не
+заменяется; приложение (`DMCrypto`) получает тот же читатель, поэтому сообщение никогда не привязано к
+одной сети при приёме и к другой при показе. Узел без читателя (тестовая фикстура из литерала
+структуры, клиент без узла) читает только классические конверты.
+
+Что узел делает с конвертом `dm`, адресованным ему, по классам из §13:
+
+| Исход | Строка в chatlog | Квитанция | Предыдущий хоп | Множество дедупликации |
+| --- | --- | --- | --- | --- |
+| прочитан (классика или профиль 1) | сохраняется | delivered, подписанная, когда этого требует политика | подтверждается | помечается |
+| `ErrSealedUnreadable` | сохраняется, затем восстанавливается приложением ([encryption.md](../encryption.md)) | delivered | подтверждается | помечается |
+| `ErrLayerEnvelopeInvalid` | **нет** | **нет** | **подтверждается** | **не помечается** |
+| `ErrEnvelopeAuth`, `ErrEnvelopeMalformed`, `ErrLayerReaderUnavailable` | нет | нет | отказ (`invalid-direct-message-signature`); отправитель повторит | не помечается |
+
+Окончательный отказ не оставляет и пометки `decrypt_failed`: нести её некому, строки нет. Предыдущий
+хоп подтверждается, чтобы он перестал повторять сообщение, которое никакая попытка не изменит.
+Множество дедупликации и сканирование бэклога намеренно не трогаются: оба ключуются ссылкой на
+сообщение, которую автор не подписывает, и пометка позволила бы поддельному кадру с ID подлинного
+сообщения подавить это сообщение. Отказ пишется в лог как `layered_envelope_refused` с ID сообщения,
+отправителем и отпечатком конверта и считается в `refused_layered_envelopes` ответа
+`fetch_network_stats` ([peers.md](peers.md)); повтор уже отвергнутого конверта не пишется в лог как
+новый отказ и не считается, но автор уведомляется снова (§16). Слишком большая подписанная форма
+попадает в окончательный класс как `ErrLayerEnvelopeInvalid` (§13): читатель оценивает подписанную
+форму, которую транзит удлинить не может, поэтому слишком большой её делает только автор.
+`ErrEnvelopeTooLarge` — отказ отправки из §11, до приёма он не доходит.
+
+Локальная неисправность читателя (`ErrLayerReaderUnavailable`) отвергается как неверная подпись,
+чтобы предыдущий хоп сохранил сообщение, и пишется в лог как `dm_envelope_reader_unavailable` с ID
+сообщения и отправителем, чтобы её не приняли за подделку.
+
+Транзит не меняется: узел, не являющийся ни автором, ни получателем, проверяет только подпись и
+пересылает.
+
+**Политика квитанций.** При приёме для каждого прочитанного личного сообщения фиксируется политика
+`domain.ReceiptSignaturePolicy`:
+
+| Политика | Чем определяется | Неподписанная квитанция принимается | Согласованный канал |
+| --- | --- | --- | --- |
+| `unsigned` | классический `dm-v1` без `signed_receipts` | да | нет |
+| `negotiated` | классический `dm-v1` с `signed_receipts` | только по доказанной прямой сессии со сборкой, не умеющей подписывать | да |
+| `strict` | `dm-v2` | никогда | нет |
+| `layered_strict` | одна классификация профиля 1, без расшифровки | **никогда**, включая послабление для доказанной прямой сессии | да |
+
+Послабление для доказанной старой сессии к `layered_strict` не применяется: любая сборка, читающая
+профиль, подписывает свои квитанции. Политика хранится вместе с сообщением у обеих сторон под
+собственным ключом metadata ([chatlog.md](../chatlog.md)), поэтому переживает перезапуск и не зависит
+от того, открывается ли ещё тело; узел без хранилища сообщений (`corsa-node`) держит её в памяти с
+момента приёма. Сообщение, восстановленное из outbox, получает более строгую из сохранённой политики
+и той, которую даёт чтение его собственного конверта; потерянная сохранённая политика заменяется
+политикой конверта, а конверт, чтение которого ничего не дало, оставляет сохранённую как есть.
+Классический конверт называет политику только внутри запечатанной копии, поэтому классическая копия,
+которая больше не открывается, тоже ничего не дала: потерянную сохранённую политику она не превращает
+в `unsigned`.
+
+Цена этого выбора названа явно. Строка outbox, metadata политики которой не разбирается, а
+классическая копия больше не открывается, не имеет политики вовсе и держится как `strict`:
+неподписанная квитанция на неё отвергается — в том числе от старой сборки по доказанной прямой
+сессии, — поэтому сообщение повторяется до своего срока доставки, даже если получатель его уже
+имеет. Чтение её как `unsigned` позволило бы неподписанной квитанции через relay закрыть сообщение,
+которое могло быть `layered_strict`.
+
+Каждый носитель называет свою политику явно: транзитный конверт и широковещательное сообщение
+(`global` и любой другой топик, не являющийся личным сообщением) — `unsigned`, потому что ни один из
+них не должен этому узлу квитанции; конверт `dm-v2` — `strict`. Значение, не являющееся политикой (нулевое, неизвестное число, потерянный ответ), никогда
+не читается как `unsigned`: предикаты отвечают за него как за `strict`, хранилище отказывается
+записывать строку с ним (сообщение остаётся у отправителя), а нечитаемая сохранённая политика
+восстанавливается как отсутствие политики.
+
+### 16. Уведомление об отказе и восстановление после неудачной расшифровки
+
+**`layer_rejected`.** Узел, окончательно отвергший конверт (§15), отправляет автору
+control-команду `layer_rejected` ([dm-commands.md](../dm-commands.md)) с payload
+`{message_id, fingerprint}`, где `fingerprint` — отпечаток конверта из §14 в нижнем регистре hex.
+Она отправляется только для `dm`, адресованного этому узлу кем-то другим, никогда для control-DM, и
+шифруется на box-ключ автора из knowledge или на проверенную пару, приложенную к кадру. Отпечаток
+берётся из чтения, выполненного при приёме, поэтому отвергнутый конверт повторно не проверяется;
+бюджет (ниже) списывается на пути приёма, а затем уведомление запечатывается и отправляется фоновой
+задачей, так что поток отвергнутых конвертов не задерживает сессию, которая их доставляет. Бюджет
+ограничивает темп запуска таких задач, а не их одновременное число; одновременно выполняются не
+больше 4, а уведомление сверх этого отбрасывается без ожидания и без списания бюджета, так что путь
+отправки, переставший возвращаться, держит не больше 4 задач. Отказ при
+локальном `import_message` или `send_message` ничего не отправляет: локальный кадр пришёл не от
+автора, и вызывающему отвечают кодом `layered-envelope-refused` вместо `message_known`
+([errors.md](errors.md)).
+
+- **Множество отвергнутых.** Узел помнит отвергнутые конверты только по отпечатку 24 часа, не
+  больше 4096, вытесняя самые старые. Повтор в этом окне — под тем же ID сообщения или любым другим —
+  классифицируется снова (классификация никогда не пропускается), но не пишется в лог и не считается
+  как новый отказ; после окна тот же конверт снова новый отказ. ID сообщения в ключ не входит, потому
+  что он не подписан: тот, у кого есть отвергнутый конверт, может повторять его под свежими ID, и
+  ключ по ID превращал каждый повтор в новый отказ.
+- **Кому сообщают.** Автор принимает уведомление только под тем ID, который он отправил, а этот узел
+  не может отличить такой ID от повторённого, поэтому уведомляется каждый ID, под которым пришёл
+  конверт, — каждый не чаще раза в 10 минут (автор мог пропустить уведомление и продолжать
+  переотправку). Конверт помнит 4 последних уведомлённых ID; вытесненный ID может быть уведомлён
+  снова, поэтому предел ограничивает память, а не то, кому сообщают.
+- **Бюджет.** У каждого автора корзина на 2 уведомления с пополнением по одному в минуту; она
+  оплачивает только первое уведомление о каждом конверте. Каждое уведомление, первое или
+  последующее, тратит и корзину всех авторов вместе: 20 с пополнением по одному в шесть секунд.
+  Поэтому повтор под чужими ID никогда не истощает корзину автора и сам по себе не задерживает
+  подлинный ID. Общую корзину может истощить что угодно дешёвое — повторы под свежими ID, отказы от
+  свежих identity, — и это ожидаемо: это предел того, что узел отправляет вообще, и её истощение
+  задерживает уведомления, но ничего лишнего не пропускает. Хранится не больше 1024 корзин авторов, и
+  переполненная карта забывает только полностью восполненные корзины. Отказ сверх бюджета ничего не
+  отправляет, а бюджет спрашивается только тогда, когда уведомление можно запечатать: отказ, для
+  автора которого box-ключ ещё не известен, ничего не тратит и не помечает ID уведомлённым, поэтому
+  на его повтор ответят, когда ключ станет известен.
+- **Автор.** Приложение принимает уведомление только от получателя собственной строки с этим ID,
+  только если отпечаток совпадает с отпечатком сохранённого конверта и только если этот конверт не
+  классический. Всё остальное пишется в лог как `layer_rejected_notice_refused` и считается как
+  отвергнутое. Принятое уведомление пишется как `layer_rejected_notice_accepted` и считается как
+  принятое; каждая строка несёт текущий счёт своего вида, и это единственное место, где он виден.
+  **Пока не включено:** конечный статус «недоставляемо» и остановка исходящей доставки
+  сообщения; до тех пор уведомление больше ничего не меняет.
+
+Сборка, появившаяся до этой команды, отбрасывает её вместе с другими неизвестными control-командами.
+
+**`decrypt_failed` с исходом слоя.** Уведомление восстановления после неудачной расшифровки
+([identity-lookup.md](identity-lookup.md) §4.10) несёт `layer_open_outcome`:
+
+| Значение | Смысл |
+| --- | --- |
+| `outer_opened` | конверт многослойный, внешний слой открылся, внутренний — нет: box-ключ получателя сменился |
+| `not_layered` | конверт классический |
+| поля нет | сборка, появившаяся до поля; многослойные конверты она читать не умеет |
+
+Читатель, помечающий строку, сохраняет исход в metadata строки (`layer_open_outcome`) той же
+записью, и уведомление копирует его оттуда. Строка, помеченная старой сборкой, получает
+`not_layered`, если её конверт классический, и не получает уведомления иначе. Чтобы
+классифицировать такой конверт, нужен ключ автора; ключ, которого узел ещё не знает, приносит
+собственный поиск identity этой задачи, поэтому строка ждёт этого поиска и классифицируется после
+него — так же, как всегда отправлялось классическое уведомление. Каждая попытка уведомляет о самой
+старой строке, которой уведомление может причитаться: строка, исход которой никто не наблюдал,
+пропускается и не задерживает более молодую. Сборка, появившаяся до поля, читает уведомление только
+по ID.
+
+Автор решает по собственной сохранённой копии, а не по уведомлению: классической переотправкой
+отвечают только на конверт, который автор доказанно видит классическим. Уведомление о многослойном
+сообщении — с любым исходом — переотправки не допускает; оно пишется в лог как
+`decrypt_failed_layered_original_held` с исходом, а поставленная в очередь переотправка такого
+сообщения снимается, не тратя доказательство. Сообщение `dm-v2` вообще не является конвертом dm-v1
+и распознаётся по префиксу: уведомление о нём пишется в лог как `decrypt_failed_v2_original_held`,
+поставленная в очередь переотправка снимается как `decrypt_recovery_v2_resend_retired`, и классически
+оно не переотправляется никогда — этот путь его и раньше не переотправлял. Собственная копия dm-v1,
+которая не классифицируется, пишется как `decrypt_recovery_original_unclassified` и тоже не
+переотправляется. Переотправка под слоем и статус для получателя, не умеющего читать слои, пока не
+включены.
+
+### 17. Обмен ключами
+
+**Статус.** Узел отвечает на запросы своих ключей слоя и умеет получить ключ контакта; поле
+`layer_keys` записей идентичности он читает. Публикация `layer_keys` в собственной записи узла и
+отправка под двумя слоями **ещё не включены**, на диск ничего не пишется.
+
+**Объявление в записи.** Подписанная запись идентичности владельца называет его ключи в
+необязательном поле `layer_keys` ([identity-lookup.md](identity-lookup.md), §2): `{kind, gen, kid}`
+на ключ, где `kid = SHA-256(ek)` (§3). Запись несёт имя, а не ключ в 1184 байта, поэтому укладывается
+в лимит body, а подпись над body делает `kid` словом владельца.
+
+**Датаграмма.** Один тип `key_material` в режимах `request` и `response`, класс control,
+`AnswersTo = [key_material]` (отвечает сам себе), доказательство отправителя — в полезной нагрузке
+([datagram.md](datagram.md)):
+
+| Режим | Заголовок | Полезная нагрузка |
+| --- | --- | --- |
+| `request` | `src` — свежая случайная ненулевая метка 20 байт, `dst` — владелец, `route_policy` `best` (повтор — `explore`) | `v(1)=1 ∥ op(1)=1 ∥ kind(1) ∥ gen(8, big-endian) ∥ нулевое заполнение` |
+| `response` | `src` — владелец, `dst` — метка | `v(1)=1 ∥ op(1)=2 ∥ kind(1) ∥ gen(8, big-endian) ∥ ek` |
+
+Длина задаётся `kind`, и запрос дополняется до длины ответа — 1195 байт для `kind 1`, — поэтому
+обмен ничего не усиливает. Ни одно направление не несёт адреса спрашивающего и подписи: метка
+связывает ответ с вопросом, а `kid` из подписанной записи подтверждает `ek`. Полезная нагрузка
+читается строго: точная длина, `v`, `op` своего направления, вид, у которого есть ключи, нулевое
+заполнение и поколение в `1..MaxSupportedLayerGen`; всё остальное отвергается до того, как слой
+займёт какое-либо место.
+
+**Ответ.** Узел отвечает только на запрос к себе — своим ключом запрошенного поколения, выведенным
+один раз при старте, а не на каждый запрос; из вывода выходит только публичный ключ. Узел, не
+принимающий личных сообщений, ключей не раздаёт. Ошибочный запрос получает тишину. Частота
+ограничивается до того, как ответ сформирован: корзина на входной канал (8 сразу, затем один в
+5 с; не больше 1024 корзин, и заполненный набор забывает только полностью восполненные) и одна
+глобальная (32 сразу, затем один в секунду). Ограниченный запрос завершается повторяемой
+неудачей, поэтому его ключ реплея не фиксируется.
+
+**Запрос.** `RequestLayerKey(ctx, target, announcement)` принимает `{kind, gen, kid}`, которые
+вызывающий прочитал из проверенной записи цели. Запрос, на который нельзя ответить (нет цели, сам
+узел, вид без ключей, неподдерживаемое поколение, нулевой kid), отвергается сразу. Один вызов
+отправляет до 3 запросов, каждый под свежей меткой, зарегистрированной до отправки, ждёт каждый до
+2 с и делает паузы около 1 с и 2 с (±25 %); повтор идёт с `explore` и обходит первый хоп, через
+который ушёл предыдущий запрос. Ответ принимается только для метки вызова в полёте, от той цели,
+которую этот вызов спросил, и только если он разбирается, совпадает по виду и поколению, его хеш
+равен ожидаемому `kid` и это допустимый ключ инкапсуляции ML-KEM-768, — всё это проверяется до
+того, как слой захватит reverse-место, поэтому неверный ответ стоит только бюджета проб записи, а
+следующий верный ответ всё ещё принимается, пока остаётся проба: reverse-запись метки допускает 4
+отвергнутых ответа ([datagram.md](datagram.md) §4.3), а ответ после четвёртого отказа слой
+отбрасывает даже верный, и вызов ждёт своего следующего запроса. Собственного срока у попытки нет:
+её метки живут ровно столько, сколько вызов, — не больше примерно 9 с или меньше, если раньше
+закончился контекст вызывающего, — и забываются при его возврате, что освобождает и их
+reverse-места. Поздний ответ, после конца вызова, метки не находит и ничего не меняет. В полёте не
+больше 16 вызовов.
+
+**Метаданные, принято осознанно.** Запрос не шифруется и идёт обычным маршрутом: каждый
+транзитный узел на пути видит, что некий узел спрашивает у `dst` его ключ слоя, — не какой узел,
+потому что `src` — свежая случайная метка, но то, что к `dst` обращаются, и по времени — примерно
+когда кто-то собирается ему писать. Это отступление принято сознательно: тот же транзит уже видит
+поиск `get_identity`, который предшествует первому сообщению, и скрытие одного обмена ключами
+ничего бы не скрыло. Без плоскости датаграмм
+(`CORSA_ENABLE_DATAGRAM_V1` выключен) никто не спрашивает и не отвечает, а `RequestLayerKey`
+завершается `ErrLayerKeyChannelUnavailable`.
+
+**Ещё нет.** Где хранится полученный ключ, закрепление `kid` контакта и правило конфликта между
+закреплённым и объявленным ключом требуют, чтобы хранилище контактов узнало о ключах слоя; правило
+решения (`domain.DecideLayerKeyPin`: первое наблюдение закрепляет, тот же kid сохраняет, другой kid —
+конфликт) есть, его хранения нет.
+
+```mermaid
+sequenceDiagram
+    participant A as Спрашивающий
+    participant N as Сеть
+    participant B as Владелец
+    A->>A: прочитать {kind, gen, kid} из подписанной записи B
+    A->>A: зарегистрировать метку L для вызова
+    A->>N: request L → B, kind, gen, заполнение
+    N->>B: request
+    B->>B: ограничение частоты (канал, глобально)
+    B-->>N: response B → L, ek (вычислен заранее)
+    N-->>A: response
+    A->>A: авторизация: L в полёте, subject B, SHA-256(ek) = kid, ek — ключ KEM
+    A->>A: обработчик завершает вызов
+```
+
+key_material: спрашивающий получает ключ инкапсуляции владельца по kid из его записи
