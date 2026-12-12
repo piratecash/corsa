@@ -7542,9 +7542,13 @@ func contextMenuItemColor() color.NRGBA {
 // contextMenuHeaderFrame is the inset every menu header line sits in, so the
 // identity menu's name and the message menu's protection line align with
 // each other and with the items below them.
+// contextMenuHeaderSideDp is the header's inset from the card on either side.
+// Named because the message menu's width is worked out from it too.
+const contextMenuHeaderSideDp = 12
+
 func (w *Window) contextMenuHeaderFrame(gtx layout.Context, content layout.Widget) layout.Dimensions {
 	return layout.Inset{
-		Left: unit.Dp(12), Right: unit.Dp(12),
+		Left: unit.Dp(contextMenuHeaderSideDp), Right: unit.Dp(contextMenuHeaderSideDp),
 		Top: unit.Dp(8), Bottom: unit.Dp(4),
 	}.Layout(gtx, content)
 }
@@ -8176,8 +8180,9 @@ func (w *Window) handleReplyContextClicks(gtx layout.Context) {
 // opened near an edge put the pill flush against it.
 const msgOverlayEdgeDp = 8
 
-// msgMenuWidthDp is what the message menu card asks for. It is a want, not a
-// promise: msgOverlayWidth cuts it down on a window that cannot hold it.
+// msgMenuWidthDp is the least the message menu card asks for; its protection
+// block may ask for more (msgMenuWantWidthPx). It is a want, not a promise:
+// msgOverlayWidth cuts it down on a window that cannot hold it.
 const msgMenuWidthDp = 180
 
 // The menu card's own chrome. These are the figures menuMinUsableDp reasons
@@ -8401,7 +8406,7 @@ func (w *Window) msgMenuNavKeys() menuNavKeys {
 // menu near the bottom of the window — the one place the order matters most,
 // since that is where a thumb reaches first.
 func (w *Window) placeReactionRowAndMenu(gtx layout.Context, windowW, availH int) {
-	menuWidth := msgOverlayWidth(gtx, gtx.Dp(unit.Dp(msgMenuWidthDp)), windowW)
+	menuWidth := msgOverlayWidth(gtx, w.msgMenuWantWidthPx(gtx), windowW)
 	rowSize := w.reactionRowSize(gtx)
 	gap := gtx.Dp(unit.Dp(msgReactionRowGapDp))
 

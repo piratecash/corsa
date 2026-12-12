@@ -507,9 +507,9 @@ consists of, one per layer from the innermost out.
 
 | State | Mark | Header (en / ru) | Algorithm lines |
 | --- | --- | --- | --- |
-| classic layer alone (a classic dm-v1 envelope, every dm-v2 message) | none | `Encryption: P2P, no PQ` / `Шифрование: p2p, без PQ` (`chat.protection.header.classic`) | `X25519 + AES-256-GCM` |
-| built-in profile (today profile 1 = classic + ML-KEM-768) | count, purple | `Encryption: P2P, post-quantum` / `Шифрование: p2p, постквантовое` (`chat.protection.header.builtin`) | `1 · X25519 + AES-256-GCM`, `2 · ML-KEM-768` |
-| custom profile (no data produces it yet) | count, teal | `Encryption: P2P, custom profile “%s”` / `Шифрование: p2p, свой профиль «%s»` (`chat.protection.header.custom`) | one numbered line per layer |
+| classic layer alone (a classic dm-v1 envelope, every dm-v2 message) | none | `Encryption: P2P, no PQ` / `Шифрование: P2P, без PQ` (`chat.protection.header.classic`) | `X25519 + AES-256-GCM` |
+| built-in profile (today profile 1 = classic + ML-KEM-768) | count, purple | `Encryption: P2P, post-quantum` / `Шифрование: P2P, постквантовое` (`chat.protection.header.builtin`) | `1 · X25519 + AES-256-GCM`, `2 · ML-KEM-768` |
+| custom profile (no data produces it yet) | count, teal | `Encryption: P2P, custom profile “%s”` / `Шифрование: P2P, свой профиль «%s»` (`chat.protection.header.custom`) | one numbered line per layer |
 | not determined | none | `Encryption: unknown` / `Шифрование: не определено` (`chat.protection.unknown`) | none |
 
 Layers and their order come from the profile registry
@@ -546,6 +546,12 @@ right in every locale, like the status row, so a number never reads at the far
 end of its line. The block takes no press and is not a stop of the menu's focus
 ring. It is the only place a classic message and an undetermined one are told
 apart, since neither has a mark.
+
+The card asks for 180dp, or for as much as the block needs to set its header
+and every algorithm line on one line each (`msgMenuWantWidthPx`), whichever is
+wider. An algorithm line has no break inside its names, so a narrower card
+would not wrap it at a space but cut a name in two ("AES-256-GC" over "M").
+The want is still cut down to the window by `msgOverlayWidth`.
 
 **Jumping to a quoted message** (`chat_jump.go`) is what a click on a reply
 quote does: the conversation moves so the quoted message is centred, and that
@@ -2310,9 +2316,9 @@ ref сообщения по ID, телом может быть карточка 
 
 | Состояние | Значок | Заголовок (en / ru) | Строки алгоритмов |
 | --- | --- | --- | --- |
-| только классический слой (классический конверт dm-v1, любое сообщение dm-v2) | нет | `Encryption: P2P, no PQ` / `Шифрование: p2p, без PQ` (`chat.protection.header.classic`) | `X25519 + AES-256-GCM` |
-| встроенный профиль (сейчас профиль 1 = классика + ML-KEM-768) | число, фиолетовый | `Encryption: P2P, post-quantum` / `Шифрование: p2p, постквантовое` (`chat.protection.header.builtin`) | `1 · X25519 + AES-256-GCM`, `2 · ML-KEM-768` |
-| свой профиль (данные его пока не порождают) | число, бирюзовый | `Encryption: P2P, custom profile “%s”` / `Шифрование: p2p, свой профиль «%s»` (`chat.protection.header.custom`) | по нумерованной строке на слой |
+| только классический слой (классический конверт dm-v1, любое сообщение dm-v2) | нет | `Encryption: P2P, no PQ` / `Шифрование: P2P, без PQ` (`chat.protection.header.classic`) | `X25519 + AES-256-GCM` |
+| встроенный профиль (сейчас профиль 1 = классика + ML-KEM-768) | число, фиолетовый | `Encryption: P2P, post-quantum` / `Шифрование: P2P, постквантовое` (`chat.protection.header.builtin`) | `1 · X25519 + AES-256-GCM`, `2 · ML-KEM-768` |
+| свой профиль (данные его пока не порождают) | число, бирюзовый | `Encryption: P2P, custom profile “%s”` / `Шифрование: P2P, свой профиль «%s»` (`chat.protection.header.custom`) | по нумерованной строке на слой |
 | не определено | нет | `Encryption: unknown` / `Шифрование: не определено` (`chat.protection.unknown`) | нет |
 
 Слои и их порядок берутся из реестра профилей (`LayerProfileID.Layers()`), а не
@@ -2347,6 +2353,12 @@ ref сообщения по ID, телом может быть карточка 
 не оказался в дальнем конце строки. Блок не нажимается и не входит в фокусное
 кольцо меню. Только там различаются классическое сообщение и сообщение с
 неопределённой защитой: значка нет ни у того, ни у другого.
+
+Карточка просит 180dp или столько, сколько нужно блоку, чтобы заголовок и каждая
+строка алгоритма уместились в одну строку (`msgMenuWantWidthPx`), — что больше.
+Внутри имён алгоритма разрывов нет, поэтому узкая карточка переносила бы строку
+не по пробелу, а посреди имени («AES-256-GC» и ниже «M»). Запрос по-прежнему
+урезается до окна в `msgOverlayWidth`.
 
 **Прыжок к цитируемому сообщению** (`chat_jump.go`) — то, что делает клик по
 цитате: диалог сдвигается так, чтобы цитируемое сообщение оказалось по центру,

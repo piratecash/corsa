@@ -66,13 +66,13 @@ func TestProtectionViewPerState(t *testing.T) {
 		{"profile 1", "en", layered, true,
 			"Encryption: P2P, post-quantum", []string{"1 · X25519 + AES-256-GCM", "2 · ML-KEM-768"}},
 		{"classic ru", "ru", domain.ClassicMessageProtection(), false,
-			"Шифрование: p2p, без PQ", []string{"X25519 + AES-256-GCM"}},
+			"Шифрование: P2P, без PQ", []string{"X25519 + AES-256-GCM"}},
 		{"undetermined ru", "ru", domain.MessageProtection{}, false,
 			"Шифрование: не определено", []string{}},
 		{"profile 1 ru", "ru", layered, true,
-			"Шифрование: p2p, постквантовое", []string{"1 · X25519 + AES-256-GCM", "2 · ML-KEM-768"}},
+			"Шифрование: P2P, постквантовое", []string{"1 · X25519 + AES-256-GCM", "2 · ML-KEM-768"}},
 		{"profile 1 fr", "fr", layered, true,
-			"Chiffrement : p2p, post-quantique", []string{"1 · X25519 + AES-256-GCM", "2 · ML-KEM-768"}},
+			"Chiffrement : P2P, post-quantique", []string{"1 · X25519 + AES-256-GCM", "2 · ML-KEM-768"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			view := describeProtection(tc.protection, tc.lang)
@@ -177,8 +177,8 @@ func TestCustomProfileView(t *testing.T) {
 		want string
 	}{
 		{"en", "Encryption: P2P, custom profile “Paranoid”"},
-		{"ru", "Шифрование: p2p, свой профиль «Paranoid»"},
-		{"fr", "Chiffrement : p2p, profil personnalisé « Paranoid »"},
+		{"ru", "Шифрование: P2P, свой профиль «Paranoid»"},
+		{"fr", "Chiffrement : P2P, profil personnalisé « Paranoid »"},
 	} {
 		header := translate(tc.lang, "chat.protection.header.custom", "Paranoid")
 		if got := readable(header); got != tc.want {
@@ -401,5 +401,53 @@ func TestMessageMenuStatesTheProtection(t *testing.T) {
 				t.Fatal("focus left the ring's first stop for the protection line")
 			}
 		})
+	}
+}
+
+// TestMessageMenuIsWideEnoughForTheProtectionBlock: an algorithm line holds
+// no break inside its names, so a card narrower than the line does not wrap
+// it at a space — it cuts it mid-name ("AES-256-GC" over "M"). The menu
+// therefore asks for the width its protection block needs on one line each,
+// and at that width the block is exactly its lines stacked: nothing wraps.
+func TestMessageMenuIsWideEnoughForTheProtectionBlock(t *testing.T) {
+	for _, lang := range []string{"en", "ru", "es", "fr"} {
+		for _, protection := range []domain.MessageProtection{domain.ClassicMessageProtection(), layeredProtectionForTest(t)} {
+			w := newProtectionTestWindow()
+			w.language = lang
+			message := protectionTestMessage(t, true, protection, "sent", domain.OptionalTime{})
+			w.msgContextMsg = &message
+			gtx := layout.Context{
+				Ops:         new(op.Ops),
+				Metric:      unit.Metric{PxPerDp: 1.5, PxPerSp: 1.5},
+				Constraints: layout.Constraints{Max: image.Pt(4000, 4000)},
+			}
+			width := w.msgMenuWantWidthPx(gtx) - msgMenuCardChromePx(gtx)
+
+			blockGTX := gtx
+			blockGTX.Constraints = layout.Constraints{Max: image.Pt(width, 4000)}
+			got := w.msgMenuProtectionLine(blockGTX, message).Size.Y
+
+			view := describeProtection(protection, lang)
+			oneLine := func(label material.LabelStyle) int {
+				measure := gtx
+				measure.Ops = new(op.Ops)
+				measure.Constraints = layout.Constraints{Max: image.Pt(4000, 4000)}
+				return label.Layout(measure).Size.Y
+			}
+			header := material.Caption(w.theme, view.header)
+			want := gtx.Dp(unit.Dp(8)) + gtx.Dp(unit.Dp(4)) + oneLine(header)
+			if view.mark != nil {
+				markGTX := gtx
+				markGTX.Ops = new(op.Ops)
+				markGTX.Constraints = layout.Constraints{Max: image.Pt(4000, 4000)}
+				want = gtx.Dp(unit.Dp(8)) + gtx.Dp(unit.Dp(4)) + max(oneLine(header), w.kit().ProtectionMark(markGTX, *view.mark).Size.Y)
+			}
+			for _, line := range view.algorithms {
+				want += gtx.Dp(unit.Dp(2)) + oneLine(w.protectionAlgorithmLabel(line))
+			}
+			if got != want {
+				t.Errorf("%s/%s: block is %dpx tall at the menu's %dpx, want %dpx — a line wrapped", lang, protection, got, width, want)
+			}
+		}
 	}
 }

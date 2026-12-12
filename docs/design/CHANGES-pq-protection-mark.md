@@ -210,25 +210,25 @@ dm-v1, `X25519 + AES-256-GCM`; внешний слой kind 1 — `ML-KEM-768`. 
 | `chat.protection.header.custom` | `%s` имя профиля |
 | `chat.protection.unknown` | — |
 
-Имя своего профиля — текст пользователя: кавычки — из каталога. «p2p» и «PQ» во всех
+Имя своего профиля — текст пользователя: кавычки — из каталога. «P2P» и «PQ» во всех
 языках латиницей. Прежние ключи `chat.protection.builtin.<form>`,
 `chat.protection.custom.<form>`, `chat.protection.classic`, `chat.protection.layer.classic`
 удалены.
 
 | Ключ | en | ru |
 | --- | --- | --- |
-| `chat.protection.header.classic` | `Encryption: P2P, no PQ` | `Шифрование: p2p, без PQ` |
-| `chat.protection.header.builtin` | `Encryption: P2P, post-quantum` | `Шифрование: p2p, постквантовое` |
-| `chat.protection.header.custom` | `Encryption: P2P, custom profile “%s”` | `Шифрование: p2p, свой профиль «%s»` |
+| `chat.protection.header.classic` | `Encryption: P2P, no PQ` | `Шифрование: P2P, без PQ` |
+| `chat.protection.header.builtin` | `Encryption: P2P, post-quantum` | `Шифрование: P2P, постквантовое` |
+| `chat.protection.header.custom` | `Encryption: P2P, custom profile “%s”` | `Шифрование: P2P, свой профиль «%s»` |
 | `chat.protection.unknown` | `Encryption: unknown` | `Шифрование: не определено` |
 
 **es, fr** — во FR пробел перед двоеточием, как в остальном каталоге.
 
 | Ключ | es | fr |
 | --- | --- | --- |
-| `chat.protection.header.classic` | `Cifrado: p2p, sin PQ` | `Chiffrement : p2p, sans PQ` |
-| `chat.protection.header.builtin` | `Cifrado: p2p, poscuántico` | `Chiffrement : p2p, post-quantique` |
-| `chat.protection.header.custom` | `Cifrado: p2p, perfil personalizado «%s»` | `Chiffrement : p2p, profil personnalisé « %s »` |
+| `chat.protection.header.classic` | `Cifrado: P2P, sin PQ` | `Chiffrement : P2P, sans PQ` |
+| `chat.protection.header.builtin` | `Cifrado: P2P, poscuántico` | `Chiffrement : P2P, post-quantique` |
+| `chat.protection.header.custom` | `Cifrado: P2P, perfil personalizado «%s»` | `Chiffrement : P2P, profil personnalisé « %s »` |
 | `chat.protection.unknown` | `Cifrado: no determinado` | `Chiffrement : non déterminé` |
 
 **ar, zh** — черновик, нужна вычитка носителем (в ar — «ما بعد الكم» для «постквантовое» и
@@ -236,9 +236,9 @@ dm-v1, `X25519 + AES-256-GCM`; внешний слой kind 1 — `ML-KEM-768`. 
 
 | Ключ | ar | zh |
 | --- | --- | --- |
-| `chat.protection.header.classic` | `التشفير: p2p، بدون PQ` | `加密：p2p，无 PQ` |
-| `chat.protection.header.builtin` | `التشفير: p2p، ما بعد الكم` | `加密：p2p，后量子` |
-| `chat.protection.header.custom` | `التشفير: p2p، ملف تعريف مخصص «%s»` | `加密：p2p，自定义配置“%s”` |
+| `chat.protection.header.classic` | `التشفير: P2P، بدون PQ` | `加密：P2P，无 PQ` |
+| `chat.protection.header.builtin` | `التشفير: P2P، ما بعد الكم` | `加密：P2P，后量子` |
+| `chat.protection.header.custom` | `التشفير: P2P، ملف تعريف مخصص «%s»` | `加密：P2P，自定义配置“%s”` |
 | `chat.protection.unknown` | `التشفير: غير محدد` | `加密：未确定` |
 
 ## 7. Откуда UI берёт данные

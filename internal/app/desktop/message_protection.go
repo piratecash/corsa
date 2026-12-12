@@ -1,11 +1,14 @@
 package desktop
 
 import (
+	"image"
+	"math"
 	"runtime"
 	"strconv"
 	"strings"
 
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 	"gioui.org/x/component"
@@ -208,13 +211,18 @@ func (w *Window) msgMenuProtectionLine(gtx layout.Context, message service.Direc
 	})
 }
 
-// protectionHeaderRow is the mark, 6dp, and the header in the header colour.
+// protectionMarkGapDp is the air between the mark and the header in the
+// message menu. Named because the menu's width is worked out from it too.
+const protectionMarkGapDp = 6
+
+// protectionHeaderRow is the mark, the gap, and the header in the header
+// colour.
 func (w *Window) protectionHeaderRow(gtx layout.Context, view protectionView) layout.Dimensions {
 	children := make([]layout.FlexChild, 0, 2)
 	if view.mark != nil {
 		mark := *view.mark
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Right: unit.Dp(6)}.Layout(leftToRight(gtx), func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Right: unit.Dp(protectionMarkGapDp)}.Layout(leftToRight(gtx), func(gtx layout.Context) layout.Dimensions {
 				return w.kit().ProtectionMark(gtx, mark)
 			})
 		}))
@@ -236,4 +244,39 @@ func (w *Window) protectionAlgorithmLabel(line algorithmLine) material.LabelStyl
 	label.Font.Typeface = monoTypeface
 	label.Color = contextMenuItemColor()
 	return label
+}
+
+// msgMenuWantWidthPx is the width the message menu asks for: msgMenuWidthDp,
+// or more when the protection block needs it. An algorithm line has no break
+// inside its names, so a card narrower than the line does not wrap it at a
+// space — it cuts a name in two ("AES-256-GC" over "M"). The header is held
+// on one line too, so "PQ" is not left alone below it. It is still a want:
+// msgOverlayWidth cuts it down on a window that cannot hold it.
+func (w *Window) msgMenuWantWidthPx(gtx layout.Context) int {
+	want := gtx.Dp(unit.Dp(msgMenuWidthDp))
+	if w.msgContextMsg == nil {
+		return want
+	}
+	view := describeProtection(w.msgContextMsg.Protection, w.language)
+	block := w.protectionBlockNaturalWidthPx(gtx, view) + 2*gtx.Dp(unit.Dp(contextMenuHeaderSideDp))
+	return max(want, block+msgMenuCardChromePx(gtx))
+}
+
+// protectionBlockNaturalWidthPx is the width of the widest row of the
+// protection block laid out without a width limit: the header row (mark, gap,
+// header) or one algorithm line.
+func (w *Window) protectionBlockNaturalWidthPx(gtx layout.Context, view protectionView) int {
+	measure := gtx
+	measure.Ops = new(op.Ops)
+	measure.Constraints = layout.Constraints{Max: image.Pt(math.MaxInt32/4, gtx.Constraints.Max.Y)}
+
+	header := material.Caption(w.theme, view.header).Layout(measure).Size.X
+	if view.mark != nil {
+		header += w.kit().ProtectionMark(measure, *view.mark).Size.X + gtx.Dp(unit.Dp(protectionMarkGapDp))
+	}
+	widest := header
+	for _, line := range view.algorithms {
+		widest = max(widest, w.protectionAlgorithmLabel(line).Layout(measure).Size.X)
+	}
+	return widest
 }
