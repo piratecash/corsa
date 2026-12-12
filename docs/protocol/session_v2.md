@@ -478,12 +478,12 @@ scripts/heavy-run.sh floor31-interop go test -tags interop -count=1 -v \
   ./internal/core/node
 ```
 
-v2.6.72 is on protocol 31 as well and is the last release before the layered direct message of [layered-encryption.md](layered-encryption.md) was read. Its checks are pinned to it and run in a second invocation, because each protocol-31 test above is pinned to v2.5.71: the release as the only relay between two nodes of this build carries `key_material`, an `lp1.` message and its signed receipts, and as the recipient it stores an `lp1.` message it cannot read and answers with an unsigned `delivered` that the author refuses ([layered-encryption.md](layered-encryption.md) §9).
+v2.6.72 is on protocol 31 as well and is the last release before the layered direct message of [layered-encryption.md](layered-encryption.md) was read. Its checks are pinned to it and run in a second invocation, because each protocol-31 test above is pinned to v2.5.71: the release as the only relay between two nodes of this build carries `key_material`, an `lp1.` message and its signed receipts, and as the recipient it stores an `lp1.` message it cannot read and answers with an unsigned `delivered` that the author refuses. It also takes an own record with the `layer_keys` field over `push_identity` without closing the session, stores it byte for byte, and carries a lookup answer with it to a third node unchanged ([layered-encryption.md](layered-encryption.md) §9, §17).
 
 ```bash
 CORSA_INTEROP_BIN_V31=/path/to/corsa-node-v2.6.72 \
 scripts/heavy-run.sh layered-dm-interop go test -tags interop -count=1 -v \
-  -run '^TestLayeredDM(AcrossReleasedRelay|ToReleasedRecipient)$' \
+  -run '^Test(LayeredDM(AcrossReleasedRelay|ToReleasedRecipient)|LayerKeysRecord(ThroughReleasedNode|AcrossReleasedRelay))$' \
   ./internal/core/node
 ```
 
@@ -989,12 +989,12 @@ scripts/heavy-run.sh floor31-interop go test -tags interop -count=1 -v \
   ./internal/core/node
 ```
 
-v2.6.72 тоже на протоколе 31 и последний выпуск до того, как стали читаться послойные личные сообщения из [layered-encryption.md](layered-encryption.md). Его проверки привязаны к нему и запускаются вторым вызовом, потому что каждый тест протокола 31 выше привязан к v2.5.71: выпуск как единственный ретранслятор между двумя узлами этой сборки переносит `key_material`, сообщение `lp1.` и его подписанные квитанции, а как получатель сохраняет сообщение `lp1.`, которое не может прочитать, и отвечает неподписанным `delivered`, который автор отвергает ([layered-encryption.md](layered-encryption.md) §9).
+v2.6.72 тоже на протоколе 31 и последний выпуск до того, как стали читаться послойные личные сообщения из [layered-encryption.md](layered-encryption.md). Его проверки привязаны к нему и запускаются вторым вызовом, потому что каждый тест протокола 31 выше привязан к v2.5.71: выпуск как единственный ретранслятор между двумя узлами этой сборки переносит `key_material`, сообщение `lp1.` и его подписанные квитанции, а как получатель сохраняет сообщение `lp1.`, которое не может прочитать, и отвечает неподписанным `delivered`, который автор отвергает. Собственную запись с полем `layer_keys` он принимает через `push_identity`, не закрывая сессию, хранит байт в байт и доносит ответ на поиск с ней до третьего узла без изменений ([layered-encryption.md](layered-encryption.md) §9, §17).
 
 ```bash
 CORSA_INTEROP_BIN_V31=/path/to/corsa-node-v2.6.72 \
 scripts/heavy-run.sh layered-dm-interop go test -tags interop -count=1 -v \
-  -run '^TestLayeredDM(AcrossReleasedRelay|ToReleasedRecipient)$' \
+  -run '^Test(LayeredDM(AcrossReleasedRelay|ToReleasedRecipient)|LayerKeysRecord(ThroughReleasedNode|AcrossReleasedRelay))$' \
   ./internal/core/node
 ```
 

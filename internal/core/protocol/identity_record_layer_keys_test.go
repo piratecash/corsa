@@ -57,7 +57,7 @@ func TestIdentityRecordWithoutLayerKeysReadsAsAbsent(t *testing.T) {
 		t.Fatalf("kind 1 = %v, want none", got)
 	}
 	if strings.Contains(string(record.Body), "layer_keys") {
-		t.Fatal("this build published layer_keys; publication is not enabled yet")
+		t.Fatal("a spec that announces no layer key issued the layer_keys field")
 	}
 }
 

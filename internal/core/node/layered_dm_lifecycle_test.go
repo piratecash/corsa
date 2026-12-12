@@ -17,12 +17,13 @@ import (
 
 // layered_dm_lifecycle_test.go runs one profile-1 direct message through its
 // whole life between two nodes of this build: the author fetches the
-// recipient's layer key over key_material, seals the message under both
-// layers to that key, the recipient reads it and signs delivered and seen,
-// and the author reads its own copy back after a restart. No build sends
-// under the layer yet, so the seal is the tests' (directmsg guards that it
-// has no production caller); everything after the seal is the production
-// path. The interop variant runs the same steps through a released relay.
+// recipient's layer key over key_material by the kid the recipient's record
+// announces, seals the message under both layers to that key, the recipient
+// reads it and signs delivered and seen, and the author reads its own copy
+// back after a restart. No build sends under the layer yet, so the seal is
+// the tests' (directmsg guards that it has no production caller);
+// everything after the seal is the production path. The interop variant
+// runs the same steps through a released relay.
 
 const layeredDMBody = "read under two layers"
 
@@ -80,8 +81,21 @@ func (n *layeredDMNode) restart() {
 }
 
 // fetchLayerKey asks from's node for to's layer key over key_material, by the
-// kid to's record would announce, and checks it is exactly to's key.
+// kid to's record announces, and checks it is exactly to's key.
 func fetchLayerKey(t *testing.T, from, to *Service) domain.LayerPublicKey {
+	t.Helper()
+	_, record := to.SelfIdentityRecord()
+	announced, ok := record.LayerKeys.ForKind(domain.LayerKindMLKEM768).BestSupported()
+	if !ok {
+		t.Fatalf("the recipient's record announces no layer key (layer_keys %s)", record.LayerKeys.Presence())
+	}
+	return fetchAnnouncedLayerKey(t, from, to, announced)
+}
+
+// fetchAnnouncedLayerKey asks from's node for to's layer key over
+// key_material by announced, the {kind, gen, kid} a record of to states, and
+// checks it is exactly to's key.
+func fetchAnnouncedLayerKey(t *testing.T, from, to *Service, announced domain.LayerKeyAnnouncement) domain.LayerPublicKey {
 	t.Helper()
 	target := domain.PeerIdentityFromWire(to.Address())
 	waitForConditionMsg(t, 20*time.Second, "the recipient never became reachable for key_material", func() bool {
@@ -90,7 +104,7 @@ func fetchLayerKey(t *testing.T, from, to *Service) domain.LayerPublicKey {
 	want := layerKeyForTest(t, to.identity)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	got, err := from.RequestLayerKey(ctx, target, announcementOf(want))
+	got, err := from.RequestLayerKey(ctx, target, announced)
 	if err != nil {
 		t.Fatalf("RequestLayerKey: %v", err)
 	}
@@ -156,7 +170,13 @@ func requireLayeredRow(t *testing.T, reader *layeredDMNode, author *identity.Ide
 func deliverLayeredDM(t *testing.T, author, recipient *layeredDMNode) domain.MessageRef {
 	t.Helper()
 	importRecipientContact(t, author.svc, recipient.svc)
-	key := fetchLayerKey(t, author.svc, recipient.svc)
+	return deliverLayeredDMUnder(t, author, recipient, fetchLayerKey(t, author.svc, recipient.svc))
+}
+
+// deliverLayeredDMUnder is deliverLayeredDM under a recipient key the author
+// already holds.
+func deliverLayeredDMUnder(t *testing.T, author, recipient *layeredDMNode, key domain.LayerPublicKey) domain.MessageRef {
+	t.Helper()
 	ref := sendLayeredDM(t, author.svc, recipient.id, key)
 	requireLayeredRow(t, recipient, author.id, ref, "the recipient")
 	waitForSignedReceipt(t, author.svc, recipient.svc, ref, protocol.ReceiptStatusDelivered)

@@ -212,15 +212,16 @@ type IdentityRecordBody struct {
 // record. Receivers never use it: they parse field-by-field and keep the
 // signed bytes verbatim.
 type identityRecordBodyWire struct {
-	DTypes     *[]string `json:"dtypes,omitempty"`
-	MinSession *uint8    `json:"min_session,omitempty"`
-	Address    string    `json:"address"`
-	PubKey     string    `json:"pubkey"`
-	BoxKey     string    `json:"boxkey,omitempty"`
-	BoxSig     string    `json:"boxsig,omitempty"`
-	IssuedAt   uint64    `json:"issued_at"`
-	Seq        uint64    `json:"seq"`
-	DM         bool      `json:"dm"`
+	DTypes     *[]string            `json:"dtypes,omitempty"`
+	MinSession *uint8               `json:"min_session,omitempty"`
+	Address    string               `json:"address"`
+	PubKey     string               `json:"pubkey"`
+	BoxKey     string               `json:"boxkey,omitempty"`
+	BoxSig     string               `json:"boxsig,omitempty"`
+	IssuedAt   uint64               `json:"issued_at"`
+	Seq        uint64               `json:"seq"`
+	DM         bool                 `json:"dm"`
+	LayerKeys  []recordLayerKeyWire `json:"layer_keys,omitempty"`
 }
 
 // ParseIdentityRecordBody parses the signed body bytes structurally: size
@@ -434,6 +435,11 @@ type IdentityRecordSpec struct {
 	// DM declares whether the owner accepts direct messages. False issues a
 	// keyless record with no box fields.
 	DM bool
+	// LayerKeys are the layer keys the record announces
+	// (docs/protocol/layered-encryption.md §17). None issues a record
+	// without the field, which is what a build that publishes no layer key
+	// states.
+	LayerKeys []domain.LayerKeyAnnouncement
 }
 
 // BuildSignedIdentityRecord issues the owner's own record: marshals the
@@ -457,6 +463,10 @@ func BuildSignedIdentityRecord(owner *identity.Identity, spec IdentityRecordSpec
 	if err != nil {
 		return SignedIdentityRecord{}, err
 	}
+	layerKeys, err := issuedLayerKeysField(spec.LayerKeys)
+	if err != nil {
+		return SignedIdentityRecord{}, err
+	}
 	wire := identityRecordBodyWire{
 		Address:    owner.Address,
 		PubKey:     identity.PublicKeyBase64(owner.PublicKey),
@@ -465,6 +475,7 @@ func BuildSignedIdentityRecord(owner *identity.Identity, spec IdentityRecordSpec
 		MinSession: minSession,
 		IssuedAt:   spec.IssuedAt,
 		Seq:        uint64(spec.Seq),
+		LayerKeys:  layerKeys,
 	}
 	if spec.DM {
 		wire.BoxKey = identity.BoxPublicKeyBase64(owner.BoxPublicKey)

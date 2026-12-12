@@ -47,7 +47,8 @@ is**; re-serialisation is forbidden anywhere on the path:
   "dtypes": ["get_identity", "post_identity"],
   "min_session": 2,
   "issued_at": 1780000000,
-  "seq": 3
+  "seq": 3,
+  "layer_keys": [{"kind": 1, "gen": 1, "kid": "<43 chars base64url>"}]
 }
 ```
 
@@ -98,7 +99,8 @@ Rules:
   outcome is explicit — "no keys" and "damaged" are different states,
   because the first lets a sender use the classic layer and the second does
   not:
-  - absent — the owner announces no layer key (every record of this build);
+  - absent — the owner announces no layer key: a record with `dm: false`, or
+    one issued by a build that does not publish;
   - more than **512 B**, not a list, or an element whose `kind` is not an
     integer 0..255 — the whole field is damaged;
   - an element of a kind that announces no key here (the classic `kind 0`,
@@ -111,8 +113,11 @@ Rules:
   - unknown fields inside an element are ignored; duplicate JSON keys
     inside an element reject the record like anywhere in the body.
 
-  **This build reads the field but never issues it**: publishing layer keys
-  and sending under two layers are not enabled yet.
+  **This build issues the field** in every own record with `dm: true`: one
+  element for its ML-KEM-768 key of generation 1 (`layered-encryption.md`
+  §17, "Publication", for the condition and for rollback). It never issues an
+  element a reader would count as damage. Sending under two layers is not
+  enabled yet.
 - **Parsing:** duplicate JSON keys are a reject at every level (envelope and
   body). Unknown fields are ignored and their bytes preserved; the payload
   is never rebuilt.
@@ -184,9 +189,11 @@ kinds of nodes:
   - the declared `dtypes` set;
   - `min_session`;
   - the `layer_keys` statement: its presence and, when declared, the listed
-    keys and the damaged kinds. This build issues none, so a stored own
-    record that carries the field — left by a newer build the node was
-    rolled back from — or whose field is damaged is re-issued without it.
+    keys and the damaged kinds. This build announces its key of generation
+    1 whenever the record has `dm: true`, so a stored own record without
+    the field, with another kid or with a damaged field is re-issued with
+    the build's own; a build that does not publish — the one a node is
+    rolled back to — re-issues a record that carries the field without it.
 
   An unchanged build re-uses the stored record with no seq churn. The owner is the ONLY node entitled to
   answer a `get_identity` addressed to it.
@@ -908,7 +915,8 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   "dtypes": ["get_identity", "post_identity"],
   "min_session": 2,
   "issued_at": 1780000000,
-  "seq": 3
+  "seq": 3,
+  "layer_keys": [{"kind": 1, "gen": 1, "kid": "<43 символа base64url>"}]
 }
 ```
 
@@ -956,7 +964,8 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   поэлементно; запись из-за него никогда не отвергается, но каждый исход
   явный — «ключей нет» и «повреждено» — разные состояния: первое позволяет
   отправителю использовать классический слой, второе нет:
-  - поля нет — владелец не объявляет ключей слоя (все записи этой сборки);
+  - поля нет — владелец не объявляет ключей слоя: запись с `dm: false` или
+    выпущенная сборкой, которая не публикует;
   - больше **512 Б**, не список или элемент, у которого `kind` — не целое
     0..255, — повреждено всё поле;
   - элемент вида, для которого здесь ключи не объявляются (классический
@@ -970,8 +979,11 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   - неизвестные поля внутри элемента игнорируются; дублирующиеся ключи JSON
     внутри элемента отвергают запись, как везде в body.
 
-  **Эта сборка поле читает, но не выпускает**: публикация ключей слоя и
-  отправка под двумя слоями ещё не включены.
+  **Эта сборка выпускает поле** в каждой собственной записи с `dm: true`:
+  один элемент для своего ключа ML-KEM-768 поколения 1 (условие и откат —
+  `layered-encryption.md` §17, «Публикация»). Элемент, который читатель счёл
+  бы повреждением, она не выпускает никогда. Отправка под двумя слоями ещё
+  не включена.
 - **Парсинг:** дублирующиеся ключи JSON — reject на всех уровнях (конверт и
   body). Неизвестные поля игнорируются, байты сохраняются, payload не
   пересобирается.
@@ -1041,10 +1053,11 @@ Clock skew не является причиной отказа: `issued_at` из
   - объявленный набор `dtypes`;
   - `min_session`;
   - утверждение `layer_keys`: его наличие, а если поле объявлено — перечисленные
-    ключи и повреждённые виды. Эта сборка поле не выпускает, поэтому
-    хранимая собственная запись, которая его несёт (её оставила более новая
-    сборка, с которой узел откатили), или запись с повреждённым полем
-    перевыпускается без него.
+    ключи и повреждённые виды. Эта сборка объявляет свой ключ поколения 1
+    всякий раз, когда в записи `dm: true`, поэтому хранимая собственная
+    запись без поля, с другим kid или с повреждённым полем перевыпускается
+    с ключом сборки; сборка, которая не публикует, — та, на которую узел
+    откатили, — перевыпускает запись с полем без него.
 
   Неизменная сборка переиспользует хранимую запись без churn-а seq. Владелец — ЕДИНСТВЕННЫЙ узел, вправе ответить на
   адресованный ему `get_identity`.

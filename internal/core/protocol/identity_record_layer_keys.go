@@ -3,6 +3,7 @@ package protocol
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math"
 
 	"github.com/piratecash/corsa/internal/core/domain"
@@ -119,4 +120,52 @@ func recordLayerKeyElement(raw json.RawMessage) layerKeyElementReading {
 		return damaged
 	}
 	return layerKeyElementReading{verdict: layerKeyElementListed, announcement: announcement}
+}
+
+// recordLayerKeyWire is one issued element of layer_keys. The field order is
+// the one the field is documented in.
+type recordLayerKeyWire struct {
+	Kind uint8  `json:"kind"`
+	Gen  uint64 `json:"gen"`
+	KID  string `json:"kid"`
+}
+
+// issuedLayerKeySlot is the (kind, gen) a record may state one key for.
+type issuedLayerKeySlot struct {
+	kind domain.LayerKind
+	gen  domain.LayerGeneration
+}
+
+// issuedLayerKeysField renders the owner's announcements for the wire: nil
+// for none, so the field is left out. An announcement that a reader would
+// count as damage — one that does not validate, a generation stated twice, a
+// field over MaxRecordLayerKeysFieldBytes — is refused here, because a
+// reader would not merely skip it: a damaged kind makes every sender wait.
+func issuedLayerKeysField(announcements []domain.LayerKeyAnnouncement) ([]recordLayerKeyWire, error) {
+	if len(announcements) == 0 {
+		return nil, nil
+	}
+	issued := make(map[issuedLayerKeySlot]struct{}, len(announcements))
+	field := make([]recordLayerKeyWire, 0, len(announcements))
+	for _, announcement := range announcements {
+		if err := announcement.Validate(); err != nil {
+			return nil, fmt.Errorf("%w: layer_keys: %w", ErrIdentityRecordMalformed, err)
+		}
+		slot := issuedLayerKeySlot{kind: announcement.Kind, gen: announcement.Gen}
+		if _, twice := issued[slot]; twice {
+			return nil, fmt.Errorf("%w: layer_keys: kind %s generation %d stated twice",
+				ErrIdentityRecordMalformed, announcement.Kind, uint64(announcement.Gen))
+		}
+		issued[slot] = struct{}{}
+		field = append(field, recordLayerKeyWire{Kind: uint8(announcement.Kind), Gen: uint64(announcement.Gen), KID: announcement.KID.String()})
+	}
+	encoded, err := json.Marshal(field)
+	if err != nil {
+		return nil, fmt.Errorf("marshal layer_keys: %w", err)
+	}
+	if len(encoded) > domain.MaxRecordLayerKeysFieldBytes {
+		return nil, fmt.Errorf("%w: layer_keys %d bytes exceeds %d",
+			ErrIdentityRecordTooLarge, len(encoded), domain.MaxRecordLayerKeysFieldBytes)
+	}
+	return field, nil
 }

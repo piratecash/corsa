@@ -41,21 +41,85 @@ type selfRecordSpec struct {
 	dtypes     domain.DeclaredDTypeSet
 	network    domain.NetworkID
 	minSession domain.IdentityRecordMinSession
-	// layerKeys is the layer_keys statement of the record. It is set
-	// explicitly (selfRecordLayerKeys): its zero value states nothing and
-	// is refused rather than read as "no keys".
-	layerKeys domain.RecordLayerKeys
+	// layerKeys is what the build does with the layer_keys field. Its zero
+	// value names no policy and is refused, rather than read as either.
+	layerKeys selfRecordLayerKeysPolicy
 	dm        bool
 }
 
-// errSelfRecordLayerKeysNotIssued: a spec asked for a layer_keys statement
-// this build cannot issue.
-var errSelfRecordLayerKeysNotIssued = errors.New("self record: this build issues no layer_keys")
+// selfRecordLayerKeysPolicy is what a build states in the layer_keys field
+// of its own record (docs/protocol/layered-encryption.md §17).
+type selfRecordLayerKeysPolicy uint8
 
-// selfRecordLayerKeys is the layer_keys statement of this build's own
-// record: none. Publication is not enabled, and a build rolled back from
-// one that published must take the field back, not keep serving it.
-func selfRecordLayerKeys() domain.RecordLayerKeys { return domain.AbsentRecordLayerKeys() }
+const (
+	// selfRecordLayerKeysWithheld — the record announces no layer key, and a
+	// stored record that does is re-issued without the field. This build
+	// does not run it; it is the statement of a build without publication,
+	// the one a publishing node can be rolled back to, kept here so that
+	// rollback stays an executable property of the re-issue rule.
+	selfRecordLayerKeysWithheld selfRecordLayerKeysPolicy = iota + 1
+	// selfRecordLayerKeysPublished — a record that accepts direct messages
+	// announces the owner's layer key of generation 1, the key key_material
+	// serves; a record without direct messages announces none, because the
+	// node serves none.
+	selfRecordLayerKeysPublished
+)
+
+// selfRecordLayerKeyGeneration is the one generation a publishing build
+// announces.
+const selfRecordLayerKeyGeneration = domain.FirstLayerGeneration
+
+// errSelfRecordLayerKeysPolicyUnknown: a spec names no layer_keys policy
+// this build knows.
+var errSelfRecordLayerKeysPolicyUnknown = errors.New("self record: unknown layer_keys policy")
+
+// selfRecordLayerKeys is the layer_keys policy of this build. Publication
+// is a property of the build, not of its configuration: this build reads
+// envelopes of profile 1 and confirms them only by signed receipts, which is
+// what an announced key promises a contact. The datagram plane is not a
+// condition — a node that turns it off must not look to its contacts as if
+// it had been downgraded — while direct messages are (see
+// selfRecordLayerKeysPublished).
+func selfRecordLayerKeys() selfRecordLayerKeysPolicy { return selfRecordLayerKeysPublished }
+
+// issuedSelfLayerKeys is the layer_keys part of the record a spec
+// describes: the announcements to issue and the statement a stored record
+// must make to be served as it is.
+type issuedSelfLayerKeys struct {
+	announcements []domain.LayerKeyAnnouncement
+	statement     domain.RecordLayerKeys
+}
+
+// selfLayerKeysFor resolves the spec's policy against the owner's keys.
+func selfLayerKeysFor(owner *identity.Identity, spec selfRecordSpec) (issuedSelfLayerKeys, error) {
+	switch spec.layerKeys {
+	case selfRecordLayerKeysWithheld:
+		return issuedSelfLayerKeys{statement: domain.AbsentRecordLayerKeys()}, nil
+	case selfRecordLayerKeysPublished:
+		return publishedSelfLayerKeys(owner, spec)
+	default:
+		return issuedSelfLayerKeys{}, fmt.Errorf("%w: %d", errSelfRecordLayerKeysPolicyUnknown, uint8(spec.layerKeys))
+	}
+}
+
+// publishedSelfLayerKeys is what a publishing build issues. The kid is
+// derived from the same seed and network as the key key_material serves
+// (servedLayerKeys), so the announcement names exactly the key a contact
+// will be given.
+func publishedSelfLayerKeys(owner *identity.Identity, spec selfRecordSpec) (issuedSelfLayerKeys, error) {
+	if !spec.dm {
+		return issuedSelfLayerKeys{statement: domain.AbsentRecordLayerKeys()}, nil
+	}
+	key, err := owner.LayerEncapsulationKey(spec.network, domain.LayerKindMLKEM768, selfRecordLayerKeyGeneration)
+	if err != nil {
+		return issuedSelfLayerKeys{}, fmt.Errorf("derive the announced layer key: %w", err)
+	}
+	announcements := []domain.LayerKeyAnnouncement{{Kind: key.Kind, Gen: key.Gen, KID: key.KID}}
+	return issuedSelfLayerKeys{
+		announcements: announcements,
+		statement:     domain.DeclaredRecordLayerKeys(announcements, nil),
+	}, nil
+}
 
 // selfRecordMinSessionByMode is the record gate: the min_session the node's
 // own record states in each session mode. A build that speaks the secure
@@ -106,30 +170,27 @@ func selfIdentityRecordForStart(trust *trustStore, owner *identity.Identity, spe
 // ensureSelfIdentityRecord loads-or-issues the node's self-record so that
 // after it returns the trust store holds a persisted record matching the
 // running build: same dm policy, same key material, same declared dtypes,
-// same min_session.
+// same min_session, same layer_keys statement.
 //
 // A matching stored record is returned as-is — no re-issue, no seq churn: a
 // clean restart must not make every peer re-merge an identical body under a
 // new seq. Any difference (first start, binary upgrade OR rollback that
 // changed the dtypes set, the session mode or the layer_keys statement — a
-// stored field this build does not issue, or a damaged one — key rotation,
-// dm policy flip) issues seq+1.
+// field a withholding build finds stored, a publishing build finds missing,
+// another kid, a damaged field — key rotation, dm policy flip) issues seq+1.
 func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec selfRecordSpec, now time.Time) (protocol.SignedIdentityRecord, protocol.IdentityRecordBody, error) {
 	ownerID, err := domain.ParsePeerIdentity(owner.Address)
 	if err != nil {
 		return protocol.SignedIdentityRecord{}, protocol.IdentityRecordBody{}, fmt.Errorf("parse own address: %w", err)
 	}
 
-	// The builder writes no layer_keys, so a spec that states any other
-	// thing — or nothing at all — would be re-issued on every start and
-	// still never match.
-	if spec.layerKeys.Presence() != domain.RecordLayerKeysAbsent {
-		return protocol.SignedIdentityRecord{}, protocol.IdentityRecordBody{}, fmt.Errorf(
-			"%w: spec states %s", errSelfRecordLayerKeysNotIssued, spec.layerKeys.Presence())
+	layerKeys, err := selfLayerKeysFor(owner, spec)
+	if err != nil {
+		return protocol.SignedIdentityRecord{}, protocol.IdentityRecordBody{}, err
 	}
 	stored, storedBody, exists := trust.recordFor(spec.network, ownerID)
 	floor := domain.IdentityRecordSeq(owner.RecordSeqFloor)
-	if exists && storedBody.Seq > floor && selfRecordMatchesSpec(storedBody, owner, spec) {
+	if exists && storedBody.Seq > floor && selfRecordMatchesSpec(storedBody, owner, spec, layerKeys.statement) {
 		return stored, storedBody, nil
 	}
 
@@ -146,6 +207,7 @@ func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec 
 		DM:         spec.dm,
 		DTypes:     spec.dtypes,
 		MinSession: spec.minSession,
+		LayerKeys:  layerKeys.announcements,
 		IssuedAt:   uint64(now.Unix()),
 		Seq:        seq.Next(),
 	})
@@ -173,7 +235,8 @@ func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec 
 		Uint64("seq", uint64(body.Seq)).
 		Bool("dm", body.DM).
 		Str("dtypes_declaration", body.DTypes.Declaration().String()).
-		Int("dtypes", body.DTypes.Len())
+		Int("dtypes", body.DTypes.Len()).
+		Str("layer_keys", body.LayerKeys.Presence().String())
 	// An absent min_session is left out of the line rather than written as
 	// 0: a zero reads as a version, and there is no session version 0.
 	if minSession, declared := body.MinSession.Version(); declared {
@@ -185,14 +248,15 @@ func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec 
 
 // selfRecordMatchesSpec reports whether the stored self-record already
 // states exactly what the running build would issue: key material, dm
-// policy, min_session, the layer_keys statement and the declared dtypes
-// set. issued_at and seq are excluded — they describe the issue event, not
-// the content.
-func selfRecordMatchesSpec(stored protocol.IdentityRecordBody, owner *identity.Identity, spec selfRecordSpec) bool {
+// policy, min_session, the layer_keys statement (layerKeys, resolved from
+// the spec's policy by selfLayerKeysFor) and the declared dtypes set.
+// issued_at and seq are excluded — they describe the issue event, not the
+// content.
+func selfRecordMatchesSpec(stored protocol.IdentityRecordBody, owner *identity.Identity, spec selfRecordSpec, layerKeys domain.RecordLayerKeys) bool {
 	if stored.DM != spec.dm || stored.MinSession != spec.minSession {
 		return false
 	}
-	if !stored.LayerKeys.SameStatement(spec.layerKeys) {
+	if !stored.LayerKeys.SameStatement(layerKeys) {
 		return false
 	}
 	if string(stored.PubKey) != identity.PublicKeyBase64(owner.PublicKey) {

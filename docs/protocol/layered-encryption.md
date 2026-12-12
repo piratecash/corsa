@@ -23,10 +23,11 @@ implementing it lives in `internal/core/domain/layer.go`, `internal/core/identit
 - **Decrypt recovery knows the layer.** A `decrypt_failed` notice names what the recipient learned
   about the outer layer, and the author never answers a notice about a layered message with a
   classic re-send (§16).
-- **Layer keys can be fetched, not yet published.** A node answers the `key_material` datagram
-  with its own encapsulation key and can fetch a contact's key by the kid of its record, and it
-  reads the `layer_keys` field of identity records (§17). No build issues a record with
-  `layer_keys` yet, so nothing asks in practice, and nothing is sealed under the layer.
+- **Layer keys are published and can be fetched.** A node that accepts direct messages announces
+  its layer key of generation 1 in the `layer_keys` field of its own identity record, answers the
+  `key_material` datagram with that key, and can fetch a contact's key by the kid of the contact's
+  record (§17). Nothing is sealed under the layer yet, and the announced keys of contacts are not
+  stored.
 - Two metadata keys are new on disk: the receipt policy key of a stored message (§15) and
   `layer_open_outcome` of a row flagged unreadable (§16), which recovery also back-fills on a row
   an older build flagged without it ([chatlog.md](../chatlog.md)). The identity file and the backup
@@ -200,9 +201,11 @@ under the layer yet; everything after the seal is the production path.
 
 | Test | Pins |
 | --- | --- |
-| `TestLayeredDMLifecycleOverDirectSession` (`internal/core/node`) | two nodes of this build on one direct session: the author fetches the recipient's key over `key_material`, seals to it, the recipient reads the text under profile 1, signed `delivered`, `seen` and `seen_ack` complete, and the author reads its own copy back under profile 1 and `layered_strict` after a restart |
+| `TestLayeredDMLifecycleOverDirectSession` (`internal/core/node`) | two nodes of this build on one direct session: the author fetches the recipient's key over `key_material` by the kid the recipient's record announces, seals to it, the recipient reads the text under profile 1, signed `delivered`, `seen` and `seen_ack` complete, and the author reads its own copy back under profile 1 and `layered_strict` after a restart |
 | `TestLayeredDMAcrossReleasedRelay` (build tag `interop`) | the same exchange between two nodes of this build whose only peer is v2.6.72: the release forwards `key_material` in both directions, the `lp1.` envelope and the signed receipts, and the two nodes never touch each other |
 | `TestLayeredDMToReleasedRecipient` (build tag `interop`) | v2.6.72 as the recipient: it declares no `key_material`, so `RequestLayerKey` ends with `ErrLayerKeyNotReceived`; an `lp1.` message sealed to it anyway is stored as one it cannot read and answered with an unsigned `delivered`, which the author refuses — the message stays pending and keeps its retry |
+| `TestLayerKeysRecordThroughReleasedNode` (build tag `interop`) | v2.6.72 and a record with `layer_keys`: the release merges it from `push_identity` and keeps the session, writes body and signature to its trust store byte for byte, and a third node of this build that reaches the owner only through the release resolves the same bytes, with the same kid (§17) |
+| `TestLayerKeysRecordAcrossReleasedRelay` (build tag `interop`) | two nodes of this build behind v2.6.72: the author resolves the recipient's record through the release, fetches the key named by its `layer_keys` over `key_material`, and delivers an `lp1.` message with signed receipts |
 
 A released `corsa-node` does not run the application's decrypt recovery, so it never sends
 `decrypt_failed`; a released application does, without `layer_open_outcome`, and that notice is
@@ -227,6 +230,8 @@ read as Absent (§16). How to run the release checks:
 - `internal/core/protocol/key_material.go` — the `key_material` payloads;
   `internal/core/protocol/identity_record_layer_keys.go` — reading `layer_keys` (§17).
 - `internal/core/node/layer_key_exchange.go` — answering `key_material` and `RequestLayerKey` (§17).
+- `internal/core/node/self_record.go` — the `layer_keys` policy of the build and the own record that
+  states it; `internal/core/protocol/identity_record_layer_keys.go` also issues the field (§17).
 - `internal/core/service/dm_router_layer_recovery.go` — the author's side of `layer_rejected` and of
   `decrypt_failed` about a layered message (§16).
 
@@ -519,14 +524,59 @@ layers are not enabled yet.
 
 ### 17. Key exchange
 
-**Status.** A node answers requests for its own layer keys and can fetch a contact's key; it reads
-the `layer_keys` field of identity records. Publishing `layer_keys` in the node's own record and
-sending under two layers are **not enabled yet**, and nothing is written to disk.
+**Status.** A node publishes `layer_keys` in its own record, answers requests for its own layer
+keys and can fetch a contact's key; it reads the `layer_keys` field of identity records. Sending
+under two layers is **not enabled yet**, and a contact's announced keys are not written to disk.
 
 **Announcement in the record.** The owner's signed identity record names its keys in the optional
 `layer_keys` field ([identity-lookup.md](identity-lookup.md), §2): `{kind, gen, kid}` per key, where
 `kid = SHA-256(ek)` (§3). The record carries the name, not the 1184-byte key, so it stays inside the
 body cap, and the signature over the body is what makes `kid` the owner's word.
+
+**Publication.** The node's own record ([identity-lookup.md](identity-lookup.md), §4) carries
+
+```json
+"layer_keys": [{"kind": 1, "gen": 1, "kid": "<43 chars base64url>"}]
+```
+
+with `kid = SHA-256(ek)` of the ML-KEM-768 key of generation 1 derived from the identity seed for
+the node's network (§3) — the very key `key_material` serves, so an announced kid always names a key
+the node hands out.
+
+- **The condition is a property of the build.** A build publishes when it reads envelopes of
+  profile 1 and confirms them only by signed receipts (§15) — the promise an announced key makes to
+  a contact. Of the node's configuration only direct messages count: a record with `dm: false`
+  announces no key, as the node serves none. `CORSA_ENABLE_DATAGRAM_V1` is **not** a condition: a
+  node that turns the datagram plane off keeps the field, because a record losing it would read to
+  its contacts as a downgrade. The policy is a value of the build's self-record spec
+  (`selfRecordLayerKeysPolicy` in `internal/core/node/self_record.go`), not a global switch, so both
+  directions below are tested.
+- **Re-issue.** The stored own record is compared with what the build would issue, the
+  `layer_keys` statement included: a record without the field (the first start of a publishing
+  build), with another kid, with a damaged field, or with a list naming other keys is re-issued
+  under seq+1; a matching one is served as it is.
+- **Rollback.** A build that does not publish re-issues a stored record that carries the field
+  without it, under seq+1 — it does not keep announcing a key whose promise it may not keep.
+  Returning to a publishing build re-issues it with the field again.
+- **Point of no return for the network.** Once a node has published, its contacts have seen its
+  layer key. A rollback withdraws the field under a higher seq; from the step that makes contacts
+  remember announced keys on, such a record reads to them as "this contact has downgraded", not as
+  "never had a key". Rolling a published node back is therefore a visible event, not a silent one.
+- **Size.** The field with one element adds 86 bytes to the body. The largest record a node
+  issues — `dm` with box fields, 8 dtype names of 64 characters, `min_session`, the largest
+  `issued_at` and `seq`, and `layer_keys` — is 983 of the 2048-byte body cap (1423 of 2900 for the whole envelope;
+  `TestIssuedRecordWithLayerKeysFitsTheBodyCap`). The owner refuses to issue an element a reader
+  would count as damage: an invalid element, a generation stated twice, a field over 512 bytes.
+- **Not in links.** A `corsa:` link and its QR stay the key triple of
+  [identity-lookup.md](identity-lookup.md) §9; neither carries `layer_keys`.
+
+**Compatibility with v2.6.72** (the last release that predates the field), on the released binary
+(§9): the release parses the record with its unknown field, merges it from `push_identity` without
+closing the session, and stores body and signature verbatim — a contact's record lands in its trust
+store byte for byte. It never answers `get_identity` with another node's record (only the owner
+answers), so a third node reaches the record through it as transit, again byte for byte, with the
+signature valid and `layer_keys` read as Declared with the same kid. `key_material` and `lp1.`
+messages keep crossing it.
 
 **The datagram.** One type, `key_material`, in the `request` and `response` modes, control class,
 `AnswersTo = [key_material]` (it answers itself), sender proof in the payload
@@ -575,8 +625,9 @@ about to write to it. This is accepted on purpose: the same transit already sees
 lookup that precedes a first message, and hiding the key exchange alone would hide nothing. Without the datagram plane (`CORSA_ENABLE_DATAGRAM_V1` off) nothing is asked or
 answered and `RequestLayerKey` fails with `ErrLayerKeyChannelUnavailable`.
 
-**Not yet.** Where the fetched key is kept, pinning a contact's `kid` and the conflict rule between
-pinned and announced keys need the contact store to learn layer keys; the decision rule
+**Not yet.** Where the fetched key is kept, keeping a contact's announced `layer_keys`, pinning a
+contact's `kid` and the conflict rule between pinned and announced keys need the contact store to
+learn layer keys; the decision rule
 (`domain.DecideLayerKeyPin`: first sighting pins, the same kid keeps, another kid is a conflict) is
 in place, its storage is not.
 
@@ -623,10 +674,10 @@ key_material: the asker fetches the owner's encapsulation key by the kid of its 
 - **Восстановление после неудачной расшифровки знает о слое.** Уведомление `decrypt_failed`
   называет, что получатель узнал о внешнем слое, и автор никогда не отвечает на уведомление о
   многослойном сообщении классической переотправкой (§16).
-- **Ключи слоя можно запросить, но они ещё не публикуются.** Узел отвечает на датаграмму
-  `key_material` своим ключом инкапсуляции и умеет получить ключ контакта по kid из его записи, а
-  поле `layer_keys` записей идентичности читает (§17). Ни одна сборка пока не выпускает запись с
-  `layer_keys`, поэтому на практике запросов нет, и под слоем ничего не запечатывается.
+- **Ключи слоя публикуются, и их можно запросить.** Узел, принимающий личные сообщения, объявляет
+  свой ключ слоя поколения 1 в поле `layer_keys` собственной записи идентичности, отвечает этим
+  ключом на датаграмму `key_material` и умеет получить ключ контакта по kid из записи контакта
+  (§17). Под слоем пока ничего не запечатывается, и объявленные ключи контактов не сохраняются.
 - На диске появились два новых ключа metadata: ключ политики квитанций у сохранённого сообщения
   (§15) и `layer_open_outcome` у строки, помеченной нечитаемой (§16); recovery также дописывает его
   в строку, которую старая сборка пометила без него ([chatlog.md](../chatlog.md)). Файл
@@ -800,9 +851,11 @@ base64url и четырёхбайтового префикса. Текстова
 
 | Тест | Что закрепляет |
 | --- | --- |
-| `TestLayeredDMLifecycleOverDirectSession` (`internal/core/node`) | два узла этой сборки на одной прямой сессии: автор получает ключ получателя через `key_material` и запечатывает под него, получатель читает текст под профилем 1, подписанные `delivered`, `seen` и `seen_ack` проходят, а после перезапуска автор читает свою копию под профилем 1 и с политикой `layered_strict` |
+| `TestLayeredDMLifecycleOverDirectSession` (`internal/core/node`) | два узла этой сборки на одной прямой сессии: автор получает ключ получателя через `key_material` по kid, который объявляет запись получателя, и запечатывает под него, получатель читает текст под профилем 1, подписанные `delivered`, `seen` и `seen_ack` проходят, а после перезапуска автор читает свою копию под профилем 1 и с политикой `layered_strict` |
 | `TestLayeredDMAcrossReleasedRelay` (build-тег `interop`) | тот же обмен между двумя узлами этой сборки, у которых единственный пир — v2.6.72: выпуск пересылает `key_material` в обе стороны, конверт `lp1.` и подписанные квитанции, а сами узлы друг с другом не соединяются |
 | `TestLayeredDMToReleasedRecipient` (build-тег `interop`) | v2.6.72 как получатель: он не объявляет `key_material`, поэтому `RequestLayerKey` заканчивается `ErrLayerKeyNotReceived`; сообщение `lp1.`, всё же запечатанное ему, он сохраняет как нечитаемое и отвечает неподписанным `delivered`, который автор отвергает, — сообщение остаётся ожидающим доставки и сохраняет повторы |
+| `TestLayerKeysRecordThroughReleasedNode` (build-тег `interop`) | v2.6.72 и запись с `layer_keys`: выпуск принимает её из `push_identity` и не закрывает сессию, записывает тело и подпись в своё хранилище доверия байт в байт, а третий узел этой сборки, который достаёт владельца только через выпуск, получает те же байты с тем же kid (§17) |
+| `TestLayerKeysRecordAcrossReleasedRelay` (build-тег `interop`) | два узла этой сборки за v2.6.72: автор получает запись получателя через выпуск, запрашивает через `key_material` ключ, названный в её `layer_keys`, и доставляет сообщение `lp1.` с подписанными квитанциями |
 
 Выпущенный `corsa-node` не запускает восстановление после неудачной расшифровки — оно часть
 приложения, — поэтому `decrypt_failed` не шлёт никогда; выпущенное приложение шлёт его без
@@ -828,6 +881,8 @@ base64url и четырёхбайтового префикса. Текстова
 - `internal/core/protocol/key_material.go` — полезные нагрузки `key_material`;
   `internal/core/protocol/identity_record_layer_keys.go` — чтение `layer_keys` (§17).
 - `internal/core/node/layer_key_exchange.go` — ответ на `key_material` и `RequestLayerKey` (§17).
+- `internal/core/node/self_record.go` — политика `layer_keys` сборки и собственная запись, которая
+  её выражает; `internal/core/protocol/identity_record_layer_keys.go` также выпускает поле (§17).
 - `internal/core/service/dm_router_layer_recovery.go` — сторона автора для `layer_rejected` и для
   `decrypt_failed` о многослойном сообщении (§16).
 
@@ -1125,14 +1180,58 @@ control-команду `layer_rejected` ([dm-commands.md](../dm-commands.md)) с
 
 ### 17. Обмен ключами
 
-**Статус.** Узел отвечает на запросы своих ключей слоя и умеет получить ключ контакта; поле
-`layer_keys` записей идентичности он читает. Публикация `layer_keys` в собственной записи узла и
-отправка под двумя слоями **ещё не включены**, на диск ничего не пишется.
+**Статус.** Узел публикует `layer_keys` в собственной записи, отвечает на запросы своих ключей слоя
+и умеет получить ключ контакта; поле `layer_keys` записей идентичности он читает. Отправка под двумя
+слоями **ещё не включена**, а объявленные ключи контактов на диск не пишутся.
 
 **Объявление в записи.** Подписанная запись идентичности владельца называет его ключи в
 необязательном поле `layer_keys` ([identity-lookup.md](identity-lookup.md), §2): `{kind, gen, kid}`
 на ключ, где `kid = SHA-256(ek)` (§3). Запись несёт имя, а не ключ в 1184 байта, поэтому укладывается
 в лимит body, а подпись над body делает `kid` словом владельца.
+
+**Публикация.** Собственная запись узла ([identity-lookup.md](identity-lookup.md), §4) несёт
+
+```json
+"layer_keys": [{"kind": 1, "gen": 1, "kid": "<43 символа base64url>"}]
+```
+
+где `kid = SHA-256(ek)` ключа ML-KEM-768 поколения 1, выведенного из seed идентичности для сети узла
+(§3), — того самого ключа, который отдаёт `key_material`, поэтому объявленный kid всегда называет
+ключ, который узел выдаёт.
+
+- **Условие — свойство сборки.** Сборка публикует, если читает конверты профиля 1 и подтверждает их
+  только подписанными квитанциями (§15) — это и обещает контакту объявленный ключ. Из настроек узла
+  учитываются только личные сообщения: запись с `dm: false` ключа не объявляет, потому что узел его
+  не выдаёт. `CORSA_ENABLE_DATAGRAM_V1` в условие **не** входит: узел, выключивший плоскость
+  датаграмм, поле сохраняет, потому что запись без него выглядела бы для контактов как понижение
+  версии. Политика — значение спецификации собственной записи сборки (`selfRecordLayerKeysPolicy` в
+  `internal/core/node/self_record.go`), а не глобальный переключатель, поэтому оба направления ниже
+  проверяются тестами.
+- **Перевыпуск.** Сохранённая собственная запись сравнивается с тем, что выпустила бы сборка, включая
+  утверждение `layer_keys`: запись без поля (первый запуск публикующей сборки), с другим kid, с
+  повреждённым полем или со списком других ключей перевыпускается с seq+1; совпадающая отдаётся как
+  есть.
+- **Откат.** Сборка, которая не публикует, перевыпускает сохранённую запись с полем без него, с
+  seq+1 — она не продолжает объявлять ключ, обещание которого может не выполнить.
+  Возврат на публикующую сборку снова перевыпускает запись с полем.
+- **Точка невозврата для сети.** Опубликовав ключ, узел показал его контактам. Откат снимает поле
+  записью с большим seq; начиная с шага, на котором контакты запоминают объявленные ключи, такая
+  запись читается ими как «контакт понизил версию», а не как «ключа не было». Поэтому откат
+  опубликовавшего узла — заметное событие, а не тихое.
+- **Размер.** Поле с одним элементом добавляет к телу 86 байт. Самая большая запись, которую
+  выпускает узел, — `dm` с box-полями, 8 имён dtype по 64 символа, `min_session`, наибольшие
+  `issued_at` и `seq` и `layer_keys` — занимает 983 из 2048 байт лимита тела (1423 из 2900 для всего конверта;
+  `TestIssuedRecordWithLayerKeysFitsTheBodyCap`). Владелец отказывается выпускать элемент, который
+  читатель счёл бы повреждением: невалидный элемент, поколение дважды, поле больше 512 байт.
+- **Не в ссылках.** Ссылка `corsa:` и её QR остаются тройкой ключей из
+  [identity-lookup.md](identity-lookup.md) §9; `layer_keys` не несёт ни то, ни другое.
+
+**Совместимость с v2.6.72** (последний выпуск до поля), на выпущенном бинаре (§9): выпуск разбирает
+запись с незнакомым ему полем, принимает её из `push_identity`, не закрывая сессию, и хранит тело и
+подпись как есть — запись контакта попадает в его хранилище доверия байт в байт. На `get_identity`
+чужой записью он не отвечает никогда (отвечает только владелец), поэтому третий узел получает запись
+через него как через транзит — тоже байт в байт, с валидной подписью и `layer_keys`, прочитанным
+как Declared с тем же kid. `key_material` и сообщения `lp1.` через него проходят по-прежнему.
 
 **Датаграмма.** Один тип `key_material` в режимах `request` и `response`, класс control,
 `AnswersTo = [key_material]` (отвечает сам себе), доказательство отправителя — в полезной нагрузке
@@ -1184,8 +1283,8 @@ reverse-места. Поздний ответ, после конца вызов�
 (`CORSA_ENABLE_DATAGRAM_V1` выключен) никто не спрашивает и не отвечает, а `RequestLayerKey`
 завершается `ErrLayerKeyChannelUnavailable`.
 
-**Ещё нет.** Где хранится полученный ключ, закрепление `kid` контакта и правило конфликта между
-закреплённым и объявленным ключом требуют, чтобы хранилище контактов узнало о ключах слоя; правило
+**Ещё нет.** Где хранится полученный ключ, сохранение объявленных `layer_keys` контакта, закрепление
+`kid` контакта и правило конфликта между закреплённым и объявленным ключом требуют, чтобы хранилище контактов узнало о ключах слоя; правило
 решения (`domain.DecideLayerKeyPin`: первое наблюдение закрепляет, тот же kid сохраняет, другой kid —
 конфликт) есть, его хранения нет.
 
