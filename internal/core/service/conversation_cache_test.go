@@ -328,15 +328,11 @@ func TestCacheEmptyState(t *testing.T) {
 	}
 }
 
-func TestStatusRank(t *testing.T) {
-	if statusRank("") >= statusRank("sent") {
-		t.Fatal("empty < sent")
-	}
-	if statusRank("sent") >= statusRank("delivered") {
-		t.Fatal("sent < delivered")
-	}
-	if statusRank("delivered") >= statusRank("seen") {
-		t.Fatal("delivered < seen")
+func TestReceiptViewStepOrdersTheLadder(t *testing.T) {
+	for _, pair := range [][2]string{{"", MessageStatusSent}, {MessageStatusSent, MessageStatusDelivered}, {MessageStatusDelivered, MessageStatusSeen}} {
+		if receiptViewStep(pair[0], pair[1]) != viewStatusAdvances || receiptViewStep(pair[1], pair[0]) != viewStatusRefused {
+			t.Fatalf("%q < %q does not hold", pair[0], pair[1])
+		}
 	}
 }
 

@@ -47,7 +47,7 @@ func newStoredConversation(t *testing.T) *storedConversation {
 }
 
 // store writes an incoming message the way the node does before announcing it.
-func (c *storedConversation) store(t *testing.T, id string, minute int, status string) {
+func (c *storedConversation) store(t *testing.T, id string, minute int, status domain.DeliveryStatus) {
 	t.Helper()
 	appendIncomingSealed(t, c.client, c.sender, c.me, id, c.at(minute), status)
 }

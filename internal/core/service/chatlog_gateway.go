@@ -288,7 +288,7 @@ func (g *ChatlogGateway) AppendReportNew(ctx context.Context, topic string, owne
 // UpdateStatus advances the delivery_status of a message persisted in the
 // chatlog. Used by MessageStoreAdapter when the node forwards a delivery
 // receipt.
-func (g *ChatlogGateway) UpdateStatus(ctx context.Context, topic string, peer domain.PeerIdentity, messageID domain.MessageID, status string) (bool, error) {
+func (g *ChatlogGateway) UpdateStatus(ctx context.Context, topic string, peer domain.PeerIdentity, messageID domain.MessageID, status domain.DeliveryStatus) (bool, error) {
 	if g == nil || g.store == nil {
 		return false, fmt.Errorf("chatlog not available")
 	}

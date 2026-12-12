@@ -106,31 +106,13 @@ func receiptRecordsFromFrames(receipts []protocol.ReceiptFrame) []DeliveryReceip
 // Delivery statuses as the UI reads them. The three the chatlog persists
 // plus MessageStatusQueued, which it does not: queued is the ABSENCE of
 // the on-wire stamp (see decryptDirectMessagesWithOpener) and lives only in
-// the view.
+// the view. How a receipt moves between them is receiptViewStep.
 const (
 	MessageStatusQueued    = "queued"
-	MessageStatusSent      = "sent"
-	MessageStatusDelivered = "delivered"
-	MessageStatusSeen      = "seen"
+	MessageStatusSent      = string(domain.DeliveryStatusSent)
+	MessageStatusDelivered = string(domain.DeliveryStatusDelivered)
+	MessageStatusSeen      = string(domain.DeliveryStatusSeen)
 )
-
-// receiptStatusRank returns the monotonic rank of a delivery status. Higher
-// rank = further along the lifecycle. Unknown/empty values map to 0 so they
-// never overwrite a known status; MessageStatusQueued is deliberately one
-// of them, because a queued message has not reached the wire and every
-// other status is news.
-func receiptStatusRank(status string) int {
-	switch status {
-	case MessageStatusSent:
-		return 1
-	case MessageStatusDelivered:
-		return 2
-	case MessageStatusSeen:
-		return 3
-	default:
-		return 0
-	}
-}
 
 // peerHealthFromFrame translates the wire-level PeerHealth slice into the
 // service layer's typed representation. All timestamp fields are parsed
@@ -549,7 +531,7 @@ func decryptDirectMessagesWithOpener(id *identity.Identity, opener applicationDM
 		if receipt, ok := receiptsByMessageID[domain.MessageRef{Topic: "dm", ID: item.ID, Sender: item.Sender, Recipient: item.Recipient}]; ok {
 			deliveredAt = domain.TimeOf(receipt.DeliveredAt)
 			fromReceipt = true
-			if receiptStatusRank(receipt.Status) > receiptStatusRank(receiptStatus) {
+			if receiptViewStep(receiptStatus, receipt.Status) == viewStatusAdvances {
 				receiptStatus = receipt.Status
 			}
 		}

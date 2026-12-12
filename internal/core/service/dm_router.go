@@ -3436,7 +3436,7 @@ type chatHistoryReader interface {
 	// read serves both questions asked of it — "has the user read this
 	// already", which a header cannot answer, and "is this id merely not
 	// written yet", which the delete path must not mistake for "read".
-	StoredMessageRefStatuses(ctx context.Context, refs []domain.MessageRef) (map[domain.MessageRef]string, error)
+	StoredMessageRefStatuses(ctx context.Context, refs []domain.MessageRef) (map[domain.MessageRef]domain.DeliveryStatus, error)
 	// MessageSeq is where a message landed in the local arrival order, and
 	// whether the store holds it at all. It is what makes a message learned
 	// from the event stream comparable with the row already in the sidebar —

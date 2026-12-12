@@ -336,7 +336,7 @@ func TestOwnDMRuntimeOriginalSDKSQLiteAndNonContactHopR(t *testing.T) {
 		t.Helper()
 		ownDMRuntimeWait(t, "original send did not reach "+status, func() bool {
 			row, err := c.client.ChatlogGateway().Store().ReadLastEntry(t.Context(), "dm", target)
-			return err == nil && row != nil && row.ID == sent.ID && row.DeliveryStatus == status
+			return err == nil && row != nil && row.ID == sent.ID && string(row.DeliveryStatus) == status
 		})
 	}
 	waitForStatus(protocol.ReceiptStatusDelivered)

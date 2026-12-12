@@ -316,6 +316,31 @@ SQLite-consistent pre-upgrade backup to perform a supported rollback. Keeping
 the historical filename does not imply that an older binary can read a newer
 schema. See [the local message identity repair](operations/s6-local-message-identity.md).
 
+Migration 0010 (`layered_delivery`) is forward-only in the same way and, for an
+installation, **irreversible**. It rebuilds `messages` exactly as 0009 did —
+every rowid, column value and the five indexes carry over — only to widen the
+`delivery_status` CHECK with `awaiting_key` and `undeliverable` (see
+[chatlog.md](chatlog.md#message-status-lifecycle)). It also creates
+`contact_layer_requirements` and `contact_layer_key_pins`, the per-contact
+layer requirement and its write-once key pins (see
+[the layered encryption protocol](protocol/layered-encryption.md)). Once a
+binary carrying 0010 has opened a database, every binary whose catalog ends
+before 0010 refuses it with `ErrSchemaTooNew`; the only way back is a
+SQLite-consistent backup taken before the upgrade, and everything written after
+that backup — messages included — is lost with it. The migration's invariant
+proves that the rebuild invented no status: right after it no row is
+`awaiting_key` or `undeliverable`, and no working copy of the old table
+remains.
+
+In `contact_layer_requirements` a record seq is a full unsigned 64-bit counter,
+which SQLite `INTEGER` cannot hold, so it is stored as twenty zero-padded
+decimal digits — exact, and ordered the same way as text. Absent optional parts
+are `NULL`, never zero, and the CHECK constraints tie each pair (`ek`/`ek_gen`,
+`negative_seq`/`negative_at`) and forbid a requirement that is both required
+and released. A row of `contact_layer_key_pins` is written once: the primary
+key and three triggers refuse a second pin for the same generation, any
+`UPDATE` and any `DELETE`, and `INSERT OR REPLACE` with them.
+
 There is no `Down` at runtime. Rolling a binary back is served by
 expand/contract releases: ship a backward-compatible extension first, let both
 binaries live with the same schema, backfill and switch readers in later
@@ -1051,6 +1076,30 @@ SQL миграции не должен содержать `BEGIN`/`COMMIT`: тр
 нужно восстановить согласованную SQLite-копию, сделанную до обновления.
 Сохранение исторического имени файла не означает совместимость новой схемы
 со старым бинарником. Подробнее — [локальная идентичность сообщения](operations/s6-local-message-identity.md).
+
+Миграция 0010 (`layered_delivery`) так же работает только вперёд и для
+установки **необратима**. Она перестраивает `messages` ровно как 0009 — все
+rowid, значения колонок и пять индексов переносятся — только чтобы расширить
+CHECK `delivery_status` статусами `awaiting_key` и `undeliverable` (см.
+[chatlog.md](chatlog.md#жизненный-цикл-статуса)). Ещё она создаёт
+`contact_layer_requirements` и `contact_layer_key_pins` — требование слоя к
+контакту и его пины ключей с однократной записью (см.
+[протокол слоёного шифрования](protocol/layered-encryption.md)). После того как
+бинарник с 0010 открыл базу, любой бинарник, чей каталог кончается до 0010,
+отказывает ей с `ErrSchemaTooNew`; вернуться можно только к согласованной
+SQLite-копии, сделанной до обновления, и всё записанное после неё — включая
+сообщения — теряется вместе с откатом. Инвариант миграции доказывает, что
+перестройка не выдумала статусов: сразу после неё нет ни одной строки
+`awaiting_key` или `undeliverable` и не осталось рабочей копии старой таблицы.
+
+В `contact_layer_requirements` seq записи — полный беззнаковый 64-битный
+счётчик, который SQLite `INTEGER` не вмещает, поэтому он хранится двадцатью
+десятичными цифрами с ведущими нулями — точно и в том же порядке, что и текст.
+Отсутствующие необязательные части — `NULL`, а не ноль; CHECK связывает пары
+(`ek`/`ek_gen`, `negative_seq`/`negative_at`) и запрещает требование, которое
+одновременно действует и снято. Строка `contact_layer_key_pins` пишется один
+раз: первичный ключ и три триггера отказывают второму пину того же поколения,
+любому `UPDATE` и любому `DELETE`, а вместе с ними и `INSERT OR REPLACE`.
 
 В runtime нет `Down`. Откат бинаря обслуживается релизами expand/contract:
 сначала выпускается обратно совместимое расширение, обе версии живут с одной

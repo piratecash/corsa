@@ -1694,7 +1694,7 @@ func TestFirstSyncDoesNotBadgeMessagesTheDatabaseCallsRead(t *testing.T) {
 	r.client = client
 
 	ctx := context.Background()
-	appendEntry := func(msgID, status string) {
+	appendEntry := func(msgID string, status domain.DeliveryStatus) {
 		t.Helper()
 		if err := client.chatLog.Append(ctx, "dm", me, chatlog.Entry{
 			ID: msgID, Sender: peer.String(), Recipient: me.String(),
@@ -6360,7 +6360,7 @@ func (m *movingHistoryReader) UnseenIncomingIDsFor(ctx context.Context, peer dom
 	return m.inner.UnseenIncomingIDsFor(ctx, peer)
 }
 
-func (m *movingHistoryReader) StoredMessageRefStatuses(ctx context.Context, ids []domain.MessageRef) (map[domain.MessageRef]string, error) {
+func (m *movingHistoryReader) StoredMessageRefStatuses(ctx context.Context, ids []domain.MessageRef) (map[domain.MessageRef]domain.DeliveryStatus, error) {
 	return m.inner.StoredMessageRefStatuses(ctx, ids)
 }
 
@@ -8322,7 +8322,7 @@ func (f *failingHistoryReader) UnseenIncomingIDs(ctx context.Context) (map[domai
 	return f.store.UnseenIncomingIDs(ctx)
 }
 
-func (f *failingHistoryReader) StoredMessageRefStatuses(ctx context.Context, ids []domain.MessageRef) (map[domain.MessageRef]string, error) {
+func (f *failingHistoryReader) StoredMessageRefStatuses(ctx context.Context, ids []domain.MessageRef) (map[domain.MessageRef]domain.DeliveryStatus, error) {
 	if f.failPerPeerReads {
 		return nil, errors.New("chatlog unavailable")
 	}
@@ -8341,7 +8341,7 @@ type afterStatusReader struct {
 	hook  func()
 }
 
-func (a *afterStatusReader) StoredMessageRefStatuses(ctx context.Context, ids []domain.MessageRef) (map[domain.MessageRef]string, error) {
+func (a *afterStatusReader) StoredMessageRefStatuses(ctx context.Context, ids []domain.MessageRef) (map[domain.MessageRef]domain.DeliveryStatus, error) {
 	statuses, err := a.inner.StoredMessageRefStatuses(ctx, ids)
 	a.once.Do(a.hook)
 	return statuses, err
@@ -8402,7 +8402,7 @@ func (i *interleavingReader) UnseenIncomingIDs(ctx context.Context) (map[domain.
 	return i.inner.UnseenIncomingIDs(ctx)
 }
 
-func (i *interleavingReader) StoredMessageRefStatuses(ctx context.Context, ids []domain.MessageRef) (map[domain.MessageRef]string, error) {
+func (i *interleavingReader) StoredMessageRefStatuses(ctx context.Context, ids []domain.MessageRef) (map[domain.MessageRef]domain.DeliveryStatus, error) {
 	// Whichever read the path under test performs first runs the hook; the
 	// window being reproduced is "between the reads and the lock", and both
 	// reads sit inside it.

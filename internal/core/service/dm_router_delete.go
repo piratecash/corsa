@@ -333,7 +333,7 @@ func (r *DMRouter) sendMessageDelete(ctx context.Context, peer domain.PeerIdenti
 
 		classification := domain.MessageDeleteContext{
 			Outgoing:        !isIncoming,
-			ConfirmedByPeer: protocol.ReceiptStatusConfirmsDelivery(entry.DeliveryStatus),
+			ConfirmedByPeer: protocol.ReceiptStatusConfirmsDelivery(string(entry.DeliveryStatus)),
 			// Two witnesses, both taken under the freeze above. The row
 			// outlives the node's memory — a retry that ran out of
 			// attempts is dropped from the delivery domain, so the

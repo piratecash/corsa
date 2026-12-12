@@ -42,7 +42,7 @@ func messageIdentityProjection(t *testing.T, db storage.Executor, query string) 
 func TestMessageIdentityUpgradePreservesArrivalRowsAndBindsJournals(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "state.db")
-	catalog := migrations.Catalog()
+	catalog := migrations.Catalog()[:9] // the published version 9 transition, qualified on its own
 	if len(catalog) != 9 || catalog[8].Version != 9 {
 		t.Fatal("expected exact message identity transition")
 	}

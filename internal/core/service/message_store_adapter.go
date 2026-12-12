@@ -446,7 +446,16 @@ func (a *MessageStoreAdapter) UpdateDeliveryStatus(ctx context.Context, receipt 
 	// from another thread, or a peer confirming someone else's message —
 	// and reporting it as recorded would let the caller stop the retry for
 	// a message its real recipient has said nothing about.
-	updated, err := a.chatlog.Store().UpdateStatusRef(ctx, domain.MessageRef{Topic: "dm", ID: string(receipt.MessageID), Sender: receipt.Recipient, Recipient: receipt.Sender}, receipt.Status)
+	// A receipt confirms delivery or reading and nothing else. The other
+	// statuses are this node's own verdicts about its message; one written
+	// into a receipt by a peer is refused here, before the "already past it"
+	// answer below could report it as recorded and end the retry.
+	if !protocol.ReceiptStatusConfirmsDelivery(receipt.Status) {
+		log.Warn().Str("message_id", string(receipt.MessageID)).Str("from", receipt.Sender).Str("status", receipt.Status).
+			Msg("receipt ignored: it confirms neither delivery nor reading")
+		return false
+	}
+	updated, err := a.chatlog.Store().UpdateStatusRef(ctx, domain.MessageRef{Topic: "dm", ID: string(receipt.MessageID), Sender: receipt.Recipient, Recipient: receipt.Sender}, domain.DeliveryStatus(receipt.Status))
 	if err != nil {
 		log.Error().Str("message_id", string(receipt.MessageID)).Str("status", receipt.Status).Err(err).Msg("chatlog update status failed")
 		return false

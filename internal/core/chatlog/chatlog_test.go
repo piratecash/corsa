@@ -737,7 +737,7 @@ func TestDeliveryStatusCheckConstraint(t *testing.T) {
 	peer := "1111111111111111111111111111111111111111"
 
 	// All valid statuses should be accepted.
-	for i, status := range []string{StatusSent, StatusDelivered, StatusSeen} {
+	for i, status := range []domain.DeliveryStatus{StatusSent, StatusDelivered, StatusSeen} {
 		err := s.Append(context.Background(), "dm", domain.PeerIdentityFromWire(selfAddr), Entry{
 			ID: fmt.Sprintf("status-%d", i), Sender: selfAddr, Recipient: peer,
 			Body: "test", CreatedAt: fmt.Sprintf("2026-01-01T00:%02d:00Z", i), DeliveryStatus: status,
@@ -1532,7 +1532,7 @@ func TestUnseenIncomingIDsReportsOnlyUnseenIncoming(t *testing.T) {
 	ctx := context.Background()
 	self := domain.PeerIdentityFromWire(selfAddr)
 
-	add := func(id, sender, recipient, status string) {
+	add := func(id, sender, recipient string, status domain.DeliveryStatus) {
 		t.Helper()
 		if err := s.Append(ctx, "dm", self, Entry{
 			ID: id, Sender: sender, Recipient: recipient, Body: "sealed",

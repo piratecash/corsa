@@ -401,7 +401,7 @@ func knownContact(t *testing.T, client *DesktopClient) *identity.Identity {
 
 // appendIncomingSealed stores a message from sender to me the way the node
 // does: encrypted for me, with the delivery status the database holds for it.
-func appendIncomingSealed(t *testing.T, client *DesktopClient, sender, me *identity.Identity, messageID string, at time.Time, status string) {
+func appendIncomingSealed(t *testing.T, client *DesktopClient, sender, me *identity.Identity, messageID string, at time.Time, status domain.DeliveryStatus) {
 	t.Helper()
 	ciphertext, err := directmsg.EncryptForParticipants(sender, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(me.Address),

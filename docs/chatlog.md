@@ -248,7 +248,7 @@ CREATE TABLE IF NOT EXISTS messages (
     recipient       TEXT NOT NULL,
     body            TEXT NOT NULL,
     flag            TEXT NOT NULL DEFAULT '' CHECK(flag IN ('','immutable','sender-delete','any-delete','auto-delete-ttl')),
-    delivery_status TEXT NOT NULL DEFAULT 'sent' CHECK(delivery_status IN ('sent','delivered','seen')),
+    delivery_status TEXT NOT NULL DEFAULT 'sent' CHECK(delivery_status IN ('sent','delivered','seen','awaiting_key','undeliverable')),
     ttl_seconds     INTEGER NOT NULL DEFAULT 0,
     metadata        TEXT NOT NULL DEFAULT '',
     created_at      TEXT NOT NULL,
@@ -336,7 +336,7 @@ internal-only columns (`topic`, `updated_at`) that are not exposed through the
 | `recipient`       | string | yes         | Recipient's identity address or `*` for broadcast    |
 | `body`            | string | yes         | Raw message body (sealed envelope for DMs, plaintext for global) |
 | `flag`            | string | yes         | Message flag (CHECK constraint, see below)            |
-| `delivery_status` | string | yes         | `sent`, `delivered`, or `seen` (CHECK constraint)    |
+| `delivery_status` | `domain.DeliveryStatus` | yes | `sent`, `delivered`, `seen`, `awaiting_key` or `undeliverable` (CHECK constraint, widened by migration `0010`) |
 | `ttl_seconds`     | int    | yes         | Auto-delete lifetime in seconds (0 = no TTL)         |
 | `metadata`        | string | yes         | Arbitrary JSON for future extensibility (empty string = none) |
 | `created_at`      | string | yes         | RFC3339Nano timestamp                                |
@@ -362,7 +362,7 @@ signatures:
 - `ReadLast(ctx context.Context, topic string, peerAddress domain.PeerIdentity, n int) ([]Entry, error)` — the n newest by arrival, oldest first, sequences included
 - `ReadLastEntry(ctx context.Context, topic string, peerAddress domain.PeerIdentity) (*Entry, error)` — the LAST ARRIVED row, with its arrival sequence in `Entry.RowID`
 - `MessageSeq(ctx context.Context, messageID domain.MessageID) (int64, bool, error)` — where a message landed in the local arrival order, and whether the store holds it at all; the sidebar asks it about a message it learned of from the live event stream, which carries no such number
-- `UpdateStatus(ctx context.Context, topic string, peerAddress domain.PeerIdentity, messageID domain.MessageID, status string) (bool, error)`
+- `UpdateStatus(ctx context.Context, topic string, peerAddress domain.PeerIdentity, messageID domain.MessageID, status domain.DeliveryStatus) (bool, error)`
 - `HasEntryID(ctx context.Context, topic string, peerAddress domain.PeerIdentity, id domain.MessageID) bool`
 - `HasEntryInConversation(ctx context.Context, peerAddress domain.PeerIdentity, id domain.MessageID) bool`
 - `LookupEntryInConversation(ctx context.Context, peerAddress domain.PeerIdentity, id domain.MessageID) (bool, error)`
@@ -381,6 +381,91 @@ Incoming DM:       delivered → seen   (starts at delivered, skips sent)
   - *Outgoing:* a delivery receipt was received from the recipient node (transition from `sent`).
   - *Incoming:* set immediately on `chatLog.Append` — if the local node is storing the message, it has already been delivered to us. This is the **initial** status for all incoming DMs.
 - **seen** — recipient opened the conversation containing this message
+- **awaiting_key** — an outgoing layered message held, sealed locally, until
+  the recipient's layer key is known. It is born never emitted and not on the
+  wire, never reaches the node, and is excluded from the delivery retry and
+  from the solicited-receipt seed.
+- **undeliverable** — the terminal status of an outgoing message. Its reason
+  (`domain.UndeliverableReason`) is stored in metadata as
+  `undeliverable_reason`: `layer_rejected`, `unreadable_by_recipient`,
+  `pending_open_failed` or `no_signed_receipt`.
+
+How a status may change is one table, `domain.DeliveryTransitionAllowed`
+(`internal/core/domain/delivery_transition.go`), not a rank. Each row names
+the operation allowed to take it:
+
+| From | To | Operation | Chatlog method |
+|---|---|---|---|
+| `awaiting_key` | `sent` | replace the pending row | `ReplaceAwaitingKey` |
+| `awaiting_key` | `undeliverable(pending_open_failed)` | settle | `MarkUndeliverable` |
+| `sent` | `delivered`, `seen` | receipt | `UpdateStatusRef` |
+| `delivered` | `seen` | receipt | `UpdateStatusRef` |
+| `sent` | `undeliverable(layer_rejected \| unreadable_by_recipient \| no_signed_receipt)` | settle | `MarkUndeliverable`, `MarkLayeredSentUndeliverable` |
+| `undeliverable(no_signed_receipt)` | `delivered` | late signed receipt | `RestoreDeliveredFromNoSignedReceipt` |
+
+Nothing else moves. A receipt never touches a pending or terminal row, and
+never sets either status; a confirmed message never becomes undeliverable.
+Every write is one conditional `UPDATE` whose `WHERE` clause is the table's
+source states, so two writers racing on a row cannot both succeed.
+
+```mermaid
+stateDiagram-v2
+    [*] --> awaiting_key : AppendAwaitingKey
+    [*] --> sent : Append (outgoing)
+    [*] --> delivered : Append (incoming)
+    awaiting_key --> sent : ReplaceAwaitingKey
+    awaiting_key --> undeliverable : pending_open_failed
+    sent --> delivered : receipt
+    sent --> seen : receipt
+    delivered --> seen : receipt
+    sent --> undeliverable : layer_rejected / unreadable_by_recipient / no_signed_receipt
+    undeliverable --> delivered : late signed receipt (no_signed_receipt only)
+```
+
+*Diagram 7a — Delivery status transitions with layered delivery (migration 0010)*
+
+The layered methods of `chatlog.Store` (`internal/core/chatlog/layered_delivery.go`):
+
+- `AppendAwaitingKey(ctx, entry) (bool, error)` — inserts the pending row with
+  `never_emitted` and `on_wire:false` in the same write, keeping the caller's
+  metadata (the decision snapshot). The ordinary `Append`/`AppendReportNew`
+  refuse both new statuses: the legacy `Append` drops such an entry silently,
+  as its `OR IGNORE` used to under the old CHECK; `AppendReportNew` returns
+  `ErrInvalidEntry`.
+- `ReplaceAwaitingKey(ctx, ref, body, policy) (AwaitingKeyReplacement, error)`
+  — puts the sealed envelope into the pending row in place (same rowid, same
+  place in the thread; `never_emitted` and the snapshot stay) and moves it to
+  `sent`. It never inserts: a deleted or already replaced row is
+  `AwaitingKeyRowGone`, and nothing may be sent for it.
+- `AwaitingKeyOutgoing(ctx) ([]Entry, error)` — this identity's pending rows in
+  rowid order, for the startup wake-up.
+- `MarkUndeliverable(ctx, ref, from, reason) (bool, error)` — one message;
+  a transition the table refuses returns `domain.ErrDeliveryTransitionRefused`
+  before anything is written.
+- `MarkLayeredSentUndeliverable(ctx, recipient, reason) ([]domain.MessageRef, error)`
+  — every `sent` row of a layer profile (`receipt_signature_policy =
+  layered_strict`) to one recipient, in one `UPDATE … RETURNING`; classic rows
+  and confirmed rows are left alone.
+- `RestoreDeliveredFromNoSignedReceipt(ctx, ref) (bool, error)` — the only way
+  out of a terminal status; the reason leaves the metadata with the status.
+- `RecordUnsignedDelivered(ctx, ref, at) (UnsignedDeliveredOutcome, error)` —
+  counts an unsigned delivered receipt for a `sent` layered row in metadata
+  (`unsigned_delivered_count`, `unsigned_delivered_first_at`,
+  `unsigned_delivered_last_at`). A receipt within ten minutes of the previous
+  counted one does not count; the limit is reached at three counted receipts
+  AND 24 hours since the first (`domain.UnsignedDeliveredTally`). The moment is
+  a parameter, so the store reads no clock for the decision.
+
+`UndeliveredOutgoing` reads only `sent` rows, so neither new status is retried.
+`SentMessageRefs` excludes `awaiting_key` and `undeliverable`, except
+`undeliverable(no_signed_receipt)`: a late signed receipt must still be
+accepted for it after a restart.
+
+The desktop view applies the same table (`receiptViewStep`,
+`internal/core/service/delivery_view_status.go`): a status it does not know is
+not the bottom of a ladder — a receipt neither replaces it nor is replaced by
+it — and a reload never lets a stale or unknown live status overwrite a pending
+or terminal one.
 
 #### Status lifecycle: detailed flow with SQL operations
 
@@ -407,7 +492,7 @@ stateDiagram-v2
 **Code references:**
 
 - `chatLog.Append()` — `internal/core/chatlog/chatlog.go` (`Store.Append`)
-- `chatLog.UpdateStatus()` — `internal/core/chatlog/chatlog.go` (`Store.UpdateStatus`, monotonic guard via `statusRank` map)
+- `chatLog.UpdateStatus()` — `internal/core/chatlog/chatlog.go` (`Store.UpdateStatus`, guarded by the transition table: the `WHERE` clause lists the states a receipt may move to the new status)
 - `storeIncomingMessage()` — `internal/core/node/service.go` (calls `MessageStore.StoreMessage()` for local messages; sets `isOutgoing` flag for the handler)
 - `storeDeliveryReceipt()` — `internal/core/node/service.go` (calls `MessageStore.UpdateDeliveryStatus()` before emitting `LocalChangeEvent`)
 - `SendDirectMessage()` — `internal/core/service/desktop.go` (encrypts via `EncryptForParticipants`, sends to node)
@@ -1119,9 +1204,16 @@ storeDeliveryReceipt()
   ├── messageStore.UpdateDeliveryStatus(ctx, receipt)    ← DB FIRST
   │     └── DesktopClient: chatLog.UpdateStatus()
   │           └── UPDATE messages SET delivery_status=?, updated_at=?
-  │                 WHERE id=? AND delivery_status IN (lower-rank statuses)
+  │                 WHERE <exact ref> AND delivery_status IN (table sources for a receipt)
   └── emitLocalChange()                              ← event AFTER DB
 ```
+
+**Receipt vocabulary:** a receipt confirms `delivered` or `seen` and nothing
+else. `MessageStore.UpdateDeliveryStatus()` refuses any other status before the
+write (returns false, logged at `Warn`): `awaiting_key` and `undeliverable` are
+this node's own verdicts, and a peer naming one in a receipt would otherwise be
+answered "already past it" — recorded — which ends the node's retry for a
+message nobody confirmed.
 
 **Critical ordering invariant:** `MessageStore.UpdateDeliveryStatus()` must
 complete **before** `emitLocalChange()`. The desktop UI subscribes to local
@@ -1504,7 +1596,7 @@ CREATE TABLE IF NOT EXISTS messages (
     recipient       TEXT NOT NULL,
     body            TEXT NOT NULL,
     flag            TEXT NOT NULL DEFAULT '' CHECK(flag IN ('','immutable','sender-delete','any-delete','auto-delete-ttl')),
-    delivery_status TEXT NOT NULL DEFAULT 'sent' CHECK(delivery_status IN ('sent','delivered','seen')),
+    delivery_status TEXT NOT NULL DEFAULT 'sent' CHECK(delivery_status IN ('sent','delivered','seen','awaiting_key','undeliverable')),
     ttl_seconds     INTEGER NOT NULL DEFAULT 0,
     metadata        TEXT NOT NULL DEFAULT '',
     created_at      TEXT NOT NULL,
@@ -1590,7 +1682,7 @@ backoff-а спрашивал бы пира, транспорт которого
 | `recipient`       | string | да          | Адрес получателя или `*` для broadcast                        |
 | `body`            | string | да          | Тело сообщения (sealed envelope для DM, plaintext для global) |
 | `flag`            | string | да          | Флаг сообщения (CHECK ограничение, см. ниже)                  |
-| `delivery_status` | string | да          | `sent`, `delivered` или `seen` (CHECK ограничение)            |
+| `delivery_status` | `domain.DeliveryStatus` | да | `sent`, `delivered`, `seen`, `awaiting_key` или `undeliverable` (CHECK ограничение, расширено миграцией `0010`) |
 | `ttl_seconds`     | int    | да          | Время жизни для авто-удаления в секундах (0 = без TTL)        |
 | `metadata`        | string | да          | Произвольный JSON для будущей расширяемости (пустая строка = нет данных) |
 | `created_at`      | string | да          | Временная метка RFC3339Nano                                   |
@@ -1616,7 +1708,7 @@ SQLite через общую state-базу, и отмена обязана ех
 - `ReadLast(ctx context.Context, topic string, peerAddress domain.PeerIdentity, n int) ([]Entry, error)` — n самых свежих по прибытию, старые первыми, с номерами
 - `ReadLastEntry(ctx context.Context, topic string, peerAddress domain.PeerIdentity) (*Entry, error)` — ПОСЛЕДНЯЯ ПРИБЫВШАЯ строка, её порядковый номер приходит в `Entry.RowID`
 - `MessageSeq(ctx context.Context, messageID domain.MessageID) (int64, bool, error)` — куда сообщение легло в локальном порядке прибытия и держит ли хранилище его вообще; сайдбар спрашивает это про сообщение, о котором узнал из живого потока событий, где такого номера нет
-- `UpdateStatus(ctx context.Context, topic string, peerAddress domain.PeerIdentity, messageID domain.MessageID, status string) (bool, error)`
+- `UpdateStatus(ctx context.Context, topic string, peerAddress domain.PeerIdentity, messageID domain.MessageID, status domain.DeliveryStatus) (bool, error)`
 - `HasEntryID(ctx context.Context, topic string, peerAddress domain.PeerIdentity, id domain.MessageID) bool`
 - `HasEntryInConversation(ctx context.Context, peerAddress domain.PeerIdentity, id domain.MessageID) bool`
 - `LookupEntryInConversation(ctx context.Context, peerAddress domain.PeerIdentity, id domain.MessageID) (bool, error)`
@@ -1635,6 +1727,92 @@ SQLite через общую state-базу, и отмена обязана ех
   - *Исходящие:* получен delivery receipt от ноды получателя (переход из `sent`).
   - *Входящие:* устанавливается сразу при `chatLog.Append` — если локальная нода сохраняет сообщение, оно уже доставлено нам. Это **начальный** статус для всех входящих DM.
 - **seen** — получатель открыл диалог с этим сообщением
+- **awaiting_key** — исходящее слоёное сообщение, запечатанное локально и
+  ожидающее, пока станет известен ключ слоя получателя. Рождается
+  never_emitted и не на проводе, ноде не передаётся и исключено из повторной
+  доставки и из затравки ожидаемых receipt-ов.
+- **undeliverable** — терминальный статус исходящего сообщения. Причина
+  (`domain.UndeliverableReason`) хранится в metadata как
+  `undeliverable_reason`: `layer_rejected`, `unreadable_by_recipient`,
+  `pending_open_failed` или `no_signed_receipt`.
+
+Как может меняться статус, задаёт одна таблица —
+`domain.DeliveryTransitionAllowed` (`internal/core/domain/delivery_transition.go`),
+а не ранг. Каждая строка называет операцию, которой переход разрешён:
+
+| Из | В | Операция | Метод chatlog |
+|---|---|---|---|
+| `awaiting_key` | `sent` | замена ожидающей строки | `ReplaceAwaitingKey` |
+| `awaiting_key` | `undeliverable(pending_open_failed)` | вердикт | `MarkUndeliverable` |
+| `sent` | `delivered`, `seen` | receipt | `UpdateStatusRef` |
+| `delivered` | `seen` | receipt | `UpdateStatusRef` |
+| `sent` | `undeliverable(layer_rejected \| unreadable_by_recipient \| no_signed_receipt)` | вердикт | `MarkUndeliverable`, `MarkLayeredSentUndeliverable` |
+| `undeliverable(no_signed_receipt)` | `delivered` | поздний подписанный receipt | `RestoreDeliveredFromNoSignedReceipt` |
+
+Больше ничего не движется. Receipt не трогает ожидающую и терминальную
+строку и не ставит ни один из этих статусов; подтверждённое сообщение никогда
+не становится undeliverable. Каждая запись — один условный `UPDATE`, чей
+`WHERE` перечисляет исходные состояния таблицы, поэтому два писателя,
+гонящиеся за одной строкой, не могут оба преуспеть.
+
+```mermaid
+stateDiagram-v2
+    [*] --> awaiting_key : AppendAwaitingKey
+    [*] --> sent : Append (исходящее)
+    [*] --> delivered : Append (входящее)
+    awaiting_key --> sent : ReplaceAwaitingKey
+    awaiting_key --> undeliverable : pending_open_failed
+    sent --> delivered : receipt
+    sent --> seen : receipt
+    delivered --> seen : receipt
+    sent --> undeliverable : layer_rejected / unreadable_by_recipient / no_signed_receipt
+    undeliverable --> delivered : поздний подписанный receipt (только no_signed_receipt)
+```
+
+*Диаграмма 7a — Переходы статуса доставки со слоёной доставкой (миграция 0010)*
+
+Слоёные методы `chatlog.Store` (`internal/core/chatlog/layered_delivery.go`):
+
+- `AppendAwaitingKey(ctx, entry) (bool, error)` — вставляет ожидающую строку
+  с `never_emitted` и `on_wire:false` той же записью, сохраняя metadata
+  вызывающего (снимок решения). Обычные `Append`/`AppendReportNew` оба новых
+  статуса отвергают: legacy `Append` молча отбрасывает такую запись, как раньше
+  это делал его `OR IGNORE` при старом CHECK; `AppendReportNew` возвращает
+  `ErrInvalidEntry`.
+- `ReplaceAwaitingKey(ctx, ref, body, policy) (AwaitingKeyReplacement, error)`
+  — кладёт запечатанный конверт в ожидающую строку на месте (тот же rowid, то
+  же место в диалоге; `never_emitted` и снимок остаются) и переводит её в
+  `sent`. Никогда не вставляет: удалённая или уже заменённая строка —
+  `AwaitingKeyRowGone`, и отправлять по ней ничего нельзя.
+- `AwaitingKeyOutgoing(ctx) ([]Entry, error)` — ожидающие строки этой
+  identity в порядке rowid, для пробуждения при старте.
+- `MarkUndeliverable(ctx, ref, from, reason) (bool, error)` — одно сообщение;
+  переход, который таблица запрещает, возвращает
+  `domain.ErrDeliveryTransitionRefused` до любой записи.
+- `MarkLayeredSentUndeliverable(ctx, recipient, reason) ([]domain.MessageRef, error)`
+  — все `sent`-строки слоёного профиля (`receipt_signature_policy =
+  layered_strict`) одному получателю, одним `UPDATE … RETURNING`; классические
+  и подтверждённые строки не трогаются.
+- `RestoreDeliveredFromNoSignedReceipt(ctx, ref) (bool, error)` — единственный
+  выход из терминального статуса; причина уходит из metadata вместе со статусом.
+- `RecordUnsignedDelivered(ctx, ref, at) (UnsignedDeliveredOutcome, error)` —
+  считает неподписанный delivered receipt для `sent`-строки слоёного профиля в
+  metadata (`unsigned_delivered_count`, `unsigned_delivered_first_at`,
+  `unsigned_delivered_last_at`). Receipt в пределах десяти минут от
+  предыдущего засчитанного не считается; предел достигнут при трёх
+  засчитанных И 24 часах с первого (`domain.UnsignedDeliveredTally`). Момент —
+  параметр, поэтому для решения хранилище часов не читает.
+
+`UndeliveredOutgoing` читает только `sent`-строки, поэтому ни один из новых
+статусов не повторяется. `SentMessageRefs` исключает `awaiting_key` и
+`undeliverable`, кроме `undeliverable(no_signed_receipt)`: поздний подписанный
+receipt для него обязан приниматься и после рестарта.
+
+Desktop-представление применяет ту же таблицу (`receiptViewStep`,
+`internal/core/service/delivery_view_status.go`): неизвестный ему статус — не
+дно лестницы: receipt его не заменяет и им не заменяется, — а перезагрузка
+никогда не даёт устаревшему или неизвестному живому статусу затереть
+ожидающий или терминальный.
 
 #### Жизненный цикл статуса: детальный flow с SQL-операциями
 
@@ -1661,7 +1839,7 @@ stateDiagram-v2
 **Ссылки на код:**
 
 - `chatLog.Append()` — `internal/core/chatlog/chatlog.go` (`Store.Append`)
-- `chatLog.UpdateStatus()` — `internal/core/chatlog/chatlog.go` (`Store.UpdateStatus`, монотонная защита через map `statusRank`)
+- `chatLog.UpdateStatus()` — `internal/core/chatlog/chatlog.go` (`Store.UpdateStatus`, защищён таблицей переходов: `WHERE` перечисляет состояния, из которых receipt может перевести строку в новый статус)
 - `storeIncomingMessage()` — `internal/core/node/service.go` (вызывает `MessageStore.StoreMessage()` для локальных сообщений; устанавливает флаг `isOutgoing` для обработчика)
 - `storeDeliveryReceipt()` — `internal/core/node/service.go` (вызывает `MessageStore.UpdateDeliveryStatus()` перед генерацией `LocalChangeEvent`)
 - `SendDirectMessage()` — `internal/core/service/desktop.go` (шифрует через `EncryptForParticipants`, отправляет ноде)
@@ -2364,9 +2542,16 @@ storeDeliveryReceipt()
   ├── messageStore.UpdateDeliveryStatus(ctx, receipt)    ← СНАЧАЛА БД
   │     └── DesktopClient: chatLog.UpdateStatus()
   │           └── UPDATE messages SET delivery_status=?, updated_at=?
-  │                 WHERE id=? AND delivery_status IN (статусы ниже рангом)
+  │                 WHERE <точная ссылка> AND delivery_status IN (источники таблицы для receipt)
   └── emitLocalChange()                              ← событие ПОСЛЕ БД
 ```
+
+**Словарь receipt-а:** receipt подтверждает `delivered` или `seen` и ничего
+больше. `MessageStore.UpdateDeliveryStatus()` отвергает любой другой статус до
+записи (возвращает false, лог на уровне `Warn`): `awaiting_key` и
+`undeliverable` — собственные вердикты этой ноды, и peer, назвавший один из них
+в receipt-е, иначе получил бы ответ «уже дальше» — записано, — что завершило бы
+повтор доставки сообщения, которое никто не подтвердил.
 
 **Критический инвариант порядка:** `MessageStore.UpdateDeliveryStatus()` должен
 завершиться **до** `emitLocalChange()`. Desktop UI подписывается на события

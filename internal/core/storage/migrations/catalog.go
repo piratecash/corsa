@@ -63,6 +63,9 @@ var deleteIntentTimeOrderSQL string
 //go:embed 0009_message_identity.sql
 var messageIdentitySQL string
 
+//go:embed 0010_layered_delivery.sql
+var layeredDeliverySQL string
+
 // deleteIntentTimeOrderHolds qualifies only active requests for the indexed
 // UTC/nanosecond key. Supported old/new writers use UTC RFC3339Nano; a database
 // edited to contain another spelling must not be silently indexed as that time.
@@ -176,6 +179,30 @@ func messageIdentityHolds(ctx context.Context, tx storage.SchemaReader) error {
 	return nil
 }
 
+// layeredDeliveryHolds is the post-condition of 0010. The rebuilt messages
+// table, the requirement tables and their triggers are compared by the
+// runner's shape check; what it cannot see is the data the rebuild carried.
+// The step copies rows and invents none: no row may await a layer key or be
+// undeliverable before a build that writes those statuses has run, and the
+// working copy of the old table must be gone.
+func layeredDeliveryHolds(ctx context.Context, tx storage.SchemaReader) error {
+	var working int
+	if err := storage.ScanOne(ctx, tx, &working, `SELECT COUNT(*) FROM sqlite_schema WHERE name GLOB 'h1_*_v9'`); err != nil {
+		return fmt.Errorf("look for the working copy of messages: %w", err)
+	}
+	if working != 0 {
+		return fmt.Errorf("layered delivery migration retained the working copy of messages")
+	}
+	var invented int
+	if err := storage.ScanOne(ctx, tx, &invented, `SELECT COUNT(*) FROM messages WHERE delivery_status NOT IN ('sent','delivered','seen')`); err != nil {
+		return fmt.Errorf("count messages with a layered delivery status: %w", err)
+	}
+	if invented != 0 {
+		return fmt.Errorf("%d messages carry a layered delivery status before any build wrote one", invented)
+	}
+	return nil
+}
+
 // Catalog returns the ordered migration list for storage.Open.
 func Catalog() []storage.Migration {
 	return []storage.Migration{
@@ -226,6 +253,12 @@ func Catalog() []storage.Migration {
 			Name:      "message_identity",
 			SQL:       messageIdentitySQL,
 			Invariant: messageIdentityHolds,
+		},
+		{
+			Version:   10,
+			Name:      "layered_delivery",
+			SQL:       layeredDeliverySQL,
+			Invariant: layeredDeliveryHolds,
 		},
 	}
 }

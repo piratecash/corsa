@@ -26,11 +26,13 @@ import (
 	"github.com/piratecash/corsa/internal/core/storage"
 )
 
-// Message delivery statuses.
+// Message delivery statuses the ordinary append writes. The two statuses of
+// layered delivery — awaiting_key and undeliverable — have no short name
+// here on purpose: each is written only by its own method (layered_delivery.go).
 const (
-	StatusSent      = "sent"      // outgoing message accepted locally
-	StatusDelivered = "delivered" // delivery receipt received from recipient node
-	StatusSeen      = "seen"      // recipient opened the conversation
+	StatusSent      = domain.DeliveryStatusSent      // outgoing message accepted locally
+	StatusDelivered = domain.DeliveryStatusDelivered // delivery receipt received from recipient node
+	StatusSeen      = domain.DeliveryStatusSeen      // recipient opened the conversation
 )
 
 // Message flags.
@@ -44,15 +46,15 @@ const (
 
 // Entry is a single chatlog record.
 type Entry struct {
-	ID             string `json:"id"`
-	Sender         string `json:"sender"`
-	Recipient      string `json:"recipient"`
-	Body           string `json:"body"`
-	CreatedAt      string `json:"created_at"`
-	Flag           string `json:"flag,omitempty"`
-	DeliveryStatus string `json:"delivery_status,omitempty"`
-	TTLSeconds     int    `json:"ttl_seconds,omitempty"`
-	Metadata       string `json:"metadata,omitempty"` // arbitrary JSON for future extensibility
+	ID             string                `json:"id"`
+	Sender         string                `json:"sender"`
+	Recipient      string                `json:"recipient"`
+	Body           string                `json:"body"`
+	CreatedAt      string                `json:"created_at"`
+	Flag           string                `json:"flag,omitempty"`
+	DeliveryStatus domain.DeliveryStatus `json:"delivery_status,omitempty"`
+	TTLSeconds     int                   `json:"ttl_seconds,omitempty"`
+	Metadata       string                `json:"metadata,omitempty"` // arbitrary JSON for future extensibility
 	// RowID is the row's arrival sequence — SQLite's rowid, the order in
 	// which THIS node learned of the messages. It is filled only by the
 	// readers that answer "which row is last" (see lastArrivedOrder), because
@@ -129,16 +131,46 @@ const (
 	appendExactIdentityConflict
 )
 
+// appendableStatus reports whether the ordinary append may write status.
+func appendableStatus(status domain.DeliveryStatus) bool {
+	switch status {
+	case StatusSent, StatusDelivered, StatusSeen:
+		return true
+	default:
+		return false
+	}
+}
+
+// validFlag mirrors the CHECK constraint on messages.flag.
+func validFlag(flag string) bool {
+	switch flag {
+	case FlagNone, FlagImmutable, FlagSenderDelete, FlagAnyDelete, FlagAutoDeleteTTL:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Store) appendEntry(ctx context.Context, topic string, entry Entry, policy appendPolicy) (bool, error) {
 	status := entry.DeliveryStatus
 	if status == "" {
 		status = StatusSent
 	}
+	// A pending or terminal row is never created by the ordinary append: the
+	// first is inserted only by AppendAwaitingKey, the second is reached only
+	// by a transition. The CHECK constraint admits both since 0010, so the
+	// legacy append — which used to lose such a row to that constraint under
+	// OR IGNORE — has to refuse it here, the same silent way.
+	if !appendableStatus(status) {
+		if policy == appendLegacyIgnoreInvalid {
+			return false, nil
+		}
+		return false, ErrInvalidEntry
+	}
 	if policy == appendExactIdentityConflict {
 		// Mirror the finite CHECK enums so callers can distinguish rejection
 		// from a transient backend failure without parsing driver errors.
-		validFlag := entry.Flag == FlagNone || entry.Flag == FlagImmutable || entry.Flag == FlagSenderDelete || entry.Flag == FlagAnyDelete || entry.Flag == FlagAutoDeleteTTL
-		if (topic != "dm" && topic != "global") || !validFlag || (status != StatusSent && status != StatusDelivered && status != StatusSeen) {
+		if (topic != "dm" && topic != "global") || !validFlag(entry.Flag) {
 			return false, ErrInvalidEntry
 		}
 	}
@@ -168,20 +200,12 @@ func (s *Store) appendEntry(ctx context.Context, topic string, entry Entry, poli
 	return rows > 0, nil
 }
 
-// statusRank maps delivery statuses to their monotonic order.
-// UpdateStatus only allows forward transitions: sent→delivered→seen.
-var statusRank = map[string]int{
-	StatusSent:      0,
-	StatusDelivered: 1,
-	StatusSeen:      2,
-}
-
 // UpdateStatus updates the delivery_status of a message by ID.
 // The update is monotonic: a status can only move forward in the
 // lifecycle (sent → delivered → seen). Attempts to regress
 // (e.g. seen → delivered) are silently ignored and return false.
 // Returns true if the message was found and actually updated.
-func (s *Store) UpdateStatus(ctx context.Context, topic string, peerAddress domain.PeerIdentity, messageID domain.MessageID, status string) (bool, error) {
+func (s *Store) UpdateStatus(ctx context.Context, topic string, peerAddress domain.PeerIdentity, messageID domain.MessageID, status domain.DeliveryStatus) (bool, error) {
 	query, args := s.peerQuery(topic, peerAddress, `SELECT topic,id,sender,recipient FROM messages WHERE id=? AND `, ` LIMIT 2`)
 	args = append([]interface{}{messageID}, args...)
 	ref, found, err := uniqueMessageRefQuery(ctx, s.db, query, args...)
@@ -191,54 +215,21 @@ func (s *Store) UpdateStatus(ctx context.Context, topic string, peerAddress doma
 	return s.UpdateStatusRef(ctx, ref, status)
 }
 
-func (s *Store) UpdateStatusRef(ctx context.Context, ref domain.MessageRef, status string) (bool, error) {
-	newRank, ok := statusRank[status]
-	if !ok {
-		return false, fmt.Errorf("chatlog: invalid status %q", status)
+// UpdateStatusRef applies a receipt to one exact message: it moves the row
+// to status only where the transition table lets a receipt do so — sent →
+// delivered → seen. A pending (awaiting_key) or terminal (undeliverable) row
+// is never touched here, and neither status is ever set here: each has its
+// own method (layered_delivery.go). Returns true if the row changed.
+//
+// Scoped to the CONVERSATION, not to the id alone. A receipt names a message
+// and a peer, and the peer is half of the claim: matching on the id by itself
+// let a receipt from anyone who knew the id rewrite the delivery status of a
+// message sent to somebody else.
+func (s *Store) UpdateStatusRef(ctx context.Context, ref domain.MessageRef, status domain.DeliveryStatus) (bool, error) {
+	if !status.Valid() {
+		return false, fmt.Errorf("chatlog: update status %s: %w: %q", ref.ID, domain.ErrInvalidDeliveryStatus, string(status))
 	}
-
-	// Build a list of statuses that the new status is allowed to replace.
-	// e.g. "delivered" can only replace "sent"; "seen" can replace "sent" or "delivered".
-	var allowedPrev []string
-	for s, r := range statusRank {
-		if r < newRank {
-			allowedPrev = append(allowedPrev, s)
-		}
-	}
-	if len(allowedPrev) == 0 {
-		// "sent" cannot replace anything — it's the lowest rank.
-		return false, nil
-	}
-
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-
-	// Monotonic guard: only update if current status has a lower rank.
-	// Using IN (?) with explicit values since SQLite doesn't support array params.
-	//
-	// Scoped to the CONVERSATION, not to the id alone. A receipt names a
-	// message and a peer, and the peer is half of the claim: matching on
-	// the id by itself let a receipt from anyone who knew the id rewrite
-	// the delivery status of a message sent to somebody else. peerAddress
-	// was already a parameter here and was simply not used.
-	query := `UPDATE messages SET delivery_status = ?, updated_at = ?
-		 WHERE id = ? AND topic = ? AND sender = ? AND recipient = ? AND delivery_status IN (`
-	args := []interface{}{status, now, ref.ID, ref.Topic, ref.Sender, ref.Recipient}
-	for i, prev := range allowedPrev {
-		if i > 0 {
-			query += ","
-		}
-		query += "?"
-		args = append(args, prev)
-	}
-	query += ")"
-
-	res, err := s.db.ExecContext(ctx, query, args...)
-	if err != nil {
-		return false, fmt.Errorf("chatlog: update status %s: %w", ref.ID, err)
-	}
-	n, _ := res.RowsAffected()
-
-	return n > 0, nil
+	return s.transitionRow(ctx, ref, domain.DeliveryStateOf(status), domain.DeliveryOpReceipt, "", nil)
 }
 
 // Read returns the conversation entries in the order this node learned of
@@ -533,8 +524,8 @@ const storedStatusChunk = 500
 // re-deriving the badge from the database alone would read that as "read".
 // Two separate queries would let one of them succeed while the other fails,
 // and the caller would have to invent an answer for the half it did not get.
-func (s *Store) StoredMessageStatuses(ctx context.Context, ids []domain.MessageID) (map[domain.MessageID]string, error) {
-	statuses := make(map[domain.MessageID]string, len(ids))
+func (s *Store) StoredMessageStatuses(ctx context.Context, ids []domain.MessageID) (map[domain.MessageID]domain.DeliveryStatus, error) {
+	statuses := make(map[domain.MessageID]domain.DeliveryStatus, len(ids))
 	for start := 0; start < len(ids); start += storedStatusChunk {
 		end := start + storedStatusChunk
 		if end > len(ids) {
@@ -554,7 +545,8 @@ func (s *Store) StoredMessageStatuses(ctx context.Context, ids []domain.MessageI
 		}
 		seenRows := map[domain.MessageID]struct{}{}
 		for rows.Next() {
-			var id, status string
+			var id string
+			var status domain.DeliveryStatus
 			if err := rows.Scan(&id, &status); err != nil {
 				continue
 			}

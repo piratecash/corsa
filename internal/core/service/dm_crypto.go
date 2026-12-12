@@ -853,7 +853,7 @@ func (d *DMCrypto) FetchConversation(ctx context.Context, peerAddress domain.Pee
 			Sender:          entry.Sender,
 			Recipient:       entry.Recipient,
 			Body:            entry.Body,
-			PersistedStatus: entry.DeliveryStatus,
+			PersistedStatus: string(entry.DeliveryStatus),
 			AwaitingWire:    awaitingWire(entry.Metadata),
 		})
 	}

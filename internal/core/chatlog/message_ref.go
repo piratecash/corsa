@@ -195,11 +195,23 @@ func (s *Store) MarkSeenConfirmedRef(ctx context.Context, ref domain.MessageRef)
 
 // SentMessageRefs seeds the bounded solicited-receipt set without merging
 // messages this identity sent to different recipients under the same wire id.
+//
+// A receipt is solicited only by a message that went out and can still be
+// moved by one. A pending (awaiting_key) message never reached the wire, and
+// a terminal (undeliverable) one is beyond every receipt — except the one
+// settled no_signed_receipt, which a late signed receipt from its recipient
+// restores to delivered, after a restart as well as before.
 func (s *Store) SentMessageRefs(ctx context.Context, self domain.PeerIdentity, limit int) ([]domain.MessageRef, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT topic,id,sender,recipient FROM messages WHERE topic='dm' AND sender=? ORDER BY created_at DESC LIMIT ?`, self.String(), limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT topic,id,sender,recipient FROM messages
+		WHERE topic='dm' AND sender=?
+		  AND (delivery_status IN (?,?,?)
+		       OR (delivery_status = ? AND `+metadataTextSQL(metadataUndeliverableReason)+` = ?))
+		ORDER BY created_at DESC LIMIT ?`,
+		self.String(), StatusSent, StatusDelivered, StatusSeen,
+		domain.DeliveryStatusUndeliverable, domain.UndeliverableNoSignedReceipt.String(), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -266,8 +278,8 @@ func (s *Store) DeleteInConversation(ctx context.Context, peer domain.PeerIdenti
 
 // StoredMessageRefStatuses reads a bounded batch without merging another
 // author's or recipient's status into an ID-only result map.
-func (s *Store) StoredMessageRefStatuses(ctx context.Context, refs []domain.MessageRef) (map[domain.MessageRef]string, error) {
-	result := make(map[domain.MessageRef]string, len(refs))
+func (s *Store) StoredMessageRefStatuses(ctx context.Context, refs []domain.MessageRef) (map[domain.MessageRef]domain.DeliveryStatus, error) {
+	result := make(map[domain.MessageRef]domain.DeliveryStatus, len(refs))
 	const batch = storedStatusChunk / 4
 	for start := 0; start < len(refs); start += batch {
 		end := min(start+batch, len(refs))
@@ -283,7 +295,7 @@ func (s *Store) StoredMessageRefStatuses(ctx context.Context, refs []domain.Mess
 		}
 		for rows.Next() {
 			var ref domain.MessageRef
-			var status string
+			var status domain.DeliveryStatus
 			if err := rows.Scan(&ref.Topic, &ref.ID, &ref.Sender, &ref.Recipient, &status); err != nil {
 				_ = rows.Close()
 				return nil, err

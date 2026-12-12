@@ -37,7 +37,7 @@ func NewConversationCache() *ConversationCache {
 //   - a status that moved forward during the read (queued → sent, or a
 //     receipt) was rolled back;
 //   - the exact DeliveredAt from a real receipt was replaced by the
-//     snapshot's synthetic one at the same rank;
+//     snapshot's synthetic one at the same status;
 //   - a message stored during the read — including one the user had just
 //     sent — vanished from the open conversation.
 //
@@ -45,9 +45,11 @@ func NewConversationCache() *ConversationCache {
 //
 //   - a different conversation carries nothing over: same id, other peer,
 //     different message;
-//   - a message in both keeps the HIGHER status by rank, and at equal
-//     rank the real DeliveredAt over a synthetic one — the same
-//     comparison UpdateStatus makes, for the same reason;
+//   - a message in both takes the live status only where a receipt could
+//     have moved the snapshot's status there (receiptViewStep), so neither
+//     a stale nor an unknown live status overwrites a pending or terminal
+//     one; at the same place the real DeliveredAt wins over a synthetic
+//     one — the same comparison UpdateStatus makes, for the same reason;
 //   - a message in both keeps the snapshot's protection when the snapshot
 //     determined one, and the live one otherwise (mergeProtection);
 //   - a message the snapshot does not carry is kept only if the read
@@ -115,19 +117,18 @@ func reconcileWithLive(prior []DirectMessage, priorIndex map[string]int, loaded 
 // mergeDeliveryState carries the live answer into the loaded one when the
 // live answer is further along.
 func mergeDeliveryState(into *DirectMessage, live DirectMessage) {
-	liveRank, loadedRank := statusRank(live.ReceiptStatus), statusRank(into.ReceiptStatus)
-	if liveRank > loadedRank {
+	switch receiptViewStep(into.ReceiptStatus, live.ReceiptStatus) {
+	case viewStatusAdvances:
 		into.ReceiptStatus = live.ReceiptStatus
 		if live.DeliveredAt.Valid() {
 			into.DeliveredAt = live.DeliveredAt
 			into.DeliveredAtFromReceipt = live.DeliveredAtFromReceipt
 		}
 		return
-	}
-	if liveRank < loadedRank {
+	case viewStatusRefused:
 		return
 	}
-	// Same rank, two timestamps of different KINDS. decryptDirectMessagesWithOpener
+	// Same place, two timestamps of different KINDS. decryptDirectMessagesWithOpener
 	// synthesises DeliveredAt from the message's own creation time when the
 	// row carries no receipt, and that value is on the SENDER's clock while
 	// a real receipt time is on the RECIPIENT's — so "the later one" is not
@@ -322,19 +323,17 @@ func (c *ConversationCache) UpdateStatusRef(ref domain.MessageRef, status string
 func (c *ConversationCache) updateStatusLocked(idx int, status string, deliveredAt domain.OptionalTime, fromReceipt bool) bool {
 	msg := &c.messages[idx]
 
-	// Enforce monotonic transitions: sent < delivered < seen.
-	newRank := statusRank(status)
-	oldRank := statusRank(msg.ReceiptStatus)
-	if newRank < oldRank {
+	step := receiptViewStep(msg.ReceiptStatus, status)
+	if step == viewStatusRefused {
 		return false
 	}
 
-	if newRank == oldRank {
+	if step == viewStatusSamePlace {
 		// Same status — allow updating DeliveredAt if the incoming value is
 		// a real (valid, non-zero) timestamp. This covers the common case
 		// where decryptDirectMessagesWithOpener() synthesized DeliveredAt from the
 		// message Timestamp on restart and a real receipt arrives later
-		// with the same rank — the synthetic value gets replaced by the
+		// with the same status — the synthetic value gets replaced by the
 		// actual receipt time.
 		if !deliveredAt.Valid() || deliveredAt.Time().IsZero() {
 			return false
@@ -419,28 +418,6 @@ func (c *ConversationCache) HasMessage(messageID string) bool {
 	defer c.mu.RUnlock()
 	_, exists := c.uniqueIndexLocked(messageID)
 	return exists
-}
-
-func statusRank(status string) int {
-	switch status {
-	case MessageStatusQueued:
-		// Below sent on purpose: a queued message has not reached the
-		// wire, so every other status is news. Named rather than left to
-		// the default so nobody later "fixes" it up to sent's rank, which
-		// would freeze the badge on a message that did go out. It shares
-		// rank 0 with the unknown/empty case, which is why UpdateStatus
-		// will not replace an empty status with queued — nothing does
-		// that today, and a caller that wants to must say so explicitly.
-		return 0
-	case MessageStatusSent:
-		return 1
-	case MessageStatusDelivered:
-		return 2
-	case MessageStatusSeen:
-		return 3
-	default:
-		return 0
-	}
 }
 
 // uniqueIndexLocked is the legacy ID-only resolver. Opposite directions may

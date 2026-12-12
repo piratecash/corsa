@@ -28,6 +28,12 @@ implementing it lives in `internal/core/domain/layer.go`, `internal/core/identit
   `key_material` datagram with that key, and can fetch a contact's key by the kid of the contact's
   record (§17). Nothing is sealed under the layer yet, and the announced keys of contacts are not
   stored.
+- **Sending has started: the schema is in place.** Migration `0010` adds the two delivery statuses
+  of a layered send — `awaiting_key` (held until the recipient's layer key is known) and
+  `undeliverable` (terminal, with its reason) — and the per-contact layer requirement with its
+  write-once key pins ([storage.md](../storage.md), [chatlog.md](../chatlog.md)). Status changes
+  follow one transition table instead of a rank. Nothing writes the new statuses or the requirement
+  tables yet; the migration is irreversible for an installation.
 - Two metadata keys are new on disk: the receipt policy key of a stored message (§15) and
   `layer_open_outcome` of a row flagged unreadable (§16), which recovery also back-fills on a row
   an older build flagged without it ([chatlog.md](../chatlog.md)). The identity file and the backup
@@ -678,6 +684,12 @@ key_material: the asker fetches the owner's encapsulation key by the kid of its 
   свой ключ слоя поколения 1 в поле `layer_keys` собственной записи идентичности, отвечает этим
   ключом на датаграмму `key_material` и умеет получить ключ контакта по kid из записи контакта
   (§17). Под слоем пока ничего не запечатывается, и объявленные ключи контактов не сохраняются.
+- **Отправка начата: схема на месте.** Миграция `0010` добавляет два статуса доставки слоёной
+  отправки — `awaiting_key` (удерживается, пока не известен ключ слоя получателя) и
+  `undeliverable` (терминальный, с причиной) — и требование слоя к контакту с пинами ключей,
+  записываемыми один раз ([storage.md](../storage.md), [chatlog.md](../chatlog.md)). Смена статуса
+  идёт по одной таблице переходов вместо ранга. Новые статусы и таблицы требований пока никто не
+  пишет; для установки миграция необратима.
 - На диске появились два новых ключа metadata: ключ политики квитанций у сохранённого сообщения
   (§15) и `layer_open_outcome` у строки, помеченной нечитаемой (§16); recovery также дописывает его
   в строку, которую старая сборка пометила без него ([chatlog.md](../chatlog.md)). Файл

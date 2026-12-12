@@ -96,7 +96,7 @@ func TestLayeredMessageReadsBackAfterRestart(t *testing.T) {
 			}
 			history := decryptDirectMessagesWithOpener(tc.self, crypto.applicationOpener(),
 				map[string]Contact{author.Address: {PubKey: authorKey}},
-				[]MessageRecord{{ID: entry.ID, Timestamp: createdAt, Sender: entry.Sender, Recipient: entry.Recipient, Body: entry.Body, PersistedStatus: entry.DeliveryStatus}},
+				[]MessageRecord{{ID: entry.ID, Timestamp: createdAt, Sender: entry.Sender, Recipient: entry.Recipient, Body: entry.Body, PersistedStatus: string(entry.DeliveryStatus)}},
 				nil, nil, nil, nil)
 			if len(history) != 1 || history[0].Body != body || history[0].Protection != layeredProfile1ForTest(t) {
 				t.Fatalf("history read after restart = %+v", history)

@@ -503,22 +503,18 @@ func TestPersistedStatusSurvivesRestart(t *testing.T) {
 	})
 }
 
-func TestReceiptStatusRank(t *testing.T) {
+// TestReceiptViewStepNeverRaisesAnUnknownStatus: a status the view does not
+// know is not the bottom of the ladder — nothing replaces it, and it
+// replaces nothing.
+func TestReceiptViewStepNeverRaisesAnUnknownStatus(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct {
-		status string
-		rank   int
-	}{
-		{"", 0},
-		{"unknown", 0},
-		{"sent", 1},
-		{"delivered", 2},
-		{"seen", 3},
-	}
-	for _, tc := range cases {
-		if got := receiptStatusRank(tc.status); got != tc.rank {
-			t.Errorf("receiptStatusRank(%q) = %d, want %d", tc.status, got, tc.rank)
+	for _, known := range []string{"", MessageStatusSent, MessageStatusDelivered, MessageStatusSeen} {
+		if got := receiptViewStep("unknown", known); got != viewStatusRefused {
+			t.Errorf("receiptViewStep(unknown, %q) = %v, want refused", known, got)
+		}
+		if got := receiptViewStep(known, "unknown"); got != viewStatusRefused {
+			t.Errorf("receiptViewStep(%q, unknown) = %v, want refused", known, got)
 		}
 	}
 }
