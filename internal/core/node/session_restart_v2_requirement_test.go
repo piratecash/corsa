@@ -84,7 +84,12 @@ func (f *restartSessionForwarder) relay(client net.Conn) {
 // second start on the same config finds what the first one wrote.
 func restartableNodeConfig(t *testing.T, dir string) config.Node {
 	t.Helper()
-	listen := freeAddress(t)
+	return restartableNodeConfigOn(dir, freeAddress(t))
+}
+
+// restartableNodeConfigOn is restartableNodeConfig on a listen address the
+// caller already holds — one a peer was told to dial before this node ran.
+func restartableNodeConfigOn(dir, listen string) config.Node {
 	return config.Node{
 		ListenAddress:  listen,
 		BootstrapPeers: []string{},

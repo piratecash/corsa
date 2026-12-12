@@ -195,6 +195,20 @@ base64url and the four-byte prefix. The text form of a copy is
 The golden files were generated once and are never regenerated; the HKDF output and `H` in them
 were cross-checked against an independent implementation.
 
+**End to end and across versions.** The message is sealed by the tests, because no build sends
+under the layer yet; everything after the seal is the production path.
+
+| Test | Pins |
+| --- | --- |
+| `TestLayeredDMLifecycleOverDirectSession` (`internal/core/node`) | two nodes of this build on one direct session: the author fetches the recipient's key over `key_material`, seals to it, the recipient reads the text under profile 1, signed `delivered`, `seen` and `seen_ack` complete, and the author reads its own copy back under profile 1 and `layered_strict` after a restart |
+| `TestLayeredDMAcrossReleasedRelay` (build tag `interop`) | the same exchange between two nodes of this build whose only peer is v2.6.72: the release forwards `key_material` in both directions, the `lp1.` envelope and the signed receipts, and the two nodes never touch each other |
+| `TestLayeredDMToReleasedRecipient` (build tag `interop`) | v2.6.72 as the recipient: it declares no `key_material`, so `RequestLayerKey` ends with `ErrLayerKeyNotReceived`; an `lp1.` message sealed to it anyway is stored as one it cannot read and answered with an unsigned `delivered`, which the author refuses — the message stays pending and keeps its retry |
+
+A released `corsa-node` does not run the application's decrypt recovery, so it never sends
+`decrypt_failed`; a released application does, without `layer_open_outcome`, and that notice is
+read as Absent (§16). How to run the release checks:
+[session_v2.md](session_v2.md#running-the-compatibility-check-against-released-builds).
+
 ### 10. Code
 
 - `internal/core/domain/layer.go` — `LayerKind`, `LayerGeneration`, `MaxSupportedLayerGen`,
@@ -780,6 +794,20 @@ base64url и четырёхбайтового префикса. Текстова
 
 «Золотые» файлы сгенерированы один раз и никогда не перегенерируются; выход HKDF и `H` в них сверены
 с независимой реализацией.
+
+**Сквозные проверки и проверки между версиями.** Сообщение запечатывают тесты, потому что ни одна
+сборка пока не отправляет под слоем; всё, что после запечатывания, — production-путь.
+
+| Тест | Что закрепляет |
+| --- | --- |
+| `TestLayeredDMLifecycleOverDirectSession` (`internal/core/node`) | два узла этой сборки на одной прямой сессии: автор получает ключ получателя через `key_material` и запечатывает под него, получатель читает текст под профилем 1, подписанные `delivered`, `seen` и `seen_ack` проходят, а после перезапуска автор читает свою копию под профилем 1 и с политикой `layered_strict` |
+| `TestLayeredDMAcrossReleasedRelay` (build-тег `interop`) | тот же обмен между двумя узлами этой сборки, у которых единственный пир — v2.6.72: выпуск пересылает `key_material` в обе стороны, конверт `lp1.` и подписанные квитанции, а сами узлы друг с другом не соединяются |
+| `TestLayeredDMToReleasedRecipient` (build-тег `interop`) | v2.6.72 как получатель: он не объявляет `key_material`, поэтому `RequestLayerKey` заканчивается `ErrLayerKeyNotReceived`; сообщение `lp1.`, всё же запечатанное ему, он сохраняет как нечитаемое и отвечает неподписанным `delivered`, который автор отвергает, — сообщение остаётся ожидающим доставки и сохраняет повторы |
+
+Выпущенный `corsa-node` не запускает восстановление после неудачной расшифровки — оно часть
+приложения, — поэтому `decrypt_failed` не шлёт никогда; выпущенное приложение шлёт его без
+`layer_open_outcome`, и такое уведомление читается как Absent (§16). Как прогнать проверки с
+выпусками: [session_v2.md](session_v2.md#как-прогнать-проверку-совместимости-с-выпусками).
 
 ### 10. Код
 

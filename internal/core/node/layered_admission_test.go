@@ -30,12 +30,20 @@ func layerKeyForTest(t *testing.T, owner *identity.Identity) domain.LayerPublicK
 // package's network, the way a build that sends two layers would.
 func sealLayeredDMForTest(t *testing.T, author, recipient *identity.Identity, ref domain.MessageRef, body string, createdAt time.Time) string {
 	t.Helper()
+	return sealLayeredDMToKeyForTest(t, author, recipient, layerKeyForTest(t, recipient), ref, body, createdAt)
+}
+
+// sealLayeredDMToKeyForTest is sealLayeredDMForTest under a recipient layer
+// key the caller obtained — over key_material, as a sending build will —
+// instead of one derived from the recipient's identity.
+func sealLayeredDMToKeyForTest(t *testing.T, author, recipient *identity.Identity, recipientKey domain.LayerPublicKey, ref domain.MessageRef, body string, createdAt time.Time) string {
+	t.Helper()
 	sealed, err := directmsg.EncryptLayeredForMessage(author, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(recipient.Address),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 	}, domain.OutgoingDM{Body: body}, directmsg.LayeredMessageOpts{
 		Network: domain.NetworkID(networkName), MessageID: domain.MessageID(ref.ID), CreatedAt: createdAt,
-		RecipientLayerKey: layerKeyForTest(t, recipient), AuthorLayerKey: layerKeyForTest(t, author),
+		RecipientLayerKey: recipientKey, AuthorLayerKey: layerKeyForTest(t, author),
 	})
 	if err != nil {
 		t.Fatal(err)

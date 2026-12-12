@@ -121,13 +121,7 @@ func waitForSeenAck(t *testing.T, from, to *Service, ref domain.MessageRef, sign
 
 func sendDMRequiringSignedReceipts(t *testing.T, from, to *Service) domain.MessageRef {
 	t.Helper()
-	_, binding := to.SelfIdentityRecord()
-	contacts := from.HandleLocalFrame(protocol.Frame{Type: "import_contacts", Contacts: []protocol.ContactFrame{{
-		Address: to.Address(), PubKey: string(binding.PubKey), BoxKey: string(binding.BoxKey), BoxSig: string(binding.BoxSig),
-	}}})
-	if contacts.Type != "contacts_imported" {
-		t.Fatalf("import recipient contact: %s", contacts.Type)
-	}
+	importRecipientContact(t, from, to)
 	id, err := protocol.NewMessageID()
 	if err != nil {
 		t.Fatal(err)
@@ -146,6 +140,19 @@ func sendDMRequiringSignedReceipts(t *testing.T, from, to *Service) domain.Messa
 		t.Fatalf("send protected DM: %#v", stored)
 	}
 	return ref
+}
+
+// importRecipientContact gives from the keys to's own record publishes, the
+// way a user adds a contact before writing to it.
+func importRecipientContact(t *testing.T, from, to *Service) {
+	t.Helper()
+	_, binding := to.SelfIdentityRecord()
+	contacts := from.HandleLocalFrame(protocol.Frame{Type: "import_contacts", Contacts: []protocol.ContactFrame{{
+		Address: to.Address(), PubKey: string(binding.PubKey), BoxKey: string(binding.BoxKey), BoxSig: string(binding.BoxSig),
+	}}})
+	if contacts.Type != "contacts_imported" {
+		t.Fatalf("import recipient contact: %s", contacts.Type)
+	}
 }
 
 func waitForSignedReceipt(t *testing.T, from, to *Service, ref domain.MessageRef, status string) {
@@ -212,8 +219,11 @@ func TestHistoricalDMDeliveredReceiptIsSignedThroughProvedDirectSessions(t *test
 	})
 }
 
-func TestHistoricalDMUnsignedReceiptThroughTLSRelayLeavesDeliveryPending(t *testing.T) {
-	output, err := os.Create(filepath.Join(t.TempDir(), "receipt-transport.log"))
+// captureNodeLog sends this process's log to a file of the test for its
+// duration and returns the file's path.
+func captureNodeLog(t *testing.T) string {
+	t.Helper()
+	output, err := os.Create(filepath.Join(t.TempDir(), "node.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,6 +235,11 @@ func TestHistoricalDMUnsignedReceiptThroughTLSRelayLeavesDeliveryPending(t *test
 			t.Error(err)
 		}
 	})
+	return output.Name()
+}
+
+func TestHistoricalDMUnsignedReceiptThroughTLSRelayLeavesDeliveryPending(t *testing.T) {
+	logPath := captureNodeLog(t)
 	sender, relay, recipient := startTLSRelayPair(t)
 	id, err := protocol.NewMessageID()
 	if err != nil {
@@ -232,7 +247,7 @@ func TestHistoricalDMUnsignedReceiptThroughTLSRelayLeavesDeliveryPending(t *test
 	}
 	deliverDM(t, sender, recipient, string(id), "check historical DM delivery through a TLS relay")
 	waitForConditionMsg(t, 10*time.Second, "sender did not receive the historical DM receipt from the relay", func() bool {
-		contents, err := os.ReadFile(output.Name())
+		contents, err := os.ReadFile(logPath)
 		if err != nil {
 			return false
 		}

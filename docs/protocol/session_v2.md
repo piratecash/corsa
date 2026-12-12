@@ -478,6 +478,15 @@ scripts/heavy-run.sh floor31-interop go test -tags interop -count=1 -v \
   ./internal/core/node
 ```
 
+v2.6.72 is on protocol 31 as well and is the last release before the layered direct message of [layered-encryption.md](layered-encryption.md) was read. Its checks are pinned to it and run in a second invocation, because each protocol-31 test above is pinned to v2.5.71: the release as the only relay between two nodes of this build carries `key_material`, an `lp1.` message and its signed receipts, and as the recipient it stores an `lp1.` message it cannot read and answers with an unsigned `delivered` that the author refuses ([layered-encryption.md](layered-encryption.md) §9).
+
+```bash
+CORSA_INTEROP_BIN_V31=/path/to/corsa-node-v2.6.72 \
+scripts/heavy-run.sh layered-dm-interop go test -tags interop -count=1 -v \
+  -run '^TestLayeredDM(AcrossReleasedRelay|ToReleasedRecipient)$' \
+  ./internal/core/node
+```
+
 ## Address aging
 
 Address aging is independent of unauthenticated score penalties. A real CM ladder that ends in a busy/pre-proof/probe/v1-refusal outcome counts once for aging, while local decisions, pin capacity, cancellation and proxy unavailability do not. A completed transport does not reset history: only the published admissible outbound session resets its exact endpoint after pin/identity checks. Inbound v2 cannot reset another endpoint, and a fallback success cannot reset its primary alias. Stale retries pass the common six-hour-plus-jitter gate even for an existing CM slot. See [peers.md](peers.md#address-aging-and-admission).
@@ -977,6 +986,15 @@ CORSA_INTEROP_BIN_V30=/path/to/corsa-node-v2.3.69:/path/to/corsa-node-v2.4.70 \
 CORSA_INTEROP_BIN_V31=/path/to/corsa-node-v2.5.71 \
 scripts/heavy-run.sh floor31-interop go test -tags interop -count=1 -v \
   -run '^Test(ReleasedBuildsBelowMinimumAreRefused|Floor31(AcceptsV2571ProbeFirst|DeliversToV2571)|ReceiptLifecycleAcrossSecureReleaseRelay|RelayReceiptCapabilityAcrossSecureRelease)$' \
+  ./internal/core/node
+```
+
+v2.6.72 тоже на протоколе 31 и последний выпуск до того, как стали читаться послойные личные сообщения из [layered-encryption.md](layered-encryption.md). Его проверки привязаны к нему и запускаются вторым вызовом, потому что каждый тест протокола 31 выше привязан к v2.5.71: выпуск как единственный ретранслятор между двумя узлами этой сборки переносит `key_material`, сообщение `lp1.` и его подписанные квитанции, а как получатель сохраняет сообщение `lp1.`, которое не может прочитать, и отвечает неподписанным `delivered`, который автор отвергает ([layered-encryption.md](layered-encryption.md) §9).
+
+```bash
+CORSA_INTEROP_BIN_V31=/path/to/corsa-node-v2.6.72 \
+scripts/heavy-run.sh layered-dm-interop go test -tags interop -count=1 -v \
+  -run '^TestLayeredDM(AcrossReleasedRelay|ToReleasedRecipient)$' \
   ./internal/core/node
 ```
 

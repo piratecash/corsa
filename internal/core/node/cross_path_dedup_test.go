@@ -50,9 +50,10 @@ import (
 // imports node), so it is reproduced here and its divergence is a known limit
 // of the fixture, named in the file header.
 type chatlogBackedStore struct {
-	t     *testing.T
-	store *chatlog.Store
-	self  domain.PeerIdentity
+	t        *testing.T
+	store    *chatlog.Store
+	self     domain.PeerIdentity
+	database *storage.Database
 
 	mu     sync.Mutex
 	stored []protocol.Envelope
@@ -60,19 +61,39 @@ type chatlogBackedStore struct {
 
 func newChatlogBackedStore(t *testing.T, self domain.PeerIdentity) *chatlogBackedStore {
 	t.Helper()
+	return openChatlogBackedStore(t, filepath.Join(t.TempDir(), "state.db"), self)
+}
+
+// openChatlogBackedStore opens the store at a path the caller keeps, so a
+// node restarted on the same data directory reads the rows its previous run
+// wrote.
+func openChatlogBackedStore(t *testing.T, path string, self domain.PeerIdentity) *chatlogBackedStore {
+	t.Helper()
 	database, err := storage.Open(context.Background(), storage.Config{
-		ExplicitPath: filepath.Join(t.TempDir(), "state.db"),
+		ExplicitPath: path,
 		Owner:        self,
 		Catalog:      migrations.Catalog(),
 	})
 	if err != nil {
 		t.Fatalf("open state database: %v", err)
 	}
+	// Close is idempotent, so a store a restart already closed is closed
+	// here again harmlessly; a cleanup failure has no test left to fail.
 	t.Cleanup(func() { _ = database.Close() })
 	return &chatlogBackedStore{
-		t:     t,
-		store: chatlog.NewStore(database.Executor(), self),
-		self:  self,
+		t:        t,
+		store:    chatlog.NewStore(database.Executor(), self),
+		self:     self,
+		database: database,
+	}
+}
+
+// close ends the store the way a stopping process does, before the same
+// file is opened by the next run.
+func (s *chatlogBackedStore) close() {
+	s.t.Helper()
+	if err := s.database.Close(); err != nil {
+		s.t.Fatalf("close state database: %v", err)
 	}
 }
 

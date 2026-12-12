@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rs/zerolog/log"
-
 	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
@@ -101,18 +99,7 @@ func TestReleasedUnsignedReceiptsThroughRelayDoNotCompleteDelivery(t *testing.T)
 			t.Fatalf("secure release binary reports %s, want 2.5.71", release.release)
 		}
 		t.Run("legacy recipient behind a relay", func(t *testing.T) {
-			output, err := os.Create(filepath.Join(t.TempDir(), "relay-receipt.log"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			originalLogger := log.Logger
-			log.Logger = originalLogger.Output(output)
-			t.Cleanup(func() {
-				log.Logger = originalLogger
-				if err := output.Close(); err != nil {
-					t.Error(err)
-				}
-			})
+			logPath := captureNodeLog(t)
 			relay, address, stopRelay := listenerNode(t, withoutOwnDials(nil))
 			t.Cleanup(stopRelay)
 			old := startReleasedNode(t, fuse, release, address)
@@ -131,7 +118,7 @@ func TestReleasedUnsignedReceiptsThroughRelayDoNotCompleteDelivery(t *testing.T)
 			markReleasedMessageSeen(t, old, ref)
 			for _, status := range []string{protocol.ReceiptStatusDelivered, protocol.ReceiptStatusSeen} {
 				waitForConditionMsg(t, 10*time.Second, "author transport did not receive legacy "+status, func() bool {
-					return receiptInLog(output.Name(), func(record receiptLogRecord) bool {
+					return receiptInLog(logPath, func(record receiptLogRecord) bool {
 						return (record.Message == "received relay_delivery_receipt" || record.Message == "received pushed delivery receipt") &&
 							record.Peer == address && record.MessageID == ref.ID && record.Recipient == ref.Sender && record.Status == status
 					})
