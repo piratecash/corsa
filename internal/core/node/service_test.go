@@ -1152,7 +1152,7 @@ func TestDirectedMessageDeliveredToRecipientInbox(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(nodeB.Address()),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(nodeB.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "secret-for-b"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "secret-for-b"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -1265,7 +1265,7 @@ func TestFullNodePushRoutesDirectMessageToClientNode(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(nodeB.Address()),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(nodeB.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "push-route-secret"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "push-route-secret"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -1393,7 +1393,7 @@ func TestNodeRejectsInvalidDirectMessageSignature(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(nodeB.Address()),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(nodeB.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "tampered"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "tampered"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -1479,7 +1479,7 @@ func TestDirectMessageAllowsHistoricalTimestampWithoutTTL(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipientID.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipientID.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "late-but-valid"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "late-but-valid"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -1514,7 +1514,7 @@ func TestDirectMessageRejectsExpiredTTL(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipientID.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipientID.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "already-expired"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "already-expired"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -1887,7 +1887,7 @@ func TestFullNodeRetriesDirectMessageUntilRecipientPeerAppears(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(idB.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(idB.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "retry-route-secret"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "retry-route-secret"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -1940,7 +1940,7 @@ func TestClientReceivesBacklogInboxWhenPeerSessionSubscribes(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(idClient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(idClient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "backlog-secret"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "backlog-secret"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -2059,7 +2059,7 @@ func TestClientSenderDeliversStoredDirectMessageThroughFullNodeWhenRecipientAppe
 			Address:      domain.PeerIdentityFromWire(idRecipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(idRecipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "sender-client-backlog-secret"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "sender-client-backlog-secret"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -2183,7 +2183,7 @@ func TestRelayMessageDoesNotStallGossipDelivery(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(idRecipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(idRecipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "relay-stall-test-secret"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "relay-stall-test-secret"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -2369,7 +2369,7 @@ func TestRecipientNodeDoesNotRouteMessageAddressedToSelf(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipientID.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipientID.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "for-myself-no-reroute"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "for-myself-no-reroute"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -5250,7 +5250,7 @@ func TestMessageStoreCalledForLocalDM(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(svc.identity.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(svc.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello from peer"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello from peer"},
 	)
 	if err != nil {
 		t.Fatalf("seal envelope: %v", err)
@@ -5344,7 +5344,7 @@ func TestMessageStoreDuplicateSuppressesEvent(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(svc.identity.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(svc.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -5487,7 +5487,7 @@ func TestDuplicateMessageExcludedFromDMHeaders(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(svc.identity.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(svc.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello headers"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello headers"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -5596,7 +5596,7 @@ func TestMessageStoreNotCalledForTransitDM(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipientID.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipientID.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "transit message"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "transit message"},
 	)
 	if err != nil {
 		t.Fatalf("seal envelope: %v", err)
@@ -5670,7 +5670,7 @@ func TestFetchDMHeadersIncludesLocalExcludesTransit(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(relayID.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(relayID.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "local message for me"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "local message for me"},
 	)
 	if err != nil {
 		t.Fatalf("seal local envelope: %v", err)
@@ -5690,7 +5690,7 @@ func TestFetchDMHeadersIncludesLocalExcludesTransit(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipientID.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipientID.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "transit only"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "transit only"},
 	)
 	if err != nil {
 		t.Fatalf("seal transit envelope: %v", err)
@@ -5759,7 +5759,7 @@ func TestReceiptDelegatedToMessageStoreBeforeEvent(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipientID.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipientID.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "status-race-test"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "status-race-test"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -5861,7 +5861,7 @@ func TestNodeWithoutMessageStoreStillRelays(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(svc.identity.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(svc.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello"},
 	)
 	if err != nil {
 		t.Fatalf("seal: %v", err)
@@ -6790,7 +6790,7 @@ func TestConcurrentWriteJSONFrameAndPush(t *testing.T) {
 				Address:      domain.PeerIdentityFromWire(recipientAddr),
 				BoxKeyBase64: identity.BoxPublicKeyBase64(recipientID.BoxPublicKey),
 			},
-			domain.OutgoingDM{Body: fmt.Sprintf("body-%d", i)},
+			domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: fmt.Sprintf("body-%d", i)},
 		)
 		if err != nil {
 			t.Fatalf("encrypt message %d: %v", i, err)
@@ -7614,7 +7614,7 @@ func TestTransitDMLiveInboxRoute(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipientAddr),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipientID.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello via transit relay"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello via transit relay"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt message: %v", err)
@@ -7726,7 +7726,7 @@ func TestTransitDMNotReplayedFromBacklog(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipientAddr),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipientID.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "backlog recovery test"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "backlog recovery test"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt message: %v", err)
@@ -7909,7 +7909,7 @@ func TestRelayDMSyncsUnknownSenderKeyFromPreviousHop(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(nodeB.Address()),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(nodeB.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "relay-sync-test-secret"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "relay-sync-test-secret"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants: %v", err)

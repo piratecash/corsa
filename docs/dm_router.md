@@ -1144,6 +1144,21 @@ determined answer wins — it read the stored envelope itself, and the live copy
 may be an echo — but a reload that determined nothing keeps the live answer
 (`mergeProtection`), so the mark never falls back to "not determined".
 
+### Waiting for a contact's layer outside the wipe barrier
+
+`SendMessage` and the file-announce send hold their conversation's wipe barrier
+(`convDeleteRetry`) from the moment they stamp the conversation. The first
+message to a contact nobody has resolved yet waits up to 15 seconds for one
+resolution of the contact's post-quantum layer
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §19); holding
+the barrier for that long would hold back a wipe of the conversation. So the
+send releases the barrier before the wait (`awaitLayerKeyOutsideBarrier`,
+`dm_router_layer_wait.go`), takes it back afterwards and checks the
+conversation's stamp again: a conversation wiped during the wait fails the send
+with `ErrConversationDeleteInflight`, and nothing is sealed or stored. The
+barrier is released exactly once whichever way the send ends (`sendSlot`).
+A send that needs no resolution does not release the barrier at all.
+
 ---
 
 ## Русский
@@ -2302,3 +2317,18 @@ receipt отсутствует. Рендеринг switch также явно о
 сохранённый конверт, а живая копия может быть эхом, — но перезагрузка, которая
 ничего не определила, оставляет живой ответ (`mergeProtection`), так что значок
 никогда не откатывается на «не определено».
+
+### Ожидание слоя контакта вне барьера стирания
+
+`SendMessage` и отправка анонса файла держат барьер стирания своего диалога
+(`convDeleteRetry`) с момента, когда поставили штамп диалога. Первое сообщение
+контакту, которого ещё никто не разрешил, ждёт до 15 секунд одного разрешения
+постквантового слоя контакта
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §19); держать
+барьер так долго значило бы задерживать стирание диалога. Поэтому отправка
+отпускает барьер перед ожиданием (`awaitLayerKeyOutsideBarrier`,
+`dm_router_layer_wait.go`), берёт его снова после и заново сверяет штамп
+диалога: диалог, стёртый во время ожидания, завершает отправку с
+`ErrConversationDeleteInflight`, и ничего не запечатывается и не сохраняется.
+Барьер отпускается ровно один раз, как бы отправка ни закончилась (`sendSlot`).
+Отправка, которой разрешение не нужно, барьер не отпускает вовсе.

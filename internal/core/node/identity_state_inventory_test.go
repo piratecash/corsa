@@ -228,7 +228,7 @@ var identityStateInventory = map[string]identityStateEntry{
 	"identityResolver.resolutions":             {identityNamedLocally, "resolutions this node started"},
 	"identityResolver.cooldownUntil":           {identityNamedLocally, "targets of our own resolutions"},
 	"identityResolver.attempts":                {identityNamedLocally, "our attempt label → our own lookup target"},
-	"relayReceiptProbes.pending":               {identityNamedLocally, "fresh attempt labels and the locally chosen DM recipient, kept only until live capability proof or cancellation"},
+	"targetProofProbes.pending":                {identityNamedLocally, "fresh attempt labels and the locally chosen target of a live question (DM recipient, contact asked for its record), kept only until the proved answer or cancellation"},
 	"layerKeyExchange.pending":                 {identityNamedLocally, "our fresh key_material labels → the call that chose its target locally; an answer is accepted only from that target and only with the kid its signed record announced"},
 	"presenceProber.nextDue":                   {identityNamedLocally, "trusted contacts"},
 	"presenceProber.attempts":                  {identityNamedLocally, "our probe label → a trusted contact"},

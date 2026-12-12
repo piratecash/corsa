@@ -107,7 +107,7 @@ func TestEphemeralSessionCarriesDirectMessageWithoutRetainedTrust(t *testing.T) 
 
 	ciphertext, err := directmsg.EncryptForParticipants(relay.identity, domain.DMRecipient{
 		Address: clientID, BoxKeyBase64: identity.BoxPublicKeyBase64(client.identity.BoxPublicKey),
-	}, domain.OutgoingDM{Body: "message over ephemeral TLS"})
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "message over ephemeral TLS"})
 	if err != nil {
 		t.Fatal(err)
 	}

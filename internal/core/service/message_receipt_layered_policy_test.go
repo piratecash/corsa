@@ -42,8 +42,8 @@ func TestLayeredReceiptPolicyPersistsWithoutDecryption(t *testing.T) {
 	payload, err := directmsg.EncryptLayeredForMessage(author, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(reader.Address),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(reader.BoxPublicKey),
-	}, domain.OutgoingDM{Body: "layered receipt policy"}, directmsg.LayeredMessageOpts{
-		Network: network, MessageID: domain.MessageID(layeredRef.ID), CreatedAt: now,
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(now), Body: "layered receipt policy"}, directmsg.LayeredMessageOpts{
+		Network: network, MessageID: domain.MessageID(layeredRef.ID),
 		RecipientLayerKey: layerKey(reader), AuthorLayerKey: layerKey(author),
 	})
 	if err != nil {

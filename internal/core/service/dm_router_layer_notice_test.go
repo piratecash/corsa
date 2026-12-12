@@ -37,8 +37,8 @@ func sealLayeredForServiceTest(t *testing.T, author, recipient *identity.Identit
 	sealed, err := directmsg.EncryptLayeredForMessage(author, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(recipient.Address),
 		BoxKeyBase64: recipientBoxKey,
-	}, domain.OutgoingDM{Body: body}, directmsg.LayeredMessageOpts{
-		Network: layerNoticeNetwork, MessageID: domain.MessageID(id), CreatedAt: time.Now().UTC().Truncate(time.Second),
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC().Truncate(time.Second)), Body: body}, directmsg.LayeredMessageOpts{
+		Network: layerNoticeNetwork, MessageID: domain.MessageID(id),
 		RecipientLayerKey: layerKeyOfForTest(t, recipient), AuthorLayerKey: layerKeyOfForTest(t, author),
 	})
 	if err != nil {
@@ -88,7 +88,7 @@ func TestUnreadableRowsRecordTheirLayerOutcome(t *testing.T) {
 	staleBox := throwawayBoxKey(t)
 
 	classicID, layeredLiveID, layeredHistoryID := testUUID(0xC1), testUUID(0xC2), testUUID(0xC3)
-	classic, err := directmsg.EncryptForParticipants(author, domain.DMRecipient{Address: selfB, BoxKeyBase64: staleBox}, domain.OutgoingDM{Body: "classic"})
+	classic, err := directmsg.EncryptForParticipants(author, domain.DMRecipient{Address: selfB, BoxKeyBase64: staleBox}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "classic"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestNoticeOfARowFlaggedByAnOlderBuild(t *testing.T) {
 	importContactForTest(t, client, author)
 	self := domain.PeerIdentityFromWire(id.Address)
 	staleBox := throwawayBoxKey(t)
-	classic, err := directmsg.EncryptForParticipants(author, domain.DMRecipient{Address: self, BoxKeyBase64: staleBox}, domain.OutgoingDM{Body: "old flag"})
+	classic, err := directmsg.EncryptForParticipants(author, domain.DMRecipient{Address: self, BoxKeyBase64: staleBox}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "old flag"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestDecryptFailedNeverResendsALayeredOriginalAsClassic(t *testing.T) {
 		sealLayeredForServiceTest(t, id, recipient, identity.BoxPublicKeyBase64(recipient.BoxPublicKey), layeredID, "two layers"))
 	classic, err := directmsg.EncryptForParticipants(id, domain.DMRecipient{
 		Address: domain.PeerIdentityFromWire(recipient.Address), BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
-	}, domain.OutgoingDM{Body: "classic"})
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "classic"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,11 +274,11 @@ func newLayerRejectionFixture(t *testing.T) layerRejectionFixture {
 		layeredID: testUUID(0xF1), classicID: testUUID(0xF2), inboxID: testUUID(0xF3)}
 	recipientBox := identity.BoxPublicKeyBase64(recipient.BoxPublicKey)
 	layered := sealLayeredForServiceTest(t, author, recipient, recipientBox, f.layeredID, "refused by the recipient")
-	classic, err := directmsg.EncryptForParticipants(author, domain.DMRecipient{Address: domain.PeerIdentityFromWire(recipient.Address), BoxKeyBase64: recipientBox}, domain.OutgoingDM{Body: "classic"})
+	classic, err := directmsg.EncryptForParticipants(author, domain.DMRecipient{Address: domain.PeerIdentityFromWire(recipient.Address), BoxKeyBase64: recipientBox}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "classic"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	inbox, err := directmsg.EncryptForParticipants(recipient, domain.DMRecipient{Address: self, BoxKeyBase64: identity.BoxPublicKeyBase64(author.BoxPublicKey)}, domain.OutgoingDM{Body: "inbox"})
+	inbox, err := directmsg.EncryptForParticipants(recipient, domain.DMRecipient{Address: self, BoxKeyBase64: identity.BoxPublicKeyBase64(author.BoxPublicKey)}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "inbox"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +358,7 @@ func controlEventForTest(t *testing.T, sender, author *identity.Identity, comman
 	}
 	body, err := directmsg.EncryptForMessage(sender, domain.DMRecipient{
 		Address: domain.PeerIdentityFromWire(author.Address), BoxKeyBase64: identity.BoxPublicKeyBase64(author.BoxPublicKey),
-	}, domain.OutgoingDM{Command: command, CommandData: payload}, protocol.TopicControlDM, string(id))
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Command: command, CommandData: payload}, protocol.TopicControlDM, string(id))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestNoticeSkipsARowWhoseOutcomeWasNeverObserved(t *testing.T) {
 	importContactForTest(t, client, author)
 	self := domain.PeerIdentityFromWire(id.Address)
 	staleBox := throwawayBoxKey(t)
-	classic, err := directmsg.EncryptForParticipants(author, domain.DMRecipient{Address: self, BoxKeyBase64: staleBox}, domain.OutgoingDM{Body: "classic"})
+	classic, err := directmsg.EncryptForParticipants(author, domain.DMRecipient{Address: self, BoxKeyBase64: staleBox}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "classic"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +479,7 @@ func TestClassicNoticeWaitsForTheLookupWhenTheSenderKeyIsUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	self := domain.PeerIdentityFromWire(id.Address)
-	classic, err := directmsg.EncryptForParticipants(author, domain.DMRecipient{Address: self, BoxKeyBase64: throwawayBoxKey(t)}, domain.OutgoingDM{Body: "classic, older flag"})
+	classic, err := directmsg.EncryptForParticipants(author, domain.DMRecipient{Address: self, BoxKeyBase64: throwawayBoxKey(t)}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "classic, older flag"})
 	if err != nil {
 		t.Fatal(err)
 	}

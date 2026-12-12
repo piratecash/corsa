@@ -151,8 +151,10 @@ func (s *Service) sendSignedReceiptControl(peer domain.PeerIdentity, receipt pro
 	if err != nil {
 		return
 	}
+	// One moment for the sealed copies and the frame around them.
+	createdAt := time.Now().UTC().Truncate(time.Second)
 	body, err := directmsg.EncryptForMessage(s.identity, domain.DMRecipient{Address: peer, BoxKeyBase64: box},
-		domain.OutgoingDM{Command: signedReceiptControlCommand, CommandData: string(payload)}, protocol.TopicControlDM, string(id))
+		domain.OutgoingDM{Command: signedReceiptControlCommand, CommandData: string(payload), CreatedAt: domain.TimeOf(createdAt)}, protocol.TopicControlDM, string(id))
 	if err != nil || len(body) > maxSignedReceiptControlBody {
 		return
 	}
@@ -160,7 +162,7 @@ func (s *Service) sendSignedReceiptControl(peer domain.PeerIdentity, receipt pro
 	// background and retry work that no request outlives.
 	s.storeMessageFrame(s.runCtx, protocol.Frame{
 		Type: "send_control_message", Topic: protocol.TopicControlDM, ID: string(id), Address: receipt.Sender,
-		Recipient: receipt.Recipient, Flag: string(protocol.MessageFlagSenderDelete), Body: body, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		Recipient: receipt.Recipient, Flag: string(protocol.MessageFlagSenderDelete), Body: body, CreatedAt: createdAt.Format(time.RFC3339),
 	})
 }
 

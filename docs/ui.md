@@ -505,6 +505,17 @@ filled by every read path (history, live event, sidebar) and by the send echo.
 language that says what kind of protection it is, and the ALGORITHM LINES it
 consists of, one per layer from the innermost out.
 
+An own message carries the mark of what its send actually sealed: both layers
+for a contact whose key is known and pinned, classic for a contact without the
+layer ([protocol/layered-encryption.md](protocol/layered-encryption.md) §19). A
+message the protection gate holds is not sent at all: the status line reads
+`status.layer_key_pending` (`Not sent: the recipient's post-quantum key is not
+known yet…` / `Не отправлено: постквантовый ключ получателя ещё не известен…`)
+and the text goes back to the input field, the way every failed send restores
+it. The captions of failed sends are one table in `window.go`
+(`sendFailureCaptions`): the first entry whose error the failure wraps picks
+the caption.
+
 | State | Mark | Header (en / ru) | Algorithm lines |
 | --- | --- | --- | --- |
 | classic layer alone (a classic dm-v1 envelope, every dm-v2 message) | none | `Encryption: P2P, no PQ` / `Шифрование: P2P, без PQ` (`chat.protection.header.classic`) | `X25519 + AES-256-GCM` |
@@ -1383,10 +1394,10 @@ sequenceDiagram
     App->>App: NodeRuntime.Start(ctx)
     Note over Node: Spawns: bootstrap loop,<br/>TCP listener, relay ticker,<br/>routing TTL loop
 
-    App->>Client: NewDesktopClient(cfg, id, node)
-    Note over Client: Creates chatlog.Store<br/>Registers as MessageStore
+    App->>Client: NewDesktopClient(cfg, id, node, database)
+    Note over Client: Creates chatlog.Store<br/>Registers as MessageStore<br/>Builds the DM protection gate
 
-    App->>Router: NewDMRouter(client, fileBridge, eventBus)
+    App->>Router: NewDMRouter(client, DMRouterOpts{fileBridge, eventBus, statusMonitor})
     Note over Router: Empty peers, cache,<br/>32-slot event channel
 
     App->>Cmd: NewCommandTable()
@@ -2314,6 +2325,17 @@ ref сообщения по ID, телом может быть карточка 
 языке интерфейса — какого рода защита, и СТРОКИ АЛГОРИТМОВ, из которых она
 состоит, по одной на слой, от внутреннего к внешнему.
 
+Собственное сообщение несёт значок того, что его отправка действительно
+запечатала: два слоя — для контакта, чей ключ известен и запинен, классику — для
+контакта без слоя ([protocol/layered-encryption.md](protocol/layered-encryption.md)
+§19). Сообщение, которое шлюз защиты удержал, не отправляется вовсе: строка
+статуса показывает `status.layer_key_pending` (`Not sent: the recipient's
+post-quantum key is not known yet…` / `Не отправлено: постквантовый ключ
+получателя ещё не известен…`), а текст возвращается в поле ввода, как при любой
+неудачной отправке. Подписи неудачных отправок — одна таблица в `window.go`
+(`sendFailureCaptions`): подпись выбирает первая запись, чью ошибку оборачивает
+неудача.
+
 | Состояние | Значок | Заголовок (en / ru) | Строки алгоритмов |
 | --- | --- | --- | --- |
 | только классический слой (классический конверт dm-v1, любое сообщение dm-v2) | нет | `Encryption: P2P, no PQ` / `Шифрование: P2P, без PQ` (`chat.protection.header.classic`) | `X25519 + AES-256-GCM` |
@@ -3182,10 +3204,10 @@ sequenceDiagram
     App->>App: NodeRuntime.Start(ctx)
     Note over Node: Запускает: bootstrap loop,<br/>TCP listener, relay ticker,<br/>routing TTL loop
 
-    App->>Client: NewDesktopClient(cfg, id, node)
-    Note over Client: Создает chatlog.Store<br/>Регистрирует как MessageStore
+    App->>Client: NewDesktopClient(cfg, id, node, database)
+    Note over Client: Создает chatlog.Store<br/>Регистрирует как MessageStore<br/>Собирает шлюз защиты DM
 
-    App->>Router: NewDMRouter(client, fileBridge, eventBus)
+    App->>Router: NewDMRouter(client, DMRouterOpts{fileBridge, eventBus, statusMonitor})
     Note over Router: Пустые peers, cache,<br/>32-слотовый event channel
 
     App->>Cmd: NewCommandTable()

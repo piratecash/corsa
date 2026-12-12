@@ -404,6 +404,55 @@ result, err := runtime.ExecuteCommand(`sendDm to=` + peerAddress + ` body="Sic P
 
 Both paths hit the same in-process `CommandTable`.
 
+`SendDirectMessage` and the `sendDm` command go through the same protection
+gate as the desktop: a contact whose post-quantum layer key is known and pinned
+gets the message under both layers, a contact without the layer gets it classic,
+and a contact nobody has resolved yet makes the send wait for one resolution of
+it (at most 15 seconds, within the caller's context). If the contact stays
+unresolved, the send fails with `sdk.ErrLayerKeyPending`, nothing is stored,
+and the caller decides whether to send again
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §19). A runtime
+always has the gate: it is built over the runtime's own node and state database.
+The resolution runs over the datagram plane, which the SDK leaves off by default
+(`Node.EnableDatagramV1`): a runtime without it cannot resolve any contact, so
+every message to a contact whose layer is not stored yet is held.
+
+#### Contacts that cannot be resolved: classic until they have keys
+
+A contact the runtime can never resolve — every contact of a runtime without the
+datagram plane, or a build before the post-quantum layer — can be marked
+explicitly:
+
+```go
+peer, err := sdk.ParsePeerIdentity(peerAddress)
+if err != nil {
+    return err
+}
+if err := runtime.MarkContactClassicUntilKeys(ctx, peer); err != nil {
+    return err // sdk.ErrContactLayerRequired: the contact's layer is already required
+}
+// ...
+err = runtime.ClearContactClassicUntilKeys(ctx, peer) // take the mark back
+```
+
+> **Warning.** While the mark is set and nothing is known about the contact's
+> layer, every message to it is sealed with the classic layer alone and is **not
+> protected against a quantum adversary** (anyone who records the traffic now
+> may read it once such a computer exists). Mark only the contacts that really
+> cannot be resolved.
+
+The mark is the user's explicit setting: nothing sets it by itself, and without it
+the gate never turns a held message into a classic one. It is stored in the state
+database and survives a restart. It ends by itself with the first verified record
+of the contact that lists its layer key — however that record reaches the node: the
+contact's layer becomes required, and from then on messages go under both layers
+once the key is fetched, or are held until it is (a runtime without the datagram
+plane cannot fetch it). A contact whose layer is already required is refused with
+`sdk.ErrContactLayerRequired`, since the mark would not act there. The same setting is reachable over RPC as
+`markContactClassicUntilKeys` / `clearContactClassicUntilKeys`, loopback-only with
+authentication ([rpc/message.md](rpc/message.md)); see
+[protocol/layered-encryption.md](protocol/layered-encryption.md) §18.
+
 ### Incoming Messages
 
 ```go
@@ -716,6 +765,57 @@ result, err := runtime.Execute("sendDm", map[string]interface{}{
 ```go
 result, err := runtime.ExecuteCommand(`sendDm to=` + peerAddress + ` body="Sic Parvis Magna"`)
 ```
+
+`SendDirectMessage` и команда `sendDm` идут через тот же шлюз защиты, что и
+desktop: контакт, чей постквантовый ключ слоя известен и запинен, получает
+сообщение под двумя слоями, контакт без слоя — классикой, а контакт, которого
+ещё никто не разрешил, заставляет отправку подождать одно его разрешение (не
+дольше 15 секунд, в пределах контекста вызывающего). Если контакт так и не
+разрешён, отправка завершается `sdk.ErrLayerKeyPending`, ничего не
+сохраняется, и решение о повторе за вызывающим
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §19). Шлюз у
+runtime есть всегда: он собирается поверх собственных ноды и базы состояния
+runtime. Разрешение идёт по датаграммной плоскости, которую SDK по умолчанию
+оставляет выключенной (`Node.EnableDatagramV1`): runtime без неё не может
+разрешить ни одного контакта, поэтому каждое сообщение контакту, чей слой ещё
+не сохранён, удерживается.
+
+#### Контакты, которые нельзя разрешить: классика, пока нет ключей
+
+Контакт, который runtime никогда не сможет разрешить, — любой контакт runtime без
+плоскости датаграмм или сборка до постквантового слоя, — можно пометить явно:
+
+```go
+peer, err := sdk.ParsePeerIdentity(peerAddress)
+if err != nil {
+    return err
+}
+if err := runtime.MarkContactClassicUntilKeys(ctx, peer); err != nil {
+    return err // sdk.ErrContactLayerRequired: слой контакта уже обязателен
+}
+// ...
+err = runtime.ClearContactClassicUntilKeys(ctx, peer) // снять пометку
+```
+
+> **Предупреждение.** Пока пометка стоит и о слое контакта ничего не известно,
+> каждое сообщение ему запечатывается одним классическим слоем и **не защищено от
+> квантового противника** (тот, кто записывает трафик сейчас, сможет прочитать
+> его, когда такой компьютер появится). Помечайте только контакты, которые
+> действительно нельзя разрешить.
+
+Пометка — явная настройка пользователя: сама она не ставится ничем, и без неё шлюз
+никогда не превращает удержанное сообщение в классическое. Она хранится в базе
+состояния и переживает перезапуск. Заканчивается она сама — первой проверенной
+записью контакта, называющей его ключ слоя, каким бы путём эта запись ни дошла до
+узла: слой контакта становится обязательным, и дальше сообщения идут под двумя
+слоями, как только ключ получен, или удерживаются, пока он не получен (runtime без
+плоскости датаграмм получить его не может). Для контакта, у которого слой уже
+обязателен, пометка отклоняется с `sdk.ErrContactLayerRequired`: там она не
+действовала бы. Та же настройка
+доступна по RPC командами `markContactClassicUntilKeys` /
+`clearContactClassicUntilKeys`, только loopback с аутентификацией
+([rpc/message.md](rpc/message.md)); см.
+[protocol/layered-encryption.md](protocol/layered-encryption.md) §18.
 
 ### Входящие сообщения
 

@@ -146,7 +146,7 @@ func TestDecryptedMessageWithAnUnreadableStampStaysStorable(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(receiverID.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(receiverID.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello"},
 	)
 	if err != nil {
 		t.Fatalf("seal a message for the receiver: %v", err)

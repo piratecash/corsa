@@ -121,7 +121,7 @@ func TestDisableDMDropsControlDMToSelf(t *testing.T) {
 	body, err := directmsg.EncryptForMessage(sender, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(svc.Address()),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(svc.identity.BoxPublicKey),
-	}, domain.OutgoingDM{Command: domain.DMCommandMessageDelete, CommandData: string(commandData)}, protocol.TopicControlDM, string(msgID))
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Command: domain.DMCommandMessageDelete, CommandData: string(commandData)}, protocol.TopicControlDM, string(msgID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestDisableDMReceivesSignedReceiptControl(t *testing.T) {
 	body, err := directmsg.EncryptForMessage(to.identity, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(from.Address()),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(from.identity.BoxPublicKey),
-	}, domain.OutgoingDM{Command: signedReceiptControlCommand, CommandData: string(payload)}, protocol.TopicControlDM, string(id))
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Command: signedReceiptControlCommand, CommandData: string(payload)}, protocol.TopicControlDM, string(id))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestDisableDMKeepsTransitDM(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(to.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(to.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "transit"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "transit"},
 	)
 	if err != nil {
 		t.Fatalf("seal envelope: %v", err)

@@ -101,7 +101,7 @@ func TestRelayChain4NodesDMDelivery(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipientID.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipientID.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello-through-relay-chain"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello-through-relay-chain"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt DM: %v", err)
@@ -146,7 +146,7 @@ func TestRelayDedupeFromTwoNeighbors(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(svc.Address()),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(svc.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "dedupe-test-body"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "dedupe-test-body"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -435,7 +435,7 @@ func TestRelayFloodPerPeerLimitProtectsOtherPeers(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(svc.Address()),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(svc.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "not-blocked"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "not-blocked"},
 	)
 
 	frame := protocol.Frame{
@@ -520,7 +520,7 @@ func TestRelayChainWithLiveInboxRoute(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipientID.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipientID.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello-via-live-route"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello-via-live-route"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)

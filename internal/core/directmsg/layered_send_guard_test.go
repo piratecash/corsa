@@ -11,33 +11,50 @@ import (
 	"testing"
 )
 
+// sealCaller is the one function allowed to name a link of the chain: the
+// directory of its package, relative to the module root, and its name (a
+// method's name without its receiver).
+type sealCaller struct {
+	dir  string
+	name string
+}
+
 // layeredSealPath is the only chain that may build a layered envelope,
-// each link named with the one function allowed to call it, and none of it
-// may be reached from production. Sending under two layers is not enabled:
-// no build publishes layer keys yet, and nothing checks that a recipient's
-// layer key is authentic. EncryptLayeredForMessage stays exported only
-// because tests of other packages build layered envelopes with it.
-var layeredSealPath = map[string]string{
-	"EncryptLayeredForMessage": "",
-	"sealLayeredEnvelope":      "EncryptLayeredForMessage",
-	"sealLayeredCopy":          "sealLayeredEnvelope",
-	"layered.Seal":             "sealLayeredCopy",
+// each link named with the one function allowed to call it. Its head has
+// exactly one production caller: the seal of the service's protection gate,
+// which checks SHA-256(ek) against the pin of the recipient's stored
+// requirement right before it. A second caller would be a way to two
+// layers around that check, or a classic message where the requirement
+// says two layers.
+var layeredSealPath = map[string]sealCaller{
+	"EncryptLayeredForMessage": {dir: "internal/core/service", name: "sealLayeredDM"},
+	"sealLayeredEnvelope":      {dir: "internal/core/directmsg", name: "EncryptLayeredForMessage"},
+	"sealLayeredCopy":          {dir: "internal/core/directmsg", name: "sealLayeredEnvelope"},
+	"layered.Seal":             {dir: "internal/core/directmsg", name: "sealLayeredCopy"},
 }
 
 const layeredPackagePath = "github.com/piratecash/corsa/internal/crypto/layered"
 
-// layeredSealReferences lists every reference to a link of layeredSealPath
-// outside the one function allowed to make it. Names are matched as plain
-// identifiers — a selector's name, a call inside this package and a
-// dot-imported name alike — so an unrelated identifier of the same name
-// fails too, which is the safe side. The outer layer's Seal is matched
-// through the file's import of the layered package, under any alias.
-func layeredSealReferences(sources map[string][]byte, ownDir string) ([]string, error) {
-	var refs []string
+// layeredSealReport is what the guard found: the references made by the
+// allowed caller of each link, and every other one.
+type layeredSealReport struct {
+	allowed   map[string]int
+	forbidden []string
+}
+
+// layeredSealReferences sorts every reference to a link of layeredSealPath
+// in sources, keyed by their path relative to root, into the allowed and
+// the forbidden. Names are matched as plain identifiers — a selector's
+// name, a call inside the package and a dot-imported name alike — so an
+// unrelated identifier of the same name fails too, which is the safe side.
+// The outer layer's Seal is matched through the file's import of the
+// layered package, under any alias.
+func layeredSealReferences(sources map[string][]byte) (layeredSealReport, error) {
+	report := layeredSealReport{allowed: map[string]int{}}
 	for path, source := range sources {
 		file, err := parser.ParseFile(token.NewFileSet(), path, source, parser.SkipObjectResolution)
 		if err != nil {
-			return nil, err
+			return layeredSealReport{}, err
 		}
 		alias := ""
 		for _, spec := range file.Imports {
@@ -48,19 +65,22 @@ func layeredSealReferences(sources map[string][]byte, ownDir string) ([]string, 
 				}
 			}
 		}
-		inOwnPackage := filepath.Dir(path) == ownDir
+		dir := filepath.ToSlash(filepath.Dir(path))
 		for _, decl := range file.Decls {
 			caller := "<package>"
 			var declared *ast.Ident
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
-				caller, declared = fn.Name.Name, fn.Name
-			} else if ok {
+			if fn, ok := decl.(*ast.FuncDecl); ok {
 				caller = fn.Name.Name
+				if fn.Recv == nil {
+					declared = fn.Name
+				}
 			}
 			note := func(link string) {
-				if !inOwnPackage || layeredSealPath[link] != caller || layeredSealPath[link] == "" {
-					refs = append(refs, path+": "+caller+" -> "+link)
+				if allowed := layeredSealPath[link]; allowed.dir == dir && allowed.name == caller {
+					report.allowed[link]++
+					return
 				}
+				report.forbidden = append(report.forbidden, path+": "+caller+" -> "+link)
 			}
 			ast.Inspect(decl, func(n ast.Node) bool {
 				switch n := n.(type) {
@@ -84,7 +104,23 @@ func layeredSealReferences(sources map[string][]byte, ownDir string) ([]string, 
 			})
 		}
 	}
-	return refs, nil
+	return report, nil
+}
+
+// requireOneCallerPerLink fails unless every link is named by its allowed
+// caller and by nothing else. The allowed caller must exist: a chain whose
+// head nobody calls would leave the guard watching a path that is not the
+// one production uses.
+func requireOneCallerPerLink(t *testing.T, report layeredSealReport) {
+	t.Helper()
+	if len(report.forbidden) != 0 {
+		t.Fatalf("the layered seal path is reached outside its chain: %v", report.forbidden)
+	}
+	for link, caller := range layeredSealPath {
+		if report.allowed[link] == 0 {
+			t.Fatalf("%s is not named by its one caller %s/%s", link, caller.dir, caller.name)
+		}
+	}
 }
 
 // productionSources reads every non-test Go file of the module's own trees.
@@ -108,7 +144,11 @@ func productionSources(t *testing.T, root string) map[string][]byte {
 			if err != nil {
 				return err
 			}
-			sources[path] = source
+			relative, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			sources[filepath.ToSlash(relative)] = source
 			return nil
 		})
 		if err != nil {
@@ -121,24 +161,18 @@ func productionSources(t *testing.T, root string) map[string][]byte {
 	return sources
 }
 
-// TestLayeredSendHasNoProductionCaller: see layeredSealPath.
-func TestLayeredSendHasNoProductionCaller(t *testing.T) {
+// TestLayeredSendHasOneProductionCaller: see layeredSealPath.
+func TestLayeredSendHasOneProductionCaller(t *testing.T) {
 	t.Parallel()
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ownDir, err := filepath.Abs(".")
+	report, err := layeredSealReferences(productionSources(t, root))
 	if err != nil {
 		t.Fatal(err)
 	}
-	refs, err := layeredSealReferences(productionSources(t, root), ownDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(refs) != 0 {
-		t.Fatalf("the layered seal path is reached outside its chain: %v", refs)
-	}
+	requireOneCallerPerLink(t, report)
 }
 
 // TestLayeredSendGuardSeesEveryCaller: the guard is not inert for any way
@@ -146,6 +180,12 @@ func TestLayeredSendHasNoProductionCaller(t *testing.T) {
 func TestLayeredSendGuardSeesEveryCaller(t *testing.T) {
 	t.Parallel()
 	probes := map[string]string{
+		"a second caller in the service": `package service
+import "github.com/piratecash/corsa/internal/core/directmsg"
+func (p *DMProtection) sealAround() { _, _ = directmsg.EncryptLayeredForMessage(nil, domain.DMRecipient{}, domain.OutgoingDM{}, directmsg.LayeredMessageOpts{}) }`,
+		"the allowed name in another package": `package probe
+import "github.com/piratecash/corsa/internal/core/directmsg"
+func sealLayeredDM() { _, _ = directmsg.EncryptLayeredForMessage(nil, domain.DMRecipient{}, domain.OutgoingDM{}, directmsg.LayeredMessageOpts{}) }`,
 		"exported, from another package": `package probe
 import "github.com/piratecash/corsa/internal/core/directmsg"
 var _ = directmsg.EncryptLayeredForMessage`,
@@ -162,13 +202,16 @@ import "github.com/piratecash/corsa/internal/crypto/layered"
 func sealOuter() { _, _ = layered.Seal(layered.Binding{}, domain.LayerPublicKey{}, nil) }`,
 	}
 	for name, probe := range probes {
-		dir := "/probe"
-		if strings.HasPrefix(probe, "package directmsg") {
-			dir = "/own"
+		dir := "internal/probe"
+		if strings.HasPrefix(probe, "package service") {
+			dir = "internal/core/service"
 		}
-		refs, err := layeredSealReferences(map[string][]byte{dir + "/probe.go": []byte(probe)}, "/own")
-		if err != nil || len(refs) == 0 {
-			t.Errorf("%s: refs = %v, %v; want the probe", name, refs, err)
+		if strings.HasPrefix(probe, "package directmsg") {
+			dir = "internal/core/directmsg"
+		}
+		report, err := layeredSealReferences(map[string][]byte{dir + "/probe.go": []byte(probe)})
+		if err != nil || len(report.forbidden) == 0 {
+			t.Errorf("%s: forbidden = %v, %v; want the probe", name, report.forbidden, err)
 		}
 	}
 }

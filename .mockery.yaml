@@ -22,6 +22,7 @@ packages:
       DiagnosticProvider: {}
       EndpointBindingProvider: {}
       IdentityPinProvider: {}
+      ContactLayerMarkProvider: {}
       EndpointDialDelayProvider: {}
   # --- Metrics collector ---
   github.com/piratecash/corsa/internal/core/metrics:
@@ -58,6 +59,34 @@ packages:
       datagramConstructor: {}
       controlDMSubmitter: {}
       Router: {}
+  # --- Service dependencies ---
+  # The interfaces are what the service needs, so their mocks stay with the
+  # service's own tests (same-package _test.go files, as for node/). Each
+  # router dependency also gets an importable mock in service/mocks: a
+  # router can only be built with them, and the desktop tests that need a
+  # router live in another package. pkgname 'mocks' keeps the import from
+  # shadowing the service package.
+  github.com/piratecash/corsa/internal/core/service:
+    config:
+      structname: 'Mock{{.InterfaceName}}'
+      template: testify
+      template-data:
+        unroll-variadic: true
+    interfaces:
+      ContactLayerRequirements:
+        configs:
+          - dir: '{{.InterfaceDir}}'
+            filename: 'mock_{{ .InterfaceName | snakecase }}_test.go'
+          - dir: '{{.InterfaceDir}}/mocks'
+            pkgname: 'mocks'
+            filename: '{{ .InterfaceName | snakecase }}.go'
+      LayerKeyResolver:
+        configs:
+          - dir: '{{.InterfaceDir}}'
+            filename: 'mock_{{ .InterfaceName | snakecase }}_test.go'
+          - dir: '{{.InterfaceDir}}/mocks'
+            pkgname: 'mocks'
+            filename: '{{ .InterfaceName | snakecase }}.go'
   # --- stdlib: net.Conn for node/netcore tests ---
   net:
     config:

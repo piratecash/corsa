@@ -396,6 +396,9 @@ func knownContact(t *testing.T, client *DesktopClient) *identity.Identity {
 	if err != nil || reply.Type != "contacts_imported" {
 		t.Fatalf("import contact: %v %v", reply.Type, err)
 	}
+	if client.layerRequirements != nil {
+		knowContactLayer(t, client, sender)
+	}
 	return sender
 }
 
@@ -406,7 +409,7 @@ func appendIncomingSealed(t *testing.T, client *DesktopClient, sender, me *ident
 	ciphertext, err := directmsg.EncryptForParticipants(sender, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(me.Address),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(me.BoxPublicKey),
-	}, domain.OutgoingDM{Body: messageID})
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: messageID})
 	if err != nil {
 		t.Fatalf("encrypt %s: %v", messageID, err)
 	}

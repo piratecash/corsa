@@ -40,6 +40,7 @@ var presenceDeliveryOwnedFiles = []string{
 	"outbound_delivery_gate.go",
 	"emission_lane.go",
 	"delivery_cancel.go",
+	"delivery_stop.go",
 	"envelope_retention.go",
 	"relay.go",
 }

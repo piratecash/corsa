@@ -44,7 +44,7 @@ func TestFileAnnounceDMRoundTrip(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt),
 			Body:        domain.FileDMBodySentinel,
 			Command:     domain.DMCommandFileAnnounce,
 			CommandData: string(commandData),
@@ -121,7 +121,7 @@ func TestFileAnnounceDMBothPartiesCanDecrypt(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt),
 			Body:        domain.FileDMBodySentinel,
 			Command:     domain.DMCommandFileAnnounce,
 			CommandData: `{"file_name":"test.txt","file_size":100,"content_type":"text/plain","file_hash":"deadbeef"}`,

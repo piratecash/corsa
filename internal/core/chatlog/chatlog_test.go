@@ -1150,7 +1150,7 @@ func TestOutgoingMessageStoredEncrypted(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: plaintext},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: plaintext},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)

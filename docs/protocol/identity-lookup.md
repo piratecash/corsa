@@ -481,6 +481,20 @@ older recipient stays silent for the unknown requirement. A stored
 identity record or an answer to an ordinary lookup alone does not
 confirm support for this request.
 
+**Live record question.** To learn what a contact's own node says its
+record is right now — the layered-encryption choice needs that
+([layered-encryption.md](layered-encryption.md) §18) — a node sends one
+`get_identity` with `target_proof` and nothing else in `required`: on the
+wire an ordinary lookup, which every build with identity lookup answers.
+The asker registers the fresh label before the frame leaves, and its
+post_identity authorizer checks the answer against that question — a
+record of the target, with the target's proof over the label, the exact
+request bytes and the record — before the answer may claim a reverse
+slot; the check has no side effect. A proved answer is merged into the
+trust store like any verified record and is a live answer only while it
+is the best record the store holds. A relayed or stored record is never
+one. The question is awaited 2 seconds; no answer is no signal.
+
 **`sealed` — the liveness-probe claim.** Optional, opaque to transit, and it is
 what separates a presence probe from a public lookup. A request WITHOUT it is
 answered exactly as described above; a request WITH it is answered only if the
@@ -1321,6 +1335,21 @@ requester(20) || dst(20))` — адреса подписываются сыры�
 identity и box-ключом, выбранным для сообщения. Старый адресат молчит
 при неизвестном требовании. Сохранённой записи identity или ответа на
 обычный lookup недостаточно для подтверждения поддержки.
+
+**Живой вопрос о записи.** Чтобы узнать, какую запись собственный узел
+контакта называет своей прямо сейчас, — это нужно выбору послойного
+шифрования ([layered-encryption.md](layered-encryption.md) §18), — узел
+отправляет один `get_identity` с `target_proof` и больше ничем в
+`required`: на проводе это обычный lookup, на который отвечает любая
+сборка с поиском идентичности. Спрашивающий регистрирует новую метку до
+отправки кадра, и его авторизатор post_identity сверяет ответ с этим
+вопросом — запись цели, доказательство цели над меткой, точными байтами
+запроса и записью — до того, как ответ займёт обратный слот; проверка
+побочных эффектов не имеет. Доказанный ответ сливается в хранилище
+доверия как любая проверенная запись и считается живым, только пока это
+лучшая запись в хранилище. Пересланная или сохранённая запись живым
+ответом не бывает никогда. Вопрос ждёт 2 секунды; отсутствие ответа —
+не сигнал.
 
 **`sealed` — заявка liveness-пробы.** Опциональна, непрозрачна для транзита, и
 именно она отделяет пробу присутствия от публичного lookup. Запрос БЕЗ неё

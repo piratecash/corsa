@@ -46,8 +46,8 @@ func TestLayeredMessageReadsBackAfterRestart(t *testing.T) {
 	payload, err := directmsg.EncryptLayeredForMessage(author, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(recipient.Address),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
-	}, domain.OutgoingDM{Body: body}, directmsg.LayeredMessageOpts{
-		Network: network, MessageID: domain.MessageID(ref.ID), CreatedAt: createdAt,
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(createdAt), Body: body}, directmsg.LayeredMessageOpts{
+		Network: network, MessageID: domain.MessageID(ref.ID),
 		RecipientLayerKey: layerKey(recipient), AuthorLayerKey: layerKey(author),
 	})
 	if err != nil {

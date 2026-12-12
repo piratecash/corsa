@@ -230,7 +230,12 @@ func Run() error {
 	})
 	statusMonitor.Start()
 
-	router = service.NewDMRouter(client, fileBridge, eventBus, statusMonitor)
+	router, err = service.NewDMRouter(client, service.DMRouterOpts{
+		FileBridge: fileBridge, EventBus: eventBus, StatusMonitor: statusMonitor,
+	})
+	if err != nil {
+		return fmt.Errorf("create dm router: %w", err)
+	}
 	if isAndroid {
 		// Phone layout: come up on the contact list. Without this the
 		// router's startup would open the first conversation (and clear

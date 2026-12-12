@@ -157,7 +157,7 @@ func sendRequiredReceiptDMToRelease(t *testing.T, from *Service, old *releasedNo
 	ref := domain.MessageRef{Topic: "dm", ID: newMessageID(t), Sender: from.Address(), Recipient: old.keys.Address}
 	payload, err := directmsg.EncryptForMessageWithSignedReceipts(from.identity, domain.DMRecipient{
 		Address: old.peerIdentity(), BoxKeyBase64: identity.BoxPublicKeyBase64(old.keys.BoxPublicKey),
-	}, domain.OutgoingDM{Body: body}, ref.Topic, ref.ID, true)
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: body}, ref.Topic, ref.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}

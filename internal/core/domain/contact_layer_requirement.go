@@ -157,6 +157,36 @@ func (p LayerKeyPins) Pinned(gen LayerGeneration) (LayerKeyID, bool) {
 	return kid, ok
 }
 
+// With applies DecideLayerKeyPin to kid for gen and returns the pins that
+// result: a first pin adds the pair to a copy, an unchanged or conflicting
+// one returns p as it is. p itself never changes, so a value read from the
+// store stays what was read while a merge decides about it.
+func (p LayerKeyPins) With(gen LayerGeneration, kid LayerKeyID) (LayerKeyPins, LayerKeyPinOutcome, error) {
+	switch {
+	case !gen.Valid():
+		return p, 0, fmt.Errorf("%w: %w: %d", ErrInvalidContactLayerRequirement, ErrInvalidLayerGeneration, uint64(gen))
+	case kid.IsZero():
+		return p, 0, fmt.Errorf("%w: %w: zero value for generation %d", ErrInvalidContactLayerRequirement, ErrInvalidLayerKeyID, uint64(gen))
+	}
+	pinned, known := p.Pinned(gen)
+	outcome := DecideLayerKeyPin(pinned, known, kid)
+	if outcome.Keeps() {
+		return p, outcome, nil
+	}
+	byGen := p.ByGeneration()
+	byGen[gen] = kid
+	return LayerKeyPins{byGen: byGen}, outcome, nil
+}
+
+// ByGeneration returns a copy of every pin, for a writer that stores them.
+func (p LayerKeyPins) ByGeneration() map[LayerGeneration]LayerKeyID {
+	byGen := make(map[LayerGeneration]LayerKeyID, len(p.byGen)+1)
+	for gen, kid := range p.byGen {
+		byGen[gen] = kid
+	}
+	return byGen
+}
+
 // BestSupported returns the highest pinned generation this build reads
 // (MaxSupportedLayerGen) with its id. A generation pinned from a newer
 // build's record stays pinned but is not used.
@@ -233,6 +263,33 @@ type ContactLayerRequirement struct {
 	// file key carried under this kind's layer; from then on transfers
 	// without one are refused. Like the kind itself it only grows.
 	FileKeyRequired bool
+}
+
+// ContactLayerRequirementChange is one rule applied to the stored state of
+// a key: it reads what is stored and returns what is to be stored, or an
+// error that leaves the stored state as it was. The store applies it inside
+// one transaction, so two changes of one key never decide from the same
+// stale reading.
+type ContactLayerRequirementChange func(current ContactLayerRequirement) (ContactLayerRequirement, error)
+
+// Validate checks what every stored state must be: a valid key, one of the
+// three standings, and — when a key is cached — a valid key of the kind.
+func (r ContactLayerRequirement) Validate() error {
+	if _, err := NewContactLayerRequirementKey(r.Key.Network, r.Key.Self, r.Key.Peer, r.Key.Kind); err != nil {
+		return err
+	}
+	if !r.Standing.Valid() {
+		return fmt.Errorf("%w: no standing", ErrInvalidContactLayerRequirement)
+	}
+	if cached, present := r.CachedKey.Get(); present {
+		if err := cached.Validate(); err != nil {
+			return fmt.Errorf("%w: cached key: %w", ErrInvalidContactLayerRequirement, err)
+		}
+		if cached.Kind != r.Key.Kind {
+			return fmt.Errorf("%w: cached key is of %s, not %s", ErrInvalidContactLayerRequirement, cached.Kind, r.Key.Kind)
+		}
+	}
+	return nil
 }
 
 // NewContactLayerRequirement is the state of a key nothing is known about

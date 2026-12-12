@@ -12,6 +12,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
+	"github.com/piratecash/corsa/internal/core/layerrequirement"
 	"github.com/piratecash/corsa/internal/core/node"
 	"github.com/piratecash/corsa/internal/core/protocol"
 )
@@ -80,7 +81,7 @@ func ownDMRunningClient(t *testing.T, candidate bool, peers []string, receiveGat
 		svc = node.NewService(cfg, id, nil)
 	}
 	db := newTestStateDB(t, domain.PeerIdentityFromWire(id.Address))
-	c := &DesktopClient{id: id, appCfg: config.App{Version: "test"}, nodeCfg: cfg, localNode: svc, chatLog: testChatlogStore(db.Executor(), domain.PeerIdentityFromWire(id.Address))}
+	c := &DesktopClient{id: id, appCfg: config.App{Version: "test"}, nodeCfg: cfg, localNode: svc, chatLog: testChatlogStore(db.Executor(), domain.PeerIdentityFromWire(id.Address)), layerRequirements: layerrequirement.NewStore(db.Executor())}
 	c.wireSubServices()
 	var gate *ownDMReceiveStore
 	if receiveGate {
@@ -156,7 +157,8 @@ func ownDMRequirePersistedCiphertext(t *testing.T, sender *runningClient, sent *
 	if err := directmsg.VerifyEnvelope(sender.id.Address, senderKey, recipient.String(), row.Body); err != nil {
 		t.Fatal("persisted SQLite envelope failed original sender authentication", err)
 	}
-	plain, err := directmsg.DecryptForIdentity(sender.id, sender.id.Address, senderKey, recipient.String(), row.Body)
+	ref := domain.MessageRef{Topic: "dm", ID: row.ID, Sender: sender.id.Address, Recipient: recipient.String()}
+	plain, err := sender.localNode.EnvelopeReader().DecryptForMessage(sender.id, ref, senderKey, row.Body)
 	if err != nil {
 		t.Fatal("persisted SQLite own-sender copy did not decrypt", err)
 	}
@@ -174,7 +176,7 @@ func TestOwnDMCryptoCandidateActualCMWriteAndEcho(t *testing.T) {
 	ownDMWaitDirectRoute(t, sender.localNode, receiver.Address())
 	var receipt node.OwnDMSubmission
 	observed := 0
-	crypto, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, sender.id, DMCryptoOpts{Envelopes: directmsg.ClassicEnvelopeReader()}, port, func(r node.OwnDMSubmission) { observed++; receipt = r })
+	crypto, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, sender.id, DMCryptoOpts{Envelopes: sender.localNode.EnvelopeReader(), Protection: sender.dm.protection}, port, func(r node.OwnDMSubmission) { observed++; receipt = r })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +264,7 @@ func TestOwnDMCryptoCancellationAfterRealStorageKeepsEcho(t *testing.T) {
 	}
 	trust(t, sender.DesktopClient, recipient)
 	var receipt node.OwnDMSubmission
-	crypto, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, sender.id, DMCryptoOpts{Envelopes: directmsg.ClassicEnvelopeReader()}, port, func(r node.OwnDMSubmission) { receipt = r })
+	crypto, err := newDMCryptoWithOwnDMProvenance(sender.rpc, sender.chatlog, sender.id, DMCryptoOpts{Envelopes: sender.localNode.EnvelopeReader(), Protection: sender.dm.protection}, port, func(r node.OwnDMSubmission) { receipt = r })
 	if err != nil {
 		t.Fatal(err)
 	}

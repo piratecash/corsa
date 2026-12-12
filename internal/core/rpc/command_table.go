@@ -340,6 +340,14 @@ func RegisterAllCommands(t *CommandTable, node NodeProvider, chatlog ChatlogProv
 	}
 	RegisterIdentityPinCommands(t, ip)
 
+	// The marks belong to the client that owns the protection gate — the
+	// same client that serves the chatlog; a node without one has neither.
+	var cm ContactLayerMarkProvider
+	if provider, ok := chatlog.(ContactLayerMarkProvider); ok {
+		cm = provider
+	}
+	RegisterContactLayerCommands(t, cm)
+
 	var dd EndpointDialDelayProvider
 	if d, ok := node.(EndpointDialDelayProvider); ok {
 		dd = d

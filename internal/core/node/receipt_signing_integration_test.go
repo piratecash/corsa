@@ -130,7 +130,7 @@ func sendDMRequiringSignedReceipts(t *testing.T, from, to *Service) domain.Messa
 	body, err := directmsg.EncryptForMessageWithSignedReceipts(from.identity, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(to.Address()),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(to.identity.BoxPublicKey),
-	}, domain.OutgoingDM{Body: "check required receipt lifecycle"}, ref.Topic, ref.ID, true)
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "check required receipt lifecycle"}, ref.Topic, ref.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}

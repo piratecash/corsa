@@ -27,7 +27,7 @@ func TestWindowActualOpenUsesTypedLookupWithoutCloseCancellation(t *testing.T) {
 	svc := node.NewService(cfg, id, bus)
 	t.Cleanup(svc.WaitBackground)
 	client := service.NewDesktopClient(config.App{}, cfg, id, svc, nil)
-	router := service.NewDMRouter(client, nil, bus, nil)
+	router := newRouterForTest(t, client, service.DMRouterOpts{EventBus: bus})
 	window := &Window{router: router}
 	target := domaintest.ID("actual-window-open")
 	window.maybeResolveIdentityKeys(target)

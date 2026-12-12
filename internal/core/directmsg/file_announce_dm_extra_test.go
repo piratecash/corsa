@@ -43,7 +43,7 @@ func TestFileAnnounceDMWithUserDescription(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt),
 			Body:        userDescription,
 			Command:     domain.DMCommandFileAnnounce,
 			CommandData: string(commandData),

@@ -8087,13 +8087,30 @@ func (w *Window) dispatchConversationDeleteAsync(peer domain.PeerIdentity) {
 // Every other failure keeps the service's line: it names the underlying
 // error, which is what a diagnosis needs, and translating an arbitrary
 // error string would say no more than the English one does.
+// sendFailureCaptions are the asynchronous send failures that are a
+// waiting state rather than a failure, each with the sentence that says
+// what the message waits for. Anything else keeps the router's line.
+var sendFailureCaptions = []struct {
+	err error
+	key string
+}{
+	{err: protocol.ErrStoreDeferred, key: "status.send_deferred"},
+	{err: service.ErrLayerKeyPending, key: "status.layer_key_pending"},
+}
+
 func (w *Window) handleMessageSendFailed(result ebus.MessageSendFailedResult) {
-	if w.router == nil || !errors.Is(result.Err, protocol.ErrStoreDeferred) {
+	if w.router == nil {
 		return
 	}
-	w.router.SetSendStatus(w.t("status.send_deferred"))
-	if w.window != nil {
-		w.window.Invalidate()
+	for _, caption := range sendFailureCaptions {
+		if !errors.Is(result.Err, caption.err) {
+			continue
+		}
+		w.router.SetSendStatus(w.t(caption.key))
+		if w.window != nil {
+			w.window.Invalidate()
+		}
+		return
 	}
 }
 

@@ -34,8 +34,8 @@ func TestResendRetiresWhatItMustNotSendClassic(t *testing.T) {
 			payload, err := directmsg.EncryptLayeredForMessage(author, domain.DMRecipient{
 				Address:      domain.PeerIdentityFromWire(recipient.Address),
 				BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
-			}, domain.OutgoingDM{Body: "resend me"}, directmsg.LayeredMessageOpts{
-				Network: network, MessageID: domain.MessageID(id), CreatedAt: time.Now().UTC(),
+			}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "resend me"}, directmsg.LayeredMessageOpts{
+				Network: network, MessageID: domain.MessageID(id),
 				RecipientLayerKey: layerKey(recipient), AuthorLayerKey: layerKey(author),
 			})
 			if err != nil {

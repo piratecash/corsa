@@ -191,3 +191,36 @@ func TestContactLayerRequirementStatesEveryOptionalExplicitly(t *testing.T) {
 		t.Fatalf("negative signal = %+v, %v", signal, ok)
 	}
 }
+
+func TestContactLayerRequirementValidate(t *testing.T) {
+	self := PeerIdentityFromWire("aabbccdd11223344aabbccdd11223344aabbccdd")
+	peer := PeerIdentityFromWire("1122334455667788112233445566778811223344")
+	key, err := NewContactLayerRequirementKey("corsa", self, peer, LayerKindMLKEM768)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := NewContactLayerRequirement(key).Validate(); err != nil {
+		t.Fatalf("a new requirement is invalid: %v", err)
+	}
+
+	unset := NewContactLayerRequirement(key)
+	unset.Standing = LayerRequirementStanding{}
+	badKey := NewContactLayerRequirement(key)
+	badKey.Key.Kind = LayerKindClassic
+	cached, err := NewLayerPublicKey(LayerKindMLKEM768, 1, bytes.Repeat([]byte{7}, 1184))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tampered := NewContactLayerRequirement(key)
+	cached.EK = bytes.Repeat([]byte{8}, 1184)
+	tampered.CachedKey = Some(cached)
+	for name, requirement := range map[string]ContactLayerRequirement{
+		"unset standing":     unset,
+		"classic key":        badKey,
+		"tampered cache key": tampered,
+	} {
+		if err := requirement.Validate(); !errors.Is(err, ErrInvalidContactLayerRequirement) {
+			t.Fatalf("%s: %v, want ErrInvalidContactLayerRequirement", name, err)
+		}
+	}
+}

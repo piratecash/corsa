@@ -3381,24 +3381,14 @@ func (s *Service) failDelivery(envelope protocol.Envelope, status, reason string
 	// No relayRetry delete: this node's own message never owns a `msg|`
 	// entry (envelopeEntersRelayRetry), so one under its unsigned id
 	// belongs to a live transit DM and must stay with that envelope.
-	s.statusMu.Lock()
-	if len(pendingDeltas) > 0 {
-		s.refreshAggregatePendingLocked()
-	}
-	aggSnap := s.aggregateStatus
-	s.statusMu.Unlock()
+	aggSnap := s.aggregateAfterPendingClearLocked(pendingDeltas)
 	s.commitPendingQueueObservationLocked()
 	s.deliveryMu.Unlock()
 	log.Trace().Str("site", "failDelivery").Str("phase", "lock_released").Str("msg_id", string(envelope.ID)).Msg("delivery_mu_writer")
 	s.peerMu.Unlock()
 	log.Trace().Str("site", "failDelivery").Str("phase", "lock_released").Str("msg_id", string(envelope.ID)).Msg("peer_mu_writer")
 
-	for _, d := range pendingDeltas {
-		s.emitPeerPendingChanged(d.Address, d.Count)
-	}
-	if len(pendingDeltas) > 0 {
-		s.eventBus.Publish(ebus.TopicAggregateStatusChanged, aggSnap)
-	}
+	s.publishPendingCleared(pendingDeltas, aggSnap)
 
 	// The journal write is the durable boundary of the abandonment ("do not
 	// reseed after restart"), so it runs SYNCHRONOUSLY here — every domain

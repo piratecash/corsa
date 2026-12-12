@@ -17,8 +17,8 @@ func ownDMRuntimeSourceErrors(sources map[string][]byte) []string {
 		"node/identity_pin_own_dm_runtime.go":      "39b178ddcdeb0ee8979a264484dd2f5eea37e3f9a869e9568a768a965a194abb",
 		"node/find_node_ready_construction.go":     "9f7896557fae01bc33e7c211e9c1811f0e4b9cbb9f7bf5240de9be9c7510338e",
 		"node/service.go":                          "e4dea74bf80d2b2c86a38b90c51f77cea3a1eaaf3a0359b09bc2abbc1f3a9cd5",
-		"service/desktop.go":                       "d28178aef5f910488555ba1ae748bfe49b0d594a2919f56c9b628e3ba4430689",
-		"sdk/runtime.go":                           "df0829fb9248f843952cda8ce21b9ae42d330d5a8cee4b01da5c5c6123aea5a5",
+		"service/desktop.go":                       "64a8e41b093a1384756c3d8f07a936a4415fa6ac846224641a93193eea9696e0",
+		"sdk/runtime.go":                           "43ec6c3c70c292b813504d9798bb97a47adc28419a203ce4d977a92389db0aaa",
 	}
 	for p, want := range pins {
 		if fmt.Sprintf("%x", sha256.Sum256(sources[p])) != want {

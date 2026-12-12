@@ -12,6 +12,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/ebus"
 	"github.com/piratecash/corsa/internal/core/identity"
+	"github.com/piratecash/corsa/internal/core/layerrequirement"
 	"github.com/piratecash/corsa/internal/core/node"
 	"github.com/piratecash/corsa/internal/core/protocol"
 	"github.com/piratecash/corsa/internal/core/service/filetransfer"
@@ -58,6 +59,9 @@ type DesktopClient struct {
 	nodeCfg   config.Node
 	localNode *node.Service
 	chatLog   *chatlog.Store
+	// layerRequirements is the store of the contacts' layer requirements
+	// on the state database; nil without one.
+	layerRequirements ContactLayerRequirements
 
 	// Sub-services — composition root.
 	info    AppInfo
@@ -466,15 +470,18 @@ func newDesktopClient(appCfg config.App, nodeCfg config.Node, id *identity.Ident
 		return nil, errors.New("own DM desktop owner mismatch")
 	}
 	var store *chatlog.Store
+	var requirements ContactLayerRequirements
 	if database != nil {
 		store = chatlog.NewStore(database.Executor(), domain.PeerIdentityFromWire(id.Address))
+		requirements = layerrequirement.NewStore(database.Executor())
 	}
 	c := &DesktopClient{
-		id:        id,
-		appCfg:    appCfg,
-		nodeCfg:   nodeCfg,
-		localNode: localNode,
-		chatLog:   store,
+		id:                id,
+		appCfg:            appCfg,
+		nodeCfg:           nodeCfg,
+		localNode:         localNode,
+		chatLog:           store,
+		layerRequirements: requirements,
 	}
 	if err := c.wireSubServicesWithOwnDM(port); err != nil {
 		return nil, err
@@ -529,7 +536,7 @@ func (c *DesktopClient) wireSubServicesWithOwnDM(port *node.OwnDMProvenancePort)
 	c.reconcileOrphanAttachments(context.Background())
 	c.removals = newRemovalGate()
 	c.store = NewMessageStoreAdapter(c.chatlog, c.id, c.wipeTombstones, c.removals)
-	dmOpts := DMCryptoOpts{Envelopes: c.localNode.EnvelopeReader()}
+	dmOpts := DMCryptoOpts{Envelopes: c.localNode.EnvelopeReader(), Protection: c.newDMProtection()}
 	if port == nil {
 		c.dm = NewDMCrypto(c.rpc, c.chatlog, c.id, dmOpts)
 	} else {

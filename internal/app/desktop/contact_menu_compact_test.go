@@ -43,7 +43,7 @@ func newClosedTestRouter(t *testing.T) *service.DMRouter {
 	if err != nil {
 		t.Fatalf("generate identity: %v", err)
 	}
-	router := service.NewDMRouter(service.NewDesktopClient(config.App{}, config.Node{}, id, nil, nil), nil, nil, nil)
+	router := newRouterForTest(t, service.NewDesktopClient(config.App{}, config.Node{}, id, nil, nil), service.DMRouterOpts{})
 	router.ShutdownDrain(time.Second)
 	return router
 }

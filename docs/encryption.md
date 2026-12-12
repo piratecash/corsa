@@ -254,7 +254,11 @@ ciphertext, profile `lp1.`) is specified in
 [protocol/layered-encryption.md](protocol/layered-encryption.md). Its format,
 key derivation and the profile-1 `dm-v1` envelope (sealing and reading in
 `directmsg`) are implemented. Nodes and the application read it (admission,
-storage, display, signed receipts only); no build sends it yet.
+storage, display, signed receipts only). Desktop and the SDK send every direct
+message through one protection gate: under both layers to a contact whose key
+is known and pinned, classic to a contact without the layer, or not at all while
+the contact is unresolved (layered-encryption.md §19). Control DMs, receipts and
+envelopes a client hands the node ready-made over RPC stay classic.
 
 ### Direct-message flow
 
@@ -718,7 +722,11 @@ identity-ключом получателя, так что третья стор�
 [protocol/layered-encryption.md](protocol/layered-encryption.md). Реализованы
 формат, вывод ключа и конверт `dm-v1` профиля 1 (запечатывание и чтение в
 `directmsg`). Узлы и приложение его читают (приём, хранение, показ, только
-подписанные квитанции); ни одна сборка его пока не отправляет.
+подписанные квитанции). Desktop и SDK отправляют каждое личное сообщение через
+один шлюз защиты: под двумя слоями — контакту, чей ключ известен и запинен,
+классикой — контакту без слоя, и не отправляют вовсе, пока контакт не разрешён
+(layered-encryption.md §19). Control-DM, квитанции и конверты, которые клиент
+передаёт узлу готовыми по RPC, остаются классикой.
 
 ### Поток direct message
 

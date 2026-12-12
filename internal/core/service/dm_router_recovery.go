@@ -1301,11 +1301,18 @@ func (m *recoveryManager) tryResend(root domain.MessageRef) {
 		RetryOf:  domain.MessageID(entry.ID),
 		PresetID: domain.MessageID(resend.replacementID),
 	}
-	echo, err := m.router.client.dm.SendDirectMessage(context.Background(), domain.PeerIdentityFromWire(resend.peer), outgoing)
+	// Bounded and tied to the router's lifetime: the protection gate may
+	// wait for the contact's layer, and a re-send that cannot be sealed yet
+	// is retried by the next pass rather than holding this one.
+	sendCtx, cancel := context.WithTimeout(m.opContext(), recoveryResendSealWait)
+	echo, err := m.router.client.dm.SendDirectMessage(sendCtx, domain.PeerIdentityFromWire(resend.peer), outgoing)
+	cancel()
 	if err != nil {
-		if errors.Is(err, ErrRecipientKeysUnknown) {
-			// Keys still on their way: the resolution event will retry; the
-			// intent stays with the queued entry.
+		if errors.Is(err, ErrRecipientKeysUnknown) || errors.Is(err, ErrLayerKeyPending) {
+			// Keys still on their way — the box keys, or the post-quantum
+			// key the contact's requirement calls for: the resolution event
+			// or the periodic pass retries; the intent stays with the queued
+			// entry.
 			return
 		}
 		log.Warn().Err(err).Str("message_id", entry.ID).Msg("decrypt_recovery_resend_failed")
@@ -1327,6 +1334,11 @@ func (m *recoveryManager) tryResend(root domain.MessageRef) {
 	m.mu.Unlock()
 	m.finishResendTerminal(store, root, resend)
 }
+
+// recoveryResendSealWait bounds one recovery re-send, the wait for the
+// contact's layer included: the periodic pass is what retries a re-send
+// still waiting, so no single attempt needs longer.
+const recoveryResendSealWait = 5 * time.Second
 
 // releaseResendOwned is releaseResend for the CLAIM HOLDER: it clears the
 // claim first so the release executes now instead of deferring to itself.

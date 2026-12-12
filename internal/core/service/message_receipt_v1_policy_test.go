@@ -29,7 +29,7 @@ func TestDMV1SignedReceiptPolicyRestoredOnBothSides(t *testing.T) {
 	payload, err := directmsg.EncryptForMessageWithSignedReceipts(author, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(reader.Address),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(reader.BoxPublicKey),
-	}, domain.OutgoingDM{Body: "persist signed receipt policy"}, ref.Topic, ref.ID, true)
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "persist signed receipt policy"}, ref.Topic, ref.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}

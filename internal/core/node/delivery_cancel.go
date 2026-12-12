@@ -184,12 +184,7 @@ func (s *Service) CancelOutgoingDelivery(messageID protocol.MessageID, recipient
 	result.PendingFrames = s.countPendingFramesLocked(withdrawnMessage)
 	affected := s.clearPendingMessageLocked(withdrawnMessage)
 
-	s.statusMu.Lock()
-	if len(affected) > 0 {
-		s.refreshAggregatePendingLocked()
-	}
-	aggregate := s.aggregateStatus
-	s.statusMu.Unlock()
+	aggregate := s.aggregateAfterPendingClearLocked(affected)
 
 	s.gossipMu.Unlock()
 	s.commitPendingQueueObservationLocked()
@@ -198,12 +193,7 @@ func (s *Service) CancelOutgoingDelivery(messageID protocol.MessageID, recipient
 	s.peerMu.RUnlock()
 	log.Trace().Str("site", "CancelOutgoingDelivery").Str("phase", "lock_released").Str("msg_id", logid.Of(string(messageID))).Msg("peer_mu_reader")
 
-	for _, delta := range affected {
-		s.emitPeerPendingChanged(delta.Address, delta.Count)
-	}
-	if len(affected) > 0 {
-		s.eventBus.Publish(ebus.TopicAggregateStatusChanged, aggregate)
-	}
+	s.publishPendingCleared(affected, aggregate)
 
 	// Rendered, not named: a cancellation happens because a message was
 	// deleted, so this line would otherwise say which message and whose
@@ -368,12 +358,7 @@ func (s *Service) CancelOutgoingDeliveriesTo(recipient domain.PeerIdentity, scop
 		affected = mergePendingDeltas(affected, s.clearPendingMessageLocked(s.ownMessageIdentity(id, wireRecipient)))
 	}
 
-	s.statusMu.Lock()
-	if len(affected) > 0 {
-		s.refreshAggregatePendingLocked()
-	}
-	aggregate := s.aggregateStatus
-	s.statusMu.Unlock()
+	aggregate := s.aggregateAfterPendingClearLocked(affected)
 
 	s.gossipMu.Unlock()
 	s.commitPendingQueueObservationLocked()
@@ -381,12 +366,7 @@ func (s *Service) CancelOutgoingDeliveriesTo(recipient domain.PeerIdentity, scop
 	s.peerMu.RUnlock()
 	log.Trace().Str("site", "CancelOutgoingDeliveriesTo").Str("phase", "lock_released").Str("recipient", logid.Of(wireRecipient)).Msg("peer_mu_reader")
 
-	for _, delta := range affected {
-		s.emitPeerPendingChanged(delta.Address, delta.Count)
-	}
-	if len(affected) > 0 {
-		s.eventBus.Publish(ebus.TopicAggregateStatusChanged, aggregate)
-	}
+	s.publishPendingCleared(affected, aggregate)
 
 	// The recipient is rendered rather than named: this line reports a
 	// withdrawal, which happens because messages were deleted, and a log that
@@ -400,6 +380,33 @@ func (s *Service) CancelOutgoingDeliveriesTo(recipient domain.PeerIdentity, scop
 	result.Cancelled = len(withdrawn)
 	result.NeverEmitted = neverEmitted
 	return result, nil
+}
+
+// aggregateAfterPendingClearLocked refreshes the aggregate pending count
+// when a clear changed any peer queue, and returns the status to publish
+// once every mutex is released.
+// Caller MUST hold s.peerMu for read and s.deliveryMu.Lock — the recount
+// walks s.health and s.pending (refreshAggregatePendingLocked) — and must
+// not hold s.statusMu, which this takes as the innermost domain.
+func (s *Service) aggregateAfterPendingClearLocked(affected []ebus.PeerPendingDelta) domain.AggregateStatusSnapshot {
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+	if len(affected) > 0 {
+		s.refreshAggregatePendingLocked()
+	}
+	return s.aggregateStatus
+}
+
+// publishPendingCleared tells subscribers which peer queues a withdrawal or
+// a stop shrank. Caller MUST hold no domain mutex: the event bus is a
+// callback into other components.
+func (s *Service) publishPendingCleared(affected []ebus.PeerPendingDelta, aggregate domain.AggregateStatusSnapshot) {
+	for _, delta := range affected {
+		s.emitPeerPendingChanged(delta.Address, delta.Count)
+	}
+	if len(affected) > 0 {
+		s.eventBus.Publish(ebus.TopicAggregateStatusChanged, aggregate)
+	}
 }
 
 // backlogEnvelopeIsForeign reports whether the backlog holds an envelope

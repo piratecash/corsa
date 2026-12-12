@@ -3927,7 +3927,7 @@ func TestOnNewMessageActivePeerUpdatesPreview(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(id.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "reply from peer"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "reply from peer"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -4027,7 +4027,7 @@ func TestOnNewMessageNonActivePeerDecryptFailFallback(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(id.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello from peer"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello from peer"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -4146,7 +4146,7 @@ func TestOnNewMessageMidSwitchDecryptFailFallback(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(id.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "mid-switch message"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "mid-switch message"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -4264,7 +4264,7 @@ func TestOnNewMessageMidSwitchInlineDecryptNoUnread(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(id.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "mid-switch visible message"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "mid-switch visible message"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -4387,7 +4387,7 @@ func TestOnNewMessageMidSwitchDecryptSuccessReloadFail(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(id.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "mid-switch reload-fail message"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "mid-switch reload-fail message"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -4532,7 +4532,7 @@ func TestOnNewMessageMidSwitchFallbackStalePeerGuard(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(id.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "stale-peer fallback message"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "stale-peer fallback message"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -4719,7 +4719,7 @@ func TestReloadAndRefreshPreviewNoEvictOnPartialSuccess(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(id.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "partial success message"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "partial success message"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -4998,7 +4998,7 @@ func TestPartialSuccessFallbackHelpers(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(id.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "partial-success message"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "partial-success message"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -5101,7 +5101,7 @@ func TestUpdatePreviewFromStoreReturnsFalseOnClosedChatlog(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(id.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "preview-fail message"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "preview-fail message"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -8507,7 +8507,7 @@ func TestStartupDropsReReadTheOpenConversation(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(id.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "dropped-event message"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "dropped-event message"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -8609,7 +8609,7 @@ func TestFetchConversationCarriesTheRowSequence(t *testing.T) {
 				Address:      domain.PeerIdentityFromWire(id.Address),
 				BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
 			},
-			domain.OutgoingDM{Body: body},
+			domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: body},
 		)
 		if err != nil {
 			t.Fatalf("encrypt: %v", err)

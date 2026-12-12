@@ -19,7 +19,7 @@ func TestOpenForMessageReportsTheProtection(t *testing.T) {
 	ref := layeredRef(alice, bob)
 	alicePub := identity.PublicKeyBase64(alice.PublicKey)
 
-	classic, err := EncryptForMessageWithSignedReceipts(alice, dmRecipientOf(bob), domain.OutgoingDM{Body: "classic"}, ref.Topic, ref.ID, true)
+	classic, err := EncryptForMessageWithSignedReceipts(alice, dmRecipientOf(bob), domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt), Body: "classic"}, ref.Topic, ref.ID, true)
 	if err != nil {
 		t.Fatalf("EncryptForMessageWithSignedReceipts: %v", err)
 	}

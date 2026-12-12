@@ -39,7 +39,7 @@ func sealTestEnvelope(t *testing.T, sender, recipient *identity.Identity, body s
 	ciphertext, err := EncryptForParticipants(sender, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(recipient.Address),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
-	}, domain.OutgoingDM{Body: body, RetryOf: domain.MessageID(retryOf)})
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt), Body: body, RetryOf: domain.MessageID(retryOf)})
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}

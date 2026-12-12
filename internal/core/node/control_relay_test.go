@@ -24,7 +24,7 @@ func sealControlDMBody(t *testing.T, sender *identity.Identity, recipientAddress
 			Address:      domain.PeerIdentityFromWire(recipientAddress),
 			BoxKeyBase64: recipientBoxKeyBase64,
 		},
-		domain.OutgoingDM{
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()),
 			Command:     domain.DMCommandMessageDelete,
 			CommandData: `{"target_id":"a1b2c3d4-e5f6-4a7b-8c9d-e0f1a2b3c4d5"}`,
 		},

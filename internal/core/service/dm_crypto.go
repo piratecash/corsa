@@ -54,6 +54,9 @@ type DMCrypto struct {
 	chatlog         *ChatlogGateway
 	id              *identity.Identity
 	envelopes       directmsg.EnvelopeReader // the node's reader; zero reads classic only
+	// protection decides and seals every outgoing dm-topic message. nil
+	// seals nothing: a send without it fails with ErrDMProtectionUnavailable.
+	protection *DMProtection
 	// onDecryptFailure is the §4.10 single entry point: every decrypt path
 	// (live, previews, batch) reports through it. Optional — nil means no
 	// recovery subsystem is wired (SDK consumers). Set once at wiring time
@@ -239,13 +242,18 @@ type DMCryptoOpts struct {
 	// client without a node passes directmsg.ClassicEnvelopeReader(), which
 	// states that no network is known instead of leaving it to a default.
 	Envelopes directmsg.EnvelopeReader
+	// Protection is the gate every outgoing dm-topic message is sealed
+	// through. Without it nothing is sealed: the send fails closed instead
+	// of falling back to a classic copy the contact's requirement may
+	// forbid.
+	Protection *DMProtection
 }
 
 // NewDMCrypto wires the dependencies that the DM crypto path needs: the
 // local node's RPC, the chat log and the local identity always, the rest
 // through opts.
 func NewDMCrypto(rpc *LocalRPCClient, chatlog *ChatlogGateway, id *identity.Identity, opts DMCryptoOpts) *DMCrypto {
-	return &DMCrypto{rpc: rpc, chatlog: chatlog, id: id, envelopes: opts.Envelopes}
+	return &DMCrypto{rpc: rpc, chatlog: chatlog, id: id, envelopes: opts.Envelopes, protection: opts.Protection}
 }
 
 // SendDirectMessage encrypts msg for recipient to and submits it through
@@ -336,36 +344,20 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 	// peer's reply — then read as OLDER than what was already on screen, and
 	// the preview kept showing the message before it. Truncating here rather
 	// than formatting twice is what makes the two provably the same value.
+	//
+	// The same moment is the message's CreatedAt, sealed into both copies.
 	now := time.Now().UTC().Truncate(time.Second)
+	msg.CreatedAt = domain.TimeOf(now)
 	createdAt := now.Format(time.RFC3339)
 
-	var ciphertext string
-	ttlSeconds := 0
 	// The echo states what this send sealed, decided by the branch that
 	// seals it, so the mark under an own message never claims more than
 	// what actually went out.
-	var protection domain.MessageProtection
-	if d.dmV2SendTTL > 0 {
-		ttlSeconds = int(d.dmV2SendTTL / time.Second)
-		// dm-v2 has no outer layer: the classic layer alone.
-		protection = domain.ClassicMessageProtection()
-		ciphertext, err = directmsg.SealV2(d.id, recipient, directmsg.V2Metadata{
-			V2Binding: directmsg.V2Binding{
-				Network: d.dmV2ReadNetwork, Topic: "dm", ID: string(messageID),
-				Sender: d.id.Address, Recipient: to.String(), Flag: string(defaultOutgoingMessageFlag),
-			},
-			CreatedAt: now.Unix(), ExpiresAt: now.Add(d.dmV2SendTTL).Unix(),
-		}, directmsg.PlainMessage{
-			Body: msg.Body, CreatedAt: now, ReplyTo: string(msg.ReplyTo),
-			Command: string(msg.Command), CommandData: msg.CommandData, RetryOf: string(msg.RetryOf),
-		})
-	} else {
-		ciphertext, err = directmsg.EncryptForMessageWithSignedReceipts(d.id, recipient, msg, "dm", string(messageID), true)
-		protection = domain.MessageProtectionOfEnvelope(domain.ClassicEnvelopeProtection())
-	}
+	sealed, err := d.sealOutgoing(ctx, recipient, msg, domain.MessageID(messageID))
 	if err != nil {
 		return nil, err
 	}
+	ciphertext, protection, ttlSeconds := sealed.ciphertext, sealed.protection, sealed.ttlSeconds
 
 	frame := protocol.Frame{
 		Type:      "send_message",
@@ -432,6 +424,65 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 		Seq:        d.messageSeq(ctx, domain.MessageRef{Topic: "dm", ID: string(messageID), Sender: d.id.Address, Recipient: to.String()}),
 		Protection: protection,
 	}, nil
+}
+
+// outgoingSeal is a sealed outgoing message and the lifetime the frame
+// carries for it; zero is the node's default.
+type outgoingSeal struct {
+	sealedDM
+	ttlSeconds int
+}
+
+// sealOutgoing seals msg through the protection gate. The dm-v2 QA branch
+// has no outer layer, so the gate is asked first whether the contact may
+// be sent the classic layer alone.
+func (d *DMCrypto) sealOutgoing(ctx context.Context, recipient domain.DMRecipient, msg domain.OutgoingDM, id domain.MessageID) (outgoingSeal, error) {
+	if d.protection == nil {
+		return outgoingSeal{}, ErrDMProtectionUnavailable
+	}
+	if d.dmV2SendTTL <= 0 {
+		sealed, err := d.protection.sealDirectMessage(ctx, recipient, msg, id)
+		return outgoingSeal{sealedDM: sealed}, err
+	}
+	if err := d.protection.refuseClassicOnly(ctx, recipient.Address); err != nil {
+		return outgoingSeal{}, err
+	}
+	now := msg.CreatedAt.Time()
+	ciphertext, err := directmsg.SealV2(d.id, recipient, directmsg.V2Metadata{
+		V2Binding: directmsg.V2Binding{
+			Network: d.dmV2ReadNetwork, Topic: "dm", ID: string(id),
+			Sender: d.id.Address, Recipient: recipient.Address.String(), Flag: string(defaultOutgoingMessageFlag),
+		},
+		CreatedAt: now.Unix(), ExpiresAt: now.Add(d.dmV2SendTTL).Unix(),
+	}, directmsg.PlainMessage{
+		Body: msg.Body, CreatedAt: now, ReplyTo: string(msg.ReplyTo),
+		Command: string(msg.Command), CommandData: msg.CommandData, RetryOf: string(msg.RetryOf),
+	})
+	if err != nil {
+		return outgoingSeal{}, err
+	}
+	return outgoingSeal{
+		sealedDM:   sealedDM{ciphertext: ciphertext, protection: domain.ClassicMessageProtection()},
+		ttlSeconds: int(d.dmV2SendTTL / time.Second),
+	}, nil
+}
+
+// layerLookupDue reports whether a send to the contact would first wait for
+// the contact's layer to be resolved; false without the gate.
+func (d *DMCrypto) layerLookupDue(ctx context.Context, to domain.PeerIdentity) bool {
+	if d == nil || d.protection == nil {
+		return false
+	}
+	return d.protection.lookupDue(ctx, to)
+}
+
+// awaitLayerLookup waits within ctx for the contact's layer to be
+// resolved, so the send that follows reads what the resolution stored.
+func (d *DMCrypto) awaitLayerLookup(ctx context.Context, to domain.PeerIdentity) {
+	if d == nil || d.protection == nil {
+		return
+	}
+	d.protection.awaitLookup(ctx, to)
 }
 
 // storedMessageStatus reads the node's answer to "did this go anywhere?"

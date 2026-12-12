@@ -68,7 +68,13 @@ type OutgoingDM struct {
 	// resend intent can name the replacement BEFORE the send exists —
 	// reconciliation after a crash then checks one known row instead of
 	// searching. Empty for every ordinary send.
-	PresetID    MessageID
+	PresetID MessageID
+	// CreatedAt is the moment sealed into both copies, the same one the
+	// frame around them carries. Every seal requires it and none reads a
+	// clock of its own, so the time the recipient sees is the one the send
+	// path decided, whichever seal it took. The send path stamps it right
+	// before sealing.
+	CreatedAt   OptionalTime
 	Command     DMCommand // e.g. DMCommandFileAnnounce; empty for regular DMs
 	CommandData string    // JSON-encoded payload (e.g. FileAnnouncePayload); empty for regular DMs
 	// FromComposer marks a send originated by the desktop composer (not RPC).

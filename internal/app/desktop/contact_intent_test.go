@@ -31,7 +31,7 @@ func TestK1DesktopPasteRetainsLiveContactWhenDurableIntentUnavailable(t *testing
 			svc := node.NewService(cfg, owner, nil)
 			t.Cleanup(svc.WaitBackground)
 			client := service.NewDesktopClient(config.App{Network: "gazeta-devnet"}, cfg, owner, svc, nil)
-			router := service.NewDMRouter(client, nil, nil, nil)
+			router := newRouterForTest(t, client, service.DMRouterOpts{})
 			t.Cleanup(func() {
 				if !router.ShutdownDrain(time.Second) {
 					t.Error("router did not drain")

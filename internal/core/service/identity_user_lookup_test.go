@@ -10,7 +10,7 @@ import (
 
 func TestWindowLookupTypedRouterAndDesktopPort(t *testing.T) {
 	client, _ := newTestDesktopClientWithNode(t)
-	router := NewDMRouter(client, nil, nil, nil)
+	router := newRouterForTest(t, client, DMRouterOpts{})
 	target := domaintest.ID("window-lookup")
 	generic, err := router.ResolveIdentity(target)
 	if err != nil {

@@ -26,7 +26,7 @@ func newRecoveryRouter(t *testing.T) (*DMRouter, *DesktopClient, *identity.Ident
 	// store (app.go); the recovery flow depends on sends landing in the
 	// chatlog, so the harness mirrors it.
 	client.localNode.RegisterMessageStore(client)
-	router := NewDMRouter(client, nil, ebus.New(), nil)
+	router := newRouterForTest(t, client, DMRouterOpts{EventBus: ebus.New()})
 	return router, client, id
 }
 
@@ -154,7 +154,7 @@ func TestHandleInboundDecryptFailedValidation(t *testing.T) {
 	outgoingCiphertext, err := directmsg.EncryptForParticipants(id, domain.DMRecipient{
 		Address:      peerB,
 		BoxKeyBase64: throwawayBoxKey(t),
-	}, domain.OutgoingDM{Body: "resend me"})
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "resend me"})
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
@@ -233,7 +233,7 @@ func TestDecryptRecoveryFullCycle(t *testing.T) {
 	staleCiphertext, err := directmsg.EncryptForParticipants(idA, domain.DMRecipient{
 		Address:      selfB,
 		BoxKeyBase64: throwawayBoxKey(t), // B's rotated-away key
-	}, domain.OutgoingDM{Body: "important text"})
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "important text"})
 	if err != nil {
 		t.Fatalf("encrypt to old key: %v", err)
 	}
@@ -309,6 +309,7 @@ func TestDecryptRecoveryFullCycle(t *testing.T) {
 	// resolver publishes on a successful merge. Usable alone must not
 	// unblock the re-send: it may describe the dead key.
 	importContact(t, clientA, idB)
+	knowContactLayer(t, clientA, idB)
 	routerA.recovery.retryPendingResends(idB.Address)
 	// The notice armed its proof under the ROOT's own scope (the original
 	// id — no prior chain). Raise its watermark so the attempt-generation
@@ -784,6 +785,7 @@ func TestOutgoingSendEstablishesFromAnySurface(t *testing.T) {
 	if err != nil || reply.Type != "contacts_imported" {
 		t.Fatalf("import contact: %v %v", reply.Type, err)
 	}
+	knowContactLayer(t, client, recipient)
 
 	// The DIRECT client path — no DMRouter.SendMessage involved.
 	if _, err := client.dm.SendDirectMessage(context.Background(),
@@ -960,7 +962,7 @@ func TestReconcileResendIntentsFinishesCrashedTerminal(t *testing.T) {
 	ghostOriginal := testUUID(0x72)
 	ghostBody, err := directmsg.EncryptForParticipants(id, domain.DMRecipient{
 		Address: peer, BoxKeyBase64: throwawayBoxKey(t),
-	}, domain.OutgoingDM{Body: "never sent again"})
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "never sent again"})
 	if err != nil {
 		t.Fatalf("encrypt ghost original: %v", err)
 	}
@@ -1131,7 +1133,7 @@ func TestDecryptSuccessHookIndependentOfActiveChat(t *testing.T) {
 	ciphertext, err := directmsg.EncryptForParticipants(sender, domain.DMRecipient{
 		Address:      self,
 		BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
-	}, domain.OutgoingDM{Body: "replacement", RetryOf: domain.MessageID(originalID)})
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "replacement", RetryOf: domain.MessageID(originalID)})
 	if err != nil {
 		t.Fatalf("encrypt replacement: %v", err)
 	}
@@ -1211,7 +1213,7 @@ func TestResendQuotasBoundSenderLeg(t *testing.T) {
 		ciphertext, err := directmsg.EncryptForParticipants(id, domain.DMRecipient{
 			Address:      flood,
 			BoxKeyBase64: throwawayBoxKey(t),
-		}, domain.OutgoingDM{Body: "resend me"})
+		}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "resend me"})
 		if err != nil {
 			t.Fatalf("encrypt: %v", err)
 		}

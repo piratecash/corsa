@@ -353,7 +353,13 @@ func newWithContext(ctx context.Context, cfg Config, profile *corsanode.OwnDMRun
 	})
 	statusMonitor.Start()
 
-	router = service.NewDMRouter(client, fileBridge, eventBus, statusMonitor)
+	router, err = service.NewDMRouter(client, service.DMRouterOpts{
+		FileBridge: fileBridge, EventBus: eventBus, StatusMonitor: statusMonitor,
+	})
+	if err != nil {
+		abandon()
+		return nil, fmt.Errorf("create dm router: %w", err)
+	}
 	metricsCollector := metrics.NewCollector(nodeService)
 
 	cmdTable := rpc.NewCommandTable()

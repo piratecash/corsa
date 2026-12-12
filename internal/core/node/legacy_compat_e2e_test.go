@@ -25,7 +25,7 @@ func deliverDM(t *testing.T, from, to *Service, id, body string) {
 			Address:      domain.PeerIdentityFromWire(to.Address()),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(to.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: body},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: body},
 	)
 	if err != nil {
 		t.Fatalf("encrypt DM %s: %v", id, err)
@@ -165,7 +165,7 @@ func TestNetworkChainDeliversForeignMessageThroughTLSRelay(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipientNode.Address()),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipientNode.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "through-the-tls-relay"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "through-the-tls-relay"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt DM: %v", err)

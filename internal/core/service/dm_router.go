@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -460,12 +461,33 @@ type PendingActions struct {
 	RecipientText   domain.PeerIdentity
 }
 
-func NewDMRouter(client *DesktopClient, fileBridge *FileTransferBridge, eventBus *ebus.Bus, statusMonitor NodeStatusProvider) *DMRouter {
+// ErrDMRouterDependencyMissing: NewDMRouter was not given a dependency it
+// cannot work without.
+var ErrDMRouterDependencyMissing = errors.New("service: dm router dependency missing")
+
+// DMRouterOpts are the router's optional collaborators. A router without
+// them still routes messages: no file bridge means no file transfers, no
+// event bus means no live updates from the node, no status monitor means
+// no node status in the snapshot.
+type DMRouterOpts struct {
+	FileBridge    *FileTransferBridge
+	EventBus      *ebus.Bus
+	StatusMonitor NodeStatusProvider
+}
+
+// NewDMRouter builds the router of client's conversations. The client is
+// required: a nil one fails with ErrDMRouterDependencyMissing. The
+// protection of every message is decided by the client's protection gate
+// (DMCrypto), which every send path shares, not by the router.
+func NewDMRouter(client *DesktopClient, opts DMRouterOpts) (*DMRouter, error) {
+	if missingDependency(client) {
+		return nil, fmt.Errorf("%w: client", ErrDMRouterDependencyMissing)
+	}
 	r := &DMRouter{
 		client:          client,
-		fileBridge:      fileBridge,
-		eventBus:        eventBus,
-		statusMonitor:   statusMonitor,
+		fileBridge:      opts.FileBridge,
+		eventBus:        opts.EventBus,
+		statusMonitor:   opts.StatusMonitor,
 		peers:           make(map[domain.PeerIdentity]*RouterPeerState),
 		peerOrder:       make([]domain.PeerIdentity, 0),
 		seenMessageIDs:  make(map[string]messageGate),
@@ -485,13 +507,11 @@ func NewDMRouter(client *DesktopClient, fileBridge *FileTransferBridge, eventBus
 	// The refusal set is the client's: it guards the door into the
 	// chatlog, and it is loaded before the node starts. The router reads
 	// and writes the same set.
-	if client != nil {
-		r.wipeTombstones = client.wipeTombstones
-		r.removals = client.removals
-	}
+	r.wipeTombstones = client.wipeTombstones
+	r.removals = client.removals
 	r.deleteCheckpoint = newDeleteCheckpointer(
 		func() *chatlog.Store {
-			if r.client == nil || r.client.chatlog == nil {
+			if r.client.chatlog == nil {
 				return nil
 			}
 			return r.client.chatlog.Store()
@@ -502,7 +522,7 @@ func NewDMRouter(client *DesktopClient, fileBridge *FileTransferBridge, eventBus
 	// jobs, and every DMCrypto decrypt path reports through the hook. Set
 	// before Start(), so no decrypt can race the wiring.
 	r.recovery = newRecoveryManager(r)
-	if client != nil && client.dm != nil {
+	if client.dm != nil {
 		client.dm.onDecryptFailure = r.recovery.Report
 		client.dm.onDecryptSuccess = r.recovery.noteDecryptedIncoming
 		client.dm.onSendSuccess = r.recovery.noteOutgoingSent
@@ -514,7 +534,23 @@ func NewDMRouter(client *DesktopClient, fileBridge *FileTransferBridge, eventBus
 		gen:  0,
 		snap: r.buildSnapshotLocked(0),
 	})
-	return r
+	return r, nil
+}
+
+// missingDependency reports a dependency that is nil, including a nil
+// pointer, map, func or channel held by an interface: such a value passes
+// a plain nil comparison and fails only at its first use.
+func missingDependency(dependency any) bool {
+	if dependency == nil {
+		return true
+	}
+	value := reflect.ValueOf(dependency)
+	switch value.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Func, reflect.Chan, reflect.Slice, reflect.Interface:
+		return value.IsNil()
+	default:
+		return false
+	}
 }
 
 func (r *DMRouter) Subscribe() <-chan UIEvent {
@@ -917,11 +953,16 @@ func (r *DMRouter) SendMessage(to domain.PeerIdentity, msg domain.OutgoingDM) er
 	go func() {
 		defer r.endSendOp()
 		defer recoverLog("SendMessage")
-		defer r.convDeleteRetry.releaseSend(to)
+		slot := sendSlot{router: r, peer: to, held: true}
+		defer slot.release()
 
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		sent, err := r.client.SendDirectMessage(ctx, to, msg)
-		cancel()
+		var sent *DirectMessage
+		err := r.awaitLayerKeyOutsideBarrier(&slot, stampBeforeSend)
+		if err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			sent, err = r.client.SendDirectMessage(ctx, to, msg)
+			cancel()
+		}
 
 		// The quoted message can vanish between composing and sending:
 		// the peer deletes it (single message_delete or a full
@@ -956,7 +997,7 @@ func (r *DMRouter) SendMessage(to domain.PeerIdentity, msg domain.OutgoingDM) er
 				Str("reply_to", string(msg.ReplyTo)).
 				Msg("dm_router: reply_to absent at send time (deleted while composing?), resending without quote")
 			msg.ReplyTo = ""
-			ctx, cancel = context.WithTimeout(context.Background(), 3*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			sent, err = r.client.SendDirectMessage(ctx, to, msg)
 			cancel()
 		}
@@ -1093,7 +1134,8 @@ func (r *DMRouter) sendFileAnnounceWithBaseline(to domain.PeerIdentity, msg doma
 	go func() {
 		defer r.endSendOp()
 		defer recoverLog("SendFileAnnounce")
-		defer r.convDeleteRetry.releaseSend(to)
+		slot := sendSlot{router: r, peer: to, held: true}
+		defer slot.release()
 
 		// Guard BEFORE PrepareAndSend: it performs the actual DM send + chatlog
 		// write, which RollbackMapping cannot undo. If the peer was already
@@ -1114,6 +1156,17 @@ func (r *DMRouter) sendFileAnnounceWithBaseline(to domain.PeerIdentity, msg doma
 				To:  to,
 				Err: fmt.Errorf("peer removed before file announce"),
 			})
+			if onAsyncFailure != nil {
+				onAsyncFailure()
+			}
+			return
+		}
+
+		if err := r.awaitLayerKeyOutsideBarrier(&slot, stampBeforeSend); err != nil {
+			// PrepareAndSend, which owns the blob's cleanup, does not run.
+			r.client.RemoveUnreferencedTransmitFile(meta.FileHash)
+			r.setSendStatusNotify("file announce failed: " + err.Error())
+			ebus.PublishFileSendFailed(r.eventBus, ebus.FileSendFailedResult{To: to, Err: err})
 			if onAsyncFailure != nil {
 				onAsyncFailure()
 			}

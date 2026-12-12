@@ -679,7 +679,7 @@ func sealDMBody(t *testing.T, sender *identity.Identity, recipientAddress, recip
 			Address:      domain.PeerIdentityFromWire(recipientAddress),
 			BoxKeyBase64: recipientBoxKeyBase64,
 		},
-		domain.OutgoingDM{Body: "test-body"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "test-body"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants: %v", err)
@@ -927,7 +927,7 @@ func TestRelayedDMEmitsDeliveryReceipt(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(svc.Address()),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(svc.identity.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "relay-receipt-test-secret"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "relay-receipt-test-secret"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants: %v", err)

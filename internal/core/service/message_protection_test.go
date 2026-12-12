@@ -59,7 +59,7 @@ func TestEveryReadPathCarriesTheProtection(t *testing.T) {
 	classicID, layeredID, v2ID, unreadableID := testUUID(0xA1), testUUID(0xA2), testUUID(0xA3), testUUID(0xA4)
 	classic, err := directmsg.EncryptForMessageWithSignedReceipts(author, domain.DMRecipient{
 		Address: domain.PeerIdentityFromWire(self.Address), BoxKeyBase64: selfBox,
-	}, domain.OutgoingDM{Body: "classic"}, "dm", classicID, true)
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "classic"}, "dm", classicID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,33 +121,49 @@ func TestEveryReadPathCarriesTheProtection(t *testing.T) {
 }
 
 // TestOwnSendEchoAndHistoryAgreeOnProtection: the echo of a send states
-// what the send sealed, and a reload of the conversation reads the stored
-// row to the same answer — the cache merging the two never flips the mark.
+// what the send sealed — both layers to a contact of this build, classic to
+// one whose node answered without the layer — and a reload of the
+// conversation reads the stored row to the same answer: the cache merging
+// the two never flips the mark.
 func TestOwnSendEchoAndHistoryAgreeOnProtection(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	client, _ := newTestDesktopClientWithNode(t)
-	client.localNode.RegisterMessageStore(client)
-	recipient, err := identity.Generate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	trust(t, client, recipient)
-	peer := domain.PeerIdentityFromWire(recipient.Address)
+	for name, tc := range map[string]struct {
+		know func(t *testing.T, c *DesktopClient, recipient *identity.Identity)
+		want domain.MessageProtection
+	}{
+		"contact of this build": {know: knowContactLayer, want: layeredProfile1ForTest(t)},
+		"contact without the layer": {know: func(t *testing.T, c *DesktopClient, recipient *identity.Identity) {
+			knowContactIsClassic(t, c, domain.PeerIdentityFromWire(recipient.Address))
+		}, want: domain.ClassicMessageProtection()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			client, _ := newTestDesktopClientWithNode(t)
+			client.localNode.RegisterMessageStore(client)
+			recipient, err := identity.Generate()
+			if err != nil {
+				t.Fatal(err)
+			}
+			importContact(t, client, recipient)
+			tc.know(t, client, recipient)
+			peer := domain.PeerIdentityFromWire(recipient.Address)
 
-	sent, err := client.SendDirectMessage(ctx, peer, domain.OutgoingDM{Body: "hello"})
-	if err != nil {
-		t.Fatalf("send: %v", err)
-	}
-	if sent.Protection != domain.ClassicMessageProtection() {
-		t.Fatalf("echo protection = %v, want classic", sent.Protection)
-	}
-	history, err := client.dm.FetchConversation(ctx, peer)
-	if err != nil {
-		t.Fatalf("FetchConversation: %v", err)
-	}
-	if len(history) != 1 || history[0].ID != sent.ID || history[0].Protection != sent.Protection {
-		t.Fatalf("history = %+v; want the echo's protection %v", history, sent.Protection)
+			sent, err := client.SendDirectMessage(ctx, peer, domain.OutgoingDM{Body: "hello"})
+			if err != nil {
+				t.Fatalf("send: %v", err)
+			}
+			if sent.Protection != tc.want {
+				t.Fatalf("echo protection = %v, want %v", sent.Protection, tc.want)
+			}
+			history, err := client.dm.FetchConversation(ctx, peer)
+			if err != nil {
+				t.Fatalf("FetchConversation: %v", err)
+			}
+			if len(history) != 1 || history[0].ID != sent.ID || history[0].Protection != sent.Protection {
+				t.Fatalf("history = %+v; want the echo's protection %v", history, sent.Protection)
+			}
+		})
 	}
 }
 

@@ -24,6 +24,11 @@ func TestSDKDirectMessageRequiresSignedReceiptsBeforeAndAfterConnecting(t *testi
 	authorCfg.Node.EnableDatagramV1 = false
 	reader, author := newReceiptSigningRuntime(t, readerCfg), newReceiptSigningRuntime(t, authorCfg)
 	ownDMRuntimeContact(t, author, reader)
+	// Neither runtime has the datagram plane, so the reader's layer can
+	// never be resolved: the author says so for this contact explicitly.
+	if err := author.MarkContactClassicUntilKeys(ctx, domain.PeerIdentityFromWire(reader.Address())); err != nil {
+		t.Fatal(err)
+	}
 	refFor := func(id string) domain.MessageRef {
 		return domain.MessageRef{Topic: "dm", ID: id, Sender: author.Address(), Recipient: reader.Address()}
 	}
@@ -102,6 +107,11 @@ func TestSDKFirstDirectMessageUsesSignedReceiptsThroughRelayWithoutDatagrams(t *
 	// The saved contact supplies ordinary encryption keys, and the clients
 	// have never connected.
 	ownDMRuntimeContact(t, author, reader)
+	// Without the datagram plane the reader's layer cannot be resolved; the
+	// author marks the contact classic until it has keys.
+	if err := author.MarkContactClassicUntilKeys(ctx, domain.PeerIdentityFromWire(reader.Address())); err != nil {
+		t.Fatal(err)
+	}
 	received := reader.SubscribeDirectMessages(ctx)
 	for _, runtime := range []*Runtime{relay, reader, author} {
 		if err := runtime.Start(ctx); err != nil {

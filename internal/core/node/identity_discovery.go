@@ -423,7 +423,7 @@ func (h *postIdentityHandler) Handle(_ context.Context, delivery datagram.Delive
 	}
 	// A receipt capability answer is verified before the reverse slot is
 	// claimed. Its label is independent of presence and resolution attempts.
-	if layer := h.svc.datagramLayer(); layer != nil && layer.relayReceiptProbes.complete(label.Raw()) {
+	if layer := h.svc.datagramLayer(); layer != nil && layer.relayReceiptProbes.complete(label.Raw(), payload) {
 		return datagram.AcceptDelivery()
 	}
 	// A presence question and a resolution likewise keep independent labels.

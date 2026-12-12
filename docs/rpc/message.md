@@ -192,6 +192,21 @@ Note: JSON wire format uses `recipient`, the RPC handler expects `to`. The `norm
 sendDm a1b2c3d4... hello world
 ```
 
+### markContactClassicUntilKeys / clearContactClassicUntilKeys
+
+`markContactClassicUntilKeys identity=<40 lowercase hex>` sets the user's mark "classic until it has keys" on one contact ([layered-encryption.md](../protocol/layered-encryption.md) §18). While nothing is known about the contact's post-quantum layer, `sendDm` to it then seals the message with the classic layer alone instead of holding it — **such a message is not protected against a quantum adversary**. It is meant for a contact that cannot answer the layer lookup: a build before the layer, or any contact of a node without the datagram plane. The first verified record of the contact that lists its layer key ends the mark by itself; from then on the layer is required. `clearContactClassicUntilKeys identity=<same>` takes the mark back. The mark is stored in the state database and survives a restart.
+
+Both commands are `TransportLoopbackOnly`: a real loopback socket and configured RPC authentication are required, since the mark lowers the protection of every later message to the contact. A node without the desktop client (standalone `corsa-node`) registers them as unavailable (503).
+
+Response: `{"identity": "<address>", "classic_until_keys": true}` (`false` after `clear`). Errors: 400 for a missing or malformed identity, this node's own identity, or a contact whose layer is already required (`domain.ErrContactLayerRequired` — the mark would not act there); 503 when the client has no protection gate.
+
+#### CLI / console
+
+```bash
+corsa-cli markContactClassicUntilKeys identity=a1b2c3d4...
+corsa-cli clearContactClassicUntilKeys identity=a1b2c3d4...
+```
+
 ### importMessage
 
 Import a message without delivery side effects: a raw `import_message` frame handed to the local node ([protocol/messaging.md](../protocol/messaging.md)). The reply is the node's frame: `message_stored`, `message_known`, or `{"type": "error", "code": "..."}`.
@@ -393,6 +408,21 @@ corsa-cli sendDm '{"to": "a1b2c3d4...", "body": "Согласен", "reply_to": 
 
 ```
 sendDm a1b2c3d4... hello world
+```
+
+### markContactClassicUntilKeys / clearContactClassicUntilKeys
+
+`markContactClassicUntilKeys identity=<40 строчных hex>` ставит одному контакту пометку пользователя «классика, пока нет ключей» ([layered-encryption.md](../protocol/layered-encryption.md) §18). Пока о постквантовом слое контакта ничего не известно, `sendDm` ему запечатывает сообщение одним классическим слоем, а не удерживает его — **такое сообщение не защищено от квантового противника**. Пометка нужна для контакта, который не может ответить на поиск слоя: сборки до слоя или любого контакта узла без плоскости датаграмм. Первая проверенная запись контакта, называющая его ключ слоя, сама заканчивает пометку; с этого момента слой обязателен. `clearContactClassicUntilKeys identity=<та же>` снимает пометку. Пометка хранится в базе состояния и переживает перезапуск.
+
+Обе команды имеют `TransportLoopbackOnly`: нужны настоящий loopback socket и настроенная аутентификация RPC, потому что пометка понижает защиту каждого следующего сообщения контакту. Узел без desktop-клиента (standalone `corsa-node`) регистрирует их как недоступные (503).
+
+Ответ: `{"identity": "<address>", "classic_until_keys": true}` (`false` после `clear`). Ошибки: 400 — отсутствующая или неверная identity, собственная identity узла или контакт, у которого слой уже обязателен (`domain.ErrContactLayerRequired`: там пометка не действовала бы); 503 — у клиента нет шлюза защиты.
+
+#### CLI / консоль
+
+```bash
+corsa-cli markContactClassicUntilKeys identity=a1b2c3d4...
+corsa-cli clearContactClassicUntilKeys identity=a1b2c3d4...
 ```
 
 ### importMessage

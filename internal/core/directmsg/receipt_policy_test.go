@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
@@ -23,7 +24,7 @@ func TestDMV1RequiredReceiptsAtRelayBodyLimit(t *testing.T) {
 	to := domain.DMRecipient{Address: domain.PeerIdentityFromWire(reader.Address), BoxKeyBase64: identity.BoxPublicKeyBase64(reader.BoxPublicKey)}
 	ref := v1MessageRef{Topic: "dm", ID: "f8139aa9-49df-4f51-80a2-40eaf440b6f1", Sender: sender.Address, Recipient: reader.Address}
 	msgWithSize := func(size int) domain.OutgoingDM {
-		return domain.OutgoingDM{Body: strings.Repeat("a", size)}
+		return domain.OutgoingDM{Body: strings.Repeat("a", size), CreatedAt: domain.TimeOf(time.Now().UTC())}
 	}
 	const limit = domain.MaxRelayMessageBodyBytes
 	// Leave room for encoded timestamp lengths to vary between seals.

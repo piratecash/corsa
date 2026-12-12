@@ -131,7 +131,7 @@ func TestRunWaitsForAnOutboundSessionGoroutineInsideAFrame(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(idClient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(idClient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "parked-in-session"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "parked-in-session"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants: %v", err)

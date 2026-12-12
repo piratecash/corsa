@@ -20,10 +20,12 @@ import (
 // recipient's layer key over key_material by the kid the recipient's record
 // announces, seals the message under both layers to that key, the recipient
 // reads it and signs delivered and seen, and the author reads its own copy
-// back after a restart. No build sends under the layer yet, so the seal is
-// the tests' (directmsg guards that it has no production caller);
-// everything after the seal is the production path. The interop variant
-// runs the same steps through a released relay.
+// back after a restart. The seal is the tests' own: the production one is
+// the service's protection gate, which package node cannot import (its
+// end-to-end runs are TestLayeredDMBetweenTwoNodesOfThisBuild and the
+// interop tests of dm_protection_interop_test.go); everything after the
+// seal is the production path. The interop variant runs the same steps
+// through a released relay.
 
 const layeredDMBody = "read under two layers"
 

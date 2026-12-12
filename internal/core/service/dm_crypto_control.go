@@ -68,10 +68,13 @@ func (d *DMCrypto) SendControlMessage(
 	// Body is empty by contract, Command and CommandData carry the
 	// dispatch-relevant payload. The recipient's
 	// DecryptIncomingControlMessage decodes only Command/CommandData.
+	// One moment for the sealed copies and the frame around them.
+	createdAt := time.Now().UTC().Truncate(time.Second)
 	envelope := domain.OutgoingDM{
 		Body:        "",
 		Command:     cmd,
 		CommandData: payload,
+		CreatedAt:   domain.TimeOf(createdAt),
 	}
 	messageID, err := protocol.NewMessageID()
 	if err != nil {
@@ -82,7 +85,7 @@ func (d *DMCrypto) SendControlMessage(
 		return "", fmt.Errorf("encrypt control DM: %w", err)
 	}
 
-	frame := buildControlMessageFrame(d.id.Address, to.String(), string(messageID), ciphertext, time.Now().UTC())
+	frame := buildControlMessageFrame(d.id.Address, to.String(), string(messageID), ciphertext, createdAt)
 
 	reply, err := d.rpc.LocalRequestFrameCtx(ctx, frame)
 	if err != nil {

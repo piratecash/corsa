@@ -27,7 +27,7 @@ func TestDMV1SealedReferenceRemainsReadableByLegacyDecoder(t *testing.T) {
 	encoded, err := EncryptForMessage(sender, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(recipient.Address),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
-	}, domain.OutgoingDM{Body: "hello"}, ref.Topic, ref.ID)
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt), Body: "hello"}, ref.Topic, ref.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestDMV1SealedReferenceRespectsLegacyRelayBodyLimit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := strings.Repeat("a", tc.length)
-			msg := domain.OutgoingDM{Body: body}
+			msg := domain.OutgoingDM{Body: body, CreatedAt: domain.TimeOf(layerTestCreatedAt)}
 			legacy, err := EncryptForParticipants(sender, to, msg)
 			if err != nil || len(legacy) > tc.limit {
 				t.Fatalf("legacy body: %d bytes, %v", len(legacy), err)
@@ -128,7 +128,7 @@ func TestEncryptDecryptForSenderAndRecipient(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello encrypted world"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt), Body: "hello encrypted world"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -187,7 +187,7 @@ func TestDecryptFailsForThirdParty(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "classified"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt), Body: "classified"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -223,7 +223,7 @@ func TestDecryptFailsWhenSignatureIsTampered(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "tamper check"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt), Body: "tamper check"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -277,7 +277,7 @@ func TestEncryptDecryptWithReplyTo(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt),
 			Body:    "hello with reply",
 			ReplyTo: domain.MessageID(expectedReplyTo),
 		},

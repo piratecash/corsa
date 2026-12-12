@@ -545,7 +545,7 @@ func degreeStatisticConstructionPins() map[string]string {
 		"internal/core/node/find_node_degree.go":                    "5fd8c8fd9700cb63fd238bd9fb3255c7e434081258e4448d3febb89f4e0e35ea",
 		"internal/core/node/datagram_runtime_state.go":              "62817ed3c561f3eedbaa8baca6ded4c3696b8595a5c3a5345e35faada9ebcf64",
 		"internal/core/node/datagram_layer.go":                      "517f44ff61c910af681390f3484e9b8d82dc6a4804f45abe4a1f6b676ca96721",
-		"internal/core/node/identity_discovery.go":                  "d8ee7dab0789de12e2437ae614c0b62cfe743b63bec8cea7579eacf45aa256f2",
+		"internal/core/node/identity_discovery.go":                  "281c762043546fcdc8ae3f050ac3a64e50b09013ac2417f3fb14f1b17f71c4c7",
 		"internal/core/node/dm_control.go":                          "3470289331b561253bf32ce0b4d9f31be14589ca39e07f6e753e6707a986b89f",
 		"internal/core/node/dm_control_send.go":                     "753ba1612511586cb4d66a3dd4ab60d799596e3fbd615286e1747c72ce194144",
 		"internal/core/node/datagram_resolver.go":                   "ffa15909b4e84a29783f2ef30a29a46feaf97d32101010a3efc652dc6b5d87b0",

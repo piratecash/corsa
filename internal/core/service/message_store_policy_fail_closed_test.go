@@ -60,7 +60,7 @@ func TestStoreRefusesADMWithoutAPolicy(t *testing.T) {
 			}
 			body, err := directmsg.EncryptForParticipants(author, domain.DMRecipient{
 				Address: domain.PeerIdentityFromWire(recipient.Address), BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
-			}, domain.OutgoingDM{Body: "policy"})
+			}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "policy"})
 			if err != nil {
 				t.Fatal(err)
 			}

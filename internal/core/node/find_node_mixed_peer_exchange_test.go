@@ -111,7 +111,7 @@ func TestOwnedFindNodeMixedV2KeepsEncryptedDirectMessages(t *testing.T) {
 		ciphertext, err := directmsg.EncryptForMessage(peer.sender, domain.DMRecipient{
 			Address:      domain.PeerIdentityFromWire(peer.recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(peer.recipient.BoxPublicKey),
-		}, domain.OutgoingDM{Body: peer.messageID}, "dm", peer.messageID)
+		}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: peer.messageID}, "dm", peer.messageID)
 		if err != nil {
 			t.Fatal(err)
 		}

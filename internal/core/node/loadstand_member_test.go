@@ -201,6 +201,28 @@ func (m *loadStandSDKMember) ImportContacts(ctx context.Context, contacts []load
 	if reply.Type != "contacts_imported" {
 		return loadstand.ErrMemberState
 	}
+	return m.markContactsClassicUntilKeys(ctx, contacts)
+}
+
+// markContactsClassicUntilKeys sets the user's mark "classic until it has
+// keys" on every imported contact. The stand runs SDK members without the
+// datagram plane, where no contact's post-quantum layer can be resolved:
+// unmarked, every message would be held and none would ever be delivered.
+// The mark is stored in the member's state database, so it outlives a
+// restart of the member.
+func (m *loadStandSDKMember) markContactsClassicUntilKeys(ctx context.Context, contacts []loadstand.PublicIdentity) error {
+	for _, contact := range contacts {
+		var reply struct {
+			Identity         domain.PeerIdentity `json:"identity"`
+			ClassicUntilKeys bool                `json:"classic_until_keys"`
+		}
+		if err := m.process.RPC().Call(ctx, "markContactClassicUntilKeys", map[string]string{"identity": contact.Identity.String()}, &reply); err != nil {
+			return err
+		}
+		if reply.Identity != contact.Identity || !reply.ClassicUntilKeys {
+			return loadstand.ErrMemberState
+		}
+	}
 	return nil
 }
 func (m *loadStandSDKMember) RuntimeProcess() loadstand.RuntimeProcess {

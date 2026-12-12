@@ -66,11 +66,25 @@ allocator costs; existing delivery/outbox populations are not globally bounded.
 Node functional sources cover real Run/CM/socket ACK/strict positive using a
 private pre-Run clock fixture. Service sources independently cover real typed
 DMCrypto encryption, SQLite, CM/writer provenance and optional-refusal echo.
-This slice does not claim a combined successful service R stage: ordinary
-import_contacts establishes K and there is no public business/setup API here
-for injecting a non-K signed min2 record or private clock. No public test bridge
-is added. An actual60-second startup wait alone would not supply that missing
-record input. Full integration and finite execution remain separately checked.
+This slice does not claim a combined successful service R stage. Ordinary
+import_contacts makes X a trusted contact, not K: K is only the local contact fact
+of `AddLocalContact` ([local contact pin](session-v2-local-contact-pin.md)). No
+public test bridge or private clock is added.
+
+**Recipient record supplied by the layer gate.** The post-quantum layer gate of a
+send runs in the service before Node Submit, outside this admission boundary. When
+the recipient's layer is not stored yet, its live `get_identity` question with a
+target proof imports X's own verified signed record into the trust store
+([layered encryption](../protocol/layered-encryption.md) §18). A min2 record of X
+is then the "already available" record of role X: the same original claim earns X
+as OutgoingSend and Y as ProvenNextHop, independently and in the shared FIFO, X
+usually first. The gate adds no authority: the lookup is the gate's own, R2 still
+adds no lookup or dial, and the worker re-verifies the copied record with
+min_session>=2 against the exact current trust-store bytes; the authority is the
+original own-send claim alone. A send that stays classic (no layer, or the user's
+"classic until it has keys" mark) imports nothing, and X's role refuses for a
+missing record exactly as before. The SDK integration test asserts both roles of
+one claim.
 
 ## Русский
 
@@ -111,6 +125,23 @@ paced/joined worker без новой очереди, map, waiter, таймер�
 
 Node-тесты содержат положительный путь настоящих Run/CM/ACK/strict с private
 clock до Run. Service-тесты отдельно проверяют настоящие DMCrypto/SQLite/CM и
-правдивый echo при отказе. Полный положительный service R stage здесь не заявлен:
-import_contacts создаёт K, а публичного business/setup API для non-K signed min2
-record или private clock нет. Новый test bridge не добавляется.
+правдивый echo при отказе. Полный положительный service R stage здесь не заявлен.
+Обычный import_contacts делает X доверенным контактом, но не K: K — только
+локальный факт контакта из `AddLocalContact`
+([локальный pin контакта](session-v2-local-contact-pin.md)). Новый test bridge и
+private clock не добавляются.
+
+**Запись получателя, которую приносит шлюз слоя.** Шлюз постквантового слоя
+отправки работает в service до Node Submit, вне этой границы допуска. Если слой
+получателя ещё не сохранён, его живой вопрос `get_identity` с target proof
+импортирует собственную проверенную подписанную запись X в trust store
+([послойное шифрование](../protocol/layered-encryption.md) §18). Тогда min2-запись X
+и есть «уже доступная» запись роли X: та же исходная заявка зарабатывает X как
+OutgoingSend и Y как ProvenNextHop — независимо, в общей FIFO, обычно X первым.
+Шлюз не добавляет authority: поиск принадлежит самому шлюзу, R2 по-прежнему не
+добавляет lookup или dial, а worker заново проверяет скопированную запись с
+min_session>=2 против точных текущих байтов trust store; authority — только
+исходная заявка собственной отправки. Отправка, оставшаяся классической (слоя нет
+или стоит пользовательская пометка «классика, пока нет ключей»), ничего не
+импортирует, и роль X, как и раньше, отказывает из-за отсутствия записи.
+Интеграционный SDK-тест проверяет обе роли одной заявки.

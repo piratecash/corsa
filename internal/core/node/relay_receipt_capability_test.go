@@ -38,9 +38,11 @@ func TestRelayReceiptCapabilityProofBindsRequestAndBoxKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	probe := relayReceiptProbe{
-		target: domain.PeerIdentityFromWire(owner.Address), boxKey: identity.BoxPublicKeyBase64(owner.BoxPublicKey),
-		hash: sha256.Sum256(request),
+	probe := targetProofProbe{
+		purpose: targetProofSignedReceipts,
+		target:  domain.PeerIdentityFromWire(owner.Address),
+		admits:  admitsSignedReceiptsTo(identity.BoxPublicKeyBase64(owner.BoxPublicKey)),
+		hash:    sha256.Sum256(request),
 	}
 	if !probe.verifies(network, label, response) {
 		t.Fatal("recipient's exact proof was refused")
@@ -49,7 +51,7 @@ func TestRelayReceiptCapabilityProofBindsRequestAndBoxKey(t *testing.T) {
 		t.Fatal("proof was accepted for a later attempt label")
 	}
 	wrongKey := probe
-	wrongKey.boxKey = "different box key"
+	wrongKey.admits = admitsSignedReceiptsTo("different box key")
 	if wrongKey.verifies(network, label, response) {
 		t.Fatal("proof was accepted for a different recipient box key")
 	}
@@ -61,5 +63,28 @@ func TestRelayReceiptCapabilityProofBindsRequestAndBoxKey(t *testing.T) {
 	probe.hash = sha256.Sum256(request)
 	if probe.verifies(network, label, response) {
 		t.Fatal("capability proof was accepted for a normal identity question")
+	}
+}
+
+// TestRelaySignedReceiptsProvedBetweenTwoNodes runs the receipts question
+// over TCP between two nodes of this build: B proves it for its own box
+// key, and for no other.
+func TestRelaySignedReceiptsProvedBetweenTwoNodes(t *testing.T) {
+	t.Parallel()
+	addrA, addrB := freeAddress(t), freeAddress(t)
+	nodeB, stopB := startKeyMaterialNode(t, addrB, true, runtimeLayerKeyTimers{})
+	defer stopB()
+	nodeA, stopA := startKeyMaterialNode(t, addrA, true, fastLayerKeyTimers{}, normalizeAddress(addrB))
+	defer stopA()
+	target := domain.PeerIdentityFromWire(nodeB.Address())
+	waitForConditionMsg(t, 15*time.Second, "B never became reachable for get_identity", func() bool {
+		return datagramReachableNow(t, nodeA, target, domain.DTypeGetIdentity)
+	})
+	boxKey := identity.BoxPublicKeyBase64(nodeB.identity.BoxPublicKey)
+	waitForConditionMsg(t, 10*time.Second, "B never proved its signed receipts", func() bool {
+		return nodeA.ProveRelaySignedReceipts(t.Context(), target, boxKey)
+	})
+	if nodeA.ProveRelaySignedReceipts(t.Context(), target, "another box key") {
+		t.Fatal("the receipts question was proved for another box key")
 	}
 }

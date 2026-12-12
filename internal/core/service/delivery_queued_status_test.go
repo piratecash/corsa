@@ -207,7 +207,7 @@ func TestUnconfirmedRowReadsAsQueued(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "held for an absent recipient"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "held for an absent recipient"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)

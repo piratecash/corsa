@@ -160,7 +160,7 @@ func TestReseededPolicyTakesTheStricterAnswer(t *testing.T) {
 	ref := domain.MessageRef{Topic: "dm", ID: string(id), Sender: svc.Address(), Recipient: recipient.Address}
 	negotiated, err := directmsg.EncryptForMessageWithSignedReceipts(svc.identity, domain.DMRecipient{
 		Address: domain.PeerIdentityFromWire(recipient.Address), BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
-	}, domain.OutgoingDM{Body: "negotiated"}, ref.Topic, ref.ID, true)
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "negotiated"}, ref.Topic, ref.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +318,7 @@ func TestReseedOfUnopenedClassicCopyKeepsTheLostPolicy(t *testing.T) {
 	}
 	payload, err := directmsg.EncryptForMessageWithSignedReceipts(&rekeyed, domain.DMRecipient{
 		Address: domain.PeerIdentityFromWire(recipient.Address), BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
-	}, domain.OutgoingDM{Body: "negotiated"}, "dm", string(id), true)
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "negotiated"}, "dm", string(id), true)
 	if err != nil {
 		t.Fatal(err)
 	}

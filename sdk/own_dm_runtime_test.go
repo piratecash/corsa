@@ -171,8 +171,9 @@ func (s *ownDMReceiptBarrier) UpdateDeliveryStatus(ctx context.Context, receipt 
 }
 
 func TestOwnDMRuntimeOriginalSDKSQLiteAndNonContactHopR(t *testing.T) {
-	// No clock/record/route injection. X is ordinary K; Y is a genuine non-K
-	// next hop. The unchanged SDK send traverses the actual original Runtime.
+	// No clock/record/route injection. X is an ordinary imported (trusted, not
+	// K) contact; Y is a genuine non-K next hop. The unchanged SDK send
+	// traverses the actual original Runtime.
 	xCfg := ownDMRuntimeConfig(t, []string{})
 	yCfg := ownDMRuntimeConfig(t, []string{xCfg.Node.ListenAddress})
 	cCfg := ownDMRuntimeConfig(t, []string{yCfg.Node.ListenAddress})
@@ -315,16 +316,33 @@ func TestOwnDMRuntimeOriginalSDKSQLiteAndNonContactHopR(t *testing.T) {
 	if err := directmsg.VerifyEnvelope(c.Address(), identity.PublicKeyBase64(id.PublicKey), x.Address(), row.Body); err != nil {
 		t.Fatal("SQLite ciphertext original signature", err)
 	}
-	ownDMRuntimeWait(t, "original own writer ACK never earned non-K Y R", func() bool {
+	// The layer gate resolved X before Submit: its live get_identity answer
+	// stored X's own verified min2 record in C's trust store. That record is
+	// the "already available" record of the recipient role, so the one
+	// original claim earns both roles — X as OutgoingSend, Y as ProvenNextHop.
+	history, err := c.client.FetchConversation(t.Context(), target)
+	if err != nil || len(history) != 1 || history[0].ID != sent.ID {
+		t.Fatal("original sender conversation", len(history), err)
+	}
+	if _, layered := history[0].Protection.LayerProfile(); !layered {
+		t.Fatal("the send did not resolve X's layer before Submit", history[0].Protection)
+	}
+	ownDMRuntimeWait(t, "original own writer ACK never earned the X and non-K Y R", func() bool {
 		stats := c.nodeService.SecureSessionStoreStats()
-		return stats.RelationAllocations == 1 && stats.RelationConfirmed == 1
+		return stats.RelationAllocations == 2 && stats.RelationConfirmed == 2
 	})
 	metadata := ownDMRuntimeMetadata(t, cCfg)
-	if m := metadata[hop.String()]; m.Contact.State != domain.IdentityPinAllocationAbsent || m.Relation.Origin != domain.IdentityPinOriginProvenNextHop || m.Relation.State != domain.IdentityPinAllocationEligible {
-		t.Fatal("Y R original provenance/class wrong", m)
+	hopPin, targetPin := metadata[hop.String()], metadata[target.String()]
+	if hopPin.Contact.State != domain.IdentityPinAllocationAbsent || hopPin.Relation.Origin != domain.IdentityPinOriginProvenNextHop || hopPin.Relation.State != domain.IdentityPinAllocationEligible {
+		t.Fatal("Y R original provenance/class wrong", hopPin)
 	}
-	if metadata[target.String()].Relation.State != domain.IdentityPinAllocationAbsent {
-		t.Fatal("X K was falsely counted as outgoing R")
+	// import_contacts is a trusted contact, not the local contact fact K:
+	// X takes no contact path and earns the recipient role of the same claim.
+	if targetPin.Contact.State != domain.IdentityPinAllocationAbsent || targetPin.Relation.Origin != domain.IdentityPinOriginOutgoingSend || targetPin.Relation.State != domain.IdentityPinAllocationEligible {
+		t.Fatal("X R original provenance/class wrong", targetPin)
+	}
+	if targetPin.Relation.Reference == "" || targetPin.Relation.Reference != hopPin.Relation.Reference {
+		t.Fatal("X and Y R were not earned by the one original send", targetPin.Relation.Reference, hopPin.Relation.Reference)
 	}
 	pending, err := c.client.ChatlogGateway().Store().ReadLastEntry(t.Context(), "dm", target)
 	if err != nil || pending == nil || pending.ID != sent.ID ||

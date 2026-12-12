@@ -41,8 +41,8 @@ func sealLayeredDMToKeyForTest(t *testing.T, author, recipient *identity.Identit
 	sealed, err := directmsg.EncryptLayeredForMessage(author, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(recipient.Address),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
-	}, domain.OutgoingDM{Body: body}, directmsg.LayeredMessageOpts{
-		Network: domain.NetworkID(networkName), MessageID: domain.MessageID(ref.ID), CreatedAt: createdAt,
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(createdAt), Body: body}, directmsg.LayeredMessageOpts{
+		Network: domain.NetworkID(networkName), MessageID: domain.MessageID(ref.ID),
 		RecipientLayerKey: recipientKey, AuthorLayerKey: layerKeyForTest(t, author),
 	})
 	if err != nil {

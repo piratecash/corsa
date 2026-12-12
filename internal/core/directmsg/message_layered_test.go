@@ -43,7 +43,6 @@ func layeredOpts(t *testing.T, author, recipient *identity.Identity) LayeredMess
 	return LayeredMessageOpts{
 		Network:           layerTestNetwork,
 		MessageID:         layerTestID,
-		CreatedAt:         layerTestCreatedAt,
 		RecipientLayerKey: layerKeyOf(t, recipient),
 		AuthorLayerKey:    layerKeyOf(t, author),
 	}
@@ -55,6 +54,7 @@ func layeredRef(author, recipient *identity.Identity) domain.MessageRef {
 
 func sealLayeredForTest(t *testing.T, author, recipient *identity.Identity, msg domain.OutgoingDM) string {
 	t.Helper()
+	msg.CreatedAt = domain.TimeOf(layerTestCreatedAt)
 	encoded, err := EncryptLayeredForMessage(author, dmRecipientOf(recipient), msg, layeredOpts(t, author, recipient))
 	if err != nil {
 		t.Fatalf("EncryptLayeredForMessage: %v", err)
@@ -440,7 +440,7 @@ func TestClassicThroughReaderUnchanged(t *testing.T) {
 	alicePub := identity.PublicKeyBase64(alice.PublicKey)
 	ref := layeredRef(alice, bob)
 
-	bound, err := EncryptForMessageWithSignedReceipts(alice, dmRecipientOf(bob), domain.OutgoingDM{Body: "bound"}, ref.Topic, ref.ID, true)
+	bound, err := EncryptForMessageWithSignedReceipts(alice, dmRecipientOf(bob), domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt), Body: "bound"}, ref.Topic, ref.ID, true)
 	if err != nil {
 		t.Fatalf("EncryptForMessageWithSignedReceipts: %v", err)
 	}
@@ -502,7 +502,7 @@ func innerSizeBody(t *testing.T, author, recipient *identity.Identity, size int,
 	unitSize := len(unitBytes) - 2
 	room := size - len(empty)
 	body := strings.Repeat(unit, room/unitSize) + strings.Repeat("a", room%unitSize)
-	msg := domain.OutgoingDM{Body: body}
+	msg := domain.OutgoingDM{Body: body, CreatedAt: domain.TimeOf(layerTestCreatedAt)}
 	full, err := marshalV1Plain(msg, &ref, true, layerTestCreatedAt)
 	if err != nil || len(full) != size {
 		t.Fatalf("inner JSON = %d bytes, want %d (%v)", len(full), size, err)
@@ -585,12 +585,12 @@ func TestLayeredOversizeByteVariantIsNotFinal(t *testing.T) {
 func TestEncryptLayeredRefusesInvalidRequests(t *testing.T) {
 	t.Parallel()
 	alice, bob := newEnvelopeIdentity(t), newEnvelopeIdentity(t)
-	msg := domain.OutgoingDM{Body: "refuse"}
+	msg := domain.OutgoingDM{Body: "refuse", CreatedAt: domain.TimeOf(layerTestCreatedAt)}
 	cases := map[string]struct {
 		mutate func(*LayeredMessageOpts, *domain.OutgoingDM)
 		want   error
 	}{
-		"zero created_at":    {func(o *LayeredMessageOpts, _ *domain.OutgoingDM) { o.CreatedAt = time.Time{} }, ErrLayeredSendInvalid},
+		"no created_at":      {func(_ *LayeredMessageOpts, m *domain.OutgoingDM) { m.CreatedAt = domain.OptionalTime{} }, ErrMessageTimeMissing},
 		"malformed id":       {func(o *LayeredMessageOpts, _ *domain.OutgoingDM) { o.MessageID = "message-id" }, ErrLayeredSendInvalid},
 		"invalid network":    {func(o *LayeredMessageOpts, _ *domain.OutgoingDM) { o.Network = "" }, ErrLayeredSendInvalid},
 		"author key foreign": {func(o *LayeredMessageOpts, _ *domain.OutgoingDM) { o.AuthorLayerKey = o.RecipientLayerKey }, ErrLayeredSendInvalid},
@@ -736,7 +736,7 @@ func TestLayeredEnvelopeCarriesNoSecret(t *testing.T) {
 	_, networkErr := layerReaderForTest(t, "corsa-other-network").DecryptForMessage(bob, ref, alicePub, encoded)
 	opts := layeredOpts(t, alice, bob)
 	opts.AuthorLayerKey = opts.RecipientLayerKey
-	_, sendErr := EncryptLayeredForMessage(alice, dmRecipientOf(bob), domain.OutgoingDM{Body: "x"}, opts)
+	_, sendErr := EncryptLayeredForMessage(alice, dmRecipientOf(bob), domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt), Body: "x"}, opts)
 	for name, err := range map[string]error{"invalid": invalidErr, "unreadable": unreadableErr, "network": networkErr, "send": sendErr} {
 		if err == nil {
 			t.Fatalf("%s path did not fail", name)
@@ -807,7 +807,7 @@ func TestSealedUnreadableNamesTheLayerOutcome(t *testing.T) {
 
 	layered := sealLayeredForTest(t, alice, bob, domain.OutgoingDM{Body: "layered"})
 	_, layeredErr := reader.DecryptForMessage(rotated, ref, alicePub, layered)
-	classic, err := EncryptForMessageWithSignedReceipts(alice, dmRecipientOf(bob), domain.OutgoingDM{Body: "classic"}, ref.Topic, ref.ID, true)
+	classic, err := EncryptForMessageWithSignedReceipts(alice, dmRecipientOf(bob), domain.OutgoingDM{CreatedAt: domain.TimeOf(layerTestCreatedAt), Body: "classic"}, ref.Topic, ref.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}

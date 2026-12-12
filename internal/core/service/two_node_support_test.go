@@ -13,6 +13,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/ebus"
 	"github.com/piratecash/corsa/internal/core/identity"
+	"github.com/piratecash/corsa/internal/core/layerrequirement"
 	"github.com/piratecash/corsa/internal/core/node"
 	"github.com/piratecash/corsa/internal/core/protocol"
 )
@@ -55,13 +56,23 @@ type runningClient struct {
 // address, bootstrapping to `peers`.
 func startClientNode(t *testing.T, address string, peers ...string) *runningClient {
 	t.Helper()
+	return startClientNodeWith(t, clientNodeConfig(t, address, peers))
+}
 
+// startLayerClientNode is startClientNode with the datagram plane a full
+// node of this build runs: the plane a contact's layer key is fetched over.
+func startLayerClientNode(t *testing.T, address string, peers ...string) *runningClient {
+	t.Helper()
+	cfg := clientNodeConfig(t, address, peers)
+	cfg.Type = domain.NodeTypeFull
+	cfg.EnableDatagramV1 = true
+	return startClientNodeWith(t, cfg)
+}
+
+func clientNodeConfig(t *testing.T, address string, peers []string) config.Node {
+	t.Helper()
 	dir := t.TempDir()
-	id, err := identity.Generate()
-	if err != nil {
-		t.Fatalf("generate identity: %v", err)
-	}
-	cfg := configtest.WithTempDataDirs(t, config.Node{
+	return configtest.WithTempDataDirs(t, config.Node{
 		ListenAddress:  address,
 		BootstrapPeers: peers,
 		TrustStorePath: filepath.Join(dir, "trust.json"),
@@ -71,6 +82,15 @@ func startClientNode(t *testing.T, address string, peers ...string) *runningClie
 		// address, not to stop a test from using one.
 		AllowPrivatePeers: true,
 	})
+}
+
+func startClientNodeWith(t *testing.T, cfg config.Node) *runningClient {
+	t.Helper()
+	address := cfg.ListenAddress
+	id, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("generate identity: %v", err)
+	}
 
 	database := newTestStateDB(t, domain.PeerIdentityFromWire(id.Address))
 	store := testChatlogStore(database.Executor(), domain.PeerIdentityFromWire(id.Address))
@@ -100,10 +120,11 @@ func startClientNode(t *testing.T, address string, peers ...string) *runningClie
 	})
 
 	c := &DesktopClient{
-		id:        id,
-		appCfg:    config.App{Version: "test"},
-		localNode: svc,
-		chatLog:   store,
+		id:                id,
+		appCfg:            config.App{Version: "test"},
+		localNode:         svc,
+		chatLog:           store,
+		layerRequirements: layerrequirement.NewStore(database.Executor()),
 	}
 	c.wireSubServices()
 	return &runningClient{DesktopClient: c, address: address, control: control}
@@ -118,8 +139,21 @@ func trustEachOther(t *testing.T, a, b *runningClient) {
 	trust(t, b.DesktopClient, a.id)
 }
 
-// trust imports the identity's keys as a contact of the client.
+// trust imports the identity's keys as a contact of the client and, when
+// the client keeps layer requirements, stores what a resolution of a
+// contact of this build leaves (knowContactLayer): a send to it is sealed
+// under both layers at once, without asking the network.
 func trust(t *testing.T, c *DesktopClient, peer *identity.Identity) {
+	t.Helper()
+	importContact(t, c, peer)
+	if c.layerRequirements != nil {
+		knowContactLayer(t, c, peer)
+	}
+}
+
+// importContact imports the identity's keys as a contact of the client and
+// nothing about its layer: a send to it resolves the contact first.
+func importContact(t *testing.T, c *DesktopClient, peer *identity.Identity) {
 	t.Helper()
 	reply := c.localNode.HandleLocalFrame(protocol.Frame{
 		Type: "import_contacts",

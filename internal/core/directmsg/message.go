@@ -52,6 +52,11 @@ var (
 	// layered envelope it means the outer layer opened and the inner one
 	// did not, which proves the author sealed to this identity's layer key.
 	ErrSealedUnreadable = errors.New("direct message: sealed payload unreadable with current keys")
+
+	// ErrMessageTimeMissing — the message to seal states no CreatedAt.
+	// The time inside the copies is the author's, so nothing is sealed
+	// rather than a time made up at sealing.
+	ErrMessageTimeMissing = errors.New("direct message: the message has no created_at")
 )
 
 // sealedUnreadableError is ErrSealedUnreadable together with what its
@@ -117,6 +122,15 @@ func EncryptForParticipants(sender *identity.Identity, recipient domain.DMRecipi
 	return encryptV1WithReceiptPolicy(sender, recipient, msg, nil, false)
 }
 
+// messageTime is the time sealed into the copies of msg: the author's own,
+// never one read at sealing.
+func messageTime(msg domain.OutgoingDM) (time.Time, error) {
+	if !msg.CreatedAt.Valid() {
+		return time.Time{}, ErrMessageTimeMissing
+	}
+	return msg.CreatedAt.Time().UTC(), nil
+}
+
 // EncryptForMessage binds the reference without changing the dm-v1 envelope.
 func EncryptForMessage(sender *identity.Identity, recipient domain.DMRecipient, msg domain.OutgoingDM, topic, id string) (string, error) {
 	return EncryptForMessageWithSignedReceipts(sender, recipient, msg, topic, id, false)
@@ -149,12 +163,16 @@ func encryptV1(sender *identity.Identity, recipient domain.DMRecipient, msg doma
 }
 
 func encryptV1WithReceiptPolicy(sender *identity.Identity, recipient domain.DMRecipient, msg domain.OutgoingDM, ref *v1MessageRef, required bool) (string, error) {
+	createdAt, err := messageTime(msg)
+	if err != nil {
+		return "", err
+	}
 	recipientKey, err := recipientBoxPublicKey(recipient)
 	if err != nil {
 		return "", err
 	}
 
-	plain, err := marshalV1Plain(msg, ref, required, time.Now().UTC())
+	plain, err := marshalV1Plain(msg, ref, required, createdAt)
 	if err != nil {
 		return "", err
 	}

@@ -29,7 +29,7 @@ func outgoingDMForContextTest(t *testing.T, author *identity.Identity) (protocol
 	}
 	body, err := directmsg.EncryptForParticipants(author, domain.DMRecipient{
 		Address: domain.PeerIdentityFromWire(recipient.Address), BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
-	}, domain.OutgoingDM{Body: "context"})
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "context"})
 	if err != nil {
 		t.Fatal(err)
 	}

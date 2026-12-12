@@ -89,6 +89,20 @@ type NodeProvider interface {
 	ExplainFileRoute(dst domain.PeerIdentity) (json.RawMessage, error)
 }
 
+// ContactLayerMarkProvider sets and takes back the user's mark "classic until
+// it has keys" on one contact (docs/protocol/layered-encryption.md, "Contact
+// layer requirement"): while the contact's post-quantum layer is not required
+// and nothing is known about it, messages to it are sealed classic instead of
+// being held. The client that owns the protection gate implements it; every
+// command over it is TransportLoopbackOnly. A process without such a client
+// gets the commands registered as unavailable.
+type ContactLayerMarkProvider interface {
+	// MarkContactClassicUntilKeys refuses a contact whose layer is required
+	// with domain.ErrContactLayerRequired: the mark would not act there.
+	MarkContactClassicUntilKeys(ctx context.Context, peer domain.PeerIdentity) error
+	ClearContactClassicUntilKeys(ctx context.Context, peer domain.PeerIdentity) error
+}
+
 // IdentityPinProvider previews and confirms exactly one identity pin removal.
 // Implementations must refuse confirmation without verified durable recovery
 // and an external restart fence. It grants no endpoint or permanent exception.

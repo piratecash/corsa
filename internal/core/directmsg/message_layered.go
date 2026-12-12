@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
@@ -57,13 +56,11 @@ const dmLayerProfile = domain.LayerProfile1
 const layerPrefixSeparator = "."
 
 // LayeredMessageOpts are the parameters of one layered direct message.
-// Every field is required.
+// Every field is required. The time sealed into the copies is the
+// message's own CreatedAt, as for a classic seal.
 type LayeredMessageOpts struct {
 	Network   domain.NetworkID
 	MessageID domain.MessageID
-	// CreatedAt is the author's time of the message; the caller owns the
-	// clock, so the same message sealed twice carries the same time.
-	CreatedAt time.Time
 	// RecipientLayerKey seals the recipient's copy.
 	RecipientLayerKey domain.LayerPublicKey
 	// AuthorLayerKey seals the author's own copy and must be the sender's
@@ -75,11 +72,12 @@ func (o LayeredMessageOpts) validate(sender *identity.Identity, msg domain.Outgo
 	if _, err := domain.AppendLayerNetworkID(nil, o.Network); err != nil {
 		return fmt.Errorf("%w: %w", ErrLayeredSendInvalid, err)
 	}
+	if _, err := messageTime(msg); err != nil {
+		return fmt.Errorf("%w: %w", ErrLayeredSendInvalid, err)
+	}
 	switch {
 	case !o.MessageID.IsValid():
 		return fmt.Errorf("%w: message id is not a UUID v4", ErrLayeredSendInvalid)
-	case o.CreatedAt.IsZero():
-		return fmt.Errorf("%w: created_at is not set", ErrLayeredSendInvalid)
 	case msg.Command.IsControl():
 		return fmt.Errorf("%w: control command %q travels on the control topic", ErrLayeredSendInvalid, msg.Command)
 	}
@@ -99,10 +97,12 @@ func (o LayeredMessageOpts) validate(sender *identity.Identity, msg domain.Outgo
 // layer for its own role and key, and the envelope is signed after both
 // copies are filled. The result is refused if it exceeds the relay limit.
 //
-// No production path calls it yet, and TestLayeredSendHasNoProductionCaller
-// keeps it that way: sending under two layers is not enabled, and nothing
-// here checks that the recipient's layer key is authentic. It is exported
-// for the tests of other packages that need a real layered envelope.
+// Nothing here checks that the recipient's layer key is authentic, so it
+// has exactly one production caller — the seal of the service's protection
+// gate, which compares SHA-256(ek) with the pin of the contact's stored
+// requirement first — and TestLayeredSendHasOneProductionCaller keeps it
+// that way. It is exported for that caller and for the tests of other
+// packages that need a real layered envelope.
 func EncryptLayeredForMessage(sender *identity.Identity, recipient domain.DMRecipient, msg domain.OutgoingDM, opts LayeredMessageOpts) (string, error) {
 	if err := opts.validate(sender, msg); err != nil {
 		return "", err
@@ -113,7 +113,11 @@ func EncryptLayeredForMessage(sender *identity.Identity, recipient domain.DMReci
 		Sender:    sender.Address,
 		Recipient: recipient.Address.String(),
 	}
-	plain, err := marshalV1Plain(msg, &ref, true, opts.CreatedAt.UTC())
+	createdAt, err := messageTime(msg)
+	if err != nil {
+		return "", err
+	}
+	plain, err := marshalV1Plain(msg, &ref, true, createdAt)
 	if err != nil {
 		return "", err
 	}

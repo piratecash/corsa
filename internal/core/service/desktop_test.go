@@ -16,6 +16,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/domain/domaintest"
 	"github.com/piratecash/corsa/internal/core/ebus"
 	"github.com/piratecash/corsa/internal/core/identity"
+	"github.com/piratecash/corsa/internal/core/layerrequirement"
 	"github.com/piratecash/corsa/internal/core/node"
 	"github.com/piratecash/corsa/internal/core/protocol"
 	"github.com/piratecash/corsa/internal/core/storage"
@@ -135,7 +136,7 @@ func TestDecryptDirectMessages(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "secret phrase"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "secret phrase"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -197,25 +198,25 @@ func TestDecryptDirectMessagesSanitizesDanglingReplyTo(t *testing.T) {
 	}
 
 	// Message 1: no reply_to.
-	ct1, err := directmsg.EncryptForParticipants(sender, dmRecipient, domain.OutgoingDM{Body: "hello"})
+	ct1, err := directmsg.EncryptForParticipants(sender, dmRecipient, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello"})
 	if err != nil {
 		t.Fatalf("encrypt msg1: %v", err)
 	}
 
 	// Message 2: valid reply_to pointing at msg1 (exists in batch).
-	ct2, err := directmsg.EncryptForParticipants(sender, dmRecipient, domain.OutgoingDM{Body: "reply ok", ReplyTo: domain.MessageID(id1)})
+	ct2, err := directmsg.EncryptForParticipants(sender, dmRecipient, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "reply ok", ReplyTo: domain.MessageID(id1)})
 	if err != nil {
 		t.Fatalf("encrypt msg2: %v", err)
 	}
 
 	// Message 3: dangling reply_to — valid UUID format but not in batch.
-	ct3, err := directmsg.EncryptForParticipants(sender, dmRecipient, domain.OutgoingDM{Body: "reply dangling", ReplyTo: domain.MessageID(idOrphan)})
+	ct3, err := directmsg.EncryptForParticipants(sender, dmRecipient, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "reply dangling", ReplyTo: domain.MessageID(idOrphan)})
 	if err != nil {
 		t.Fatalf("encrypt msg3: %v", err)
 	}
 
 	// Message 4: malformed reply_to — not a UUID at all.
-	ct4, err := directmsg.EncryptForParticipants(sender, dmRecipient, domain.OutgoingDM{Body: "reply garbage", ReplyTo: "not-a-uuid"})
+	ct4, err := directmsg.EncryptForParticipants(sender, dmRecipient, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "reply garbage", ReplyTo: "not-a-uuid"})
 	if err != nil {
 		t.Fatalf("encrypt msg4: %v", err)
 	}
@@ -282,7 +283,7 @@ func TestDecryptDirectMessagesMarksLifecycleStatuses(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "queued later"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "queued later"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -353,7 +354,7 @@ func TestDecryptOutgoingWithoutSelfInContacts(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(peer.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(peer.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "outgoing text"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "outgoing text"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants outgoing failed: %v", err)
@@ -366,7 +367,7 @@ func TestDecryptOutgoingWithoutSelfInContacts(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(self.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(self.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "incoming text"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "incoming text"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants incoming failed: %v", err)
@@ -422,7 +423,7 @@ func TestPersistedStatusSurvivesRestart(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello after restart"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello after restart"},
 	)
 	if err != nil {
 		t.Fatalf("EncryptForParticipants failed: %v", err)
@@ -818,7 +819,7 @@ func TestDeliveredAtSynthesizedAfterRestart(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(recipient.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: body},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: body},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -965,10 +966,11 @@ func newTestDesktopClientWithNodeAndDB(t *testing.T) (*DesktopClient, *identity.
 	t.Cleanup(func() { svc.WaitBackground() })
 
 	c := &DesktopClient{
-		id:        id,
-		appCfg:    config.App{Version: "test"},
-		localNode: svc,
-		chatLog:   store,
+		id:                id,
+		appCfg:            config.App{Version: "test"},
+		localNode:         svc,
+		chatLog:           store,
+		layerRequirements: layerrequirement.NewStore(database.Executor()),
 	}
 	c.wireSubServices()
 	return c, id, database.Executor()
@@ -992,7 +994,7 @@ func TestFetchConversationReturnsDecryptedMessages(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(peer.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(peer.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello from test"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello from test"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -1110,7 +1112,7 @@ func TestFetchConversationPreviewsReturnsDecryptedPreviews(t *testing.T) {
 				Address:      domain.PeerIdentityFromWire(tc.peerAddr),
 				BoxKeyBase64: identity.BoxPublicKeyBase64(tc.peerID.BoxPublicKey),
 			},
-			domain.OutgoingDM{Body: tc.body},
+			domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: tc.body},
 		)
 		if encErr != nil {
 			t.Fatalf("encrypt for %s: %v", tc.peerAddr, encErr)
@@ -1189,7 +1191,7 @@ func TestFetchConversationPreviewsShowsIncomingMessage(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(peer.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(peer.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "hello from me"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "hello from me"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt outgoing: %v", err)
@@ -1213,7 +1215,7 @@ func TestFetchConversationPreviewsShowsIncomingMessage(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(id.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "reply from peer"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "reply from peer"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt incoming: %v", err)
@@ -1277,7 +1279,7 @@ func TestFetchSinglePreviewShowsIncomingMessage(t *testing.T) {
 	outCt, _ := directmsg.EncryptForParticipants(id, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(peer.Address),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(peer.BoxPublicKey),
-	}, domain.OutgoingDM{Body: "my message"})
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "my message"})
 
 	_ = c.chatLog.Append(context.Background(), "dm", domain.PeerIdentityFromWire(id.Address), chatlog.Entry{
 		ID:        "out-1",
@@ -1290,7 +1292,7 @@ func TestFetchSinglePreviewShowsIncomingMessage(t *testing.T) {
 	inCt, _ := directmsg.EncryptForParticipants(peer, domain.DMRecipient{
 		Address:      domain.PeerIdentityFromWire(id.Address),
 		BoxKeyBase64: identity.BoxPublicKeyBase64(id.BoxPublicKey),
-	}, domain.OutgoingDM{Body: "peer reply"})
+	}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "peer reply"})
 
 	_ = c.chatLog.Append(context.Background(), "dm", domain.PeerIdentityFromWire(id.Address), chatlog.Entry{
 		ID:        "in-1",
@@ -1352,7 +1354,7 @@ func TestFetchConversationPreviewsIncludesUnreadCount(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(peer.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(peer.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "msg body"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "msg body"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -1447,7 +1449,7 @@ func TestFetchSinglePreviewReturnsDecryptedPreview(t *testing.T) {
 			Address:      domain.PeerIdentityFromWire(peer.Address),
 			BoxKeyBase64: identity.BoxPublicKeyBase64(peer.BoxPublicKey),
 		},
-		domain.OutgoingDM{Body: "single preview body"},
+		domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "single preview body"},
 	)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
@@ -1565,7 +1567,7 @@ func TestFetchConversationMultipleMessages(t *testing.T) {
 				Address:      domain.PeerIdentityFromWire(peer.Address),
 				BoxKeyBase64: identity.BoxPublicKeyBase64(peer.BoxPublicKey),
 			},
-			domain.OutgoingDM{Body: body},
+			domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: body},
 		)
 		if encErr != nil {
 			t.Fatalf("encrypt msg %d: %v", i, encErr)

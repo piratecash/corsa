@@ -192,14 +192,16 @@ func (s *Service) sendLayerRejected(notice layerRejectedNotice) (protocol.Messag
 	if err != nil {
 		return "", fmt.Errorf("layer_rejected: notice id: %w", err)
 	}
+	// One moment for the sealed copies and the frame around them.
+	createdAt := time.Now().UTC().Truncate(time.Second)
 	body, err := directmsg.EncryptForMessage(s.identity, domain.DMRecipient{Address: notice.author, BoxKeyBase64: notice.boxKey},
-		domain.OutgoingDM{Command: domain.DMCommandLayerRejected, CommandData: notice.payload}, protocol.TopicControlDM, string(id))
+		domain.OutgoingDM{Command: domain.DMCommandLayerRejected, CommandData: notice.payload, CreatedAt: domain.TimeOf(createdAt)}, protocol.TopicControlDM, string(id))
 	if err != nil {
 		return id, fmt.Errorf("layer_rejected: seal notice: %w", err)
 	}
 	reply := s.controlDMs.submitControlDM(protocol.Frame{
 		Type: "send_control_message", Topic: protocol.TopicControlDM, ID: string(id), Address: s.identity.Address,
-		Recipient: notice.author.String(), Flag: string(protocol.MessageFlagSenderDelete), Body: body, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		Recipient: notice.author.String(), Flag: string(protocol.MessageFlagSenderDelete), Body: body, CreatedAt: createdAt.Format(time.RFC3339),
 	})
 	if reply.Type == "error" {
 		return id, fmt.Errorf("%w: %s", errLayerRejectionSendRefused, reply.Code)
