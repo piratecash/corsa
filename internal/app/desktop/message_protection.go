@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"runtime"
+	"strconv"
 	"strings"
 
 	"gioui.org/layout"
@@ -16,39 +17,71 @@ import (
 
 // message_protection.go is what the chat shows about the encryption a
 // message was read under: the mark in the bubble's status line, the tooltip
-// over it, and the first line of the message menu. See
+// over it, and the first lines of the message menu. See
 // docs/design/CHANGES-pq-protection-mark.md and docs/ui.md.
 
 // markTooltipOnHover says whether this build shows the mark's tooltip on
 // hover. Not on a phone: a long press on the bubble already opens the message
 // menu, and a TipArea passes the press through and fires on the same
 // threshold, so one press would open both, the menu over the tooltip. There
-// the menu's first line says the same thing.
+// the menu's first lines say the same thing.
 const markTooltipOnHover = runtime.GOOS != "android" && runtime.GOOS != "ios"
 
-// mlKEM768Name is the outer layer's algorithm, the same in every language.
-// Word joiners hold it on one line: the menu wraps its text, and the name
-// broken at a hyphen reads as two names.
-const mlKEM768Name = "ML\u2060-\u2060KEM\u2060-\u2060768"
+// The algorithm of each layer, the same in every language. No-break spaces
+// and word joiners hold a name on one line: the menu wraps its text, and a
+// name broken at a hyphen or around its " + " reads as two names.
+const (
+	// classicAlgorithmName is the dm-v1 encryption of the classic layer.
+	classicAlgorithmName  = "X25519\u00a0+\u00a0AES\u2060-\u2060256\u2060-\u2060GCM"
+	mlKEM768AlgorithmName = "ML\u2060-\u2060KEM\u2060-\u2060768"
+)
 
-// protectionView is what the chat shows for one message's protection.
+// algorithmPositionSeparator joins a layer's position to its algorithm. The
+// no-break spaces keep the number on the line of the name it counts.
+const algorithmPositionSeparator = "\u00a0·\u00a0"
+
+// algorithmLine is one layer as the protection lists it under its header:
+// the layer's algorithm, after its position from the innermost layer when
+// there is more than one. It is a line of its own wherever it is shown.
+type algorithmLine string
+
+// protectionView is what the chat shows for one message's protection: a
+// header that says what kind of protection it is, and the algorithms it
+// consists of, one line per layer from the innermost out.
 type protectionView struct {
 	// mark is nil when the message carries none: classic, or not determined.
-	// Those two differ only by the phrase, in the message menu.
+	// Those two differ by the header, in the message menu.
 	mark *ui.ProtectionMark
-	// phrase is the sentence of the tooltip, the menu line and the screen
-	// reader. Every state has one.
-	phrase string
+	// header is in the interface language. Every state has one.
+	header string
+	// algorithms is empty when the protection is not determined: nothing
+	// known is there to list.
+	algorithms []algorithmLine
+}
+
+// text is the header over its algorithm lines, one per line: what the
+// tooltip shows and the screen reader reads for the mark, so that neither
+// says less than the menu.
+func (v protectionView) text() string {
+	lines := make([]string, 0, 1+len(v.algorithms))
+	lines = append(lines, v.header)
+	for _, line := range v.algorithms {
+		lines = append(lines, string(line))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // describeProtection maps a message's protection to what lang shows for it.
-// The layer count and composition come from the profile registry, not from
-// the message, so a profile reads the same on every message it protects.
+// The layers come from the profile registry, not from the message, so a
+// profile reads the same on every message it protects.
 func describeProtection(protection domain.MessageProtection, lang string) protectionView {
-	undetermined := protectionView{phrase: translate(lang, "chat.protection.unknown")}
+	undetermined := protectionView{header: translate(lang, "chat.protection.unknown")}
 	switch {
 	case protection.IsClassic():
-		return protectionView{phrase: translate(lang, "chat.protection.classic")}
+		return protectionView{
+			header:     translate(lang, "chat.protection.header.classic"),
+			algorithms: []algorithmLine{classicAlgorithmName},
+		}
 	case !protection.Determined():
 		return undetermined
 	}
@@ -56,45 +89,52 @@ func describeProtection(protection domain.MessageProtection, lang string) protec
 	if !layered {
 		return undetermined
 	}
-	composition, layers, ok := profileComposition(profile, lang)
-	if !ok {
-		// A layer this build cannot name is not shown as anything it might
-		// not be.
-		return undetermined
-	}
-	phrase := translateCount(lang, "chat.protection.builtin", layers, composition, int(profile))
-	return protectionView{
-		mark:   &ui.ProtectionMark{Layers: layers, Origin: ui.ProtectionBuiltin, Description: phrase},
-		phrase: phrase,
-	}
-}
-
-// profileComposition names the profile's layers from the innermost out,
-// joined with " + ", and counts them.
-func profileComposition(profile domain.LayerProfileID, lang string) (string, int, bool) {
 	kinds, err := profile.Layers()
 	if err != nil {
-		return "", 0, false
+		return undetermined
 	}
-	names := make([]string, 0, len(kinds))
-	for _, kind := range kinds {
-		name, ok := protectionLayerName(kind, lang)
-		if !ok {
-			return "", 0, false
-		}
-		names = append(names, name)
+	view, ok := layeredProtectionView(translate(lang, "chat.protection.header.builtin"), ui.ProtectionBuiltin, kinds)
+	if !ok {
+		return undetermined
 	}
-	return strings.Join(names, " + "), len(kinds), true
+	return view
 }
 
-// protectionLayerName is how one layer is named in a phrase. Only "classic"
-// is a word; an algorithm keeps its own name in every language.
-func protectionLayerName(kind domain.LayerKind, lang string) (string, bool) {
+// layeredProtectionView is a message under kinds, innermost first: header,
+// a line per layer, and the mark with their count in origin's colour. ok is
+// false when this build cannot name a layer — such a profile is not shown
+// as anything it might not be.
+func layeredProtectionView(header string, origin ui.ProtectionOrigin, kinds []domain.LayerKind) (protectionView, bool) {
+	lines := make([]algorithmLine, 0, len(kinds))
+	for i, kind := range kinds {
+		name, ok := layerAlgorithmName(kind)
+		if !ok {
+			return protectionView{}, false
+		}
+		lines = append(lines, numberedAlgorithmLine(i+1, len(kinds), name))
+	}
+	view := protectionView{header: header, algorithms: lines}
+	view.mark = &ui.ProtectionMark{Layers: len(kinds), Origin: origin, Description: view.text()}
+	return view, true
+}
+
+// numberedAlgorithmLine numbers a layer only when there are others: the
+// numbers are there to be matched against the count on the mark, and a lone
+// layer has nothing to be counted against.
+func numberedAlgorithmLine(position, layers int, name string) algorithmLine {
+	if layers == 1 {
+		return algorithmLine(name)
+	}
+	return algorithmLine(strconv.Itoa(position) + algorithmPositionSeparator + name)
+}
+
+// layerAlgorithmName is the algorithm a layer of kind encrypts with.
+func layerAlgorithmName(kind domain.LayerKind) (string, bool) {
 	switch kind {
 	case domain.LayerKindClassic:
-		return translate(lang, "chat.protection.layer.classic"), true
+		return classicAlgorithmName, true
 	case domain.LayerKindMLKEM768:
-		return mlKEM768Name, true
+		return mlKEM768AlgorithmName, true
 	default:
 		return "", false
 	}
@@ -116,14 +156,21 @@ func (w *Window) bubbleProtectionMark(message service.DirectMessage) layout.Widg
 	}
 	ref := messageRef(message)
 	return func(gtx layout.Context) layout.Dimensions {
-		// The status row is left to right everywhere; the tooltip is a
-		// sentence in the interface language and reads in its direction.
+		// The status row is left to right everywhere; the tooltip is in the
+		// interface language and reads in its direction.
 		gtx.Locale = textLocale(w.language)
-		tip := component.PlatformTooltip(w.theme, view.phrase)
+		tip := w.protectionTooltip(view)
 		return w.protectionTip(ref).Layout(gtx, tip, func(gtx layout.Context) layout.Dimensions {
 			return draw(leftToRight(gtx))
 		})
 	}
+}
+
+// protectionTooltip is the mark's tooltip: the header and the algorithm
+// lines, one per line — the tooltip's label breaks at a newline as the menu
+// does at a row.
+func (w *Window) protectionTooltip(view protectionView) component.Tooltip {
+	return component.PlatformTooltip(w.theme, view.text())
 }
 
 // protectionTip returns the mark's tooltip state for one message, creating
@@ -139,26 +186,54 @@ func (w *Window) protectionTip(ref domain.MessageRef) *component.TipArea {
 	return tip
 }
 
-// msgMenuProtectionLine is the first line of the message menu: the mark, when
-// the message has one, and the protection sentence. It is a header, not an
-// item — it takes no press and no focus.
+// msgMenuProtectionLine is the head of the message menu: the mark, when the
+// message has one, and the header beside it; the algorithm lines below. It
+// is a header, not an item — it takes no press and no focus.
 func (w *Window) msgMenuProtectionLine(gtx layout.Context, message service.DirectMessage) layout.Dimensions {
 	view := describeProtection(message.Protection, w.language)
 	return w.contextMenuHeaderFrame(gtx, func(gtx layout.Context) layout.Dimensions {
-		children := make([]layout.FlexChild, 0, 2)
-		if view.mark != nil {
-			mark := *view.mark
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Right: unit.Dp(6)}.Layout(leftToRight(gtx), func(gtx layout.Context) layout.Dimensions {
-					return w.kit().ProtectionMark(gtx, mark)
-				})
+		rows := make([]layout.FlexChild, 0, 1+len(view.algorithms))
+		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return w.protectionHeaderRow(gtx, view)
+		}))
+		for _, line := range view.algorithms {
+			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				// An algorithm is technical text: left to right in every
+				// locale, like the status row, so "1 · X25519 …" never
+				// reads with its number at the far end.
+				return layout.Inset{Top: unit.Dp(2)}.Layout(leftToRight(gtx), w.protectionAlgorithmLabel(line).Layout)
 			}))
 		}
-		children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			label := material.Caption(w.theme, view.phrase)
-			label.Color = contextMenuHeaderColor()
-			return label.Layout(gtx)
-		}))
-		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, children...)
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 	})
+}
+
+// protectionHeaderRow is the mark, 6dp, and the header in the header colour.
+func (w *Window) protectionHeaderRow(gtx layout.Context, view protectionView) layout.Dimensions {
+	children := make([]layout.FlexChild, 0, 2)
+	if view.mark != nil {
+		mark := *view.mark
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Right: unit.Dp(6)}.Layout(leftToRight(gtx), func(gtx layout.Context) layout.Dimensions {
+				return w.kit().ProtectionMark(gtx, mark)
+			})
+		}))
+	}
+	children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+		label := material.Caption(w.theme, view.header)
+		label.Color = contextMenuHeaderColor()
+		return label.Layout(gtx)
+	}))
+	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, children...)
+}
+
+// protectionAlgorithmLabel is one algorithm line of the menu. It is set in
+// the fixed-width face of the chat header's address, because a name like
+// "AES-256-GCM" is read character by character; and in the items' colour,
+// because it is what the header is about, not a dim annotation of it.
+func (w *Window) protectionAlgorithmLabel(line algorithmLine) material.LabelStyle {
+	label := material.Caption(w.theme, string(line))
+	label.Font.Typeface = monoTypeface
+	label.Color = contextMenuItemColor()
+	return label
 }

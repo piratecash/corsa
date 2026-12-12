@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"gioui.org/f32"
-	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -79,12 +78,6 @@ const (
 	viewerConfirmPadDp    = 7
 	viewerConfirmRadiusDp = 8
 )
-
-// viewerMonoTypeface is the family the counter, the size and the zoom
-// percentage are set in. Digits that change as the user steps or zooms jump
-// around in a proportional face; the bundled Go collection carries Go Mono,
-// and a name it did not carry would simply fall back to the theme's face.
-const viewerMonoTypeface = font.Typeface("Go Mono")
 
 // viewerBackdropColor is what the viewer puts between the picture and the
 // application.
@@ -478,9 +471,11 @@ func (v *imageViewer) naturalSize(item viewerItem) image.Point {
 	return image.Point{}
 }
 
+// monoLabel sets the counter, the size and the zoom percentage: digits that
+// change as the user steps or zooms jump around in a proportional face.
 func (v *imageViewer) monoLabel(size unit.Sp, value string, fill color.NRGBA) material.LabelStyle {
 	label := material.Label(v.parent.theme, size, value)
-	label.Font.Typeface = viewerMonoTypeface
+	label.Font.Typeface = monoTypeface
 	label.Color = fill
 	return label
 }

@@ -699,29 +699,51 @@ func TestTheRealMenusScrollTheirFocusedRowIntoView(t *testing.T) {
 		h.onScreen(t, "Set alias", &h.w.ctxMenuAlias)
 	})
 
-	t.Run("message menu", func(t *testing.T) {
-		// Tall enough for the protection line, its separator and Reply under
-		// them — the open menu shows its top — and still too short for
-		// Delete, which is the row this test is about.
-		h := newOverlayHarness(true, 100)
-		h.frame()
-		h.overflows(t)
-		if !h.focused(&h.w.msgCtxReply) {
-			t.Fatal("an open menu must focus its first row")
-		}
-		if got := h.list.Position.Offset; got != 0 {
-			t.Fatalf("open offset = %d, want 0", got)
-		}
-		// Delete is the last row and is always actionable, so Shift+Tab
-		// off the top wraps straight to it — below the fold, which is
-		// exactly the row this scrolling exists for.
-		h.frame(keyShiftTab)
-		if !h.focused(&h.w.msgCtxDelete) {
-			t.Fatal("Shift+Tab from the first row must wrap to the last")
-		}
-		if h.list.Position.Offset == 0 {
-			t.Fatal("the list never moved: focus wrapped to a row below the fold")
-		}
-		h.onScreen(t, "Delete message", &h.w.msgCtxDelete)
-	})
+	// The message menu's head grows with the protection: the header alone
+	// when nothing determined it, the header over a line per layer for a
+	// layered message — the tallest head today. Both must still scroll.
+	layered, err := domain.LayeredMessageProtection(domain.LayerProfile1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name       string
+		protection domain.MessageProtection
+		// openAtTop: the head, its separator and Reply fit together, so the
+		// open menu shows its top. A taller head leaves Reply below the
+		// fold at the same height, and the open menu scrolls to its focus.
+		openAtTop bool
+	}{
+		{"message menu", domain.MessageProtection{}, true},
+		{"message menu under a layered head", layered, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Low enough that the reaction pill steps back (Reply keeps the
+			// first focus) and Delete, the row this test is about, is below
+			// the fold.
+			h := newOverlayHarness(true, 100)
+			h.w.msgContextMsg.Protection = tc.protection
+			h.frame()
+			h.overflows(t)
+			if !h.focused(&h.w.msgCtxReply) {
+				t.Fatal("an open menu must focus its first row")
+			}
+			opened := h.list.Position.Offset
+			if tc.openAtTop && opened != 0 {
+				t.Fatalf("open offset = %d, want 0", opened)
+			}
+			h.onScreen(t, "Reply", &h.w.msgCtxReply)
+			// Delete is the last row and is always actionable, so Shift+Tab
+			// off the top wraps straight to it — below the fold, which is
+			// exactly the row this scrolling exists for.
+			h.frame(keyShiftTab)
+			if !h.focused(&h.w.msgCtxDelete) {
+				t.Fatal("Shift+Tab from the first row must wrap to the last")
+			}
+			if h.list.Position.Offset <= opened {
+				t.Fatal("the list never moved: focus wrapped to a row below the fold")
+			}
+			h.onScreen(t, "Delete message", &h.w.msgCtxDelete)
+		})
+	}
 }

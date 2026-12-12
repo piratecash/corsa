@@ -119,7 +119,7 @@ func (w *Window) layoutChatIDButton(gtx layout.Context, id string) layout.Dimens
 
 func (w *Window) chatAddressLabel(address string) material.LabelStyle {
 	label := material.Label(w.theme, unit.Sp(12), address)
-	label.Font.Typeface = "Go Mono"
+	label.Font.Typeface = monoTypeface
 	label.Color = color.NRGBA{R: 154, G: 196, B: 235, A: 255}
 	return label
 }

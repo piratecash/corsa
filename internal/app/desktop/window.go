@@ -7494,12 +7494,12 @@ func (w *Window) layoutContextMenuItems(gtx layout.Context) layout.Dimensions {
 		}),
 		sc.row(&w.ctxMenuAlias, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuItem(gtx, &w.ctxMenuAlias, aliasLabel,
-				color.NRGBA{R: 245, G: 247, B: 250, A: 255})
+				contextMenuItemColor())
 		}),
 		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
 		sc.row(&w.ctxMenuCopy, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuItem(gtx, &w.ctxMenuCopy, w.t("context.copy_identity"),
-				color.NRGBA{R: 245, G: 247, B: 250, A: 255})
+				contextMenuItemColor())
 		}),
 		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
 		sc.row(&w.ctxMenuDelete, func(gtx layout.Context) layout.Dimensions {
@@ -7531,6 +7531,12 @@ func (w *Window) contextMenuHeader(gtx layout.Context) layout.Dimensions {
 // the items, because it is read and never pressed.
 func contextMenuHeaderColor() color.NRGBA {
 	return color.NRGBA{R: 140, G: 155, B: 178, A: 255}
+}
+
+// contextMenuItemColor is the text of a menu's ordinary item, and of any
+// line in a menu that is read as content rather than as an annotation.
+func contextMenuItemColor() color.NRGBA {
+	return color.NRGBA{R: 245, G: 247, B: 250, A: 255}
 }
 
 // contextMenuHeaderFrame is the inset every menu header line sits in, so the
@@ -7578,7 +7584,7 @@ func (w *Window) layoutDeleteConfirmMenu(gtx layout.Context) layout.Dimensions {
 		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
 		sc.row(&w.ctxMenuDeleteCancel, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuItem(gtx, &w.ctxMenuDeleteCancel, w.t("context.delete_no"),
-				color.NRGBA{R: 245, G: 247, B: 250, A: 255})
+				contextMenuItemColor())
 		}),
 	)
 }
@@ -7613,7 +7619,7 @@ func (w *Window) layoutClearChatConfirmMenu(gtx layout.Context) layout.Dimension
 		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
 		sc.row(&w.ctxMenuClearChatCancel, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuItem(gtx, &w.ctxMenuClearChatCancel, w.t("context.delete_no"),
-				color.NRGBA{R: 245, G: 247, B: 250, A: 255})
+				contextMenuItemColor())
 		}),
 	)
 }
@@ -7686,7 +7692,7 @@ func (w *Window) layoutAliasEditorMenu(gtx layout.Context) layout.Dimensions {
 		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
 		sc.row(&w.ctxMenuAliasCancel, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuItem(gtx, &w.ctxMenuAliasCancel, w.t("context.alias_cancel"),
-				color.NRGBA{R: 245, G: 247, B: 250, A: 255})
+				contextMenuItemColor())
 		}),
 	)
 }
@@ -8511,12 +8517,12 @@ func (w *Window) layoutMsgContextMenuItems(gtx layout.Context) layout.Dimensions
 		}),
 		sc.row(&w.msgCtxReply, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuItem(gtx, &w.msgCtxReply, w.t("context.reply"),
-				color.NRGBA{R: 245, G: 247, B: 250, A: 255})
+				contextMenuItemColor())
 		}),
 		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
 		sc.row(&w.msgCtxCopy, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuItem(gtx, &w.msgCtxCopy, w.t("context.copy_message"),
-				color.NRGBA{R: 245, G: 247, B: 250, A: 255})
+				contextMenuItemColor())
 		}),
 		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
 		sc.row(deleteTag, func(gtx layout.Context) layout.Dimensions {

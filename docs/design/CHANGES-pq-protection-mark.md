@@ -15,14 +15,23 @@ classic, kind 1 — ML-KEM-768; встроенный профиль 1 = `[kind 0
 
 ## 1. Что показываем
 
-| Сообщение | Значок | Цвет | Подсказка (EN) |
-| --- | --- | --- | --- |
-| классическое | нет | — | `Protection: classic (1 layer)` — только в меню, см. §5 |
-| встроенный профиль, 2 слоя | `layers` + `2` | фиолетовый | `Protection: 2 layers — classic + ML-KEM-768 (profile 1)` |
-| встроенный профиль, 3+ слоя | трёхлистовая иконка + точное число | фиолетовый | `Protection: N layers — <состав> (profile K)` |
-| свой профиль, 2 слоя | `layers` + `2` | бирюзовый | `Protection: 2 layers — custom profile “<name>”` |
-| свой профиль, 3+ слоя | трёхлистовая иконка + точное число | бирюзовый | `Protection: N layers — custom profile “<name>”` |
-| определить не удалось | нет | — | `Protection: not determined` — только в меню |
+Текст защиты состоит из двух частей: ЗАГОЛОВКА (переводится) и СТРОК АЛГОРИТМОВ — по
+одной на слой, от внутреннего к внешнему (не переводятся). Номер у строки есть, только если
+слоёв больше одного: это позиция слоя, и последний номер равен цифре на значке. Номер
+профиля в тексте не показывается.
+
+| Сообщение | Значок | Цвет | Заголовок (EN) | Строки алгоритмов |
+| --- | --- | --- | --- | --- |
+| классическое | нет | — | `Encryption: P2P, no PQ` — только в меню, см. §5 | `X25519 + AES-256-GCM` |
+| встроенный профиль, 2 слоя | `layers` + `2` | фиолетовый | `Encryption: P2P, post-quantum` | `1 · X25519 + AES-256-GCM`<br>`2 · ML-KEM-768` |
+| встроенный профиль, 3+ слоя | трёхлистовая иконка + точное число | фиолетовый | `Encryption: P2P, post-quantum` | `1 · …` … `N · …` |
+| свой профиль, 2 слоя | `layers` + `2` | бирюзовый | `Encryption: P2P, custom profile “<name>”` | `1 · …`, `2 · …` |
+| свой профиль, 3+ слоя | трёхлистовая иконка + точное число | бирюзовый | `Encryption: P2P, custom profile “<name>”` | `1 · …` … `N · …` |
+| определить не удалось | нет | — | `Encryption: unknown` — только в меню | нет |
+
+Имена алгоритмов: классический слой (kind 0, `domain.LayerKindClassic`) — это существующий
+dm-v1, `X25519 + AES-256-GCM`; внешний слой kind 1 — `ML-KEM-768`. Строки рисуются
+моноширинным шрифтом (§5).
 
 Значок не зависит от статуса доставки: он есть при `queued`, `sent`, `retrying`,
 `failed`, `expired`, `✓`, `✓✓` (с временем и без) и у входящих. Матрица всех сочетаний —
@@ -151,12 +160,28 @@ classic, kind 1 — ML-KEM-768; встроенный профиль 1 = `[kind 0
 инсет 6/8, радиус 4. Состояние `TipArea` — на сообщение, в карте по `domain.MessageRef`
 рядом с `messageSelectables` и сбрасывается там же при смене собеседника.
 
-**Обе платформы — строка в меню сообщения.** Первой строкой меню
-(`layoutMsgContextMenuItems`, около строки 8460) — та же фраза, перед ней тот же значок
-(14dp + число, gap 6), ниже разделитель. Это существующие `contextMenuHeader`
-(инсет 12/8/12/4, Caption `#8c9bb2`) и `contextMenuSeparator` (1dp `#374152`) из меню
-контакта; строка не кликабельна и не входит в фокусное кольцо меню. Текст переносится
-по ширине меню; `ML-KEM-768` не разрывать по дефисам.
+**Обе платформы — блок в начале меню сообщения.** Первым в меню
+(`layoutMsgContextMenuItems`) идёт блок защиты, ниже разделитель. Это существующие
+`contextMenuHeaderFrame` (инсет 12/8/12/4) и `contextMenuSeparator` (1dp `#374152`) из меню
+контакта; блок не кликабелен и не входит в фокусное кольцо меню. Устройство блока:
+
+- первая строка — значок (14dp + число, gap 6), если он есть, и заголовок: Caption
+  `#8c9bb2`, как `contextMenuHeader`; заголовок переносится по ширине меню;
+- под ней, с промежутком 2dp, каждая строка алгоритма: Caption (12sp), моноширинный шрифт
+  `Go Mono` — тот же, что у адреса в шапке чата (`chatAddressLabel`, константа
+  `monoTypeface`), цвет пунктов меню `#f5f7fa` (`contextMenuItemColor`): алгоритм — содержание,
+  о котором говорит заголовок, и читается посимвольно;
+- строки алгоритмов идут слева направо в любой локали (как строка статуса), чтобы номер не
+  уезжал в конец строки в арабском интерфейсе;
+- внутри строки алгоритма разрывов нет: пробелы — неразрывные, дефисы обрамлены word
+  joiner (`X25519 + AES-256-GCM`, `ML-KEM-768`, `1 · …`).
+
+**Текст подсказки.** Подсказка на desktop и семантическое описание значка для экранного
+диктора — один и тот же текст: заголовок и строки алгоритмов через перевод строки
+(`protectionView.text()`). Подпись `component.PlatformTooltip` — обычный `material.Label`
+без ограничения строк, перевод строки в ней даёт новую строку, поэтому подсказка
+многострочная без доработок; шрифт в ней один (шрифт подсказки), моноширинным выделяются
+только строки в меню.
 
 Почему на телефоне не `TipArea`: долгое нажатие на пузырь уже открывает меню сообщения
 (`chatBubbleCard`, `longPressDuration` = 500 мс), а `TipArea` пропускает нажатие насквозь
@@ -168,111 +193,53 @@ classic, kind 1 — ML-KEM-768; встроенный профиль 1 = `[kind 0
 сообщений нет, вешать подсказку не на что. Для классического входящего строки статуса нет
 вовсе, поэтому без меню эта информация бы потерялась.
 
-Для экранного диктора значок несёт ту же фразу как семантическое описание.
+Для экранного диктора значок несёт тот же текст (заголовок и строки алгоритмов) как
+семантическое описание; в меню каждая строка блока читается отдельно.
 
 ## 6. Ключи каталога
 
-`internal/app/desktop/i18n.go`. Слои считаются по `translateCount`, поэтому ключи с
-числом — плюральные, все формы, которые выбирает язык (тест
-`TestEveryLanguageCoversEveryKey`). Порядок аргументов во всех языках одинаковый:
-`%d` слоёв, `%s` состав или имя, `%d` номер профиля (тест
-`TestEveryTranslationTakesTheSameArguments`).
+`internal/app/desktop/i18n.go`. Переводятся только заголовки; число слоёв словами не
+пишется (его показывают нумерация строк и значок), поэтому плюральных ключей у защиты нет.
+Строки алгоритмов собираются в коде из имён алгоритмов и в каталог не входят. Набор
+аргументов одинаков во всех языках (тест `TestEveryTranslationTakesTheSameArguments`).
 
 | Ключ | Аргументы |
 | --- | --- |
-| `chat.protection.builtin.<form>` | `%d` слоёв, `%s` состав, `%d` номер профиля |
-| `chat.protection.custom.<form>` | `%d` слоёв, `%s` имя профиля |
-| `chat.protection.classic` | — |
+| `chat.protection.header.classic` | — |
+| `chat.protection.header.builtin` | — |
+| `chat.protection.header.custom` | `%s` имя профиля |
 | `chat.protection.unknown` | — |
-| `chat.protection.layer.classic` | — |
 
-Состав собирается из названий слоёв, от внутреннего к внешнему, через ` + `. Переводится
-только `classic`; `ML-KEM-768` — имя алгоритма, одинаковое во всех языках. Имя своего
-профиля — текст пользователя: направление по содержимому (`directedByContent`), кавычки —
-из каталога.
+Имя своего профиля — текст пользователя: кавычки — из каталога. «p2p» и «PQ» во всех
+языках латиницей. Прежние ключи `chat.protection.builtin.<form>`,
+`chat.protection.custom.<form>`, `chat.protection.classic`, `chat.protection.layer.classic`
+удалены.
 
-**en**
+| Ключ | en | ru |
+| --- | --- | --- |
+| `chat.protection.header.classic` | `Encryption: P2P, no PQ` | `Шифрование: p2p, без PQ` |
+| `chat.protection.header.builtin` | `Encryption: P2P, post-quantum` | `Шифрование: p2p, постквантовое` |
+| `chat.protection.header.custom` | `Encryption: P2P, custom profile “%s”` | `Шифрование: p2p, свой профиль «%s»` |
+| `chat.protection.unknown` | `Encryption: unknown` | `Шифрование: не определено` |
 
-| Ключ | Текст |
-| --- | --- |
-| `chat.protection.builtin.one` | `Protection: %d layer — %s (profile %d)` |
-| `chat.protection.builtin.other` | `Protection: %d layers — %s (profile %d)` |
-| `chat.protection.custom.one` | `Protection: %d layer — custom profile “%s”` |
-| `chat.protection.custom.other` | `Protection: %d layers — custom profile “%s”` |
-| `chat.protection.classic` | `Protection: classic (1 layer)` |
-| `chat.protection.unknown` | `Protection: not determined` |
-| `chat.protection.layer.classic` | `classic` |
+**es, fr** — во FR пробел перед двоеточием, как в остальном каталоге.
 
-**ru**
+| Ключ | es | fr |
+| --- | --- | --- |
+| `chat.protection.header.classic` | `Cifrado: p2p, sin PQ` | `Chiffrement : p2p, sans PQ` |
+| `chat.protection.header.builtin` | `Cifrado: p2p, poscuántico` | `Chiffrement : p2p, post-quantique` |
+| `chat.protection.header.custom` | `Cifrado: p2p, perfil personalizado «%s»` | `Chiffrement : p2p, profil personnalisé « %s »` |
+| `chat.protection.unknown` | `Cifrado: no determinado` | `Chiffrement : non déterminé` |
 
-| Ключ | Текст |
-| --- | --- |
-| `chat.protection.builtin.one` | `Защита: %d слой — %s (профиль %d)` |
-| `chat.protection.builtin.few` | `Защита: %d слоя — %s (профиль %d)` |
-| `chat.protection.builtin.many` | `Защита: %d слоёв — %s (профиль %d)` |
-| `chat.protection.builtin.other` | `Защита: %d слоёв — %s (профиль %d)` |
-| `chat.protection.custom.one` | `Защита: %d слой — собственный профиль «%s»` |
-| `chat.protection.custom.few` | `Защита: %d слоя — собственный профиль «%s»` |
-| `chat.protection.custom.many` | `Защита: %d слоёв — собственный профиль «%s»` |
-| `chat.protection.custom.other` | `Защита: %d слоёв — собственный профиль «%s»` |
-| `chat.protection.classic` | `Защита: классика (1 слой)` |
-| `chat.protection.unknown` | `Защита: не определена` |
-| `chat.protection.layer.classic` | `классика` |
+**ar, zh** — черновик, нужна вычитка носителем (в ar — «ما بعد الكم» для «постквантовое» и
+слово для «профиля»; в zh — `配置` или `方案`).
 
-**es**
-
-| Ключ | Текст |
-| --- | --- |
-| `chat.protection.builtin.one` | `Protección: %d capa — %s (perfil %d)` |
-| `chat.protection.builtin.other` | `Protección: %d capas — %s (perfil %d)` |
-| `chat.protection.custom.one` | `Protección: %d capa — perfil personalizado «%s»` |
-| `chat.protection.custom.other` | `Protección: %d capas — perfil personalizado «%s»` |
-| `chat.protection.classic` | `Protección: clásica (1 capa)` |
-| `chat.protection.unknown` | `Protección: no determinada` |
-| `chat.protection.layer.classic` | `clásica` |
-
-**fr** — пробел перед двоеточием, как в остальном каталоге.
-
-| Ключ | Текст |
-| --- | --- |
-| `chat.protection.builtin.one` | `Protection : %d couche — %s (profil %d)` |
-| `chat.protection.builtin.other` | `Protection : %d couches — %s (profil %d)` |
-| `chat.protection.custom.one` | `Protection : %d couche — profil personnalisé « %s »` |
-| `chat.protection.custom.other` | `Protection : %d couches — profil personnalisé « %s »` |
-| `chat.protection.classic` | `Protection : classique (1 couche)` |
-| `chat.protection.unknown` | `Protection : non déterminée` |
-| `chat.protection.layer.classic` | `classique` |
-
-**ar** — черновик, нужна вычитка носителем (особенно формы `two`/`few`/`many` и слово
-для «профиля»).
-
-| Ключ | Текст |
-| --- | --- |
-| `chat.protection.builtin.zero` | `الحماية: %d طبقة — %s (ملف التعريف %d)` |
-| `chat.protection.builtin.one` | `الحماية: %d طبقة — %s (ملف التعريف %d)` |
-| `chat.protection.builtin.two` | `الحماية: %d طبقتان — %s (ملف التعريف %d)` |
-| `chat.protection.builtin.few` | `الحماية: %d طبقات — %s (ملف التعريف %d)` |
-| `chat.protection.builtin.many` | `الحماية: %d طبقة — %s (ملف التعريف %d)` |
-| `chat.protection.builtin.other` | `الحماية: %d طبقة — %s (ملف التعريف %d)` |
-| `chat.protection.custom.zero` | `الحماية: %d طبقة — ملف تعريف مخصص «%s»` |
-| `chat.protection.custom.one` | `الحماية: %d طبقة — ملف تعريف مخصص «%s»` |
-| `chat.protection.custom.two` | `الحماية: %d طبقتان — ملف تعريف مخصص «%s»` |
-| `chat.protection.custom.few` | `الحماية: %d طبقات — ملف تعريف مخصص «%s»` |
-| `chat.protection.custom.many` | `الحماية: %d طبقة — ملف تعريف مخصص «%s»` |
-| `chat.protection.custom.other` | `الحماية: %d طبقة — ملف تعريف مخصص «%s»` |
-| `chat.protection.classic` | `الحماية: كلاسيكية (طبقة واحدة)` |
-| `chat.protection.unknown` | `الحماية: غير محددة` |
-| `chat.protection.layer.classic` | `كلاسيكية` |
-
-**zh** — черновик, нужна вычитка (слово для «профиля»: `配置` или `方案`).
-
-| Ключ | Текст |
-| --- | --- |
-| `chat.protection.builtin.other` | `保护：%d 层 — %s（配置 %d）` |
-| `chat.protection.custom.other` | `保护：%d 层 — 自定义配置“%s”` |
-| `chat.protection.classic` | `保护：经典（1 层）` |
-| `chat.protection.unknown` | `保护：未确定` |
-| `chat.protection.layer.classic` | `经典` |
+| Ключ | ar | zh |
+| --- | --- | --- |
+| `chat.protection.header.classic` | `التشفير: p2p، بدون PQ` | `加密：p2p，无 PQ` |
+| `chat.protection.header.builtin` | `التشفير: p2p، ما بعد الكم` | `加密：p2p，后量子` |
+| `chat.protection.header.custom` | `التشفير: p2p، ملف تعريف مخصص «%s»` | `加密：p2p，自定义配置“%s”` |
+| `chat.protection.unknown` | `التشفير: غير محدد` | `加密：未确定` |
 
 ## 7. Откуда UI берёт данные
 

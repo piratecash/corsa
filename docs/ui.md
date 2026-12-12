@@ -501,35 +501,51 @@ it is drawn at every status and on incoming messages alike.
 What the mark says comes from `service.DirectMessage.Protection`
 (`domain.MessageProtection`): the protection the message was read under,
 filled by every read path (history, live event, sidebar) and by the send echo.
-`describeProtection` maps it to a view: no mark and the phrase
-`chat.protection.classic` for the classic layer alone (a classic dm-v1 envelope
-and every dm-v2 message); no mark and `chat.protection.unknown` when nothing
-determined it; for a layered message the mark with the profile's layer count
-and the phrase `chat.protection.builtin` — the count, the layers from the
-innermost out joined with " + ", and the profile number. Count and composition
-come from the profile registry (`LayerProfileID.Layers()`), never from the
-message. Only `classic` is translated (`chat.protection.layer.classic`); the
-algorithm name `ML-KEM-768` is the same in every language and is held on one
-line with word joiners, so the wrapping menu never splits it at a hyphen.
-Every catalogue also joins a number to its unit and keeps a parenthesised part
-whole with no-break spaces (`1 layer`, `(profile 1)`), so a wrapped line never
-ends in "(1" with "layer)" below it. A
-profile this build cannot name is shown as undetermined rather than as anything
-it might not be.
+`describeProtection` maps it to a view of two parts: a HEADER in the interface
+language that says what kind of protection it is, and the ALGORITHM LINES it
+consists of, one per layer from the innermost out.
 
-The phrase reaches the reader three ways. On a desktop build the mark wears a
-`component.TipArea` with `component.PlatformTooltip`, like the console's `dht`
-badge; its state is per message, in `msgProtectionTips`, emptied with
+| State | Mark | Header (en / ru) | Algorithm lines |
+| --- | --- | --- | --- |
+| classic layer alone (a classic dm-v1 envelope, every dm-v2 message) | none | `Encryption: P2P, no PQ` / `Шифрование: p2p, без PQ` (`chat.protection.header.classic`) | `X25519 + AES-256-GCM` |
+| built-in profile (today profile 1 = classic + ML-KEM-768) | count, purple | `Encryption: P2P, post-quantum` / `Шифрование: p2p, постквантовое` (`chat.protection.header.builtin`) | `1 · X25519 + AES-256-GCM`, `2 · ML-KEM-768` |
+| custom profile (no data produces it yet) | count, teal | `Encryption: P2P, custom profile “%s”` / `Шифрование: p2p, свой профиль «%s»` (`chat.protection.header.custom`) | one numbered line per layer |
+| not determined | none | `Encryption: unknown` / `Шифрование: не определено` (`chat.protection.unknown`) | none |
+
+Layers and their order come from the profile registry
+(`LayerProfileID.Layers()`), never from the message; the profile number is not
+shown. A line is numbered only when there is more than one layer: the number
+is the layer's position, and the last number equals the count on the mark. The
+algorithm names are not translated — `X25519 + AES-256-GCM` is the classic
+dm-v1 layer (`domain.LayerKindClassic`), `ML-KEM-768` the outer one — and every
+break opportunity inside a line is closed with no-break spaces and word
+joiners, so the wrapping menu never splits a name at a hyphen or around its
+" + ", nor leaves a position number at the end of a line. The catalogue has no
+plural keys for the protection: the count is never written in words, it is
+read from the numbering and the mark. A profile with a layer this build cannot
+name is shown as undetermined rather than as anything it might not be.
+
+`protectionView.text()` joins the header and the lines with newlines; that one
+text is the mark's tooltip and its semantic description. It reaches the reader
+three ways. On a desktop build the mark wears a `component.TipArea` with
+`component.PlatformTooltip`, like the console's `dht` badge; the tooltip's
+label breaks at a newline, so it shows the header over one line per algorithm.
+Its state is per message, in `msgProtectionTips`, emptied with
 `messageSelectables` on a conversation switch and pruned with the other
 per-message maps when a message goes. On a phone there is no TipArea: a long
 press on the bubble opens the message menu, and a TipArea passes the press
 through and fires on the same 500 ms threshold, so one press would open both.
-On every build the message menu opens with a header line — the mark when there
-is one, 6dp, then the phrase in the header colour — and a separator under it;
-the line takes no press and is not a stop of the menu's focus ring. That line
-is the only place a classic message and an undetermined one are told apart,
-since neither has a mark. The mark also carries the phrase as its semantic
-description for a screen reader.
+On every build the message menu opens with a header block and a separator
+under it: the mark when there is one, 6dp, and the header in the header colour
+(Caption `#8c9bb2`); below it each algorithm line, 2dp apart, in Caption at
+the size of the header but in the fixed-width face the chat header's address
+uses (`monoTypeface`, Go Mono) and in the colour of the menu's items
+(`contextMenuItemColor`, `#f5f7fa`) — the algorithm is the content the header
+announces, and is read character by character. The lines are laid out left to
+right in every locale, like the status row, so a number never reads at the far
+end of its line. The block takes no press and is not a stop of the menu's focus
+ring. It is the only place a classic message and an undetermined one are told
+apart, since neither has a mark.
 
 **Jumping to a quoted message** (`chat_jump.go`) is what a click on a reply
 quote does: the conversation moves so the quoted message is centred, and that
@@ -2288,34 +2304,49 @@ ref сообщения по ID, телом может быть карточка 
 Что говорит значок, берётся из `service.DirectMessage.Protection`
 (`domain.MessageProtection`): защита, под которой сообщение прочитано; её
 заполняют все пути чтения (история, live-событие, сайдбар) и эхо отправки.
-`describeProtection` превращает её в представление: без значка и с фразой
-`chat.protection.classic` — один классический слой (классический конверт dm-v1
-и любое сообщение dm-v2); без значка и с `chat.protection.unknown` — если
-определить не удалось; у многослойного — значок с числом слоёв профиля и фраза
-`chat.protection.builtin`: число, слои от внутреннего к внешнему через « + » и
-номер профиля. Число и состав берутся из реестра профилей
-(`LayerProfileID.Layers()`), а не из сообщения. Переводится только `classic`
-(`chat.protection.layer.classic`); имя алгоритма `ML-KEM-768` одинаково во всех
-языках и удерживается на одной строке символами word joiner, чтобы меню при
-переносе не разорвало его по дефису. Число с единицей и часть в скобках во
-всех каталогах тоже скреплены неразрывными пробелами (`1 слой`, `(профиль 1)`),
-чтобы перенесённая строка не кончалась на «(1» с «слой)» ниже. Профиль, слой которого эта сборка назвать
-не может, показывается как «не определено», а не как то, чем он, возможно, не
-является.
+`describeProtection` превращает её в представление из двух частей: ЗАГОЛОВОК на
+языке интерфейса — какого рода защита, и СТРОКИ АЛГОРИТМОВ, из которых она
+состоит, по одной на слой, от внутреннего к внешнему.
 
-Фраза доходит до читателя тремя путями. На desktop-сборке у значка
-`component.TipArea` с `component.PlatformTooltip`, как у бейджа `dht` в консоли;
-состояние — на сообщение, в `msgProtectionTips`, сбрасывается вместе с
-`messageSelectables` при смене собеседника и чистится с остальными картами
+| Состояние | Значок | Заголовок (en / ru) | Строки алгоритмов |
+| --- | --- | --- | --- |
+| только классический слой (классический конверт dm-v1, любое сообщение dm-v2) | нет | `Encryption: P2P, no PQ` / `Шифрование: p2p, без PQ` (`chat.protection.header.classic`) | `X25519 + AES-256-GCM` |
+| встроенный профиль (сейчас профиль 1 = классика + ML-KEM-768) | число, фиолетовый | `Encryption: P2P, post-quantum` / `Шифрование: p2p, постквантовое` (`chat.protection.header.builtin`) | `1 · X25519 + AES-256-GCM`, `2 · ML-KEM-768` |
+| свой профиль (данные его пока не порождают) | число, бирюзовый | `Encryption: P2P, custom profile “%s”` / `Шифрование: p2p, свой профиль «%s»` (`chat.protection.header.custom`) | по нумерованной строке на слой |
+| не определено | нет | `Encryption: unknown` / `Шифрование: не определено` (`chat.protection.unknown`) | нет |
+
+Слои и их порядок берутся из реестра профилей (`LayerProfileID.Layers()`), а не
+из сообщения; номер профиля не показывается. Строка нумеруется, только если
+слоёв больше одного: номер — позиция слоя, и последний номер равен числу на
+значке. Имена алгоритмов не переводятся — `X25519 + AES-256-GCM` это
+классический слой dm-v1 (`domain.LayerKindClassic`), `ML-KEM-768` — внешний, —
+и все точки возможного переноса внутри строки закрыты неразрывными пробелами и
+символами word joiner: меню при переносе не разорвёт имя по дефису или вокруг
+« + » и не оставит номер позиции в конце строки. Плюральных ключей у защиты в
+каталоге нет: число слоёв словами не пишется, оно читается по нумерации и
+значку. Профиль, слой которого эта сборка назвать не может, показывается как
+«не определено», а не как то, чем он, возможно, не является.
+
+`protectionView.text()` склеивает заголовок и строки через перенос строки; этот
+один текст — подсказка значка и его семантическое описание. До читателя он
+доходит тремя путями. На desktop-сборке у значка `component.TipArea` с
+`component.PlatformTooltip`, как у бейджа `dht` в консоли; подпись подсказки
+переносит строку по `\n`, поэтому в ней заголовок и под ним по строке на
+алгоритм. Состояние — на сообщение, в `msgProtectionTips`, сбрасывается вместе
+с `messageSelectables` при смене собеседника и чистится с остальными картами
 сообщений, когда сообщение уходит. На телефоне TipArea нет: долгое нажатие на
 пузырь открывает меню сообщения, а TipArea пропускает нажатие насквозь и
 срабатывает на тот же порог 500 мс — одно нажатие открыло бы и то, и другое. На
-всех сборках меню сообщения начинается со строки-заголовка — значок, если он
-есть, 6dp, затем фраза цветом заголовка — и разделителя под ней; строка не
-нажимается и не входит в фокусное кольцо меню. Только там различаются
-классическое сообщение и сообщение с неопределённой защитой: значка нет ни у
-того, ни у другого. Для экранного диктора значок несёт ту же фразу как
-семантическое описание.
+всех сборках меню сообщения начинается с блока-заголовка и разделителя под
+ним: значок, если он есть, 6dp и заголовок цветом заголовка (Caption
+`#8c9bb2`); ниже, через 2dp, каждая строка алгоритма — Caption того же
+размера, но моноширинным шрифтом адреса из шапки чата (`monoTypeface`, Go Mono)
+и цветом пунктов меню (`contextMenuItemColor`, `#f5f7fa`): алгоритм — это
+содержание, о котором говорит заголовок, и читается он посимвольно. Строки
+алгоритмов идут слева направо в любой локали, как строка статуса, чтобы номер
+не оказался в дальнем конце строки. Блок не нажимается и не входит в фокусное
+кольцо меню. Только там различаются классическое сообщение и сообщение с
+неопределённой защитой: значка нет ни у того, ни у другого.
 
 **Прыжок к цитируемому сообщению** (`chat_jump.go`) — то, что делает клик по
 цитате: диалог сдвигается так, чтобы цитируемое сообщение оказалось по центру,

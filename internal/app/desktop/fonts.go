@@ -72,6 +72,11 @@ const (
 	// textTypeface is the family that carries Latin, Cyrillic and Greek. It
 	// comes from gofont rather than from assets/fonts.
 	textTypeface = font.Typeface("Go")
+
+	// monoTypeface is gofont's fixed-width family, for text read character
+	// by character rather than as words: an address, a figure that changes
+	// under the eye, an algorithm name.
+	monoTypeface = font.Typeface("Go Mono")
 )
 
 // bundledFont is one font file that ships inside the binary, together with the
