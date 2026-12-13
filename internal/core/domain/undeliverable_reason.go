@@ -34,6 +34,11 @@ const (
 	// waited for its key: the message was never sealed or sent, and no key
 	// that may still arrive would make it welcome.
 	UndeliverableRecipientRefusedDM
+	// UndeliverableFileMissing — a file announce waited for the recipient's
+	// key, and when the key arrived the file it announces was no longer on
+	// disk: announcing it would hand the recipient a file card nobody can
+	// serve, so the announce was never sealed or sent.
+	UndeliverableFileMissing
 )
 
 var undeliverableReasonText = textEnum[UndeliverableReason]{
@@ -42,6 +47,7 @@ var undeliverableReasonText = textEnum[UndeliverableReason]{
 	UndeliverablePendingOpenFailed:     "pending_open_failed",
 	UndeliverableNoSignedReceipt:       "no_signed_receipt",
 	UndeliverableRecipientRefusedDM:    "recipient_refused_dm",
+	UndeliverableFileMissing:           "file_missing",
 }
 
 // Valid reports whether r is one of the reasons.

@@ -93,6 +93,10 @@ type dmOutboxOpts struct {
 	// pass at startup, and the periodic one that adopts queues nothing
 	// announced.
 	PendingRecipients func(context.Context) ([]domain.PeerIdentity, error)
+	// Bell is rung by the client when a recipient's queue may move: every
+	// hold of a message, whatever entry sent it, and the user's mark that
+	// lets held messages go. The recipient is due at once.
+	Bell *pendingQueueBell
 }
 
 // outboxRecipient is the schedule of one recipient's queue.
@@ -118,6 +122,7 @@ type dmOutbox struct {
 	clock             func() time.Time
 	drain             func(context.Context, outboxDrainRequest) outboxDrainResult
 	pendingRecipients func(context.Context) ([]domain.PeerIdentity, error)
+	bell              *pendingQueueBell
 	// wake is a one-slot doorbell for the run loop: a send never blocks,
 	// and one pending ring covers any number of wake-ups.
 	wake chan struct{}
@@ -137,11 +142,14 @@ func newDMOutbox(opts dmOutboxOpts) (*dmOutbox, error) {
 		return nil, fmt.Errorf("%w: drain", errOutboxDependencyMissing)
 	case opts.PendingRecipients == nil:
 		return nil, fmt.Errorf("%w: pending recipients", errOutboxDependencyMissing)
+	case opts.Bell == nil:
+		return nil, fmt.Errorf("%w: pending queue bell", errOutboxDependencyMissing)
 	}
 	return &dmOutbox{
 		clock:             opts.Clock,
 		drain:             opts.Drain,
 		pendingRecipients: opts.PendingRecipients,
+		bell:              opts.Bell,
 		wake:              make(chan struct{}, 1),
 		recipients:        make(map[domain.PeerIdentity]*outboxRecipient),
 	}, nil
@@ -198,6 +206,7 @@ func (o *dmOutbox) run(ctx context.Context) {
 	defer drains.Wait()
 	for {
 		o.adoptPendingRecipientsIfDue(ctx)
+		o.adoptRungRecipients()
 		for _, request := range o.claimEveryDue() {
 			drains.Add(1)
 			go func(request outboxDrainRequest) {
@@ -213,6 +222,7 @@ func (o *dmOutbox) run(ctx context.Context) {
 			timer.Stop()
 			return
 		case <-o.wake:
+		case <-o.bell.rung:
 		case <-timer.C:
 		}
 		timer.Stop()
@@ -243,6 +253,21 @@ func (o *dmOutbox) adoptPendingRecipientsIfDue(ctx context.Context) {
 		}
 	}
 	o.nextPass = o.clock().Add(outboxMaxPause)
+}
+
+// adoptRungRecipients makes due every recipient the bell was rung for since
+// the last look: a message held for it may be the queue's first, or a drain
+// running now may have read the store before it.
+func (o *dmOutbox) adoptRungRecipients() {
+	rung := o.bell.takeDue()
+	if len(rung) == 0 {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, peer := range rung {
+		o.markDueLocked(o.recipientLocked(peer))
+	}
 }
 
 // claimEveryDue claims every due recipient the free slots allow.

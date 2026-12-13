@@ -34,55 +34,90 @@ const metadataPendingDecision = "pending_decision"
 var errPendingRowStoreMissing = errors.New("service: no chatlog to keep a pending message in")
 
 // pendingDMText is what a pending row seals: the parts of the message its
-// author wrote. Everything else is the row's own, bound into the seal.
+// author wrote, and what a file announce or a recovery re-send carries
+// besides. Everything else is the row's own, bound into the seal.
 type pendingDMText struct {
-	Body    string           `json:"body"`
-	ReplyTo domain.MessageID `json:"reply_to,omitempty"`
+	Body        string           `json:"body"`
+	ReplyTo     domain.MessageID `json:"reply_to,omitempty"`
+	Command     domain.DMCommand `json:"command,omitempty"`
+	CommandData string           `json:"command_data,omitempty"`
+	RetryOf     domain.MessageID `json:"retry_of,omitempty"`
+	// RequireLayer survives the wait: a re-send of a layered message is
+	// never sealed classic, whichever way it leaves the queue.
+	RequireLayer bool `json:"require_layer,omitempty"`
+}
+
+// pendingTextOf is the part of msg a pending row seals.
+func pendingTextOf(msg domain.OutgoingDM) pendingDMText {
+	return pendingDMText{
+		Body: msg.Body, ReplyTo: msg.ReplyTo, Command: msg.Command, CommandData: msg.CommandData,
+		RetryOf: msg.RetryOf, RequireLayer: msg.RequireLayer,
+	}
+}
+
+// heldCommands are the commands a message may carry and still wait in the
+// queue for the recipient's key: a plain text (no command) and a file
+// announce, whose sender mapping waits with it. Control commands never
+// reach the send path.
+var heldCommands = map[domain.DMCommand]bool{
+	"":                           true,
+	domain.DMCommandFileAnnounce: true,
 }
 
 // waitsForLayerKey reports whether msg is held as a pending row when the
-// gate cannot seal it yet. Only a plain text message is: a file announce
-// and a recovery re-send have state of their own that a pending row does
-// not carry, and they keep the refusal (ErrLayerKeyPending) that their
-// callers already retry on.
+// gate cannot seal it yet, instead of being refused.
 func waitsForLayerKey(msg domain.OutgoingDM) bool {
-	return msg.Command == "" && msg.RetryOf == ""
-}
-
-// composedNow fixes the message's identity and composition time before the
-// send is attempted, so a message the gate holds keeps both: the pending
-// row is stored under the ID and the time the author composed it at.
-func composedNow(msg domain.OutgoingDM) (domain.OutgoingDM, error) {
-	if msg.PresetID == "" {
-		id, err := protocol.NewMessageID()
-		if err != nil {
-			return msg, err
-		}
-		msg.PresetID = domain.MessageID(id)
-	}
-	if !msg.CreatedAt.Valid() {
-		msg.CreatedAt = domain.TimeOf(time.Now().UTC().Truncate(time.Second))
-	}
-	return msg, nil
+	return heldCommands[msg.Command]
 }
 
 // refuseOvertakingPending refuses a send to a recipient that has messages
 // waiting for its key: a message must not overtake one composed before it.
-// SendDirectMessage holds the refused message behind them; every other
-// path keeps the refusal.
+// A message that can wait is held behind them; any other keeps the
+// refusal.
 func (d *DMCrypto) refuseOvertakingPending(ctx context.Context, to domain.PeerIdentity) error {
-	store := d.chatlog.Store()
-	if store == nil {
-		return nil
-	}
-	queue, err := store.AwaitingKeyOutgoingTo(ctx, to)
+	queue, err := d.pendingQueueOf(ctx, to)
 	if err != nil {
-		return fmt.Errorf("pending messages to the recipient: %w", err)
+		return err
 	}
 	if len(queue) > 0 {
 		return fmt.Errorf("%w: %d earlier messages to the recipient wait for its key", ErrLayerKeyPending, len(queue))
 	}
 	return nil
+}
+
+// pendingQueueOf is the recipient's queue, head first; empty without a
+// chatlog.
+func (d *DMCrypto) pendingQueueOf(ctx context.Context, to domain.PeerIdentity) ([]chatlog.Entry, error) {
+	store := d.chatlog.Store()
+	if store == nil {
+		return nil, nil
+	}
+	queue, err := store.AwaitingKeyOutgoingTo(ctx, to)
+	if err != nil {
+		return nil, fmt.Errorf("pending messages to the recipient: %w", err)
+	}
+	return queue, nil
+}
+
+// queuedAt is the time a message joins the recipient's queue at, which is
+// its place in it (AwaitingKeyOutgoingTo orders by it). A recovery re-send
+// joins at its original's time, which it carries. Any other message joins
+// at the end: its time is not earlier than the queue's last one, so a clock
+// set back while messages wait cannot put a later message ahead of them.
+func (d *DMCrypto) queuedAt(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (time.Time, error) {
+	createdAt := msg.CreatedAt.Time().UTC()
+	if msg.RetryOf != "" {
+		return createdAt, nil
+	}
+	queue, err := d.pendingQueueOf(ctx, to)
+	if err != nil || len(queue) == 0 {
+		return createdAt, err
+	}
+	last, err := time.Parse(time.RFC3339, queue[len(queue)-1].CreatedAt)
+	if err != nil || !last.After(createdAt) {
+		return createdAt, nil
+	}
+	return last.UTC(), nil
 }
 
 // holdPendingDM stores msg as a pending row: sealed with the identity's
@@ -106,12 +141,15 @@ func (d *DMCrypto) holdPendingDM(ctx context.Context, to domain.PeerIdentity, ms
 	if err := directmsg.CheckLayeredInnerSize(ref, msg); err != nil {
 		return nil, err
 	}
-	decision, err := d.protection.pendingDecisionFor(ctx, to)
+	decision, err := d.protection.pendingDecisionFor(ctx, to, msg.RequireLayer)
 	if err != nil {
 		return nil, err
 	}
-	createdAt := msg.CreatedAt.Time().UTC()
-	text, err := json.Marshal(pendingDMText{Body: msg.Body, ReplyTo: msg.ReplyTo})
+	createdAt, err := d.queuedAt(ctx, to, msg)
+	if err != nil {
+		return nil, err
+	}
+	text, err := json.Marshal(pendingTextOf(msg))
 	if err != nil {
 		return nil, fmt.Errorf("encode pending message: %w", err)
 	}
@@ -133,15 +171,20 @@ func (d *DMCrypto) holdPendingDM(ctx context.Context, to domain.PeerIdentity, ms
 	}
 	log.Info().Str("message_id", logID(ref.ID)).Str("recipient", logID(ref.Recipient)).
 		Str("policy", decision.Policy().String()).Msg("dm_held_for_layer_key")
+	d.pendingQueues.ring(to)
 	return &DirectMessage{
 		ID:            ref.ID,
 		Sender:        domain.PeerIdentityFromWire(d.id.Address),
 		Recipient:     to,
 		Body:          msg.Body,
 		ReplyTo:       msg.ReplyTo,
+		RetryOf:       msg.RetryOf,
+		Command:       msg.Command,
+		CommandData:   msg.CommandData,
 		Timestamp:     createdAt,
 		ReceiptStatus: string(domain.DeliveryStatusAwaitingKey),
 		Seq:           d.messageSeq(ctx, ref),
+		SendOutcome:   domain.Some(domain.SendProtectionAwaitingKey),
 	}, nil
 }
 
@@ -177,12 +220,17 @@ const (
 	// pendingReplacementUnopenable — the row did not open: it is not what
 	// this identity sealed for it. Nothing was sealed or sent.
 	pendingReplacementUnopenable
+	// pendingReplacementRefused — the row opened, and the admission refused
+	// it with a verdict (pendingReplacement.verdict). Nothing was sealed or
+	// sent.
+	pendingReplacementRefused
 )
 
 var pendingReplacementStepNames = map[pendingReplacementStep]string{
 	pendingReplacementSent:       "sent",
 	pendingReplacementDiscarded:  "discarded",
 	pendingReplacementUnopenable: "unopenable",
+	pendingReplacementRefused:    "refused",
 }
 
 func (s pendingReplacementStep) String() string {
@@ -193,11 +241,16 @@ func (s pendingReplacementStep) String() string {
 }
 
 // pendingReplacement is the outcome of one replacement; echo is set when
-// the message was sent.
+// the message was sent, verdict when the admission refused it.
 type pendingReplacement struct {
-	step pendingReplacementStep
-	echo *DirectMessage
+	step    pendingReplacementStep
+	echo    *DirectMessage
+	verdict domain.UndeliverableReason
 }
+
+// pendingAdmission is asked about a pending row once it opened and before
+// it is sealed: a reason settles the row with it instead of sending it.
+type pendingAdmission func(row pendingRow) domain.Optional[domain.UndeliverableReason]
 
 // pendingRow is a pending row opened: the message and everything its seal
 // is bound to.
@@ -216,7 +269,7 @@ type pendingRow struct {
 //
 // A quoted message deleted while this one waited does not stop it: the
 // quote is dropped, as for a reply sent at once.
-func (d *DMCrypto) replacePendingDM(ctx context.Context, entry chatlog.Entry) (pendingReplacement, error) {
+func (d *DMCrypto) replacePendingDM(ctx context.Context, entry chatlog.Entry, admit pendingAdmission) (pendingReplacement, error) {
 	if d.protection == nil {
 		return pendingReplacement{}, ErrDMProtectionUnavailable
 	}
@@ -228,6 +281,9 @@ func (d *DMCrypto) replacePendingDM(ctx context.Context, entry chatlog.Entry) (p
 	if err != nil {
 		return pendingReplacement{}, err
 	}
+	if verdict, refused := admit(row).Get(); refused {
+		return pendingReplacement{step: pendingReplacementRefused, verdict: verdict}, nil
+	}
 	contact, err := d.ensureRecipientContact(ctx, row.to.String())
 	if err != nil {
 		return pendingReplacement{}, err
@@ -236,7 +292,10 @@ func (d *DMCrypto) replacePendingDM(ctx context.Context, entry chatlog.Entry) (p
 	if err != nil {
 		return pendingReplacement{}, err
 	}
-	msg := domain.OutgoingDM{Body: row.text.Body, ReplyTo: replyTo, PresetID: domain.MessageID(row.ref.ID), CreatedAt: domain.TimeOf(row.createdAt)}
+	msg := domain.OutgoingDM{
+		Body: row.text.Body, ReplyTo: replyTo, RetryOf: row.text.RetryOf, Command: row.text.Command, CommandData: row.text.CommandData,
+		RequireLayer: row.text.RequireLayer, PresetID: domain.MessageID(row.ref.ID), CreatedAt: domain.TimeOf(row.createdAt),
+	}
 	sealed, err := d.protection.sealPendingDM(ctx, domain.DMRecipient{Address: row.to, BoxKeyBase64: contact.BoxKey}, msg, msg.PresetID, row.decision)
 	if err != nil {
 		return pendingReplacement{}, err
@@ -267,10 +326,14 @@ func (d *DMCrypto) replacePendingDM(ctx context.Context, entry chatlog.Entry) (p
 		Recipient:     row.to,
 		Body:          msg.Body,
 		ReplyTo:       msg.ReplyTo,
+		RetryOf:       msg.RetryOf,
+		Command:       msg.Command,
+		CommandData:   msg.CommandData,
 		Timestamp:     row.createdAt,
 		ReceiptStatus: storedMessageStatus(reply),
 		Seq:           entry.RowID,
 		Protection:    sealed.protection,
+		SendOutcome:   domain.Some(domain.SendProtectionQueued),
 	}}, nil
 }
 

@@ -74,9 +74,14 @@ type OutgoingDM struct {
 	// clock of its own, so the time the recipient sees is the one the send
 	// path decided, whichever seal it took. The send path stamps it right
 	// before sealing.
-	CreatedAt   OptionalTime
-	Command     DMCommand // e.g. DMCommandFileAnnounce; empty for regular DMs
-	CommandData string    // JSON-encoded payload (e.g. FileAnnouncePayload); empty for regular DMs
+	CreatedAt OptionalTime
+	// RequireLayer forbids sealing the message without the post-quantum
+	// layer, whatever the contact's stored state allows: it re-sends a
+	// message that went out under the layer, and such a message is never
+	// sent again classic. Local only, not part of the wire message.
+	RequireLayer bool
+	Command      DMCommand // e.g. DMCommandFileAnnounce; empty for regular DMs
+	CommandData  string    // JSON-encoded payload (e.g. FileAnnouncePayload); empty for regular DMs
 	// FromComposer marks a send originated by the desktop composer (not RPC).
 	// UI-only, NOT part of the wire message: the router uses it to route a
 	// failed send's text back to the composer (PendingActions.ComposerRestore)

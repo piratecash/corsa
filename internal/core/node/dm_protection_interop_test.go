@@ -30,7 +30,8 @@ import (
 const gatedInteropBody = "sent through the protection gate"
 
 // gatedNode is a node of this build with the application on top: the state
-// database, the desktop client and its protection gate. Its files outlive a
+// database, the desktop client with its protection gate, and the router
+// whose queue sends what the gate holds. Its files outlive a
 // restart, the way an application keeps its history across one.
 type gatedNode struct {
 	t      *testing.T
@@ -38,6 +39,10 @@ type gatedNode struct {
 	cfg    config.Node
 	svc    *node.Service
 	client *service.DesktopClient
+	// router sends what the gate holds: the first message to a contact
+	// nothing is known about waits in the recipient's queue while the
+	// contact is resolved, and leaves from there.
+	router *service.DMRouter
 	stop   func()
 }
 
@@ -65,6 +70,10 @@ func (n *gatedNode) start() {
 	bus := ebus.New()
 	n.svc = node.NewService(n.cfg, n.id, bus)
 	n.client = service.NewDesktopClient(config.App{Version: "interop"}, n.cfg, n.id, n.svc, database)
+	n.router, err = service.NewDMRouter(n.client, service.DMRouterOpts{EventBus: bus})
+	if err != nil {
+		n.t.Fatalf("create the router: %v", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -72,8 +81,11 @@ func (n *gatedNode) start() {
 		_ = n.svc.Run(ctx)
 	}()
 	var once sync.Once
+	n.router.Start()
 	n.stop = func() {
 		once.Do(func() {
+			n.router.StopLoops(10 * time.Second)
+			n.router.ShutdownDrain(10 * time.Second)
 			cancel()
 			<-done
 			n.svc.WaitBackground()
@@ -108,9 +120,10 @@ func (n *gatedNode) importContact(id *identity.Identity) {
 	}
 }
 
-// send sends through the client's protection gate, with the budget a
-// first message gets to resolve its contact.
-func (n *gatedNode) send(to domain.PeerIdentity) *service.DirectMessage {
+// send sends through the client's protection gate and returns the message
+// as it left: the first message to a contact nothing is known about is held
+// while the contact is resolved, and the router's queue sends it.
+func (n *gatedNode) send(to domain.PeerIdentity) service.DirectMessage {
 	n.t.Helper()
 	ctx, cancel := context.WithTimeout(n.t.Context(), 30*time.Second)
 	defer cancel()
@@ -118,7 +131,16 @@ func (n *gatedNode) send(to domain.PeerIdentity) *service.DirectMessage {
 	if err != nil {
 		n.t.Fatalf("send through the gate: %v", err)
 	}
-	return sent
+	var left service.DirectMessage
+	node.WaitForConditionForInterop(n.t, 40*time.Second, "the message never left the queue", func() bool {
+		history, err := n.client.FetchConversation(context.Background(), to)
+		if err != nil || len(history) != 1 || history[0].ID != sent.ID {
+			return false
+		}
+		left = history[0]
+		return left.ReceiptStatus != string(domain.DeliveryStatusAwaitingKey)
+	})
+	return left
 }
 
 // conversationWith waits for the one message of the conversation with peer.
@@ -166,7 +188,7 @@ func TestGatedSendToReleasedRecipientIsClassic(t *testing.T) {
 			})
 
 			sent := author.send(oldID)
-			requireProtection(t, "the echo", sent.Protection, false)
+			requireProtection(t, "the message as it left", sent.Protection, false)
 			ref := domain.MessageRef{Topic: "dm", ID: sent.ID, Sender: author.id.Address, Recipient: old.Identity().Address}
 			var body string
 			node.WaitForConditionForInterop(t, 20*time.Second, "the release did not store the message", func() bool {
@@ -213,7 +235,7 @@ func TestGatedLayeredDMAcrossReleasedRelay(t *testing.T) {
 			})
 
 			sent := author.send(recipient.address())
-			requireProtection(t, "the echo", sent.Protection, true)
+			requireProtection(t, "the message as it left", sent.Protection, true)
 			received := recipient.conversationWith(author.address(), "the recipient")
 			if received.ID != sent.ID || received.Body != gatedInteropBody {
 				t.Fatalf("the recipient read %+v", received)

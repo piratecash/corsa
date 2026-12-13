@@ -232,6 +232,20 @@ under the layer yet; everything after the seal is the production path.
 | `TestLayeredDMToReleasedRecipient` (build tag `interop`) | v2.6.72 as the recipient: it declares no `key_material`, so `RequestLayerKey` ends with `ErrLayerKeyNotReceived`; an `lp1.` message sealed to it anyway is stored as one it cannot read and answered with an unsigned `delivered`, which the author refuses — the message stays pending and keeps its retry |
 | `TestLayerKeysRecordThroughReleasedNode` (build tag `interop`) | v2.6.72 and a record with `layer_keys`: the release merges it from `push_identity` and keeps the session, writes body and signature to its trust store byte for byte, and a third node of this build that reaches the owner only through the release resolves the same bytes, with the same kid (§17) |
 | `TestLayerKeysRecordAcrossReleasedRelay` (build tag `interop`) | two nodes of this build behind v2.6.72: the author resolves the recipient's record through the release, fetches the key named by its `layer_keys` over `key_material`, and delivers an `lp1.` message with signed receipts |
+| `TestLayeredDMToReleasedRecipientOverItsInboundSessionSignsDelivered` (build tag `interop`) | v2.6.72 as the recipient, reached only over a session the author dialled: the release signs `delivered` for the `lp1.` message it cannot read, and the author ends the delivery as delivered |
+
+**v2.6.72 signs `delivered` for a message it cannot read.** For every direct message addressed to it
+that it stores, a re-sent copy included, the release signs a `delivered` receipt without opening the
+message and sends it straight to the author over the author's identity-proved session that offers
+signed direct delivery — measured over the session the author dialled, the only kind there is, since
+the release cannot dial the author. The signature says the node stored
+the message, not that anybody read it, and this build accepts it for a `layered_strict` message:
+the author sees "delivered" on a message the recipient cannot read, and the limit on unsigned
+receipts (`no_signed_receipt`, §20) never applies. That limit therefore fires only when the author
+is not a direct inbound peer of the recipient: the receipt then arrives unsigned. The window is narrow: the author seals under the layer only to a contact whose
+verified record listed a layer key, so this needs a contact that rolled back below the build that
+publishes `layer_keys` and whose new record, without the field, the author has not seen yet. The
+protocol does not change for it; the case is recorded so that "delivered" is not read as "read".
 
 A released `corsa-node` does not run the application's decrypt recovery, so it never sends
 `decrypt_failed`; a released application does, without `layer_open_outcome`, and that notice is
@@ -562,15 +576,18 @@ over and never holds back a younger one. A build that predates the field reads t
 alone.
 
 The author decides from its own stored copy, never from the notice: only an envelope it proves
-classic is answered with the classic re-send. A notice about a layered message — whatever outcome
-it carries — admits no re-send; it is logged as `decrypt_failed_layered_original_held` with its
-outcome, and a queued re-send of such a message is retired without spending its proof. A `dm-v2`
+classic is answered with the classic re-send. A notice about a layered message admits a re-send
+only with the outcome `outer_opened` — the recipient's box key changed, its layer key did not — and
+that re-send goes under both layers: it requires the layer whatever the contact's state says, so
+it is never sealed classic, even after the contact's requirement was released; while the layer
+key is not known it waits in the recipient's queue (§20). Any other outcome names a recipient that
+could not read a layered re-send either: the notice is logged as
+`decrypt_failed_layered_original_held` with its outcome, and nothing is re-sent. A `dm-v2`
 message is not a dm-v1 envelope at all and is recognised by its prefix: a notice about one is logged
 as `decrypt_failed_v2_original_held`, a queued re-send of one is retired as
 `decrypt_recovery_v2_resend_retired`, and neither is ever re-sent classic — this path never re-sent
 one. An own dm-v1 copy that does not classify is logged as `decrypt_recovery_original_unclassified`
-and is not re-sent either. A re-send under the layer and the status for a recipient that cannot read
-layers are not enabled yet.
+and is not re-sent either. The status for a recipient that cannot read layers is not enabled yet.
 
 ### 17. Key exchange
 
@@ -853,21 +870,28 @@ the last release before the layer (below).
 
 **One gate.** Every direct message of topic `dm` the application sends is sealed by one gate,
 `service.DMProtection` (`dm_protection.go`). Every send path reaches it through
-`DMCrypto.sendDirectMessageWithResidence`:
+`DMCrypto.sendDirectMessageWithResidence`, and the queue of held messages through
+`DMCrypto.replacePendingDM`:
 
-| Path | Entry |
-| --- | --- |
-| a message from the composer, the `sendDm` command (RPC, console, SDK `Execute`) | `DMRouter.SendMessage` → `DesktopClient.SendDirectMessage` |
-| a file announce | `DMRouter.SendFileAnnounce` → `FileTransferBridge.PrepareAndSend` → `DesktopClient.SendDirectMessage` |
-| the SDK | `Runtime.SendDirectMessage` → `DesktopClient.SendDirectMessageWithOwnDMResidence` |
-| the re-send of decrypt recovery | `recoveryManager.tryResend` → `DMCrypto.SendDirectMessage` |
+| Path | Entry | Waits for the contact's resolution |
+| --- | --- | --- |
+| a message from the composer | `DMRouter.SendMessageAsync` → `DesktopClient.SendDirectMessage` | yes, outside the conversation's barrier, then sends |
+| the `sendDm` command (RPC, console, SDK `Execute`) | `DMRouter.SendMessage` → `DesktopClient.SendDirectMessage` | no |
+| a file announce | `DMRouter.SendFileAnnounce` → `FileTransferBridge.PrepareAndSend` → `DesktopClient.SendDirectMessage` | yes, as the composer |
+| the SDK | `Runtime.SendDirectMessage` → `DesktopClient.SendDirectMessageWithOwnDMResidence` | no |
+| the re-send of decrypt recovery | `recoveryManager.tryResend` → `DMCrypto.SendDirectMessage` | no |
+| the queue of held messages (§20) | `DMRouter.drainPendingTo` → `DMCrypto.replacePendingDM` | yes, outside the conversation's barrier |
 
 The client builds the gate over its node (the resolver of §18, the node's network and its own
 published layer key) and the state database (the store of requirements). A client without either has
 no gate, and every send fails with `ErrDMProtectionUnavailable`: there is no path that seals classic
 because the gate is missing. What the gate does not see stays classic: control DMs
-(`SendControlMessage`, the refusal notices of §16), receipts, and an envelope a client builds itself
-and hands the node over RPC (`sendMessage`, `importMessage`) — the node stores what it is given.
+(`SendControlMessage`, the refusal notices of §16) and receipts. An envelope a client builds itself
+and hands the node over RPC (`sendMessage`, `importMessage`) does not pass the gate either, but it
+keeps to the contact's requirement: on a node with the desktop client, an own `dm` frame to a
+contact whose layer is required is stored only when its envelope verifies as this node's and
+carries the outer layer; a classic one is refused with `ErrClassicRefusedForRequiredLayer` and
+never reaches the node ([rpc/message.md](../rpc/message.md)).
 
 **One message.** The send path stamps `created_at` once (UTC, whole seconds), and both copies and the
 frame carry that one time: no seal reads a clock (`directmsg.ErrMessageTimeMissing`). Then:
@@ -875,21 +899,26 @@ frame carry that one time: no seal reads a clock (`directmsg.ErrMessageTimeMissi
 1. A note to oneself is sealed under both layers, both copies under the author's own key; it has no
    contact requirement.
 2. Otherwise the gate reads the contact's stored requirement and decides by the table of §18.
-3. Where the table looks something up before sending (rows 3 and 6), the gate joins the
-   resolution of the contact in flight, or starts one, and waits for it within the sender's context;
-   then it decides again on what the resolution stored. A sender whose context ends first gets
-   `ErrLayerKeyPending`.
+3. Where the table looks something up before sending (rows 3 and 6), the gate never waits: it
+   starts the contact's resolution in the background, or leaves the one in flight to finish, and
+   decides on the stored state as it is — the message is held. A path that may wait (the table
+   above) joins the resolution before it seals, outside whatever it holds, and the gate then
+   decides on what the resolution stored.
 4. It seals as decided. **Both layers:** the key is the cached key of the best pinned generation,
    and at the seal itself SHA-256(`ek`) is compared with that generation's pin and the key's kid
    with the pin; a mismatch seals nothing. The author's copy goes under the author's own key.
    Row 2 also starts a background refresh of a record older than 24 hours, and the message does not
-   wait for it. **Classic:** `dm-v1`, marked "without the layer". **Hold:** nothing is sealed or
-   stored; the caller gets `ErrLayerKeyPending`, whose text names the reason of the table
-   (`awaiting_key`, `contact_downgraded`, `key_channel_unavailable`, `layer_unknown`,
-   `policy_requires_layer`).
+   wait for it. **Classic:** `dm-v1`, marked "without the layer". **Hold:** nothing is sealed; the
+   gate answers `ErrLayerKeyPending`, whose text names the reason of the table (`awaiting_key`,
+   `contact_downgraded`, `key_channel_unavailable`, `layer_unknown`, `policy_requires_layer`), and
+   the send path stores the message as a pending row of the recipient's queue (§20); the caller
+   gets the echo with `awaiting_key`, not an error. A message that requires the layer by itself
+   (`OutgoingDM.RequireLayer`, the re-send of a layered original) is held where the table would
+   seal it classic.
 
 A resolution writes the requirement before anything is sealed under it, and a failed write seals
-nothing: the send fails with the store's error. The echo of the send and the stored copy state the
+nothing under it: the resolution ends as one that learned nothing, and the message is decided on the
+stored state — held where the table looks the contact up. The echo of the send and the stored copy state the
 protection the seal actually used, and the author reads its own `lp1.` copy back after a restart
 through the node's envelope reader.
 
@@ -900,21 +929,20 @@ resolution runs under its own 15-second budget, detached from the cancellation o
 started it, so an impatient sender does not throw away a half-received key — the answer is stored
 for the next message. A resolution that ended without both the record and the key, or with a failed
 write, pauses the contact for 30 seconds: messages in that time decide on the stored state without
-asking again, which for a contact that stays unknown means they are held at once instead of each
-waiting a full budget.
+asking again, and no path waits for a resolution that is not started.
 
 **The router's wait.** A send of the router holds its conversation's wipe barrier from the moment it
-reads the conversation's stamp. When the gate is going to look the contact up, the router releases
-the barrier for the wait — a wipe of the conversation is not held back for 15 seconds — takes it
+reads the conversation's stamp. When a path that waits (the composer, a file announce, the queue) is
+going to have the contact looked up, the router releases the barrier for the wait — a wipe of the conversation is not held back for 15 seconds — takes it
 back afterwards and checks the stamp again. A conversation wiped during the wait fails the send with
 `ErrConversationDeleteInflight`, and nothing is sealed.
 
-**What the author sees.** A held text message stays in the conversation as a bubble marked "awaiting
-key" and leaves by itself once the key is known (§20); nothing goes back to the input field. A held
-file announce fails like any other failed announce, and Desktop shows "Not sent: the recipient's
-post-quantum key is not known yet". The
-re-send of decrypt recovery treats a hold like unknown classic keys: the intent stays and the next
-pass tries again, each try waiting at most 5 seconds for the contact. The experimental `dm-v2`
+**What the author sees.** A held message stays in the conversation as a bubble marked "awaiting key"
+and leaves by itself once the key is known (§20); nothing goes back to the input field. A held file
+announce is such a message too: its file is kept, and its transfer shows `awaiting_send` until the
+announce leaves ([file_transfer.md](file_transfer.md)). The SDK and `sendDm` say which of the two
+happened (`queued` or `awaiting_key`). A held re-send of decrypt recovery joins the recipient's queue
+and the recovery is finished with it. The experimental `dm-v2`
 branch seals the classic layer alone and is refused for a contact that requires the layer
 (`ErrClassicRefusedForRequiredLayer`), before anything is sealed.
 
@@ -930,7 +958,7 @@ classic.
 | 1 | a build that announces a layer key, reachable | the first message resolves it (live record, key over `key_material`), then both layers |
 | 2 | a build before the layer, its own node reachable | its live answer lists no key: classic, marked "without the layer"; asked again after 24 hours |
 | 3 | a contact whose requirement is already stored | decided on the stored state without waiting: both layers under the cached key, or classic within 24 hours of a negative answer |
-| 4 | a build before the layer that is offline, any contact nobody can resolve, or every contact of a node without the datagram plane (the SDK default) | held: through the router an `awaiting_key` row that leaves once the contact answers, through the SDK's `SendDirectMessage` "Not sent"; every later message within 30 seconds is held at once |
+| 4 | a build before the layer that is offline, any contact nobody can resolve, or every contact of a node without the datagram plane (the SDK default) | held on every path: an `awaiting_key` row that leaves once the contact answers; every later message within 30 seconds is held at once |
 
 Row 4 is a regression against classic-only sending: a message to a contact that is offline used to
 be stored and delivered later. The gate does not turn the hold into a classic send by itself. The
@@ -957,9 +985,9 @@ copy after a restart.
 ### 20. Pending messages and the end of delivery
 
 **Status.** The seal of a pending message, the queue that holds it, the node's replacement door and
-the limit on unsigned receipts are implemented and tested. The queue serves the router and
-`DesktopClient.SendDirectMessage`; the SDK's `SendDirectMessage`, file announces and the recovery
-re-send join it later. The limit is on.
+the limit on unsigned receipts are implemented and tested. The queue serves every send path of §19:
+the router, `DesktopClient.SendDirectMessage`, the SDK's `SendDirectMessage`, file announces and the
+recovery re-send. The limit is on.
 
 **The pending seal.** A message held for its recipient's layer key waits in a row of its own, and
 that row must be authenticated, not merely encrypted: the box key and the layer key are public, so
@@ -1011,32 +1039,43 @@ an envelope that is not this identity's direct message to a contact.
 | `StoreDiscarded` — the row is gone (deleted, its conversation wiped, already replaced) | releases the admission and returns `store-discarded` (`protocol.ErrStoreDiscarded`): no seen mark, no backlog, no send, no event. Final, unlike `store-deferred` |
 | `StoreDeferred` / `StoreFailed` | as for an ordinary send |
 
-**The queue.** A recipient's queue is its pending rows in rowid order
+**The queue.** A recipient's queue is its pending rows ordered by `created_at` — the time each joined
+the queue, UTC whole seconds — and, within one second, by rowid
 (`chatlog.Store.AwaitingKeyOutgoingTo`); the store is the only place it is kept.
 
-- **Holding.** `DMCrypto.SendDirectMessage` fixes the message's id and composition time first. When
-  the gate answers `ErrLayerKeyPending` for a plain text message (no command, no `retry_of`), the
-  message is checked against the strictest profile — 17 137 bytes of inner JSON
+- **Holding.** The send path fixes the message's id and composition time first. When the gate
+  answers `ErrLayerKeyPending` for a text message, a file announce or a recovery re-send (other
+  commands are never held), the message is checked against the strictest profile — 17 137 bytes of inner JSON
   (`directmsg.CheckLayeredInnerSize`), since its profile is not known yet — sealed with
   `SealPending` and written by `chatlog.AppendAwaitingKey` under the conversation's write lease, with
-  the decision snapshot in `metadata.pending_decision`. The echo carries `awaiting_key`, and the
-  router wakes the recipient's queue.
-- **Order.** Every send to a recipient with pending rows is refused with `ErrLayerKeyPending` before
-  the gate is asked, so a message composed later never overtakes one composed earlier; a plain text
-  message then waits behind them.
+  the decision snapshot in `metadata.pending_decision`. The sealed body keeps what the message needs
+  to leave as it was sent: the text, the quote, the command and its data, `retry_of`, and whether the
+  message requires the layer by itself — then the snapshot includes the layer kind, and the drain
+  never seals it classic. The echo carries `awaiting_key`, and the hold rings the recipient's queue.
+- **Order.** Every send to a recipient with pending rows is held before the gate is asked, so a
+  message composed later never overtakes one composed earlier. Its queue time is never below the
+  time of the queue's last row, so a clock that moved back does not put it ahead. A recovery re-send
+  carries its original's time instead, and takes its original's place: ahead of the messages
+  composed after the original.
 - **Draining** (`service/dm_router_outbox.go`). One drain per recipient at a time, at most four
   recipients at once. A drain holds the conversation's send slot like a send, waits for the
   contact's resolution outside it (§19), reads the queue and, before every row, checks the
   conversation's stamp: a wipe ends the drain. Each head is opened, sealed as the stored state
   allows now — never classic when its snapshot required a kind or the policy was `require_layered` —
   under its own id and composition time, and handed to `SubmitOwnReplacement`. A quoted message
-  deleted while the head waited drops the quote. The drain stops at the first head that still waits.
+  deleted while the head waited drops the quote. A file announce that leaves activates its held
+  sender mapping (`awaiting_send` → `announced`). The drain stops at the first head that still
+  waits.
 - **Terminal outcomes of the head.** A body that does not open settles
   `undeliverable(pending_open_failed)`; a recipient whose authoritative record says `dm_available:
-  false` settles every waiting message `undeliverable(recipient_refused_dm)`; a head the user deleted
-  is gone (`StoreDiscarded` if it vanished between read and write), and the next message is the
-  head. Each settlement is published as `message.undeliverable`.
-- **When.** At startup and every 11 minutes the store is read for queues; a route to the recipient
+  false` settles every waiting message `undeliverable(recipient_refused_dm)`; a file announce whose
+  held mapping is gone or whose blob is no longer on disk settles `undeliverable(file_missing)` before
+  anything is sealed, and its mapping is dropped; a head the user deleted is gone (`StoreDiscarded` if
+  it vanished between read and write), and the next message is the head. Each settlement is published
+  as `message.undeliverable`, and a settled or deleted file announce drops its mapping.
+- **When.** At startup and every 11 minutes the store is read for queues — and the held file
+  announces restored from disk are reconciled with their messages first: activated when the message
+  left, kept while it waits, dropped when it is gone or settled; a route to the recipient
   (`route.table.changed`: a direct peer added, an announcement, a fresh snapshot) and evidence that
   it was up (`identity.presence.observed`) wake its queue at once. A head that keeps waiting is
   tried again after 30 s, doubling up to 11 min on the router's clock; a node that refused the key
@@ -1054,7 +1093,8 @@ the limit the message ends (`internal/core/node/unsigned_receipt_limit.go`).
 - **What counts.** An unsigned `delivered` for a `layered_strict` message that reached the policy
   check over the recipient's own proved session. Not counted: a `seen`; a receipt relayed or without
   that session — anybody's word, which would let a stranger end the message; a message of any other
-  policy; a signed receipt.
+  policy; a signed receipt. v2.6.72 signs its `delivered` when the author is its only proven inbound
+  writer, and the message then ends as delivered although unread (§9).
 - **The tally.** A receipt within 10 minutes of the previous counted one is not counted; the limit
   is three counted receipts AND 24 hours since the first (`domain.UnsignedDeliveredTally`). Time is
   the node's delivery clock, handed to the store, so a test drives it; the tally lives in the row and
@@ -1087,7 +1127,13 @@ announces, only layered messages, `seen` not counted, an unproved receipt not co
 receipt reaches the store), `internal/core/service/message_store_layered_delivery_test.go` (the
 replacement in place, a deleted pending row is discarded, the mode is the author's alone, the tally
 across a restart, classic rows untouched, the late signed receipt, one bubble for the queued event
-of a replacement), and, under the `interop` tag,
+of a replacement), `internal/core/service/dm_outbox_file_recovery_test.go` (a held file announce
+waits behind the queue and is served only once it leaves, a missing blob settles `file_missing`, a
+recovery re-send takes its original's place, `outer_opened` is answered under both layers and never
+classic, a bare Ed25519 import opens the outer layer and the pending rows),
+`internal/core/service/filetransfer/awaiting_send_test.go` (the held mapping is not served, survives
+a restart and is bounded), `TestAwaitingKeyOutgoingToOrdersByTheTimeEachJoined` in
+`internal/core/chatlog`, and, under the `interop` tag,
 `TestLayeredDMToReleasedRecipientSettlesNoSignedReceipt` in
 `internal/core/node/layered_dm_interop_test.go`: the release's unsigned receipts, counted across a
 day of the author's clock, settle the message in the author's chatlog, stop its delivery and
@@ -1330,6 +1376,21 @@ base64url и четырёхбайтового префикса. Текстова
 | `TestLayeredDMToReleasedRecipient` (build-тег `interop`) | v2.6.72 как получатель: он не объявляет `key_material`, поэтому `RequestLayerKey` заканчивается `ErrLayerKeyNotReceived`; сообщение `lp1.`, всё же запечатанное ему, он сохраняет как нечитаемое и отвечает неподписанным `delivered`, который автор отвергает, — сообщение остаётся ожидающим доставки и сохраняет повторы |
 | `TestLayerKeysRecordThroughReleasedNode` (build-тег `interop`) | v2.6.72 и запись с `layer_keys`: выпуск принимает её из `push_identity` и не закрывает сессию, записывает тело и подпись в своё хранилище доверия байт в байт, а третий узел этой сборки, который достаёт владельца только через выпуск, получает те же байты с тем же kid (§17) |
 | `TestLayerKeysRecordAcrossReleasedRelay` (build-тег `interop`) | два узла этой сборки за v2.6.72: автор получает запись получателя через выпуск, запрашивает через `key_material` ключ, названный в её `layer_keys`, и доставляет сообщение `lp1.` с подписанными квитанциями |
+| `TestLayeredDMToReleasedRecipientOverItsInboundSessionSignsDelivered` (build-тег `interop`) | v2.6.72 как получатель, достижимый только по сессии, которую набрал автор: выпуск подписывает `delivered` для сообщения `lp1.`, которое не может прочесть, и автор завершает доставку как доставленную |
+
+**v2.6.72 подписывает `delivered` для сообщения, которое не может прочесть.** На каждое сохранённое
+личное сообщение, адресованное ему, включая переотправленную копию, выпуск подписывает квитанцию
+`delivered`, не открывая сообщения, и шлёт её прямо автору по доказанной сессии автора, которая
+предлагает подписанную прямую доставку, — измерено по сессии, которую набрал автор, и другой здесь
+не бывает: выпуск набрать автора не может. Подпись говорит, что узел сохранил сообщение, а не что
+его кто-то прочёл, и эта сборка принимает её для сообщения `layered_strict`: автор видит
+«доставлено» на сообщении, которое получатель прочесть не может, и предел неподписанных квитанций
+(`no_signed_receipt`, §20) не срабатывает никогда. Поэтому этот предел срабатывает только тогда,
+когда автор — не прямой входящий пир получателя: квитанция тогда приходит неподписанной. Окно
+узкое: автор запечатывает под слоем только контакту, чья проверенная запись называла ключ слоя,
+поэтому нужен контакт, откатившийся ниже сборки, публикующей `layer_keys`, чью новую запись без
+этого поля автор ещё не видел. Протокол ради этого не меняется; случай записан, чтобы «доставлено»
+не читалось как «прочитано».
 
 Выпущенный `corsa-node` не запускает восстановление после неудачной расшифровки — оно часть
 приложения, — поэтому `decrypt_failed` не шлёт никогда; выпущенное приложение шлёт его без
@@ -1666,15 +1727,17 @@ control-команду `layer_rejected` ([dm-commands.md](../dm-commands.md)) с
 
 Автор решает по собственной сохранённой копии, а не по уведомлению: классической переотправкой
 отвечают только на конверт, который автор доказанно видит классическим. Уведомление о многослойном
-сообщении — с любым исходом — переотправки не допускает; оно пишется в лог как
-`decrypt_failed_layered_original_held` с исходом, а поставленная в очередь переотправка такого
-сообщения снимается, не тратя доказательство. Сообщение `dm-v2` вообще не является конвертом dm-v1
+сообщении допускает переотправку только с исходом `outer_opened` — у получателя сменился box-ключ,
+а ключ слоя нет, — и такая переотправка идёт под двумя слоями: она требует слоя, что бы ни
+говорило состояние контакта, поэтому классикой не запечатывается никогда, даже после того как
+требование контакта снято; пока ключ слоя не известен, она ждёт в очереди получателя (§20). Любой
+другой исход называет получателя, который не прочёл бы и многослойную переотправку: уведомление
+пишется в лог как `decrypt_failed_layered_original_held` с исходом, и ничего не переотправляется. Сообщение `dm-v2` вообще не является конвертом dm-v1
 и распознаётся по префиксу: уведомление о нём пишется в лог как `decrypt_failed_v2_original_held`,
 поставленная в очередь переотправка снимается как `decrypt_recovery_v2_resend_retired`, и классически
 оно не переотправляется никогда — этот путь его и раньше не переотправлял. Собственная копия dm-v1,
 которая не классифицируется, пишется как `decrypt_recovery_original_unclassified` и тоже не
-переотправляется. Переотправка под слоем и статус для получателя, не умеющего читать слои, пока не
-включены.
+переотправляется. Статус для получателя, не умеющего читать слои, пока не включён.
 
 ### 17. Обмен ключами
 
@@ -1960,21 +2023,28 @@ A, запись; B, ключ через `key_material` (§17) по закреп�
 
 **Один шлюз.** Каждое личное сообщение темы `dm`, которое отправляет приложение, запечатывает один
 шлюз — `service.DMProtection` (`dm_protection.go`). Каждый путь отправки доходит до него через
-`DMCrypto.sendDirectMessageWithResidence`:
+`DMCrypto.sendDirectMessageWithResidence`, а очередь удержанных сообщений — через
+`DMCrypto.replacePendingDM`:
 
-| Путь | Вход |
-| --- | --- |
-| сообщение из поля ввода, команда `sendDm` (RPC, консоль, `Execute` в SDK) | `DMRouter.SendMessage` → `DesktopClient.SendDirectMessage` |
-| анонс файла | `DMRouter.SendFileAnnounce` → `FileTransferBridge.PrepareAndSend` → `DesktopClient.SendDirectMessage` |
-| SDK | `Runtime.SendDirectMessage` → `DesktopClient.SendDirectMessageWithOwnDMResidence` |
-| переотправка восстановления после неудачной расшифровки | `recoveryManager.tryResend` → `DMCrypto.SendDirectMessage` |
+| Путь | Вход | Ждёт разрешения контакта |
+| --- | --- | --- |
+| сообщение из поля ввода | `DMRouter.SendMessageAsync` → `DesktopClient.SendDirectMessage` | да, вне барьера переписки, затем отправляет |
+| команда `sendDm` (RPC, консоль, `Execute` в SDK) | `DMRouter.SendMessage` → `DesktopClient.SendDirectMessage` | нет |
+| анонс файла | `DMRouter.SendFileAnnounce` → `FileTransferBridge.PrepareAndSend` → `DesktopClient.SendDirectMessage` | да, как поле ввода |
+| SDK | `Runtime.SendDirectMessage` → `DesktopClient.SendDirectMessageWithOwnDMResidence` | нет |
+| переотправка восстановления после неудачной расшифровки | `recoveryManager.tryResend` → `DMCrypto.SendDirectMessage` | нет |
+| очередь удержанных сообщений (§20) | `DMRouter.drainPendingTo` → `DMCrypto.replacePendingDM` | да, вне барьера переписки |
 
 Клиент собирает шлюз поверх своего узла (резолвер из §18, сеть узла и его собственный
 опубликованный ключ слоя) и базы состояния (хранилище требований). Клиент без любого из них шлюза не
 имеет, и каждая отправка завершается `ErrDMProtectionUnavailable`: пути, который запечатывает
 классикой из-за отсутствия шлюза, нет. То, чего шлюз не видит, остаётся классикой: control-DM
-(`SendControlMessage`, уведомления об отказе из §16), квитанции и конверт, который клиент собирает
-сам и передаёт узлу по RPC (`sendMessage`, `importMessage`), — узел хранит то, что ему дали.
+(`SendControlMessage`, уведомления об отказе из §16) и квитанции. Конверт, который клиент собирает
+сам и передаёт узлу по RPC (`sendMessage`, `importMessage`), тоже не проходит шлюз, но требования
+контакта держится: на узле с desktop-клиентом свой кадр `dm` контакту с обязательным слоем
+сохраняется, только если его конверт проверяется как конверт этого узла и несёт внешний слой;
+классический отвергается с `ErrClassicRefusedForRequiredLayer` и до узла не доходит
+([rpc/message.md](../rpc/message.md)).
 
 **Одно сообщение.** Путь отправки один раз ставит `created_at` (UTC, целые секунды), и обе копии и
 кадр несут это одно время: ни одна печать не читает часы (`directmsg.ErrMessageTimeMissing`).
@@ -1983,21 +2053,26 @@ A, запись; B, ключ через `key_material` (§17) по закреп�
 1. Заметка самому себе запечатывается под двумя слоями, обе копии — под собственным ключом автора;
    требования контакта у неё нет.
 2. Иначе шлюз читает сохранённое требование контакта и решает по таблице из §18.
-3. Где таблица что-то ищет до отправки (строки 3 и 6), шлюз присоединяется к идущему разрешению
-   контакта или запускает его и ждёт в пределах контекста отправителя; затем решает заново по тому,
-   что разрешение сохранило. Отправитель, чей контекст кончился раньше, получает
-   `ErrLayerKeyPending`.
+3. Где таблица что-то ищет до отправки (строки 3 и 6), шлюз никогда не ждёт: он запускает
+   разрешение контакта в фоне или оставляет идущее доходить и решает по сохранённому состоянию как
+   есть — сообщение удерживается. Путь, которому ждать можно (таблица выше), присоединяется к
+   разрешению до печати, вне всего, что держит, и шлюз затем решает по тому, что разрешение
+   сохранило.
 4. Запечатывает как решено. **Два слоя:** ключ — закэшированный ключ лучшего запиненного поколения,
    и в самой печати SHA-256(`ek`) сверяется с пином этого поколения, а kid ключа — с пином;
    расхождение не запечатывает ничего. Копия автора — под собственным ключом автора. Строка 2 ещё
    запускает фоновое обновление записи старше 24 часов, и сообщение его не ждёт. **Классика:**
-   `dm-v1` с пометкой «без слоя». **Удержание:** ничего не запечатывается и не сохраняется;
-   вызывающий получает `ErrLayerKeyPending`, текст которого называет причину из таблицы
-   (`awaiting_key`, `contact_downgraded`, `key_channel_unavailable`, `layer_unknown`,
-   `policy_requires_layer`).
+   `dm-v1` с пометкой «без слоя». **Удержание:** ничего не запечатывается; шлюз отвечает
+   `ErrLayerKeyPending`, текст которого называет причину из таблицы (`awaiting_key`,
+   `contact_downgraded`, `key_channel_unavailable`, `layer_unknown`, `policy_requires_layer`), а
+   путь отправки сохраняет сообщение ожидающей строкой очереди получателя (§20); вызывающий получает
+   эхо с `awaiting_key`, а не ошибку. Сообщение, которое само требует слоя
+   (`OutgoingDM.RequireLayer`, переотправка многослойного оригинала), удерживается там, где таблица
+   запечатала бы его классикой.
 
-Разрешение записывает требование до того, как под ним что-то запечатано, и неудачная запись не
-запечатывает ничего: отправка завершается ошибкой хранилища. Эхо отправки и сохранённая копия
+Разрешение записывает требование до того, как под ним что-то запечатано, и неудачная запись под ним
+ничего не запечатывает: разрешение заканчивается как ничего не узнавшее, и сообщение решается по
+сохранённому состоянию — удерживается там, где таблица ищет контакт. Эхо отправки и сохранённая копия
 называют защиту, которую печать действительно применила, и автор читает свою копию `lp1.` после
 рестарта через читатель конвертов узла.
 
@@ -2008,21 +2083,22 @@ A, запись; B, ключ через `key_material` (§17) по закреп�
 отправителя, который его запустил, — нетерпеливый отправитель не выбрасывает наполовину полученный
 ключ, ответ сохраняется для следующего сообщения. Разрешение, закончившееся без записи и ключа
 вместе или с неудачной записью, ставит контакт на паузу 30 секунд: сообщения в это время решаются по
-сохранённому состоянию без нового вопроса, то есть для контакта, который остаётся неизвестным, они
-удерживаются сразу, а не ждут каждое полный бюджет.
+сохранённому состоянию без нового вопроса, и ни один путь не ждёт разрешения, которое не
+запущено.
 
 **Ожидание в роутере.** Отправка роутера держит барьер стирания своего диалога с момента, когда
-прочитала штамп диалога. Если шлюз собирается искать контакт, роутер на время ожидания отпускает
+прочитала штамп диалога. Если путь, который ждёт (поле ввода, анонс файла, очередь), собирается
+дождаться поиска контакта, роутер на время ожидания отпускает
 барьер — стирание диалога не задерживается на 15 секунд, — потом берёт его снова и заново сверяет
 штамп. Диалог, стёртый во время ожидания, завершает отправку с `ErrConversationDeleteInflight`, и
 ничего не запечатывается.
 
-**Что видит автор.** Удержанное текстовое сообщение остаётся в переписке пузырём с отметкой
-«ожидает ключ» и уходит само, когда ключ станет известен (§20); в поле ввода ничего не
-возвращается. Удержанный анонс файла завершается как любой неудачный анонс, и Desktop показывает
-«Не отправлено: постквантовый ключ получателя ещё не известен». Переотправка восстановления после неудачной расшифровки
-считает удержание тем же, что неизвестные классические ключи: намерение остаётся, следующий проход
-пробует снова, и каждая попытка ждёт контакт не больше 5 секунд. Экспериментальная ветка `dm-v2`
+**Что видит автор.** Удержанное сообщение остаётся в переписке пузырём с отметкой «ожидает ключ» и
+уходит само, когда ключ станет известен (§20); в поле ввода ничего не возвращается. Удержанный анонс
+файла — такое же сообщение: его файл хранится, а передача показывает `awaiting_send`, пока анонс не
+уйдёт ([file_transfer.md](file_transfer.md)). SDK и `sendDm` говорят, что из двух произошло
+(`queued` или `awaiting_key`). Удержанная переотправка восстановления встаёт в очередь получателя, и
+восстановление с ней закончено. Экспериментальная ветка `dm-v2`
 запечатывает только классический слой и для контакта, которому слой обязателен, отвергается
 (`ErrClassicRefusedForRequiredLayer`) до какой-либо печати.
 
@@ -2038,7 +2114,7 @@ A, запись; B, ключ через `key_material` (§17) по закреп�
 | 1 | сборка, объявляющая ключ слоя, достижима | первое сообщение разрешает её (живая запись, ключ по `key_material`), дальше два слоя |
 | 2 | сборка до слоя, её собственный узел достижим | её живой ответ не называет ключа: классика с пометкой «без слоя»; через 24 часа вопрос повторяется |
 | 3 | контакт с уже сохранённым требованием | решение по сохранённому состоянию без ожидания: два слоя под закэшированным ключом или классика в течение 24 часов после отрицательного ответа |
-| 4 | сборка до слоя не в сети, любой контакт, которого никто не может разрешить, или каждый контакт узла без датаграммной плоскости (умолчание SDK) | удержание: через роутер — строка `awaiting_key`, которая уходит, когда контакт ответит, через `SendDirectMessage` из SDK — «Не отправлено»; каждое следующее сообщение в течение 30 секунд удерживается сразу |
+| 4 | сборка до слоя не в сети, любой контакт, которого никто не может разрешить, или каждый контакт узла без датаграммной плоскости (умолчание SDK) | удержание на любом пути: строка `awaiting_key`, которая уходит, когда контакт ответит; каждое следующее сообщение в течение 30 секунд удерживается сразу |
 
 Строка 4 — регрессия относительно отправки одной классикой: сообщение контакту не в сети раньше
 сохранялось и доставлялось позже. Шлюз сам не превращает удержание в классическую отправку.
@@ -2066,9 +2142,9 @@ A, запись; B, ключ через `key_material` (§17) по закреп�
 ### 20. Ожидающие сообщения и конец доставки
 
 **Статус.** Печать ожидающего сообщения, очередь, которая его держит, дверь замены на узле и предел
-неподписанных квитанций реализованы и покрыты тестами. Очередь обслуживает роутер и
-`DesktopClient.SendDirectMessage`; `SendDirectMessage` из SDK, анонсы файлов и переотправка
-восстановления присоединятся позже. Предел включён.
+неподписанных квитанций реализованы и покрыты тестами. Очередь обслуживает каждый путь отправки из
+§19: роутер, `DesktopClient.SendDirectMessage`, `SendDirectMessage` из SDK, анонсы файлов и
+переотправку восстановления. Предел включён.
 
 **Печать ожидающего сообщения.** Сообщение, удержанное до ключа слоя получателя, ждёт в своей
 строке, и эта строка должна быть аутентифицирована, а не только зашифрована: box-ключ и ключ слоя
@@ -2120,33 +2196,44 @@ RPC-команды: он принимает только кадр `send_message`
 | `StoreDiscarded` — строки нет (удалена, переписка стёрта, уже заменена) | освобождает приём и возвращает `store-discarded` (`protocol.ErrStoreDiscarded`): ни пометки виденным, ни backlog, ни отправки, ни события. Окончательно, в отличие от `store-deferred` |
 | `StoreDeferred` / `StoreFailed` | как при обычной отправке |
 
-**Очередь.** Очередь получателя — его ожидающие строки в порядке rowid
+**Очередь.** Очередь получателя — его ожидающие строки по `created_at` — времени, когда каждая
+встала в очередь, UTC с точностью до секунды, — а в пределах одной секунды по rowid
 (`chatlog.Store.AwaitingKeyOutgoingTo`); хранится она только в хранилище.
 
-- **Удержание.** `DMCrypto.SendDirectMessage` сначала фиксирует ID и время составления сообщения.
-  Если шлюз отвечает `ErrLayerKeyPending` на текстовое сообщение (без команды и без `retry_of`),
-  сообщение проверяется по самому строгому профилю — 17 137 байт внутреннего JSON
+- **Удержание.** Путь отправки сначала фиксирует ID и время составления сообщения. Если шлюз
+  отвечает `ErrLayerKeyPending` на текстовое сообщение, анонс файла или переотправку восстановления
+  (прочие команды не удерживаются никогда), сообщение проверяется по самому строгому профилю — 17 137 байт внутреннего JSON
   (`directmsg.CheckLayeredInnerSize`), ведь профиль ещё не известен, — запечатывается `SealPending`
   и пишется `chatlog.AppendAwaitingKey` под арендой записи переписки, со снимком решения в
-  `metadata.pending_decision`. Эхо несёт `awaiting_key`, и роутер будит очередь получателя.
-- **Порядок.** Любая отправка получателю, у которого есть ожидающие строки, отвергается
-  `ErrLayerKeyPending` ещё до шлюза, так что сообщение, составленное позже, никогда не обгоняет
-  составленное раньше; текстовое сообщение тогда встаёт за ними.
+  `metadata.pending_decision`. Запечатанное тело хранит то, что нужно сообщению, чтобы уйти так, как
+  его отправили: текст, цитату, команду и её данные, `retry_of` и то, требует ли сообщение слоя само,
+  — тогда снимок включает вид слоя, и разбор никогда не запечатывает его классикой. Эхо несёт
+  `awaiting_key`, а удержание будит очередь получателя.
+- **Порядок.** Любая отправка получателю, у которого есть ожидающие строки, удерживается ещё до
+  шлюза, так что сообщение, составленное позже, никогда не обгоняет составленное раньше. Его время в
+  очереди не меньше времени последней строки очереди, поэтому часы, ушедшие назад, не ставят его
+  вперёд. Переотправка восстановления несёт вместо этого время своего оригинала и встаёт на его
+  место: впереди сообщений, составленных после оригинала.
 - **Разбор** (`service/dm_router_outbox.go`). Один разбор на получателя одновременно, не больше
   четырёх получателей сразу. Разбор держит слот отправки переписки, как отправка, ждёт разрешения
   контакта вне его (§19), читает очередь и перед каждой строкой сверяет штамп переписки: очистка
   переписки заканчивает разбор. Каждая голова открывается, запечатывается так, как хранимое
   состояние позволяет сейчас, — никогда классикой, если снимок требовал вид или политика была
   `require_layered`, — под своими ID и временем составления и передаётся в `SubmitOwnReplacement`.
-  Если цитируемое сообщение удалили, пока голова ждала, цитата снимается. Разбор останавливается
-  на первой голове, которая всё ещё ждёт.
+  Если цитируемое сообщение удалили, пока голова ждала, цитата снимается. Ушедший анонс файла
+  активирует свой удержанный маппинг отправителя (`awaiting_send` → `announced`). Разбор
+  останавливается на первой голове, которая всё ещё ждёт.
 - **Конечные исходы головы.** Тело, которое не открывается, даёт
   `undeliverable(pending_open_failed)`; если авторитетная запись получателя говорит
   `dm_available: false`, каждое ждущее сообщение получает `undeliverable(recipient_refused_dm)`;
-  голова, удалённая пользователем, исчезает (`StoreDiscarded`, если она пропала между чтением и
-  записью), и головой становится следующее сообщение. Каждый исход публикуется как
-  `message.undeliverable`.
-- **Когда.** При старте и раз в 11 минут хранилище читается в поисках очередей; маршрут к получателю
+  анонс файла, чей удержанный маппинг пропал или чьего blob уже нет на диске, получает
+  `undeliverable(file_missing)` до какой-либо печати, а его маппинг удаляется; голова, удалённая
+  пользователем, исчезает (`StoreDiscarded`, если она пропала между чтением и записью), и головой
+  становится следующее сообщение. Каждый исход публикуется как `message.undeliverable`, а анонс
+  файла, получивший исход или удалённый, уносит свой маппинг.
+- **Когда.** При старте и раз в 11 минут хранилище читается в поисках очередей — а прежде удержанные
+  анонсы файлов, прочитанные с диска, сводятся со своими сообщениями: активируются, если сообщение
+  ушло, остаются, пока оно ждёт, и удаляются, если его нет или оно получило исход; маршрут к получателю
   (`route.table.changed`: добавлен прямой пир, анонс, свежий снимок) и признак того, что он был в
   сети (`identity.presence.observed`), будят его очередь сразу. Голова, которая продолжает ждать,
   пробуется снова через 30 с, с удвоением до 11 мин по часам роутера; отказ узла «занят» паузу не
@@ -2166,7 +2253,8 @@ RPC-команды: он принимает только кадр `send_message`
   проверки политики по собственной доказанной сессии получателя. Не засчитываются: `seen`;
   квитанция, пришедшая через ретранслятор или без этой сессии, — чьё угодно слово, которое
   позволило бы постороннему завершить сообщение; сообщение любой другой политики; подписанная
-  квитанция.
+  квитанция. v2.6.72 подписывает свою `delivered`, когда автор — её единственный доказанный входящий
+  писатель, и тогда сообщение завершается доставленным, хотя не прочитано (§9).
 - **Счёт.** Квитанция в пределах 10 минут от предыдущей засчитанной не засчитывается; предел — три
   засчитанные квитанции И 24 часа от первой (`domain.UnsignedDeliveredTally`). Время — часы
   доставки узла, передаваемые хранилищу, поэтому тест ими управляет; счёт живёт в строке и
@@ -2201,8 +2289,14 @@ Ed25519, золотой вектор `TestPendingGoldenVector`, тест уте�
 засчитывается, поздняя подписанная квитанция доходит до хранилища),
 `internal/core/service/message_store_layered_delivery_test.go` (замена на месте, удалённая
 ожидающая строка отбрасывается, режим принадлежит только автору, счёт через рестарт, классические
-строки не тронуты, поздняя подписанная квитанция, один пузырь для события queued от замены) и под
-тегом `interop` — `TestLayeredDMToReleasedRecipientSettlesNoSignedReceipt` в
+строки не тронуты, поздняя подписанная квитанция, один пузырь для события queued от замены),
+`internal/core/service/dm_outbox_file_recovery_test.go` (удержанный анонс файла ждёт за очередью и
+раздаётся только после ухода, пропавший blob даёт `file_missing`, переотправка восстановления встаёт
+на место оригинала, на `outer_opened` отвечают под двумя слоями и никогда классикой, импорт голого
+Ed25519 открывает внешний слой и ожидающие строки),
+`internal/core/service/filetransfer/awaiting_send_test.go` (удержанный маппинг не раздаётся,
+переживает перезапуск и ограничен), `TestAwaitingKeyOutgoingToOrdersByTheTimeEachJoined` в
+`internal/core/chatlog` и под тегом `interop` — `TestLayeredDMToReleasedRecipientSettlesNoSignedReceipt` в
 `internal/core/node/layered_dm_interop_test.go`: неподписанные квитанции релиза, засчитанные на
 протяжении суток по часам автора, завершают сообщение в chatlog автора, останавливают его доставку и
 объявляют об этом.

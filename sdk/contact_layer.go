@@ -18,9 +18,11 @@ func ParsePeerIdentity(text string) (PeerIdentity, error) {
 
 // These errors retain their identity across the SDK's in-process boundary.
 var (
-	// ErrLayerKeyPending: SendDirectMessage sealed nothing because the
-	// recipient's post-quantum layer is not resolved yet and no rule allows
-	// a classic message; nothing was stored or sent.
+	// ErrLayerKeyPending: the recipient's post-quantum layer is not resolved
+	// yet and no rule allows a classic message. SendDirectMessage no longer
+	// returns it — such a message is held in the recipient's queue and its
+	// DirectMessage.Protection says awaiting_key — and the value is kept so
+	// that code matching it with errors.Is still compiles.
 	ErrLayerKeyPending = service.ErrLayerKeyPending
 	// ErrContactLayerRequired: MarkContactClassicUntilKeys was refused
 	// because the contact's post-quantum layer is already required, where

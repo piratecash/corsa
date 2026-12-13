@@ -198,16 +198,18 @@ func (s *Store) AwaitingKeyOutgoing(ctx context.Context) ([]Entry, error) {
 }
 
 // AwaitingKeyOutgoingTo is the queue of one recipient: this identity's
-// pending messages to it, in the order they were composed (rowid), each
-// with its RowID. The queue is drained head first and nothing overtakes a
-// message still in it, so the order is the store's and not a guess from
-// created_at.
+// pending messages to it, head first, each with its RowID. The order is the
+// time each joined the queue (created_at, which the send path writes as
+// UTC whole seconds) and, within one second, the order they were written
+// in (rowid). The send path keeps that time from going back for an
+// ordinary message, and gives a recovery re-send its original's, so the
+// re-send takes the original's place ahead of messages composed later.
 func (s *Store) AwaitingKeyOutgoingTo(ctx context.Context, recipient domain.PeerIdentity) ([]Entry, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, sender, recipient, body, created_at, flag, delivery_status, ttl_seconds, metadata, rowid
 		 FROM messages
 		 WHERE topic = 'dm' AND sender = ? AND recipient = ? AND delivery_status = ?
-		 ORDER BY rowid ASC`,
+		 ORDER BY created_at ASC, rowid ASC`,
 		s.identityAddr.String(), recipient.String(), domain.DeliveryStatusAwaitingKey)
 	if err != nil {
 		return nil, fmt.Errorf("chatlog: pending outgoing to a recipient: %w", err)

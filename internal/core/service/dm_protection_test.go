@@ -121,6 +121,16 @@ func (h *protectionHarness) seal(ctx context.Context, body string) (sealedDM, er
 	return h.protection.sealDirectMessage(ctx, h.recipient(), h.message(body), protectionTestID)
 }
 
+// sendAfterLookup is the gate as the senders that may wait use it — the
+// router's composer, the queue's drain: the contact's resolution, when one
+// is due, is waited for first, outside the seal, which itself never waits.
+func (h *protectionHarness) sendAfterLookup(ctx context.Context, body string) (sealedDM, error) {
+	if h.protection.lookupDue(ctx, h.bobPeer()) {
+		h.protection.awaitLookupAnswer(ctx, h.bobPeer())
+	}
+	return h.seal(ctx, body)
+}
+
 // bobsRecord is a verified record of bob listing his real layer key.
 func (h *protectionHarness) bobsRecord(t *testing.T, seq domain.IdentityRecordSeq) domain.VerifiedRecordView {
 	t.Helper()
@@ -271,7 +281,7 @@ func TestProtectionCachedKeyNotMatchingThePinIsNoKey(t *testing.T) {
 	h.requireBobsKnown(t)
 	h.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).Return(domain.LayerKeyResult{}, node.ErrLayerKeyNotReceived).Once()
 
-	sealed, err := h.seal(t.Context(), "tampered")
+	sealed, err := h.sendAfterLookup(t.Context(), "tampered")
 	requirePending(t, sealed, err)
 }
 
@@ -301,7 +311,7 @@ func TestProtectionResolvesTheFirstMessageBeforeSealing(t *testing.T) {
 		return request.Peer == h.bobPeer() && request.Network == layerNoticeNetwork && !request.Pinned.Present()
 	})).Return(recordAndKey(live, h.bobKey(t)), nil).Once()
 
-	sealed, err := h.seal(t.Context(), "first message")
+	sealed, err := h.sendAfterLookup(t.Context(), "first message")
 	if err != nil {
 		t.Fatalf("seal: %v", err)
 	}
@@ -316,7 +326,9 @@ func TestProtectionResolvesTheFirstMessageBeforeSealing(t *testing.T) {
 }
 
 // Step C before D: when the requirement the answer calls for cannot be
-// written, nothing is sealed, and the failure is not "pending" but an error.
+// written, nothing is sealed under the answer — the message waits, as for a
+// contact that did not answer, and the store's failure is the resolution's
+// to log.
 func TestProtectionSealsNothingWhenTheRequirementIsNotWritten(t *testing.T) {
 	t.Parallel()
 	store, _ := openRequirementStore(t, filepath.Join(t.TempDir(), "state.db"))
@@ -325,12 +337,10 @@ func TestProtectionSealsNothingWhenTheRequirementIsNotWritten(t *testing.T) {
 	h.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).
 		Return(recordAndKey(answeredLive(h.bobsRecord(t, 3), h.clock.Now()), h.bobKey(t)), nil).Once()
 
-	sealed, err := h.seal(t.Context(), "not without the requirement")
-	if err == nil || errors.Is(err, ErrLayerKeyPending) || !errors.Is(err, errRequirementWriteRefused) {
-		t.Fatalf("seal = %v, want the write failure", err)
-	}
-	if sealed.ciphertext != "" {
-		t.Fatal("a message was sealed although the requirement was not written")
+	sealed, err := h.sendAfterLookup(t.Context(), "not without the requirement")
+	requirePending(t, sealed, err)
+	if _, required := h.stored(t).Standing.Required(); required {
+		t.Fatal("a requirement the store refused to write was read back")
 	}
 }
 
@@ -353,7 +363,7 @@ func TestProtectionOfflineContactWithARecordWaitsForTheKey(t *testing.T) {
 	h.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).
 		Return(recordOnly(h.bobsRecord(t, 4)), node.ErrLayerKeyNotReceived).Once()
 
-	sealed, err := h.seal(t.Context(), "waits for the key")
+	sealed, err := h.sendAfterLookup(t.Context(), "waits for the key")
 	requirePending(t, sealed, err)
 	if _, required := h.stored(t).Standing.Required(); !required {
 		t.Fatal("the stored record did not require the layer")
@@ -387,7 +397,7 @@ func TestProtectionOldBuildOnline(t *testing.T) {
 			h := newProtectionHarness(t, policy)
 			h.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).
 				Return(recordOnly(h.bobsOldBuildRecord(9)), node.ErrLayerKeyNotAnnounced).Once()
-			sealed, err := h.seal(t.Context(), "to an old build")
+			sealed, err := h.sendAfterLookup(t.Context(), "to an old build")
 			if !wantClassic {
 				requirePending(t, sealed, err)
 				return
@@ -408,7 +418,7 @@ func TestProtectionUnknownSilentContactWaits(t *testing.T) {
 	h := newProtectionHarness(t, domain.DMProtectionPreferLayered)
 	h.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).
 		Return(domain.LayerKeyResult{}, node.ErrLayerKeyRecordUnknown).Once()
-	sealed, err := h.seal(t.Context(), "nobody answers")
+	sealed, err := h.sendAfterLookup(t.Context(), "nobody answers")
 	requirePending(t, sealed, err)
 }
 
@@ -445,7 +455,7 @@ func TestProtectionOneLookupPerRecipient(t *testing.T) {
 
 	const senders = 4
 	results := make(chan error, senders)
-	go func() { _, err := h.seal(t.Context(), "first"); results <- err }()
+	go func() { _, err := h.sendAfterLookup(t.Context(), "first"); results <- err }()
 	select {
 	case <-entered:
 	case err := <-results:
@@ -454,7 +464,7 @@ func TestProtectionOneLookupPerRecipient(t *testing.T) {
 		t.Fatal("the first sender did not ask the node")
 	}
 	for range senders - 1 {
-		go func() { _, err := h.seal(t.Context(), "joined"); results <- err }()
+		go func() { _, err := h.sendAfterLookup(t.Context(), "joined"); results <- err }()
 	}
 	// The joiners reach the lookup in flight before it ends.
 	waitUntil(t, "every sender joined the lookup", func() bool { return h.protection.lookups.waiters(h.bobPeer()) == senders })
@@ -473,19 +483,19 @@ func TestProtectionDoesNotRepeatALookupWithinThePause(t *testing.T) {
 	h := newProtectionHarness(t, domain.DMProtectionPreferLayered)
 	h.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).
 		Return(domain.LayerKeyResult{}, node.ErrLayerKeyRecordUnknown).Once()
-	sealed, err := h.seal(t.Context(), "one")
+	sealed, err := h.sendAfterLookup(t.Context(), "one")
 	requirePending(t, sealed, err)
-	sealed, err = h.seal(t.Context(), "two")
+	sealed, err = h.sendAfterLookup(t.Context(), "two")
 	requirePending(t, sealed, err)
 
 	h.clock.advance(layerLookupPause + time.Second)
 	h.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).
 		Return(domain.LayerKeyResult{}, node.ErrLayerKeyRecordUnknown).Once()
-	sealed, err = h.seal(t.Context(), "after the pause")
+	sealed, err = h.sendAfterLookup(t.Context(), "after the pause")
 	requirePending(t, sealed, err)
 }
 
-// A sender whose own context ends before the lookup does is answered
+// A sender whose own wait ends before the lookup does is answered
 // "pending"; the lookup goes on and its result is stored for the next send.
 func TestProtectionLookupOutlivesAnImpatientSender(t *testing.T) {
 	t.Parallel()
@@ -500,7 +510,10 @@ func TestProtectionLookupOutlivesAnImpatientSender(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	sealed, err := h.seal(ctx, "impatient")
+	if answer := h.protection.awaitLookupAnswer(ctx, h.bobPeer()); answer != layerLookupNotRun {
+		t.Fatalf("an impatient wait = %d, want not run", answer)
+	}
+	sealed, err := h.seal(t.Context(), "impatient")
 	requirePending(t, sealed, err)
 	close(release)
 	waitUntil(t, "the lookup stored the key", func() bool { return h.stored(t).CachedKey.Present() })
@@ -605,4 +618,35 @@ func TestNewDMProtectionRefusesMissingDependencies(t *testing.T) {
 			t.Fatalf("%s: NewDMProtection = %v, %v; want a refusal", name, protection, err)
 		}
 	}
+}
+
+// The seal itself never waits for the contact's resolution: a contact that
+// needs one is held at once, and the resolution is started for the queue
+// that sends the message once it has answered.
+func TestProtectionSealNeverWaitsForTheLookup(t *testing.T) {
+	t.Parallel()
+	h := newProtectionHarness(t, domain.DMProtectionPreferLayered)
+	entered, release := make(chan struct{}), make(chan struct{})
+	live := answeredLive(h.bobsRecord(t, 3), h.clock.Now())
+	h.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).RunAndReturn(
+		func(context.Context, domain.LayerKeyRequest) (domain.LayerKeyResult, error) {
+			close(entered)
+			<-release
+			return recordAndKey(live, h.bobKey(t)), nil
+		}).Once()
+
+	sealed, err := h.seal(t.Context(), "held at once")
+	requirePending(t, sealed, err)
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the held message started no resolution")
+	}
+	close(release)
+	waitUntil(t, "the resolution stored the key", func() bool { return h.stored(t).CachedKey.Present() })
+	sealed, err = h.seal(t.Context(), "after the resolution")
+	if err != nil {
+		t.Fatalf("seal after the resolution: %v", err)
+	}
+	requireLayered(t, sealed.protection)
 }

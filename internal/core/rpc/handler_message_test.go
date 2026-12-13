@@ -532,12 +532,12 @@ func TestMessageSendDMSuccess(t *testing.T) {
 	var capturedMsg domain.OutgoingDM
 	dmRouter := rpcmocks.NewMockDMRouterProvider(t)
 	dmRouter.On("Snapshot").Return(service.RouterSnapshot{}).Maybe()
-	dmRouter.On("SendMessage", mock.Anything, mock.Anything).
+	dmRouter.On("SendMessage", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			capturedTo = args.Get(0).(domain.PeerIdentity)
-			capturedMsg = args.Get(1).(domain.OutgoingDM)
-		}).Return(nil)
-	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+			capturedTo = args.Get(1).(domain.PeerIdentity)
+			capturedMsg = args.Get(2).(domain.OutgoingDM)
+		}).Return(queuedForTest, nil)
+	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	server := setupTestServerWithDMRouter(t, node, nil, dmRouter)
 
@@ -569,9 +569,9 @@ func TestMessageSendDMReturns503WhenWipePending(t *testing.T) {
 	node := newDefaultNodeProvider(t)
 	dmRouter := rpcmocks.NewMockDMRouterProvider(t)
 	dmRouter.On("Snapshot").Return(service.RouterSnapshot{}).Maybe()
-	dmRouter.On("SendMessage", mock.Anything, mock.Anything).
-		Return(service.ErrConversationDeleteInflight)
-	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	dmRouter.On("SendMessage", mock.Anything, mock.Anything, mock.Anything).
+		Return(service.QueuedMessage{}, service.ErrConversationDeleteInflight)
+	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	server := setupTestServerWithDMRouter(t, node, nil, dmRouter)
 
@@ -641,11 +641,11 @@ func TestMessageSendDMAcceptsValidUUIDReplyTo(t *testing.T) {
 	var capturedMsg domain.OutgoingDM
 	dmRouter := rpcmocks.NewMockDMRouterProvider(t)
 	dmRouter.On("Snapshot").Return(service.RouterSnapshot{}).Maybe()
-	dmRouter.On("SendMessage", mock.Anything, mock.Anything).
+	dmRouter.On("SendMessage", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			capturedMsg = args.Get(1).(domain.OutgoingDM)
-		}).Return(nil)
-	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+			capturedMsg = args.Get(2).(domain.OutgoingDM)
+		}).Return(queuedForTest, nil)
+	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	// Without chatlog, existence check is skipped — format-valid UUID is accepted.
 	server := setupTestServerWithDMRouter(t, node, nil, dmRouter)
@@ -700,11 +700,11 @@ func TestMessageSendDMAcceptsExistingReplyToWithChatlog(t *testing.T) {
 	var capturedMsg domain.OutgoingDM
 	dmRouter := rpcmocks.NewMockDMRouterProvider(t)
 	dmRouter.On("Snapshot").Return(service.RouterSnapshot{}).Maybe()
-	dmRouter.On("SendMessage", mock.Anything, mock.Anything).
+	dmRouter.On("SendMessage", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			capturedMsg = args.Get(1).(domain.OutgoingDM)
-		}).Return(nil)
-	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+			capturedMsg = args.Get(2).(domain.OutgoingDM)
+		}).Return(queuedForTest, nil)
+	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	knownEntries := map[string]bool{
 		validTo + ":a1b2c3d4-e5f6-4a7b-8c9d-e0f1a2b3c4d5": true,
@@ -739,11 +739,11 @@ func TestMessageSendDMAcceptsEmptyReplyTo(t *testing.T) {
 	var capturedMsg domain.OutgoingDM
 	dmRouter := rpcmocks.NewMockDMRouterProvider(t)
 	dmRouter.On("Snapshot").Return(service.RouterSnapshot{}).Maybe()
-	dmRouter.On("SendMessage", mock.Anything, mock.Anything).
+	dmRouter.On("SendMessage", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			capturedMsg = args.Get(1).(domain.OutgoingDM)
-		}).Return(nil)
-	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+			capturedMsg = args.Get(2).(domain.OutgoingDM)
+		}).Return(queuedForTest, nil)
+	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	server := setupTestServerWithDMRouter(t, node, nil, dmRouter)
 

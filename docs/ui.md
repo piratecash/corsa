@@ -517,11 +517,14 @@ that ends without being delivered — its pending row did not open, the recipien
 turned direct messages off, or any other terminal verdict announced as
 `message.undeliverable` — reads `chat.status.undeliverable` (`not delivered` /
 `не доставлено`); the router puts that verdict on the bubble as soon as it is
-announced. A held file announce is still not sent: the status line reads
-`status.layer_key_pending` (`Not sent: the recipient's post-quantum key is not
-known yet. Try again when the contact is online.` / `Не отправлено:
-постквантовый ключ получателя ещё не известен. Повторите, когда контакт будет в
-сети.`). The captions of failed sends are one table in `window.go`
+announced. A file announce is held the same way: its card stays in the
+conversation with the delivery line `chat.status.awaiting_key`, and the files
+tab shows its transfer as `console.file.state.awaiting_send` (`Awaiting key` /
+`Ждёт ключ`) — the file is kept, but nothing is served until the announce has
+left. When the key arrives it leaves in its place in the queue; if its file is
+gone by then, it ends `chat.status.undeliverable` (reason `file_missing`).
+Nothing about a held message is a failed send, so there is no status-line
+caption for it. The captions of failed sends are one table in `window.go`
 (`sendFailureCaptions`): the first entry whose error the failure wraps picks
 the caption.
 
@@ -2347,13 +2350,16 @@ ref сообщения по ID, телом может быть карточка 
 сообщения, или любой другой конечный вердикт, объявленный как
 `message.undeliverable`, — показывает `chat.status.undeliverable` (`not
 delivered` / `не доставлено`); роутер ставит этот вердикт на пузырь сразу после
-объявления. Удержанный анонс файла по-прежнему не отправляется: строка статуса
-показывает `status.layer_key_pending` (`Not sent: the recipient's post-quantum
-key is not known yet. Try again when the contact is online.` / `Не отправлено:
-постквантовый ключ получателя ещё не известен. Повторите, когда контакт будет в
-сети.`). Подписи неудачных отправок — одна таблица в `window.go`
-(`sendFailureCaptions`): подпись выбирает первая запись, чью ошибку оборачивает
-неудача.
+объявления. Анонс файла удерживается так же: его карточка остаётся в
+переписке со строкой доставки `chat.status.awaiting_key`, а вкладка файлов
+показывает его передачу как `console.file.state.awaiting_send` (`Awaiting key` /
+`Ждёт ключ`) — файл сохраняется, но ничего не раздаётся, пока анонс не ушёл.
+Когда ключ станет известен, анонс уходит на своём месте в очереди; если к этому
+времени его файла уже нет, он завершается `chat.status.undeliverable` (причина
+`file_missing`). Удержанное сообщение — не неудачная отправка, поэтому подписи
+в строке статуса для него нет. Подписи неудачных отправок — одна таблица в
+`window.go` (`sendFailureCaptions`): подпись выбирает первая запись, чью ошибку
+оборачивает неудача.
 
 | Состояние | Значок | Заголовок (en / ru) | Строки алгоритмов |
 | --- | --- | --- | --- |

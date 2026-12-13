@@ -53,7 +53,13 @@ func (c *DesktopClient) MarkContactClassicUntilKeys(ctx context.Context, peer do
 	if err != nil {
 		return err
 	}
-	return protection.markClassicUntilKeys(ctx, peer)
+	if err := protection.markClassicUntilKeys(ctx, peer); err != nil {
+		return err
+	}
+	// The mark lets the messages held for the contact go classic; the
+	// queue is told now rather than at its next pass minutes later.
+	c.pendingQueues.ring(peer)
+	return nil
 }
 
 // ClearContactClassicUntilKeys takes the user's mark back.

@@ -1034,7 +1034,10 @@ stored Recipient.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Announced: DM file_announce sent
+    [*] --> AwaitingSend: mapping registered before the file_announce is sent
+    AwaitingSend --> Announced: file_announce left (at once, or from the queue)
+    AwaitingSend --> [*]: announce failed, settled undeliverable, or deleted
+    AwaitingSend --> Tombstone: transmit file lost (startup validation)
     Announced --> Serving: first chunk_request received (authorized)
     Serving --> Serving: chunk_request → chunk_response
     Serving --> Announced: stall timeout (first-time download, 10 min)
@@ -1048,6 +1051,26 @@ stateDiagram-v2
 ```
 
 **Sender state machine**
+
+`awaiting_send` is the mapping of an announce that has not left yet. The
+bridge registers it before the `file_announce` DM is sent, under the id the
+announce will carry, because an announce the post-quantum gate holds for the
+recipient's layer key ([layered-encryption.md](layered-encryption.md) §20) is
+written into the recipient's queue by the send itself, and the queue may reach
+it at once. An announce that leaves at once is activated (`announced`) right
+after the send; a held one when the queue sends it. The mapping keeps the blob
+(it holds a ref, rebuilt at startup like any active mapping) and survives a
+restart, but a `chunk_request` under it is refused — nobody has been told the
+file exists. It does not count against `maxFileMappings` (256); it has a bound of
+its own, `maxAwaitingSendMappings` (256), and since whether an announce will be
+held is known only when it is sent, `PrepareFileAnnounce` reserves against both
+bounds. When the queue reaches a held announce whose mapping is gone or whose
+blob is no longer on disk, the message is settled `undeliverable(file_missing)`
+and its mapping dropped; a settled or deleted announce drops its mapping too.
+A crash between the mapping's commit and the message's write, or between the
+send and the activation, is reconciled with every pass of the queue over the
+store: a held mapping restored from disk is activated when its message left,
+kept while it waits, and dropped when the message is gone or settled.
 
 > **Planned (not yet implemented):** `TemporarilyUnavailable` state with
 > grace period — see [roadmap](../roadmap.md#file-transfer-protocol).
@@ -2721,7 +2744,10 @@ chunk-запрос в полёте. Естественное самоогран�
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Announced: file_announce отправлен
+    [*] --> AwaitingSend: маппинг заведён до отправки file_announce
+    AwaitingSend --> Announced: file_announce ушёл (сразу или из очереди)
+    AwaitingSend --> [*]: анонс не отправлен, получил undeliverable или удалён
+    AwaitingSend --> Tombstone: transmit-файл потерян (валидация при запуске)
     Announced --> Serving: первый chunk_request получен (авторизован)
     Serving --> Serving: chunk_request → chunk_response
     Serving --> Announced: таймаут простоя (первая загрузка, 10 мин)
@@ -2735,6 +2761,27 @@ stateDiagram-v2
 ```
 
 **Машина состояний отправителя**
+
+`awaiting_send` — маппинг анонса, который ещё не ушёл. Мост заводит его до
+отправки DM `file_announce`, под тем id, который анонс понесёт: анонс, который
+постквантовый шлюз удерживает до ключа слоя получателя
+([layered-encryption.md](layered-encryption.md) §20), записывается в очередь
+получателя самой отправкой, и очередь может дойти до него сразу. Анонс, ушедший
+сразу, активируется (`announced`) сразу после отправки; удержанный — когда его
+отправит очередь. Маппинг держит blob (у него есть ref, который при запуске
+восстанавливается, как у любого активного маппинга) и переживает перезапуск, но
+`chunk_request` под ним отклоняется — о файле ещё никому не сказано. Он не
+считается в `maxFileMappings` (256); у него своя граница,
+`maxAwaitingSendMappings` (256), а поскольку будет ли анонс удержан, известно
+только при отправке, `PrepareFileAnnounce` резервирует место под обе границы.
+Когда очередь доходит до удержанного анонса, чей маппинг пропал или чьего blob
+уже нет на диске, сообщение получает `undeliverable(file_missing)`, а маппинг
+удаляется; анонс, получивший конечный исход или удалённый, тоже уносит свой
+маппинг. Падение между записью маппинга и записью сообщения или между
+отправкой и активацией сводится при каждом проходе очереди по хранилищу:
+удержанный маппинг, прочитанный с диска, активируется, если его сообщение ушло,
+остаётся, пока оно ждёт, и удаляется, если сообщения нет или оно получило
+конечный исход.
 
 > **Запланировано (не реализовано):** состояние `TemporarilyUnavailable`
 > с grace period — см. [roadmap](../roadmap.ru.md#протокол-передачи-файлов).

@@ -1161,15 +1161,23 @@ A send that needs no resolution does not release the barrier at all.
 
 ### The queue of messages held for a key
 
-A text message the gate holds comes back from `SendMessage`'s send as an echo
-with `awaiting_key`: the router places it in the conversation like any own
-message and wakes the recipient's queue (`dm_router_outbox.go`; the scheduler
-is `dm_outbox.go`). A drain passes the same barriers as a send — it holds the
+A message the gate holds — a text, a file announce, a recovery re-send; any
+send path, the SDK's and `DesktopClient.SendDirectMessage` included — comes back
+from the send as an echo with `awaiting_key`. The hold rings the recipient's
+queue through an explicit bell (`pendingQueueBell`, shared by the client and
+the router's scheduler), and the router places the echo in the conversation
+like any own message (`dm_router_outbox.go`; the scheduler is
+`dm_outbox.go`). A drain passes the same barriers as a send — it holds the
 conversation's send slot, waits for the contact's resolution outside it, and
 compares the conversation's stamp before every row — then takes the head of the
 queue out of it: sent in place through the node, discarded as deleted, or
-settled `undeliverable` (`pending_open_failed`, `recipient_refused_dm`). The
-first head that still waits stops the drain. Queues are woken by a held message,
+settled `undeliverable` (`pending_open_failed`, `recipient_refused_dm`, or
+`file_missing` for a held file announce whose mapping or blob is gone — its
+mapping is dropped with it). A file announce that leaves activates its held
+mapping (`awaiting_send` → `announced`). The queue's order is the time each
+message joined it, so a recovery re-send, which carries its original's time,
+goes ahead of messages composed after the original. The first head that
+still waits stops the drain. Queues are woken by a held message,
 by `route.table.changed` (a direct peer added, an announcement, a fresh
 snapshot), by `identity.presence.observed` of this node, by an authoritative
 identity resolution that turns direct messages off, at startup and every 11
@@ -2365,15 +2373,23 @@ receipt отсутствует. Рендеринг switch также явно о
 
 ### Очередь сообщений, удержанных до ключа
 
-Текстовое сообщение, удержанное шлюзом, возвращается из отправки `SendMessage`
-эхом со статусом `awaiting_key`: роутер ставит его в переписку, как любое своё
-сообщение, и будит очередь получателя (`dm_router_outbox.go`; планировщик —
+Сообщение, удержанное шлюзом, — текст, анонс файла, переотправка
+восстановления; любой путь отправки, включая SDK и
+`DesktopClient.SendDirectMessage`, — возвращается из отправки эхом со статусом
+`awaiting_key`. Удержание будит очередь получателя через явный звонок
+(`pendingQueueBell`, общий у клиента и планировщика роутера), а роутер ставит
+эхо в переписку, как любое своё сообщение (`dm_router_outbox.go`; планировщик —
 `dm_outbox.go`). Разбор проходит те же барьеры, что и отправка: держит слот
 отправки переписки, ждёт разрешения контакта вне его и сверяет штамп переписки
 перед каждой строкой, — а затем выводит голову из очереди: отправляет на месте
 через узел, отбрасывает как удалённую или завершает `undeliverable`
-(`pending_open_failed`, `recipient_refused_dm`). Первая голова, которая всё ещё
-ждёт, останавливает разбор. Очереди будят удержанное сообщение,
+(`pending_open_failed`, `recipient_refused_dm` или `file_missing` для
+удержанного анонса файла, чей маппинг или blob пропал, — маппинг удаляется
+вместе с ним). Ушедший анонс файла активирует свой удержанный маппинг
+(`awaiting_send` → `announced`). Порядок очереди — время, когда сообщение в
+неё встало, поэтому переотправка восстановления, несущая время оригинала,
+идёт впереди сообщений, набранных после оригинала. Первая голова, которая всё
+ещё ждёт, останавливает разбор. Очереди будят удержанное сообщение,
 `route.table.changed` (добавлен прямой пир, анонс, свежий снимок),
 `identity.presence.observed` этого узла, авторитетное разрешение identity,
 выключающее личные сообщения, старт и проход раз в 11 минут; ждущая голова

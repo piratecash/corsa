@@ -585,6 +585,34 @@ func (s *Service) PrepareFileAnnounce(
 	return manager.PrepareFileAnnounce(fileHash, fileName, contentType, fileSize)
 }
 
+// ActivateAwaitingSendRef moves the sender mapping of a file announce that
+// was held for the recipient's post-quantum key, and has now left, into
+// announced. See filetransfer.Manager.ActivateAwaitingSendRef.
+func (s *Service) ActivateAwaitingSendRef(ref domain.MessageRef) error {
+	manager, err := s.getFileTransferManager()
+	if err != nil {
+		return err
+	}
+	return manager.ActivateAwaitingSendRef(ref)
+}
+
+// AwaitingSendReady reports whether the file announce held under ref may
+// leave: its mapping still waits and its blob is on disk.
+func (s *Service) AwaitingSendReady(ref domain.MessageRef) bool {
+	manager, err := s.getFileTransferManager()
+	return err == nil && manager.AwaitingSendReady(ref)
+}
+
+// RestoredAwaitingSendRefs lists the held file announces the file manager
+// read back from disk at startup. Empty when the subsystem is not running.
+func (s *Service) RestoredAwaitingSendRefs() []domain.MessageRef {
+	manager, err := s.getFileTransferManager()
+	if err != nil {
+		return nil
+	}
+	return manager.RestoredAwaitingSendRefs()
+}
+
 // FileTransferProgress returns the transfer progress for a given FileID.
 // The caller indicates whether it is the sender (isSender=true) or receiver.
 func (s *Service) FileTransferProgress(fileID domain.FileID, isSender bool) (bytesTransferred, totalSize uint64, state string, found bool) {

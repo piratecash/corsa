@@ -406,16 +406,21 @@ Both paths hit the same in-process `CommandTable`.
 
 `SendDirectMessage` and the `sendDm` command go through the same protection
 gate as the desktop: a contact whose post-quantum layer key is known and pinned
-gets the message under both layers, a contact without the layer gets it classic,
-and a contact nobody has resolved yet makes the send wait for one resolution of
-it (at most 15 seconds, within the caller's context). If the contact stays
-unresolved, `SendDirectMessage` fails with `sdk.ErrLayerKeyPending`, nothing is
-stored, and the caller decides whether to send again
-([protocol/layered-encryption.md](protocol/layered-encryption.md) §19). `sendDm`
-goes through the runtime's router instead: the message is kept as an
-`awaiting_key` row and leaves by itself once the key is known (§20). While such
-messages wait for a contact, `SendDirectMessage` to it is refused with
-`sdk.ErrLayerKeyPending` as well, so it never overtakes them. A runtime
+gets the message under both layers, a contact without the layer gets it classic.
+Neither waits for a contact nobody has resolved yet: the message is stored as an
+`awaiting_key` row at once, the resolution is started in the background, and the
+runtime's queue sends the message by itself once the key is known
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §19, §20). The
+result says which of the two happened — `DirectMessage.Protection` is
+`sdk.SendProtectionQueued` (sealed and handed on for delivery) or
+`sdk.SendProtectionAwaitingKey` (stored, sent later); `sendDm` answers the same
+in its `protection` field next to the message's `id`
+([rpc/message.md](rpc/message.md)). A message written while earlier ones still
+wait for the same contact is held behind them, even when the key is already
+known, so the contact receives them in the order they were written. The queue
+runs in a started runtime (`Start`): a runtime that is only constructed stores
+held messages and sends them after it is started. `sdk.ErrLayerKeyPending` is no
+longer returned by `SendDirectMessage`; it is kept for compatibility. A runtime
 always has the gate: it is built over the runtime's own node and state database.
 The resolution runs over the datagram plane, which the SDK leaves off by default
 (`Node.EnableDatagramV1`): a runtime without it cannot resolve any contact, so
@@ -446,7 +451,9 @@ err = runtime.ClearContactClassicUntilKeys(ctx, peer) // take the mark back
 > cannot be resolved.
 
 The mark is the user's explicit setting: nothing sets it by itself, and without it
-the gate never turns a held message into a classic one. It is stored in the state
+the gate never turns a held message into a classic one. Setting it lets the
+messages already held for the contact go — classic, in their order — unless the
+contact's layer was required when they were written. It is stored in the state
 database and survives a restart. It ends by itself with the first verified record
 of the contact that lists its layer key — however that record reaches the node: the
 contact's layer becomes required, and from then on messages go under both layers
@@ -772,16 +779,21 @@ result, err := runtime.ExecuteCommand(`sendDm to=` + peerAddress + ` body="Sic P
 
 `SendDirectMessage` и команда `sendDm` идут через тот же шлюз защиты, что и
 desktop: контакт, чей постквантовый ключ слоя известен и запинен, получает
-сообщение под двумя слоями, контакт без слоя — классикой, а контакт, которого
-ещё никто не разрешил, заставляет отправку подождать одно его разрешение (не
-дольше 15 секунд, в пределах контекста вызывающего). Если контакт так и не
-разрешён, `SendDirectMessage` завершается `sdk.ErrLayerKeyPending`, ничего не
-сохраняется, и решение о повторе за вызывающим
-([protocol/layered-encryption.md](protocol/layered-encryption.md) §19). `sendDm`
-же идёт через роутер runtime: сообщение сохраняется строкой `awaiting_key` и
-уходит само, когда ключ станет известен (§20). Пока такие сообщения ждут
-контакт, `SendDirectMessage` ему тоже отвергается с `sdk.ErrLayerKeyPending`,
-чтобы не обогнать их. Шлюз у
+сообщение под двумя слоями, контакт без слоя — классикой. Ни тот, ни другая не
+ждут контакт, которого ещё никто не разрешил: сообщение сразу сохраняется
+строкой `awaiting_key`, разрешение запускается в фоне, и очередь runtime сама
+отправляет сообщение, когда ключ станет известен
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §19, §20).
+Результат говорит, что именно произошло: `DirectMessage.Protection` равно
+`sdk.SendProtectionQueued` (запечатано и передано в доставку) или
+`sdk.SendProtectionAwaitingKey` (сохранено, уйдёт позже); `sendDm` отвечает тем
+же в поле `protection` рядом с `id` сообщения ([rpc/message.md](rpc/message.md)).
+Сообщение, написанное, пока более ранние ещё ждут того же контакта, встаёт за
+ними, даже если ключ уже известен, — контакт получает их в порядке написания.
+Очередь работает в запущенном runtime (`Start`): runtime, который только
+сконструирован, сохраняет удержанные сообщения и отправит их после запуска.
+`sdk.ErrLayerKeyPending` из `SendDirectMessage` больше не возвращается и оставлен
+для совместимости. Шлюз у
 runtime есть всегда: он собирается поверх собственных ноды и базы состояния
 runtime. Разрешение идёт по датаграммной плоскости, которую SDK по умолчанию
 оставляет выключенной (`Node.EnableDatagramV1`): runtime без неё не может
@@ -812,7 +824,9 @@ err = runtime.ClearContactClassicUntilKeys(ctx, peer) // снять пометк
 > действительно нельзя разрешить.
 
 Пометка — явная настройка пользователя: сама она не ставится ничем, и без неё шлюз
-никогда не превращает удержанное сообщение в классическое. Она хранится в базе
+никогда не превращает удержанное сообщение в классическое. Её установка
+отпускает уже удержанные для контакта сообщения — классикой, в их порядке, —
+если только слой контакта не был обязателен, когда они писались. Она хранится в базе
 состояния и переживает перезапуск. Заканчивается она сама — первой проверенной
 записью контакта, называющей его ключ слоя, каким бы путём эта запись ни дошла до
 узла: слой контакта становится обязательным, и дальше сообщения идут под двумя

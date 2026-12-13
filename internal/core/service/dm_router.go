@@ -925,10 +925,11 @@ func (r *DMRouter) selectPeerCore(peerAddress domain.PeerIdentity, userClicked b
 	}()
 }
 
-// SendMessage queues a text DM to the peer. Returns
+// SendMessageAsync is the composer's send: it queues a text DM to the peer
+// and returns before anything is sealed. Returns
 // ErrConversationDeleteInflight when an in-progress wipe
-// is pending for this peer — the caller (UI/RPC) maps it to a
-// "wipe in progress" hint / 503 instead of letting the new outgoing
+// is pending for this peer — the caller (UI) maps it to a
+// "wipe in progress" hint instead of letting the new outgoing
 // message reach the peer's chatlog after the peer's wipe ran (which
 // would leave the row gone on the receiver and present on the sender
 // after the eventual ack).
@@ -941,7 +942,13 @@ func (r *DMRouter) selectPeerCore(peerAddress domain.PeerIdentity, userClicked b
 // "no pending" and the send goroutine could land in chatlog AFTER
 // BeginConversationDelete reserved the barrier, expanding scope past
 // the thread the sender wiped.
-func (r *DMRouter) SendMessage(to domain.PeerIdentity, msg domain.OutgoingDM) error {
+//
+// Unlike SendMessage it waits, outside the barrier, for the resolution of
+// a contact nothing is known about: the author is not waiting on a reply,
+// and a first message to a reachable contact then leaves under the layer
+// at once instead of showing "awaiting key" for the moment the lookup
+// takes.
+func (r *DMRouter) SendMessageAsync(to domain.PeerIdentity, msg domain.OutgoingDM) error {
 	to = normalizePeer(to)
 
 	if !r.convDeleteRetry.acquireSendIfNoPending(to) {
@@ -952,7 +959,6 @@ func (r *DMRouter) SendMessage(to domain.PeerIdentity, msg domain.OutgoingDM) er
 	// enough for the conversation to be wiped underneath it, and the echo
 	// arriving afterwards must not undo that. See applyOwnSentMessage.
 	stampBeforeSend := r.peerStampOf(to)
-	gen := stampBeforeSend.gen
 
 	r.setSendStatusNotify("sending…")
 
@@ -962,14 +968,14 @@ func (r *DMRouter) SendMessage(to domain.PeerIdentity, msg domain.OutgoingDM) er
 	}
 	go func() {
 		defer r.endSendOp()
-		defer recoverLog("SendMessage")
+		defer recoverLog("SendMessageAsync")
 		slot := sendSlot{router: r, peer: to, held: true}
 		defer slot.release()
 
 		var sent *DirectMessage
 		_, err := r.awaitLayerKeyOutsideBarrier(&slot, stampBeforeSend)
 		if err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			ctx, cancel := context.WithTimeout(r.opContext(), sendTimeout)
 			sent, err = r.client.SendDirectMessage(ctx, to, msg)
 			cancel()
 		}
@@ -992,9 +998,9 @@ func (r *DMRouter) SendMessage(to domain.PeerIdentity, msg domain.OutgoingDM) er
 		// the user clicked in this very conversation, so a never-valid
 		// or cross-conversation ID can only mean a UI bug — logged at
 		// warn below so it cannot hide, but not worth failing the
-		// user's message over. Direct DesktopClient/SDK callers bypass
-		// this path and still get the validation error verbatim. A
-		// chatlog lookup FAILURE is a distinct error (not the
+		// user's message over. Direct DesktopClient/SDK/RPC callers
+		// bypass this path and still get the validation error verbatim.
+		// A chatlog lookup FAILURE is a distinct error (not the
 		// sentinel), so a broken DB keeps failing loudly here too.
 		//
 		// msg itself is stripped (not a copy) so everything downstream
@@ -1007,80 +1013,160 @@ func (r *DMRouter) SendMessage(to domain.PeerIdentity, msg domain.OutgoingDM) er
 				Str("reply_to", string(msg.ReplyTo)).
 				Msg("dm_router: reply_to absent at send time (deleted while composing?), resending without quote")
 			msg.ReplyTo = ""
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			ctx, cancel := context.WithTimeout(r.opContext(), sendTimeout)
 			sent, err = r.client.SendDirectMessage(ctx, to, msg)
 			cancel()
 		}
 
-		// The §4.10 established fact fires inside SendDirectMessage via the
-		// onSendSuccess chokepoint — every send surface shares it, so no
-		// per-caller marking here.
-		r.mu.Lock()
-		if r.peerGen[to] != gen {
-			// Peer was removed while the send was in flight. Do not
-			// recreate the sidebar entry from stale async work.
-			r.mu.Unlock()
-			log.Info().
-				Str("peer", to.String()).
-				Msg("dm_router: peer removed during in-flight send, discarding result")
-			return
-		}
-
-		if err != nil {
-			// The wording is NOT decided here. A deferred store is not a
-			// failed send — "wait a moment" and "this will never work"
-			// are different things to tell a user — but which sentence
-			// says so, and in which language, belongs to the UI: the
-			// error travels on TopicMessageSendFailed and the desktop
-			// subscriber replaces this line with a localised one. This
-			// stays as the fallback for a runtime with no UI attached.
-			r.setSendStatusLocked("send failed: " + err.Error())
-			// Hand the unsent text back to the composer to restore for retry
-			// (it cleared synchronously at send). Only for composer-originated
-			// sends: RPC sends have no composer and headless runtimes never
-			// drain PendingActions, so appending there would leak unbounded.
-			if msg.FromComposer {
-				r.pendingComposerRestore = append(r.pendingComposerRestore, ComposerRestore{Peer: to, Body: msg.Body, ReplyTo: msg.ReplyTo, Epoch: msg.ComposerEpoch})
-			}
-			r.mu.Unlock()
-			r.notify(UIEventStatusUpdated)
-			ebus.PublishMessageSendFailed(r.eventBus, ebus.MessageSendFailedResult{
-				To:  to,
-				Err: err,
-			})
-			return
-		}
-
-		r.setSendStatusLocked(sentStatusText(sent))
-
-		if sent != nil {
-			r.placeOwnSentLocked(to, *sent)
-		}
-
-		r.mu.Unlock()
-		r.noteHeldMessage(to, sent)
-
-		if sent != nil {
-			r.applyOwnSentMessage(to, *sent, stampBeforeSend)
-		}
-
-		r.notify(UIEventMessagesUpdated)
-		r.notify(UIEventSidebarUpdated)
-		ebus.PublishMessageSent(r.eventBus, ebus.MessageSentResult{
-			To:      to,
-			Body:    msg.Body,
-			ReplyTo: msg.ReplyTo,
-		})
+		r.finishOwnSend(to, msg, stampBeforeSend, sent, err)
 	}()
 	return nil
+}
+
+// QueuedMessage is what a send that answers at once tells its caller: the
+// message's id, the moment it was composed at, and whether it was handed
+// on for delivery or waits for the recipient's layer key.
+type QueuedMessage struct {
+	ID         domain.MessageID
+	CreatedAt  time.Time
+	Protection domain.SendProtectionOutcome
+}
+
+// errSendEchoWithoutOutcome — a send succeeded but its echo does not say
+// whether the message was handed on or held: a fault of the send path, not
+// an answer to pass on.
+var errSendEchoWithoutOutcome = errors.New("service: the send's echo carries no outcome")
+
+// SendMessage sends a text DM to the peer within ctx and answers once the
+// message is either handed on for delivery or held for the recipient's
+// layer key: the send of the RPC, which reports the message's id and its
+// outcome. It never waits for the recipient's resolution — a message that
+// would is held, and the queue resolves the contact and sends it — so the
+// request it answers is not kept open by the network.
+//
+// The conversation barrier is the composer's: ErrConversationDeleteInflight
+// while a wipe of the conversation is pending. A quoted message that is not
+// in the conversation is the caller's error (ErrReplyToNotFound), not
+// degraded as for the composer.
+func (r *DMRouter) SendMessage(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (QueuedMessage, error) {
+	to = normalizePeer(to)
+	if !r.convDeleteRetry.acquireSendIfNoPending(to) {
+		return QueuedMessage{}, ErrConversationDeleteInflight
+	}
+	stampBeforeSend := r.peerStampOf(to)
+	if !r.beginSendOp() {
+		r.convDeleteRetry.releaseSend(to)
+		return QueuedMessage{}, ErrRouterShuttingDown
+	}
+	defer r.endSendOp()
+	slot := sendSlot{router: r, peer: to, held: true}
+	defer slot.release()
+
+	sent, err := r.client.SendDirectMessage(ctx, to, msg)
+	r.finishOwnSend(to, msg, stampBeforeSend, sent, err)
+	if err != nil {
+		return QueuedMessage{}, err
+	}
+	return queuedMessageOf(sent)
+}
+
+// queuedMessageOf is the answer of a send from its echo.
+func queuedMessageOf(sent *DirectMessage) (QueuedMessage, error) {
+	if sent == nil {
+		return QueuedMessage{}, errSendEchoWithoutOutcome
+	}
+	outcome, known := sent.SendOutcome.Get()
+	if !known {
+		return QueuedMessage{}, fmt.Errorf("%w: message %s", errSendEchoWithoutOutcome, logID(sent.ID))
+	}
+	return QueuedMessage{ID: domain.MessageID(sent.ID), CreatedAt: sent.Timestamp, Protection: outcome}, nil
+}
+
+// finishOwnSend shows the outcome of a send of the composer or the RPC: the
+// status line, the conversation and the events. A peer removed while the
+// send ran is left alone — stale async work must not recreate its sidebar
+// entry.
+func (r *DMRouter) finishOwnSend(to domain.PeerIdentity, msg domain.OutgoingDM, stampBeforeSend peerStamp, sent *DirectMessage, err error) {
+	// The §4.10 established fact fires inside SendDirectMessage via the
+	// onSendSuccess chokepoint — every send surface shares it, so no
+	// per-caller marking here.
+	r.mu.Lock()
+	if r.peerGen[to] != stampBeforeSend.gen {
+		r.mu.Unlock()
+		log.Info().
+			Str("peer", to.String()).
+			Msg("dm_router: peer removed during in-flight send, discarding result")
+		return
+	}
+
+	if err != nil {
+		// The wording is NOT decided here. A deferred store is not a
+		// failed send — "wait a moment" and "this will never work"
+		// are different things to tell a user — but which sentence
+		// says so, and in which language, belongs to the UI: the
+		// error travels on TopicMessageSendFailed and the desktop
+		// subscriber replaces this line with a localised one. This
+		// stays as the fallback for a runtime with no UI attached.
+		r.setSendStatusLocked("send failed: " + err.Error())
+		// Hand the unsent text back to the composer to restore for retry
+		// (it cleared synchronously at send). Only for composer-originated
+		// sends: RPC sends have no composer and headless runtimes never
+		// drain PendingActions, so appending there would leak unbounded.
+		if msg.FromComposer {
+			r.pendingComposerRestore = append(r.pendingComposerRestore, ComposerRestore{Peer: to, Body: msg.Body, ReplyTo: msg.ReplyTo, Epoch: msg.ComposerEpoch})
+		}
+		r.mu.Unlock()
+		r.notify(UIEventStatusUpdated)
+		ebus.PublishMessageSendFailed(r.eventBus, ebus.MessageSendFailedResult{
+			To:  to,
+			Err: err,
+		})
+		return
+	}
+
+	r.setSendStatusLocked(sentStatusText(sent))
+
+	if sent != nil {
+		r.placeOwnSentLocked(to, *sent)
+	}
+
+	r.mu.Unlock()
+
+	if sent != nil {
+		r.applyOwnSentMessage(to, *sent, stampBeforeSend)
+	}
+
+	r.notify(UIEventMessagesUpdated)
+	r.notify(UIEventSidebarUpdated)
+	ebus.PublishMessageSent(r.eventBus, ebus.MessageSentResult{
+		To:      to,
+		Body:    msg.Body,
+		ReplyTo: msg.ReplyTo,
+	})
 }
 
 // SendFileAnnounce sends a file_announce DM and registers the sender-side
 // file mapping. File transfer orchestration (prepare → send → commit/rollback)
 // is delegated to FileTransferBridge; DMRouter handles only the peerGen
 // stale-send guard and UI state updates.
-func (r *DMRouter) SendFileAnnounce(to domain.PeerIdentity, msg domain.OutgoingDM, meta domain.FileAnnouncePayload, onAsyncFailure func()) error {
+//
+// ctx is the caller's request: one that has already ended starts no send.
+// The send itself runs on the router's operation context — it outlives the
+// request it was accepted for.
+func (r *DMRouter) SendFileAnnounce(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM, meta domain.FileAnnouncePayload, onAsyncFailure func()) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("file announce: %w", err)
+	}
 	return r.sendFileAnnounceWithBaseline(to, msg, meta, onAsyncFailure, nil, nil)
+}
+
+// AdmitRawDirectMessage is asked before a raw frame of the dm topic is
+// stored for the RPC's sendMessage and importMessage: an envelope of this
+// identity that the contact's post-quantum requirement forbids is refused
+// with ErrClassicRefusedForRequiredLayer, as the send path would refuse to
+// seal it.
+func (r *DMRouter) AdmitRawDirectMessage(ctx context.Context, ref domain.MessageRef, body string) error {
+	return r.client.dm.admitRawOwnEnvelope(ctx, ref, body)
 }
 
 // SendFileAnnounceFromComposer is like SendFileAnnounce but pins the removal
@@ -1184,11 +1270,11 @@ func (r *DMRouter) sendFileAnnounceWithBaseline(to domain.PeerIdentity, msg doma
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+		ctx, cancel := context.WithTimeout(r.opContext(), sendTimeout)
 		defer cancel()
 
 		// Degrade a stale reply reference BEFORE consuming the transmit blob.
-		// Unlike the text send (SendMessage), PrepareAndSend cannot be retried
+		// Unlike the text send (SendMessageAsync), PrepareAndSend cannot be retried
 		// in place on ErrReplyToNotFound: its failed attempt runs token.Rollback,
 		// which deletes the now-unreferenced blob, so a second call would fail
 		// with "file deleted" instead. Every desktop retry re-imports the file
@@ -1196,7 +1282,7 @@ func (r *DMRouter) sendFileAnnounceWithBaseline(to domain.PeerIdentity, msg doma
 		// whose quoted message was deleted would fail on every retry forever.
 		// Strip the quote only when the chatlog DEFINITIVELY reports it absent;
 		// a lookup error (broken DB) leaves the quote intact and lets the send
-		// fail loudly, matching SendMessage's degrade contract.
+		// fail loudly, matching SendMessageAsync's degrade contract.
 		if msg.ReplyTo != "" {
 			if gw := r.client.ChatlogGateway(); gw != nil {
 				if store := gw.Store(); store != nil {
@@ -1261,7 +1347,7 @@ func (r *DMRouter) sendFileAnnounceWithBaseline(to domain.PeerIdentity, msg doma
 				Msg("dm_router: peer removed after file commit, removed orphaned sender mapping")
 			return
 		}
-		r.setSendStatusLocked("message sent")
+		r.setSendStatusLocked(sentStatusText(result.Sent))
 
 		r.placeOwnSentLocked(to, *result.Sent)
 

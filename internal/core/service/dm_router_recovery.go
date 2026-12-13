@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/piratecash/corsa/internal/core/chatlog"
+	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/ebus"
 	"github.com/piratecash/corsa/internal/core/identity"
@@ -268,9 +269,6 @@ func (m *recoveryManager) noteOutgoingSent(peer string) {
 // by a request: it is the router's lifetime, so a shutdown aborts the query
 // instead of racing the database close.
 func (m *recoveryManager) opContext() context.Context {
-	if m.router == nil {
-		return context.Background()
-	}
 	return m.router.opContext()
 }
 
@@ -1073,10 +1071,10 @@ func (m *recoveryManager) attemptNotice(ctx context.Context, store *chatlog.Stor
 	}
 }
 
-// nonClassicResendRetiredEvents names the retirement of a queued classic
-// re-send by what its original turned out to be.
+// nonClassicResendRetiredEvents names the retirement of a queued re-send
+// by what its original turned out to be: a form resendLayerRequirement does
+// not list.
 var nonClassicResendRetiredEvents = map[ownOriginalForm]string{
-	ownOriginalLayered:      "decrypt_recovery_classic_resend_of_layered_refused",
 	ownOriginalV2:           "decrypt_recovery_v2_resend_retired",
 	ownOriginalUnclassified: "decrypt_recovery_classic_resend_of_unclassified_refused",
 }
@@ -1142,8 +1140,9 @@ func (r *DMRouter) handleInboundDecryptFailed(envelopeSender string, payloadJSON
 	}
 	// Only a classic original is re-sent classic, whatever the notice says:
 	// the decision is the author's own copy, not the outcome the notice
-	// reports.
-	if form := r.classifyOwnOriginal(entry); form != ownOriginalClassic {
+	// reports. A layered one is re-sent under the layer when the recipient
+	// opened its outer layer.
+	if form := r.classifyOwnOriginal(entry); !resendAnswersNotice(form, payload.LayerOutcome) {
 		r.settleNonClassicDecryptFailed(entry, form, payload.LayerOutcome)
 		return
 	}
@@ -1268,7 +1267,9 @@ func (m *recoveryManager) tryResend(root domain.MessageRef) {
 		m.releaseResendOwned(store, root)
 		return
 	}
-	if form := m.router.classifyOwnOriginal(entry); form != ownOriginalClassic {
+	form := m.router.classifyOwnOriginal(entry)
+	requireLayer, resendable := resendLayerRequirement[form]
+	if !resendable {
 		m.logNonClassicResendRetired(entry, root, form)
 		m.releaseResendOwned(store, root)
 		return
@@ -1295,23 +1296,27 @@ func (m *recoveryManager) tryResend(root domain.MessageRef) {
 		m.releaseResendOwned(store, root)
 		return
 	}
+	// The re-send carries its original's time: when the contact's layer key
+	// is not known yet it waits in the recipient's queue, and its place
+	// there is that time, ahead of messages composed after the original.
 	outgoing := domain.OutgoingDM{
-		Body:     plain.Body,
-		ReplyTo:  domain.MessageID(plain.ReplyTo),
-		RetryOf:  domain.MessageID(entry.ID),
-		PresetID: domain.MessageID(resend.replacementID),
+		Body:         plain.Body,
+		ReplyTo:      domain.MessageID(plain.ReplyTo),
+		RetryOf:      domain.MessageID(entry.ID),
+		PresetID:     domain.MessageID(resend.replacementID),
+		CreatedAt:    resendTimeOf(plain),
+		RequireLayer: requireLayer,
 	}
-	// Bounded and tied to the router's lifetime: the protection gate may
-	// wait for the contact's layer, and a re-send that cannot be sealed yet
-	// is retried by the next pass rather than holding this one.
+	// Bounded and tied to the router's lifetime. The gate never waits for
+	// the contact's layer here: a re-send it cannot seal yet joins the
+	// recipient's queue, which sends it, and this attempt is finished.
 	sendCtx, cancel := context.WithTimeout(m.opContext(), recoveryResendSealWait)
 	echo, err := m.router.client.dm.SendDirectMessage(sendCtx, domain.PeerIdentityFromWire(resend.peer), outgoing)
 	cancel()
 	if err != nil {
-		if errors.Is(err, ErrRecipientKeysUnknown) || errors.Is(err, ErrLayerKeyPending) {
-			// Keys still on their way — the box keys, or the post-quantum
-			// key the contact's requirement calls for: the resolution event
-			// or the periodic pass retries; the intent stays with the queued
+		if errors.Is(err, ErrRecipientKeysUnknown) {
+			// The box keys are still on their way: the resolution event or
+			// the periodic pass retries; the intent stays with the queued
 			// entry.
 			return
 		}
@@ -1335,10 +1340,41 @@ func (m *recoveryManager) tryResend(root domain.MessageRef) {
 	m.finishResendTerminal(store, root, resend)
 }
 
-// recoveryResendSealWait bounds one recovery re-send, the wait for the
-// contact's layer included: the periodic pass is what retries a re-send
-// still waiting, so no single attempt needs longer.
+// recoveryResendSealWait bounds one recovery re-send: the store reads and
+// the hand-over to the node. A re-send waiting for the contact's layer
+// waits in the queue, not here.
 const recoveryResendSealWait = 5 * time.Second
+
+// resendLayerRequirement is what a re-send of each kind of own original
+// requires: a classic original is re-sent as the contact's state allows, a
+// layered one only under the layer. A form not listed is never re-sent.
+var resendLayerRequirement = map[ownOriginalForm]bool{
+	ownOriginalClassic: false,
+	ownOriginalLayered: true,
+}
+
+// resendAnswersNotice reports whether an authenticated decrypt_failed about
+// an own original of form is answered with a re-send: always for a classic
+// original; for a layered one only when the recipient opened its outer
+// layer — its box key changed, the layer key did not — since a recipient
+// that cannot open the layer at all would not read a layered re-send either.
+func resendAnswersNotice(form ownOriginalForm, outcome domain.LayerOpenOutcome) bool {
+	switch form {
+	case ownOriginalClassic:
+		return true
+	case ownOriginalLayered:
+		return outcome == domain.LayerOpenOuterOpened
+	default:
+		return false
+	}
+}
+
+// resendTimeOf is the time a re-send carries: its original's, as the author
+// sealed it. An original without one leaves the send path to stamp the
+// re-send.
+func resendTimeOf(original *directmsg.PlainMessage) domain.OptionalTime {
+	return domain.TimeFromNonZero(original.CreatedAt.UTC().Truncate(time.Second))
+}
 
 // releaseResendOwned is releaseResend for the CLAIM HOLDER: it clears the
 // claim first so the release executes now instead of deferring to itself.

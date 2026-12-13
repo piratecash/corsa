@@ -28,7 +28,7 @@ func TestLayeredDMBetweenTwoNodesOfThisBuild(t *testing.T) {
 	waitForLayerKeyChannel(t, a, b)
 
 	router := newRouterForTest(t, a.DesktopClient, DMRouterOpts{EventBus: ebus.New()})
-	if err := router.SendMessage(b.Address(), domain.OutgoingDM{Body: "post-quantum hello"}); err != nil {
+	if err := router.SendMessageAsync(b.Address(), domain.OutgoingDM{Body: "post-quantum hello"}); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
 

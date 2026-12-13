@@ -22,7 +22,24 @@ type DirectMessage struct {
 	Timestamp     time.Time  `json:"timestamp"`
 	ReceiptStatus string     `json:"receipt_status,omitempty"`
 	DeliveredAt   *time.Time `json:"delivered_at,omitempty"`
+	// Protection is set on the result of SendDirectMessage only:
+	// SendProtectionQueued when the message was sealed and handed on for
+	// delivery, SendProtectionAwaitingKey when it is stored and sent once
+	// the recipient's post-quantum layer key is known. A received message
+	// carries none.
+	Protection *SendProtectionOutcome `json:"protection,omitempty"`
 }
+
+// SendProtectionOutcome is what SendDirectMessage did with the message.
+type SendProtectionOutcome = domain.SendProtectionOutcome
+
+const (
+	// SendProtectionQueued — sealed and handed on for delivery.
+	SendProtectionQueued = domain.SendProtectionQueued
+	// SendProtectionAwaitingKey — stored, and sent by the runtime once the
+	// recipient's post-quantum layer key is known.
+	SendProtectionAwaitingKey = domain.SendProtectionAwaitingKey
+)
 
 func fromInternalMessage(msg *service.DirectMessage) DirectMessage {
 	return DirectMessage{
@@ -36,6 +53,7 @@ func fromInternalMessage(msg *service.DirectMessage) DirectMessage {
 		Timestamp:     msg.Timestamp,
 		ReceiptStatus: msg.ReceiptStatus,
 		DeliveredAt:   msg.DeliveredAt.Ptr(),
+		Protection:    sendOutcomeOf(msg),
 	}
 }
 
@@ -87,7 +105,21 @@ func (r *Runtime) SubscribeDirectMessages(ctx context.Context) <-chan DirectMess
 	return out
 }
 
-// SendDirectMessage sends a direct message using the same delivery stack as the desktop client.
+// sendOutcomeOf is the outcome of an own send, nil for any other message.
+func sendOutcomeOf(msg *service.DirectMessage) *SendProtectionOutcome {
+	outcome, known := msg.SendOutcome.Get()
+	if !known {
+		return nil
+	}
+	return &outcome
+}
+
+// SendDirectMessage sends a direct message using the same delivery stack as
+// the desktop client. It never waits for the recipient's post-quantum layer
+// key: a message that cannot be sealed under the layer yet is stored and
+// returned with Protection SendProtectionAwaitingKey, and the runtime sends
+// it — in order, before anything written to the same recipient after it —
+// once the key is known.
 func (r *Runtime) SendDirectMessage(ctx context.Context, to, body string) (*DirectMessage, error) {
 	// Validate the recipient at the public SDK boundary (mirrors the RPC
 	// layer): a malformed/uppercase/non-40-hex address must surface a clear

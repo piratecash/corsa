@@ -25,7 +25,7 @@ import (
 // it cannot distinguish "deleted after the user quoted it" from an ID
 // that never existed or belongs to another conversation; the chatlog
 // keeps no tombstones to tell those apart. Callers attach the meaning:
-// DMRouter.SendMessage (the composer path, where ReplyTo provenance is a
+// DMRouter.SendMessageAsync (the composer path, where ReplyTo provenance is a
 // bubble the user clicked in THIS conversation) reads it as
 // deleted-mid-compose and degrades to a plain send; direct
 // DesktopClient/SDK callers get the error as-is and decide themselves.
@@ -60,6 +60,10 @@ type DMCrypto struct {
 	// removals is the client's removal gate: a pending row is written under
 	// its lease, as every other row is. nil admits every write.
 	removals *removalGate
+	// pendingQueues tells the queue of a message held for its recipient's
+	// key. nil tells nobody: the queue's pass over the store finds the
+	// message.
+	pendingQueues *pendingQueueBell
 	// onDecryptFailure is the §4.10 single entry point: every decrypt path
 	// (live, previews, batch) reports through it. Optional — nil means no
 	// recovery subsystem is wired (SDK consumers). Set once at wiring time
@@ -254,13 +258,17 @@ type DMCryptoOpts struct {
 	// store: a message held for its recipient's key is written under the
 	// same lease as any row of the conversation.
 	Removals *removalGate
+	// PendingQueues is the doorbell of the queue that sends held messages:
+	// a hold rings it, so the queue learns of the recipient at once. A
+	// client without the queue passes none.
+	PendingQueues *pendingQueueBell
 }
 
 // NewDMCrypto wires the dependencies that the DM crypto path needs: the
 // local node's RPC, the chat log and the local identity always, the rest
 // through opts.
 func NewDMCrypto(rpc *LocalRPCClient, chatlog *ChatlogGateway, id *identity.Identity, opts DMCryptoOpts) *DMCrypto {
-	return &DMCrypto{rpc: rpc, chatlog: chatlog, id: id, envelopes: opts.Envelopes, protection: opts.Protection, removals: opts.Removals}
+	return &DMCrypto{rpc: rpc, chatlog: chatlog, id: id, envelopes: opts.Envelopes, protection: opts.Protection, removals: opts.Removals, pendingQueues: opts.PendingQueues}
 }
 
 // SendDirectMessage encrypts msg for recipient to and submits it through
@@ -268,55 +276,64 @@ func NewDMCrypto(rpc *LocalRPCClient, chatlog *ChatlogGateway, id *identity.Iden
 // message in the active conversation without a round-trip through the
 // decrypt path.
 //
-// A plain text message the protection gate cannot seal yet — the
-// recipient's layer key is not known, or earlier messages to it still wait
-// for it — is not refused but kept as a pending row (holdPendingDM), and
-// the echo says it awaits the key.
+// A message the protection gate cannot seal yet — the recipient's layer
+// key is not known, or earlier messages to it still wait for it — is not
+// refused but kept as a pending row (holdPendingDM), and the echo says it
+// awaits the key. The send never waits for the recipient's resolution: the
+// gate starts it in the background and the queue sends the message once it
+// has answered.
 func (d *DMCrypto) SendDirectMessage(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (*DirectMessage, error) {
-	waits := waitsForLayerKey(msg)
-	if waits {
-		var err error
-		if msg, err = composedNow(msg); err != nil {
-			return nil, err
-		}
-	}
-	sent, err := d.sendDirectMessageWithResidence(ctx, ctx, to, msg)
-	if waits && errors.Is(err, ErrLayerKeyPending) {
-		return d.holdPendingDM(ctx, to, msg)
-	}
-	return sent, err
+	return d.sendDirectMessageWithResidence(ctx, ctx, to, msg)
+}
+
+// ownOutgoingDM is one of this identity's messages ready to be sealed: its
+// recipient's box key, its reference and the moment it was composed at,
+// fixed before the seal so a message the gate holds keeps both.
+type ownOutgoingDM struct {
+	recipient domain.DMRecipient
+	ref       domain.MessageRef
+	msg       domain.OutgoingDM
 }
 
 func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (*DirectMessage, error) {
+	outgoing, err := d.prepareOwnDM(ctx, to, msg)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := d.sealUnlessHeld(ctx, outgoing)
+	if errors.Is(err, ErrLayerKeyPending) && waitsForLayerKey(outgoing.msg) {
+		return d.holdPendingDM(ctx, outgoing.recipient.Address, outgoing.msg)
+	}
+	if err != nil {
+		return nil, err
+	}
+	createdAt := outgoing.msg.CreatedAt.Time()
+	reply, err := d.submitOwnDM(ctx, residence, ownDMFrame(outgoing.ref, createdAt, sealed), createdAt)
+	if err != nil {
+		return nil, err
+	}
+	if reply.Type != "message_stored" && reply.Type != "message_known" {
+		return nil, sendRejection(reply)
+	}
+	if d.onSendSuccess != nil {
+		d.onSendSuccess(outgoing.ref.Recipient)
+	}
+	return d.ownSentEcho(ctx, outgoing, sealed.protection, reply), nil
+}
+
+// prepareOwnDM checks msg and fixes everything the seal is bound to: the
+// recipient's box key, the message's ID and the moment it was composed at.
+func (d *DMCrypto) prepareOwnDM(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (ownOutgoingDM, error) {
 	to = domain.PeerIdentityFromWire(strings.TrimSpace(to.String()))
 	msg.Body = strings.TrimSpace(msg.Body)
 	msg.ReplyTo = domain.MessageID(strings.TrimSpace(string(msg.ReplyTo)))
-
-	// Control DMs (message_delete, message_delete_ack) must travel on the
-	// dedicated control wire path that bypasses chatlog persistence and
-	// the LocalChangeNewMessage event — the regular send_message path
-	// would surface them as visible "[delete]" rows in the sender's chat
-	// (the exact failure mode docs/dm-commands.md is designed to avoid).
-	// This guard is the canonical chokepoint: every higher-level entry
-	// point (DesktopClient.SendDirectMessage, DMRouter.SendMessage)
-	// funnels through here, so a single check covers all of them.
-	if msg.Command.IsControl() {
-		return nil, fmt.Errorf("control DM (command=%s) must be sent through SendControlMessage, not SendDirectMessage", msg.Command)
-	}
-
-	if to.IsZero() || msg.Body == "" {
-		return nil, fmt.Errorf("recipient and message are required")
-	}
-	if !msg.ReplyTo.IsValidOrEmpty() {
-		return nil, fmt.Errorf("reply_to must be a valid message ID (UUID v4)")
-	}
-	if !msg.PresetID.IsValidOrEmpty() {
-		return nil, fmt.Errorf("preset id must be a valid message ID (UUID v4)")
+	if err := validateOwnOutgoingDM(to, msg); err != nil {
+		return ownOutgoingDM{}, err
 	}
 
 	contact, err := d.ensureRecipientContact(ctx, to.String())
 	if err != nil {
-		return nil, err
+		return ownOutgoingDM{}, err
 	}
 
 	// Reply-reference validation runs after the contact fetch, immediately
@@ -326,7 +343,7 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 	// concurrent message_delete / conversation wipe to remove the quoted
 	// row after it had already passed validation — the send would then
 	// carry a dead reply_to that the deleted-mid-compose degrade path
-	// (DMRouter.SendMessage) never got to see. The residual window is
+	// (DMRouter.SendMessageAsync) never got to see. The residual window is
 	// encrypt+dispatch; a deletion landing inside it yields a dangling
 	// reference, which every renderer must tolerate anyway (the peer can
 	// delete the quoted message seconds after a fully valid send).
@@ -336,33 +353,21 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 	// plain send on it — masking a broken chatlog behind that would
 	// silently strip quotes from every reply while the DB is unhealthy.
 	if msg.ReplyTo != "" && d.chatlog != nil && d.chatlog.Store() != nil {
-		found, lookupErr := d.chatlog.Store().LookupEntryInConversation(ctx, to, domain.MessageID(msg.ReplyTo))
+		found, lookupErr := d.chatlog.Store().LookupEntryInConversation(ctx, to, msg.ReplyTo)
 		if lookupErr != nil {
-			return nil, fmt.Errorf("reply_to validation for %q: %w", msg.ReplyTo, lookupErr)
+			return ownOutgoingDM{}, fmt.Errorf("reply_to validation for %q: %w", msg.ReplyTo, lookupErr)
 		}
 		if !found {
-			return nil, fmt.Errorf("reply_to message %q not found in conversation with %s: %w", msg.ReplyTo, to, ErrReplyToNotFound)
+			return ownOutgoingDM{}, fmt.Errorf("reply_to message %q not found in conversation with %s: %w", msg.ReplyTo, to, ErrReplyToNotFound)
 		}
 	}
 
-	// Nothing overtakes a message composed earlier that still waits for the
-	// recipient's key; checked before the gate, which would otherwise seal
-	// this one the moment the key is known.
-	if err := d.refuseOvertakingPending(ctx, to); err != nil {
-		return nil, err
-	}
-
-	recipient := domain.DMRecipient{
-		Address:      to,
-		BoxKeyBase64: contact.BoxKey,
-	}
-
-	messageID := protocol.MessageID(msg.PresetID)
-	if messageID == "" {
-		messageID, err = protocol.NewMessageID()
+	if msg.PresetID == "" {
+		id, err := protocol.NewMessageID()
 		if err != nil {
-			return nil, err
+			return ownOutgoingDM{}, err
 		}
+		msg.PresetID = domain.MessageID(id)
 	}
 
 	// One message, one timestamp. The wire carries RFC3339, whose resolution
@@ -376,46 +381,72 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 	// than formatting twice is what makes the two provably the same value.
 	//
 	// The same moment is the message's CreatedAt, sealed into both copies. A
-	// caller that fixed it at compose time keeps it: a message the gate then
-	// holds is stored under the moment its author wrote it.
-	now := time.Now().UTC().Truncate(time.Second)
+	// caller that fixed it at compose time keeps it: a recovery re-send is
+	// stored under its original's moment.
+	createdAt := time.Now().UTC()
 	if msg.CreatedAt.Valid() {
-		now = msg.CreatedAt.Time().UTC().Truncate(time.Second)
+		createdAt = msg.CreatedAt.Time().UTC()
 	}
-	msg.CreatedAt = domain.TimeOf(now)
+	msg.CreatedAt = domain.TimeOf(createdAt.Truncate(time.Second))
 
+	return ownOutgoingDM{
+		recipient: domain.DMRecipient{Address: to, BoxKeyBase64: contact.BoxKey},
+		ref:       domain.MessageRef{Topic: "dm", ID: string(msg.PresetID), Sender: d.id.Address, Recipient: to.String()},
+		msg:       msg,
+	}, nil
+}
+
+// validateOwnOutgoingDM is the structural check of an own message before
+// anything is read for it.
+func validateOwnOutgoingDM(to domain.PeerIdentity, msg domain.OutgoingDM) error {
+	// Control DMs (message_delete, message_delete_ack) must travel on the
+	// dedicated control wire path that bypasses chatlog persistence and
+	// the LocalChangeNewMessage event — the regular send_message path
+	// would surface them as visible "[delete]" rows in the sender's chat
+	// (the exact failure mode docs/dm-commands.md is designed to avoid).
+	// This guard is the canonical chokepoint: every higher-level entry
+	// point (DesktopClient.SendDirectMessage, DMRouter.SendMessage)
+	// funnels through here, so a single check covers all of them.
+	switch {
+	case msg.Command.IsControl():
+		return fmt.Errorf("control DM (command=%s) must be sent through SendControlMessage, not SendDirectMessage", msg.Command)
+	case to.IsZero() || msg.Body == "":
+		return fmt.Errorf("recipient and message are required")
+	case !msg.ReplyTo.IsValidOrEmpty():
+		return fmt.Errorf("reply_to must be a valid message ID (UUID v4)")
+	case !msg.PresetID.IsValidOrEmpty():
+		return fmt.Errorf("preset id must be a valid message ID (UUID v4)")
+	}
+	return nil
+}
+
+// sealUnlessHeld seals the message, unless earlier messages to the same
+// recipient still wait for its key: nothing overtakes a message composed
+// before it, so it is checked before the gate, which would otherwise seal
+// this one the moment the key is known. ErrLayerKeyPending means nothing
+// was sealed.
+func (d *DMCrypto) sealUnlessHeld(ctx context.Context, outgoing ownOutgoingDM) (outgoingSeal, error) {
+	if err := d.refuseOvertakingPending(ctx, outgoing.recipient.Address); err != nil {
+		return outgoingSeal{}, err
+	}
 	// The echo states what this send sealed, decided by the branch that
 	// seals it, so the mark under an own message never claims more than
 	// what actually went out.
-	sealed, err := d.sealOutgoing(ctx, recipient, msg, domain.MessageID(messageID))
-	if err != nil {
-		return nil, err
-	}
-	protection := sealed.protection
+	return d.sealOutgoing(ctx, outgoing.recipient, outgoing.msg, outgoing.msg.PresetID)
+}
 
-	ref := domain.MessageRef{Topic: "dm", ID: string(messageID), Sender: d.id.Address, Recipient: to.String()}
-	frame := ownDMFrame(ref, now, sealed)
-	reply, err := d.submitOwnDM(ctx, residence, frame, now)
-	if err != nil {
-		return nil, err
-	}
-
-	if reply.Type != "message_stored" && reply.Type != "message_known" {
-		return nil, sendRejection(reply)
-	}
-
-	if d.onSendSuccess != nil {
-		d.onSendSuccess(to.String())
-	}
+// ownSentEcho is the message as it was handed to the node.
+func (d *DMCrypto) ownSentEcho(ctx context.Context, outgoing ownOutgoingDM, protection domain.MessageProtection, reply protocol.Frame) *DirectMessage {
 	return &DirectMessage{
-		ID:          string(messageID),
+		ID:          outgoing.ref.ID,
 		Sender:      domain.PeerIdentityFromWire(d.id.Address),
-		Recipient:   to,
-		Body:        msg.Body, // plaintext — already known to us
-		ReplyTo:     msg.ReplyTo,
-		Command:     msg.Command,
-		CommandData: msg.CommandData,
-		Timestamp:   now,
+		Recipient:   outgoing.recipient.Address,
+		Body:        outgoing.msg.Body, // plaintext — already known to us
+		ReplyTo:     outgoing.msg.ReplyTo,
+		RetryOf:     outgoing.msg.RetryOf,
+		Command:     outgoing.msg.Command,
+		CommandData: outgoing.msg.CommandData,
+		Timestamp:   outgoing.msg.CreatedAt.Time(),
 		// The node answers "queued" when it stored the row but held the
 		// message back because the recipient is unreachable. Reporting
 		// "sent" for those was the lie the sender had no way to see
@@ -427,9 +458,10 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 		// optimistic sidebar update would be unorderable against a message
 		// that arrived while this send was in flight, and a slow send would
 		// put its own text back over a newer one.
-		Seq:        d.messageSeq(ctx, domain.MessageRef{Topic: "dm", ID: string(messageID), Sender: d.id.Address, Recipient: to.String()}),
-		Protection: protection,
-	}, nil
+		Seq:         d.messageSeq(ctx, outgoing.ref),
+		Protection:  protection,
+		SendOutcome: domain.Some(domain.SendProtectionQueued),
+	}
 }
 
 // outgoingSeal is a sealed outgoing message and the lifetime the frame
@@ -446,7 +478,8 @@ func (d *DMCrypto) sealOutgoing(ctx context.Context, recipient domain.DMRecipien
 	if d.protection == nil {
 		return outgoingSeal{}, ErrDMProtectionUnavailable
 	}
-	if d.dmV2SendTTL <= 0 {
+	// A message that requires the layer never takes the branch without it.
+	if d.dmV2SendTTL <= 0 || msg.RequireLayer {
 		sealed, err := d.protection.sealDirectMessage(ctx, recipient, msg, id)
 		return outgoingSeal{sealedDM: sealed}, err
 	}

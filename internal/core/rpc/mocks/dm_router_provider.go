@@ -48,17 +48,80 @@ func (_m *MockDMRouterProvider) EXPECT() *MockDMRouterProvider_Expecter {
 	return &MockDMRouterProvider_Expecter{mock: &_m.Mock}
 }
 
+// AdmitRawDirectMessage provides a mock function for the type MockDMRouterProvider
+func (_mock *MockDMRouterProvider) AdmitRawDirectMessage(ctx context.Context, ref domain.MessageRef, body string) error {
+	ret := _mock.Called(ctx, ref, body)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AdmitRawDirectMessage")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.MessageRef, string) error); ok {
+		r0 = returnFunc(ctx, ref, body)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockDMRouterProvider_AdmitRawDirectMessage_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AdmitRawDirectMessage'
+type MockDMRouterProvider_AdmitRawDirectMessage_Call struct {
+	*mock.Call
+}
+
+// AdmitRawDirectMessage is a helper method to define mock.On call
+//   - ctx context.Context
+//   - ref domain.MessageRef
+//   - body string
+func (_e *MockDMRouterProvider_Expecter) AdmitRawDirectMessage(ctx any, ref any, body any) *MockDMRouterProvider_AdmitRawDirectMessage_Call {
+	return &MockDMRouterProvider_AdmitRawDirectMessage_Call{Call: _e.mock.On("AdmitRawDirectMessage", ctx, ref, body)}
+}
+
+func (_c *MockDMRouterProvider_AdmitRawDirectMessage_Call) Run(run func(ctx context.Context, ref domain.MessageRef, body string)) *MockDMRouterProvider_AdmitRawDirectMessage_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.MessageRef
+		if args[1] != nil {
+			arg1 = args[1].(domain.MessageRef)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockDMRouterProvider_AdmitRawDirectMessage_Call) Return(err error) *MockDMRouterProvider_AdmitRawDirectMessage_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockDMRouterProvider_AdmitRawDirectMessage_Call) RunAndReturn(run func(ctx context.Context, ref domain.MessageRef, body string) error) *MockDMRouterProvider_AdmitRawDirectMessage_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // SendFileAnnounce provides a mock function for the type MockDMRouterProvider
-func (_mock *MockDMRouterProvider) SendFileAnnounce(to domain.PeerIdentity, msg domain.OutgoingDM, meta domain.FileAnnouncePayload, onAsyncFailure func()) error {
-	ret := _mock.Called(to, msg, meta, onAsyncFailure)
+func (_mock *MockDMRouterProvider) SendFileAnnounce(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM, meta domain.FileAnnouncePayload, onAsyncFailure func()) error {
+	ret := _mock.Called(ctx, to, msg, meta, onAsyncFailure)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SendFileAnnounce")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(domain.PeerIdentity, domain.OutgoingDM, domain.FileAnnouncePayload, func()) error); ok {
-		r0 = returnFunc(to, msg, meta, onAsyncFailure)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.PeerIdentity, domain.OutgoingDM, domain.FileAnnouncePayload, func()) error); ok {
+		r0 = returnFunc(ctx, to, msg, meta, onAsyncFailure)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -71,37 +134,43 @@ type MockDMRouterProvider_SendFileAnnounce_Call struct {
 }
 
 // SendFileAnnounce is a helper method to define mock.On call
+//   - ctx context.Context
 //   - to domain.PeerIdentity
 //   - msg domain.OutgoingDM
 //   - meta domain.FileAnnouncePayload
 //   - onAsyncFailure func()
-func (_e *MockDMRouterProvider_Expecter) SendFileAnnounce(to any, msg any, meta any, onAsyncFailure any) *MockDMRouterProvider_SendFileAnnounce_Call {
-	return &MockDMRouterProvider_SendFileAnnounce_Call{Call: _e.mock.On("SendFileAnnounce", to, msg, meta, onAsyncFailure)}
+func (_e *MockDMRouterProvider_Expecter) SendFileAnnounce(ctx any, to any, msg any, meta any, onAsyncFailure any) *MockDMRouterProvider_SendFileAnnounce_Call {
+	return &MockDMRouterProvider_SendFileAnnounce_Call{Call: _e.mock.On("SendFileAnnounce", ctx, to, msg, meta, onAsyncFailure)}
 }
 
-func (_c *MockDMRouterProvider_SendFileAnnounce_Call) Run(run func(to domain.PeerIdentity, msg domain.OutgoingDM, meta domain.FileAnnouncePayload, onAsyncFailure func())) *MockDMRouterProvider_SendFileAnnounce_Call {
+func (_c *MockDMRouterProvider_SendFileAnnounce_Call) Run(run func(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM, meta domain.FileAnnouncePayload, onAsyncFailure func())) *MockDMRouterProvider_SendFileAnnounce_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 domain.PeerIdentity
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(domain.PeerIdentity)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.OutgoingDM
+		var arg1 domain.PeerIdentity
 		if args[1] != nil {
-			arg1 = args[1].(domain.OutgoingDM)
+			arg1 = args[1].(domain.PeerIdentity)
 		}
-		var arg2 domain.FileAnnouncePayload
+		var arg2 domain.OutgoingDM
 		if args[2] != nil {
-			arg2 = args[2].(domain.FileAnnouncePayload)
+			arg2 = args[2].(domain.OutgoingDM)
 		}
-		var arg3 func()
+		var arg3 domain.FileAnnouncePayload
 		if args[3] != nil {
-			arg3 = args[3].(func())
+			arg3 = args[3].(domain.FileAnnouncePayload)
+		}
+		var arg4 func()
+		if args[4] != nil {
+			arg4 = args[4].(func())
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -112,26 +181,35 @@ func (_c *MockDMRouterProvider_SendFileAnnounce_Call) Return(err error) *MockDMR
 	return _c
 }
 
-func (_c *MockDMRouterProvider_SendFileAnnounce_Call) RunAndReturn(run func(to domain.PeerIdentity, msg domain.OutgoingDM, meta domain.FileAnnouncePayload, onAsyncFailure func()) error) *MockDMRouterProvider_SendFileAnnounce_Call {
+func (_c *MockDMRouterProvider_SendFileAnnounce_Call) RunAndReturn(run func(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM, meta domain.FileAnnouncePayload, onAsyncFailure func()) error) *MockDMRouterProvider_SendFileAnnounce_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // SendMessage provides a mock function for the type MockDMRouterProvider
-func (_mock *MockDMRouterProvider) SendMessage(to domain.PeerIdentity, msg domain.OutgoingDM) error {
-	ret := _mock.Called(to, msg)
+func (_mock *MockDMRouterProvider) SendMessage(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (service.QueuedMessage, error) {
+	ret := _mock.Called(ctx, to, msg)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SendMessage")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(domain.PeerIdentity, domain.OutgoingDM) error); ok {
-		r0 = returnFunc(to, msg)
-	} else {
-		r0 = ret.Error(0)
+	var r0 service.QueuedMessage
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.PeerIdentity, domain.OutgoingDM) (service.QueuedMessage, error)); ok {
+		return returnFunc(ctx, to, msg)
 	}
-	return r0
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.PeerIdentity, domain.OutgoingDM) service.QueuedMessage); ok {
+		r0 = returnFunc(ctx, to, msg)
+	} else {
+		r0 = ret.Get(0).(service.QueuedMessage)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.PeerIdentity, domain.OutgoingDM) error); ok {
+		r1 = returnFunc(ctx, to, msg)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // MockDMRouterProvider_SendMessage_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SendMessage'
@@ -140,36 +218,42 @@ type MockDMRouterProvider_SendMessage_Call struct {
 }
 
 // SendMessage is a helper method to define mock.On call
+//   - ctx context.Context
 //   - to domain.PeerIdentity
 //   - msg domain.OutgoingDM
-func (_e *MockDMRouterProvider_Expecter) SendMessage(to any, msg any) *MockDMRouterProvider_SendMessage_Call {
-	return &MockDMRouterProvider_SendMessage_Call{Call: _e.mock.On("SendMessage", to, msg)}
+func (_e *MockDMRouterProvider_Expecter) SendMessage(ctx any, to any, msg any) *MockDMRouterProvider_SendMessage_Call {
+	return &MockDMRouterProvider_SendMessage_Call{Call: _e.mock.On("SendMessage", ctx, to, msg)}
 }
 
-func (_c *MockDMRouterProvider_SendMessage_Call) Run(run func(to domain.PeerIdentity, msg domain.OutgoingDM)) *MockDMRouterProvider_SendMessage_Call {
+func (_c *MockDMRouterProvider_SendMessage_Call) Run(run func(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM)) *MockDMRouterProvider_SendMessage_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 domain.PeerIdentity
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(domain.PeerIdentity)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.OutgoingDM
+		var arg1 domain.PeerIdentity
 		if args[1] != nil {
-			arg1 = args[1].(domain.OutgoingDM)
+			arg1 = args[1].(domain.PeerIdentity)
+		}
+		var arg2 domain.OutgoingDM
+		if args[2] != nil {
+			arg2 = args[2].(domain.OutgoingDM)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
 }
 
-func (_c *MockDMRouterProvider_SendMessage_Call) Return(err error) *MockDMRouterProvider_SendMessage_Call {
-	_c.Call.Return(err)
+func (_c *MockDMRouterProvider_SendMessage_Call) Return(queuedMessage service.QueuedMessage, err error) *MockDMRouterProvider_SendMessage_Call {
+	_c.Call.Return(queuedMessage, err)
 	return _c
 }
 
-func (_c *MockDMRouterProvider_SendMessage_Call) RunAndReturn(run func(to domain.PeerIdentity, msg domain.OutgoingDM) error) *MockDMRouterProvider_SendMessage_Call {
+func (_c *MockDMRouterProvider_SendMessage_Call) RunAndReturn(run func(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (service.QueuedMessage, error)) *MockDMRouterProvider_SendMessage_Call {
 	_c.Call.Return(run)
 	return _c
 }

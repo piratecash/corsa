@@ -2109,7 +2109,7 @@ func (w *Window) retryFailedSends(peer domain.PeerIdentity) {
 			continue
 		}
 		outgoing := domain.OutgoingDM{Body: fs.body, ReplyTo: fs.replyTo, FromComposer: true, ComposerEpoch: w.peerForgetEpoch[peer]}
-		if err := w.router.SendMessage(peer, outgoing); err != nil {
+		if err := w.router.SendMessageAsync(peer, outgoing); err != nil {
 			// Immediate rejection: keep it in the list to retry later.
 			w.setFailedSends(peer, append(w.failedSends[peer], fs))
 			switch {
@@ -2575,7 +2575,7 @@ func (w *Window) triggerSend(gtx layout.Context) {
 
 	// Synchronous composer barrier while a wipe is
 	// in flight for this peer. The service layer also rejects the
-	// send via ErrConversationDeleteInflight (see SendMessage /
+	// send via ErrConversationDeleteInflight (see SendMessageAsync /
 	// SendFileAnnounce), but checking here saves the file-attach
 	// path from clearing the attachment and spinning up
 	// prepareFileForTransmit only to fail later with a generic
@@ -2614,7 +2614,7 @@ func (w *Window) triggerSend(gtx layout.Context) {
 	// later act is theirs to keep. The list, at its end, then shows the
 	// message as it lands.
 	w.showConversationEnd()
-	if err := w.router.SendMessage(to, outgoing); err != nil {
+	if err := w.router.SendMessageAsync(to, outgoing); err != nil {
 		// Immediate rejection: keep the composer intact so the user can retry.
 		// Outgoing barrier while a wipe is in progress for this peer
 		// — render a localised hint so the user understands the input is
@@ -8011,12 +8011,12 @@ func (w *Window) messageDeleteOutcomeCaption(outcome ebus.MessageDeleteOutcome) 
 //
 // Why two phases: dispatching the whole flow on the goroutine
 // leaves a scheduling gap between confirm-click and reservation. A
-// fast Enter / click during that gap can pass through SendMessage's
+// fast Enter / click during that gap can pass through SendMessageAsync's
 // barrier check and land in chatlog just after the wipe read it,
 // surviving a wipe the user believes erased the thread. Calling
 // BeginConversationDelete on the UI thread closes that window: by
 // the time we return to the event loop, IsConversationDeletePending
-// = true and SendMessage / SendFileAnnounce return
+// = true and SendMessageAsync / SendFileAnnounce return
 // ErrConversationDeleteInflight for this peer.
 // CompleteConversationDelete then runs the wipe and the dispatch on
 // the goroutine without re-opening the gap.
@@ -8099,7 +8099,6 @@ var sendFailureCaptions = []struct {
 	key string
 }{
 	{err: protocol.ErrStoreDeferred, key: "status.send_deferred"},
-	{err: service.ErrLayerKeyPending, key: "status.layer_key_pending"},
 }
 
 func (w *Window) handleMessageSendFailed(result ebus.MessageSendFailedResult) {

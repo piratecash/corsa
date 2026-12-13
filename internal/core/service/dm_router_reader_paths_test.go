@@ -168,7 +168,7 @@ func TestOwnSendLandsWithoutAScrollRequest(t *testing.T) {
 	c.open(t)
 	c.r.ReportReaderPosition(c.peer, ReaderPosition{NewestSeen: "s0", AtEnd: false})
 
-	if err := c.r.SendMessage(c.peer, domain.OutgoingDM{Body: "mine"}); err != nil {
+	if err := c.r.SendMessageAsync(c.peer, domain.OutgoingDM{Body: "mine"}); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
 	if !pollCondition(5*time.Second, func() bool { return activeCount(c.r) == 2 }) {
@@ -246,7 +246,7 @@ func TestASendLandingInALeftConversationDoesNotMoveTheOpenOne(t *testing.T) {
 	c.r.reader = openedReader()
 	c.r.mu.Unlock()
 
-	if err := c.r.SendMessage(c.peer, domain.OutgoingDM{Body: "to the left conversation"}); err != nil {
+	if err := c.r.SendMessageAsync(c.peer, domain.OutgoingDM{Body: "to the left conversation"}); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
 	if !pollCondition(5*time.Second, func() bool { return c.r.cache.Len() == 2 }) {

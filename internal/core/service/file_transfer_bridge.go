@@ -9,7 +9,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/piratecash/corsa/internal/core/chatlog"
 	"github.com/piratecash/corsa/internal/core/domain"
+	"github.com/piratecash/corsa/internal/core/protocol"
 	"github.com/piratecash/corsa/internal/core/service/filetransfer"
 )
 
@@ -19,6 +21,9 @@ import (
 // all file-transfer concerns here so it can remain a pure message router.
 type FileTransferBridge struct {
 	client *DesktopClient
+	// senders is the sender side of the file manager: the client, which
+	// reaches the node's manager, in production.
+	senders fileAnnounceSenders
 	// registerIncomingFn is the receiver-side registration call. In
 	// production it points at client.RegisterIncomingFileTransfer
 	// (which delegates through the embedded node.Service to
@@ -29,11 +34,23 @@ type FileTransferBridge struct {
 	registerIncomingFn func(ref domain.MessageRef, fileHash, fileName, contentType string, fileSize uint64, sender domain.PeerIdentity) error
 }
 
+// fileAnnounceSenders is the sender side of the file manager the bridge
+// drives: the reservation and the mapping of an announce, including one
+// held for its recipient's post-quantum key.
+type fileAnnounceSenders interface {
+	PrepareFileAnnounce(fileHash, fileName, contentType string, fileSize uint64) (*filetransfer.SenderAnnounceToken, error)
+	RemoveUnreferencedTransmitFile(fileHash string)
+	RemoveSenderMappingRef(ref domain.MessageRef) bool
+	ActivateAwaitingSendRef(ref domain.MessageRef) error
+	AwaitingSendReady(ref domain.MessageRef) bool
+	RestoredAwaitingSendRefs() []domain.MessageRef
+}
+
 // NewFileTransferBridge creates a bridge backed by the given client.
 // The default registrar dispatches through client.RegisterIncomingFileTransfer
 // (errNoLocalNode in standalone-RPC mode).
 func NewFileTransferBridge(client *DesktopClient) *FileTransferBridge {
-	b := &FileTransferBridge{client: client}
+	b := &FileTransferBridge{client: client, senders: client}
 	b.registerIncomingFn = b.defaultRegisterIncoming
 	return b
 }
@@ -55,8 +72,16 @@ type AnnounceResult struct {
 }
 
 // PrepareAndSend validates the transmit file, reserves a sender quota slot,
-// sends the file_announce DM, and commits the sender mapping. On any
-// failure the reservation is rolled back automatically.
+// registers the sender mapping and sends the file_announce DM. On any
+// failure the reservation and the mapping are rolled back.
+//
+// The mapping is registered before the send, as held (awaiting_send), under
+// the id the announce will carry: an announce held for the recipient's
+// post-quantum key is written into the queue by the send itself, and the
+// queue may reach it at once — it must find the mapping already there. An
+// announce that leaves at once is activated right after. A crash between
+// the two is reconciled once the mapping is read back after the restart
+// (ReconcileRestoredAnnounces).
 //
 // The method is synchronous and blocking (up to sendTimeout). The caller
 // is responsible for running it in a goroutine if async behavior is needed.
@@ -66,7 +91,7 @@ func (b *FileTransferBridge) PrepareAndSend(
 	msg domain.OutgoingDM,
 	meta domain.FileAnnouncePayload,
 ) (*AnnounceResult, error) {
-	token, err := b.client.PrepareFileAnnounce(
+	token, err := b.senders.PrepareFileAnnounce(
 		meta.FileHash, meta.FileName, meta.ContentType, meta.FileSize,
 	)
 	if err != nil {
@@ -76,7 +101,7 @@ func (b *FileTransferBridge) PrepareAndSend(
 		// RemoveUnreferencedTransmitFile deletes the blob only when
 		// refs=0 AND pending=0, so concurrent senders of the same
 		// content are safe.
-		b.client.RemoveUnreferencedTransmitFile(meta.FileHash)
+		b.senders.RemoveUnreferencedTransmitFile(meta.FileHash)
 
 		log.Warn().Err(err).
 			Str("file_hash", meta.FileHash).
@@ -86,33 +111,162 @@ func (b *FileTransferBridge) PrepareAndSend(
 	}
 	defer token.Rollback() // no-op after Commit
 
+	if msg.PresetID == "" {
+		id, err := protocol.NewMessageID()
+		if err != nil {
+			return nil, fmt.Errorf("file announce id: %w", err)
+		}
+		msg.PresetID = domain.MessageID(id)
+	}
+	ref := domain.MessageRef{Topic: "dm", ID: string(msg.PresetID), Sender: b.client.id.Address, Recipient: to.String()}
+	if err := b.commitHeldMapping(token, ref, to); err != nil {
+		return nil, err
+	}
+
 	sent, err := b.client.SendDirectMessage(ctx, to, msg)
+	if err == nil && sent == nil {
+		err = errors.New("no message returned")
+	}
 	if err != nil {
+		// Nothing was stored for the announce, so its mapping has nothing
+		// to wait for; dropping it also erases the blob nobody else holds.
+		b.senders.RemoveSenderMappingRef(ref)
 		return nil, fmt.Errorf("send file announce DM: %w", err)
 	}
-	if sent == nil {
-		return nil, fmt.Errorf("send file announce DM: no message returned")
+	if !sentHeld(sent) {
+		b.activateHeldMapping(ref)
 	}
+	return &AnnounceResult{Sent: sent, FileID: domain.FileID(sent.ID), Ref: directMessageRef(*sent)}, nil
+}
 
-	fileID := domain.FileID(sent.ID)
-	ref := directMessageRef(*sent)
-	if err := token.CommitRef(ref, to); err != nil {
-		if !errors.Is(err, filetransfer.ErrSenderMappingPersist) {
-			return nil, fmt.Errorf("commit file announce mapping: %w", err)
+// commitHeldMapping registers the announce's mapping as held. A failure to
+// persist it keeps the mapping in memory: the transfer works for this run,
+// and the announce is not refused for a disk write that may succeed later.
+func (b *FileTransferBridge) commitHeldMapping(token *filetransfer.SenderAnnounceToken, ref domain.MessageRef, to domain.PeerIdentity) error {
+	err := token.CommitAwaitingRef(ref, to)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, filetransfer.ErrSenderMappingPersist) {
+		return fmt.Errorf("commit file announce mapping: %w", err)
+	}
+	log.Error().Err(err).Str("file_id", logID(ref.ID)).
+		Msg("file_transfer_bridge: commit persist failed — mapping live in memory, transfer may not survive restart")
+	return nil
+}
+
+// activateHeldMapping makes the mapping of an announce that has left
+// servable. A failure is logged and left to the reconciliation after the
+// next start: the announce is out, and it is not taken back.
+func (b *FileTransferBridge) activateHeldMapping(ref domain.MessageRef) {
+	err := b.senders.ActivateAwaitingSendRef(ref)
+	switch {
+	case err == nil:
+	case errors.Is(err, filetransfer.ErrAwaitingSendMissing):
+		// Already activated by the other path that saw the announce leave
+		// (the drain and the startup reconciliation), or removed with its
+		// message: nothing is waiting any more.
+		log.Debug().Err(err).Str("file_id", logID(ref.ID)).Msg("file_transfer_bridge: held announce mapping no longer waits")
+	default:
+		log.Error().Err(err).Str("file_id", logID(ref.ID)).
+			Msg("file_transfer_bridge: announce left but its mapping was not activated")
+	}
+}
+
+// sentHeld reports whether the send answered that the message waits for
+// the recipient's key instead of leaving.
+func sentHeld(sent *DirectMessage) bool {
+	outcome, answered := sent.SendOutcome.Get()
+	return answered && outcome == domain.SendProtectionAwaitingKey
+}
+
+// HeldAnnounceReady reports whether the held announce under ref may leave:
+// its mapping still waits and its file is still on disk.
+func (b *FileTransferBridge) HeldAnnounceReady(ref domain.MessageRef) bool {
+	return b.senders.AwaitingSendReady(ref)
+}
+
+// HeldAnnounceLeft activates the mapping of a held announce the queue has
+// just sent.
+func (b *FileTransferBridge) HeldAnnounceLeft(ref domain.MessageRef) {
+	b.activateHeldMapping(ref)
+}
+
+// HeldAnnounceSettled drops the mapping of a held announce that will never
+// leave, and with it the blob nobody else holds. A message that carried no
+// file has no mapping, and nothing happens.
+func (b *FileTransferBridge) HeldAnnounceSettled(ref domain.MessageRef) {
+	b.senders.RemoveSenderMappingRef(ref)
+}
+
+// heldAnnounceFate is what the reconciliation does with the mapping of an
+// announce held before the restart, by its message's state.
+type heldAnnounceFate uint8
+
+const (
+	// heldAnnounceKept — the message still waits; so does the mapping.
+	heldAnnounceKept heldAnnounceFate = iota + 1
+	// heldAnnounceActivated — the message left before the restart, the
+	// mapping's activation did not.
+	heldAnnounceActivated
+	// heldAnnounceDropped — the message is gone or will never leave.
+	heldAnnounceDropped
+)
+
+var heldAnnounceFateNames = map[heldAnnounceFate]string{
+	heldAnnounceKept:      "kept",
+	heldAnnounceActivated: "activated",
+	heldAnnounceDropped:   "dropped",
+}
+
+func (f heldAnnounceFate) String() string {
+	if name, ok := heldAnnounceFateNames[f]; ok {
+		return name
+	}
+	return fmt.Sprintf("invalid(%d)", uint8(f))
+}
+
+// heldAnnounceFates maps the status of an announce's message to the fate of
+// its mapping; a status not listed means the message left.
+var heldAnnounceFates = map[domain.DeliveryStatus]heldAnnounceFate{
+	domain.DeliveryStatusAwaitingKey:   heldAnnounceKept,
+	domain.DeliveryStatusUndeliverable: heldAnnounceDropped,
+}
+
+// ReconcileRestoredAnnounces settles every held announce the file manager
+// read back at startup against its message: kept while the message waits,
+// activated when it left, dropped when it is gone or settled. A crash
+// between the mapping's commit and the message's write, or between the
+// send and the activation, leaves exactly such a pair. It runs with every
+// pass of the queue over the store, so a message the store cannot read now
+// is reconciled by a later pass, and a mapping kept is listed again.
+func (b *FileTransferBridge) ReconcileRestoredAnnounces(ctx context.Context, store *chatlog.Store) {
+	if store == nil {
+		return
+	}
+	for _, ref := range b.senders.RestoredAwaitingSendRefs() {
+		entry, found, err := store.EntryByRef(ctx, ref)
+		if err != nil {
+			log.Warn().Err(err).Str("file_id", logID(ref.ID)).Msg("file_transfer_bridge: held announce not reconciled")
+			continue
 		}
-		// Commit marks committed=true and keeps the in-memory mapping
-		// even when persist fails, so defer Rollback is a no-op and the
-		// mapping remains live for the current session. The DM has
-		// already reached the recipient — they see a file card and can
-		// request chunks immediately. Persist failure means the mapping
-		// is lost on restart, but that is strictly better than dropping
-		// it now while the peer is waiting.
-		log.Error().Err(err).
-			Str("file_id", sent.ID).
-			Msg("file_transfer_bridge: commit persist failed — mapping live in memory, transfer may not survive restart")
+		fate := heldAnnounceDropped
+		if found {
+			fate = heldAnnounceActivated
+			if known, listed := heldAnnounceFates[entry.DeliveryStatus]; listed {
+				fate = known
+			}
+		}
+		switch fate {
+		case heldAnnounceKept:
+			continue
+		case heldAnnounceActivated:
+			b.activateHeldMapping(ref)
+		case heldAnnounceDropped:
+			b.senders.RemoveSenderMappingRef(ref)
+		}
+		log.Info().Str("file_id", logID(ref.ID)).Str("fate", fate.String()).Msg("file_transfer_bridge: held announce reconciled")
 	}
-
-	return &AnnounceResult{Sent: sent, FileID: fileID, Ref: ref}, nil
 }
 
 // RollbackMapping removes a single committed sender mapping that became

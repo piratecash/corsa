@@ -1321,7 +1321,7 @@ func fileStateBadgeColors(state string) (bg, fg color.NRGBA) {
 		return color.NRGBA{R: 40, G: 76, B: 130, A: 255}, color.NRGBA{R: 220, G: 232, B: 250, A: 255}
 	case "available", "announced":
 		return color.NRGBA{R: 60, G: 70, B: 96, A: 255}, color.NRGBA{R: 220, G: 232, B: 250, A: 255}
-	case "waiting_route", "waiting_ack":
+	case "waiting_route", "waiting_ack", "awaiting_send":
 		return color.NRGBA{R: 96, G: 78, B: 36, A: 255}, color.NRGBA{R: 250, G: 240, B: 220, A: 255}
 	default:
 		return color.NRGBA{R: 60, G: 70, B: 96, A: 255}, color.NRGBA{R: 220, G: 232, B: 250, A: 255}

@@ -64,7 +64,26 @@ func newGatedClientAt(t *testing.T, dbPath string) gatedClient {
 		t.Fatal(err)
 	}
 	client.dm.protection = protection
-	return gatedClient{client: client, self: self, recipient: recipient, resolver: resolver, db: db}
+	g := gatedClient{client: client, self: self, recipient: recipient, resolver: resolver, db: db}
+	// The gate never waits for a resolution it starts, so a test can end
+	// with one still writing the state database; it must finish before the
+	// test's temporary directory is removed (cleanups run last-in first-out).
+	t.Cleanup(func() { awaitNoLayerLookup(t, g) })
+	return g
+}
+
+// awaitNoLayerLookup waits until no resolution of the recipient runs; each
+// is bounded by its own budget.
+func awaitNoLayerLookup(t *testing.T, g gatedClient) {
+	t.Helper()
+	deadline := time.Now().Add(2 * layerLookupBudget)
+	for g.client.dm.protection.lookups.inFlight(g.peer()) {
+		if time.Now().After(deadline) {
+			t.Error("a resolution of the recipient outlived the test")
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func (g gatedClient) peer() domain.PeerIdentity {
@@ -127,7 +146,7 @@ func TestFirstMessageWaitsForTheLayerOutsideTheWipeBarrier(t *testing.T) {
 	entered, release := g.blockLookup(t, g.liveAnswer(t), nil)
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
 
-	if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: "first"}); err != nil {
+	if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "first"}); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
 	waitEntered(t, entered)
@@ -159,7 +178,7 @@ func TestWipeDuringTheLayerWaitKeepsTheMessageOut(t *testing.T) {
 	bus.Subscribe(ebus.TopicMessageSendFailed, func(result ebus.MessageSendFailedResult) { failed <- result.Err })
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: bus})
 
-	if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: "before the wipe"}); err != nil {
+	if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "before the wipe"}); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
 	waitEntered(t, entered)
@@ -194,7 +213,7 @@ func TestUnresolvedContactHoldsTheMessageAsPending(t *testing.T) {
 	bus.Subscribe(ebus.TopicMessageSendFailed, func(result ebus.MessageSendFailedResult) { failed <- result.Err })
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: bus})
 
-	if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: "to nobody yet", FromComposer: true}); err != nil {
+	if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "to nobody yet", FromComposer: true}); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
 	row := awaitPendingRows(t, g, 1)[0]
@@ -211,12 +230,13 @@ func TestUnresolvedContactHoldsTheMessageAsPending(t *testing.T) {
 	}
 }
 
-// A recovery re-send to a contact whose key is still being resolved waits:
-// the intent stays queued for the next pass instead of being given up.
-func TestRecoveryResendWaitsForTheLayerKey(t *testing.T) {
+// A recovery re-send to a contact whose key is still being resolved joins
+// the recipient's queue: the recovery is finished with it, and the queue
+// sends it once the key is known.
+func TestRecoveryResendWaitingForTheLayerKeyJoinsTheQueue(t *testing.T) {
 	t.Parallel()
 	g := newGatedClient(t)
-	g.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).Return(domain.LayerKeyResult{}, node.ErrLayerKeyRecordUnknown).Once()
+	g.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).Return(domain.LayerKeyResult{}, node.ErrLayerKeyRecordUnknown).Maybe()
 	router := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
 	peer := g.recipient.Address
 	root := testUUID(0xE0)
@@ -249,8 +269,11 @@ func TestRecoveryResendWaitsForTheLayerKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !queued || !intact {
-		t.Fatalf("after a held re-send: queued=%v intent=%v, want both kept", queued, intact)
+	if queued || intact {
+		t.Fatalf("after the re-send joined the queue: queued=%v intent=%v, want the recovery finished", queued, intact)
+	}
+	if held := storedRow(t, g, testUUID(0xE1)); held.DeliveryStatus != domain.DeliveryStatusAwaitingKey {
+		t.Fatalf("re-send = %s, want it waiting in the queue", held.DeliveryStatus)
 	}
 }
 

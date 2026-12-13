@@ -16,7 +16,8 @@ import (
 // dm_router_layer_recovery.go is what decrypt recovery does differently for
 // messages under a layer profile (docs/protocol/layered-encryption.md): the
 // receiver states what it learned about the outer layer, and the author never
-// answers a notice about a layered message with a classic re-send.
+// answers a notice about a layered message with a classic re-send: it re-sends
+// under the layer, or not at all.
 
 // errLayerOutcomeUnobserved — a row flagged before its reader stored the
 // layer outcome, whose envelope does not show the outcome by itself.
@@ -81,13 +82,13 @@ func (r *DMRouter) ownEnvelopeProtection(entry chatlog.Entry) (directmsg.Envelop
 
 // ownOriginalForm is what an own stored row is, as far as decrypt recovery
 // is concerned: only a classic dm-v1 envelope is answered with a classic
-// re-send.
+// re-send, and only a layered one with a re-send under the layer.
 type ownOriginalForm uint8
 
 const (
 	ownOriginalClassic ownOriginalForm = iota + 1
-	// ownOriginalLayered — a dm-v1 envelope under a layer profile; its
-	// re-send belongs to the layered send path.
+	// ownOriginalLayered — a dm-v1 envelope under a layer profile; it is
+	// re-sent only under the layer.
 	ownOriginalLayered
 	// ownOriginalV2 — a dm-v2 message, which is not a dm-v1 envelope at
 	// all; this path never re-sent one.
@@ -117,9 +118,9 @@ func (r *DMRouter) classifyOwnOriginal(entry chatlog.Entry) ownOriginalForm {
 }
 
 // settleNonClassicDecryptFailed is where an authenticated decrypt_failed
-// about an own row that is not classic lands: no classic re-send is made
-// for it, whatever the notice says. An unclassified row was already named
-// by classifyOwnOriginal.
+// that admits no re-send lands (resendAnswersNotice): no classic re-send is
+// made for an own row that is not classic, whatever the notice says. An
+// unclassified row was already named by classifyOwnOriginal.
 func (r *DMRouter) settleNonClassicDecryptFailed(entry chatlog.Entry, form ownOriginalForm, outcome domain.LayerOpenOutcome) {
 	switch form {
 	case ownOriginalLayered:
@@ -130,12 +131,10 @@ func (r *DMRouter) settleNonClassicDecryptFailed(entry chatlog.Entry, form ownOr
 }
 
 // settleLayeredDecryptFailed is where an authenticated decrypt_failed about
-// one of this node's layered messages lands. No classic re-send is made for
-// it. The outcome tells the two cases apart: outer_opened is a recipient
-// whose box key changed, Absent a recipient whose build cannot read layers
-// at all. Both end in a status of the message (a re-send under the layer,
-// or "unreadable by the recipient"), which needs the delivery statuses this
-// release does not have yet; until then the notice is recorded in the log.
+// one of this node's layered messages lands when it admits no re-send: the
+// outcome is not outer_opened (which is answered under the layer), so the
+// recipient could not read a layered re-send either. No classic re-send is
+// made for it; the notice is recorded in the log.
 func (r *DMRouter) settleLayeredDecryptFailed(entry chatlog.Entry, outcome domain.LayerOpenOutcome) {
 	log.Info().
 		Str("message_id", entry.ID).

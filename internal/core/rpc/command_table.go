@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/config"
+	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/protocol"
 	"github.com/piratecash/corsa/internal/core/service"
@@ -1435,25 +1436,19 @@ func RegisterMessageCommands(t *CommandTable, node NodeProvider, dmRouter DMRout
 						return validationError(fmt.Errorf("reply_to references a message that does not exist in this conversation"))
 					}
 				}
-				if err := dmRouter.SendMessage(recipient, domain.OutgoingDM{
+				queued, err := dmRouter.SendMessage(commandContext(req), recipient, domain.OutgoingDM{
 					Body:    body,
 					ReplyTo: replyToID,
-				}); err != nil {
-					// Wipe-pending barrier is a transient
-					// service-state rejection, not a malformed
-					// request — surface it as 503 so RPC clients
-					// know they can retry once the wipe ends
-					// (the barrier lifts automatically on success
-					// ack / abandonment).
-					if errors.Is(err, service.ErrConversationDeleteInflight) {
-						return unavailableError(fmt.Errorf("send message: %w", err))
-					}
-					return validationError(fmt.Errorf("send message: %w", err))
+				})
+				if err != nil {
+					return sendDMRefusal(err)
 				}
-				return jsonResponse(map[string]interface{}{
-					"status":  "pending",
-					"message": "message queued for delivery; actual send is asynchronous",
-					"to":      to,
+				return jsonResponse(SendDMAnswer{
+					Status:     sendDMStatusPending,
+					Message:    sendDMAnswerText[queued.Protection],
+					To:         to,
+					ID:         queued.ID,
+					Protection: queued.Protection,
 				})
 			},
 		)
@@ -1474,6 +1469,9 @@ func RegisterMessageCommands(t *CommandTable, node NodeProvider, dmRouter DMRout
 			if err != nil {
 				return validationError(err)
 			}
+			if refusal, refused := refuseRawDirectMessage(req, dmRouter, frame); refused {
+				return refusal
+			}
 			return frameResponse(node.HandleLocalFrame(frame))
 		},
 	)
@@ -1487,6 +1485,9 @@ func RegisterMessageCommands(t *CommandTable, node NodeProvider, dmRouter DMRout
 			frame, err := frameFromArgs("import_message", req.Args)
 			if err != nil {
 				return validationError(err)
+			}
+			if refusal, refused := refuseRawDirectMessage(req, dmRouter, frame); refused {
+				return refusal
 			}
 			return frameResponse(node.HandleLocalFrame(frame))
 		},
@@ -1505,6 +1506,53 @@ func RegisterMessageCommands(t *CommandTable, node NodeProvider, dmRouter DMRout
 			return frameResponse(node.HandleLocalFrame(frame))
 		},
 	)
+}
+
+// sendDMAnswerText is the human half of the sendDm answer, by outcome; the
+// machine half is SendDMAnswer.Protection.
+var sendDMAnswerText = map[domain.SendProtectionOutcome]string{
+	domain.SendProtectionQueued:      "message queued for delivery; actual send is asynchronous",
+	domain.SendProtectionAwaitingKey: "message stored; it is sent once the recipient's post-quantum key is known",
+}
+
+// sendDMRefusal maps a refused send to its status by the error's type: a
+// barrier that lifts by itself is a retry later, a message the send cannot
+// carry is the caller's to fix, anything else is the node's fault.
+func sendDMRefusal(err error) CommandResponse {
+	wrapped := fmt.Errorf("send message: %w", err)
+	switch {
+	case errors.Is(err, service.ErrConversationDeleteInflight), errors.Is(err, service.ErrRouterShuttingDown):
+		// Wipe-pending barrier is a transient service-state rejection, not
+		// a malformed request — surface it as 503 so RPC clients know they
+		// can retry once the wipe ends (the barrier lifts automatically on
+		// success ack / abandonment).
+		return unavailableError(wrapped)
+	case errors.Is(err, service.ErrReplyToNotFound),
+		errors.Is(err, service.ErrRecipientKeysUnknown),
+		errors.Is(err, directmsg.ErrEnvelopeTooLarge):
+		return validationError(wrapped)
+	default:
+		return internalError(wrapped)
+	}
+}
+
+// refuseRawDirectMessage asks the DM router whether a raw frame may be
+// stored. Without a router there is no contact layer requirement to break:
+// a node without the client keeps none.
+func refuseRawDirectMessage(req CommandRequest, dmRouter DMRouterProvider, frame protocol.Frame) (CommandResponse, bool) {
+	if dmRouter == nil || frame.Topic != "dm" {
+		return CommandResponse{}, false
+	}
+	ref := domain.MessageRef{Topic: frame.Topic, ID: frame.ID, Sender: frame.Address, Recipient: frame.Recipient}
+	err := dmRouter.AdmitRawDirectMessage(commandContext(req), ref, frame.Body)
+	switch {
+	case err == nil:
+		return CommandResponse{}, false
+	case errors.Is(err, service.ErrClassicRefusedForRequiredLayer):
+		return validationError(err), true
+	default:
+		return internalError(fmt.Errorf("admit raw direct message: %w", err)), true
+	}
 }
 
 // registerFileAnnounceCommand registers the send_file_announce RPC command.
@@ -1590,7 +1638,7 @@ func registerFileAnnounceCommand(t *CommandTable, node NodeProvider, dmRouter DM
 		// synchronously. The actual DM delivery and sender mapping
 		// registration happen asynchronously inside SendFileAnnounce —
 		// the response reflects only pre-send validation, not delivery.
-		if err := dmRouter.SendFileAnnounce(recipient, domain.OutgoingDM{
+		if err := dmRouter.SendFileAnnounce(commandContext(req), recipient, domain.OutgoingDM{
 			Body:        body,
 			Command:     domain.DMCommandFileAnnounce,
 			CommandData: string(commandData),

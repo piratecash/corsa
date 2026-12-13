@@ -35,8 +35,10 @@ const (
 // with: the author's policy and the kinds the contact's requirement makes
 // mandatory, both as they are when the message is composed. A message held
 // under a required kind never leaves the queue as classic by itself, even if
-// the stored state later says nothing of the layer.
-func (p *DMProtection) pendingDecisionFor(ctx context.Context, peer domain.PeerIdentity) (domain.PendingDMDecision, error) {
+// the stored state later says nothing of the layer. A message that requires
+// the layer of its own (requireLayer, a re-send of a layered message) is
+// stored as if the contact required it.
+func (p *DMProtection) pendingDecisionFor(ctx context.Context, peer domain.PeerIdentity, requireLayer bool) (domain.PendingDMDecision, error) {
 	key, err := p.requirementKey(peer)
 	if err != nil {
 		return domain.PendingDMDecision{}, err
@@ -45,7 +47,7 @@ func (p *DMProtection) pendingDecisionFor(ctx context.Context, peer domain.PeerI
 	if err != nil {
 		return domain.PendingDMDecision{}, err
 	}
-	if _, required := requirement.Standing.Required(); required {
+	if _, required := requirement.Standing.Required(); required || requireLayer {
 		return domain.NewPendingDMDecision(p.policy, key.Kind)
 	}
 	return domain.NewPendingDMDecision(p.policy)

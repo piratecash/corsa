@@ -28,15 +28,21 @@ const (
 	senderServing   senderState = "serving"   // actively sending chunks
 	senderCompleted senderState = "completed" // file_downloaded received and acked
 	senderTombstone senderState = "tombstone" // transfer expired/canceled, kept for dedup
+	// senderAwaitingSend — the file_announce is held for the recipient's
+	// post-quantum key and has not left yet. The mapping keeps the blob and
+	// survives a restart, but nothing is served under it: the recipient has
+	// not been told the file exists.
+	senderAwaitingSend senderState = "awaiting_send"
 )
 
 // validSenderStates enumerates all known sender states. Used by loadMappings
 // to reject persisted entries with corrupted or unknown state strings.
 var validSenderStates = map[senderState]struct{}{
-	senderAnnounced: {},
-	senderServing:   {},
-	senderCompleted: {},
-	senderTombstone: {},
+	senderAnnounced:    {},
+	senderServing:      {},
+	senderCompleted:    {},
+	senderTombstone:    {},
+	senderAwaitingSend: {},
 }
 
 // ---------------------------------------------------------------------------
@@ -89,6 +95,12 @@ type senderFileMapping struct {
 	// gate is the same for it — the echoed epoch must equal this one — so
 	// such a mapping completes only with a frame that carries no epoch either.
 	ServingEpoch uint64
+
+	// restored marks a mapping read back from disk at startup rather than
+	// committed by this run. Not persisted. Only a restored held announce
+	// can be an orphan of a crash between its commit and its message — one
+	// committed by this run has its message written right after.
+	restored bool
 }
 
 // ---------------------------------------------------------------------------
@@ -105,7 +117,21 @@ const (
 	chunkRequestStallTimeout         = 30 * time.Second
 	maxChunkRequestRetries           = 10
 	senderServingStallTimeout        = 10 * time.Minute // release abandoned serving runs
+	// maxAwaitingSendMappings bounds the announces held for their
+	// recipients' keys. Each one pins a transmit blob on disk until its key
+	// arrives, which may be never; the bound is the same as for the active
+	// mappings, so the held ones can at most double what the sender keeps.
+	maxAwaitingSendMappings = 256
 )
+
+// ErrAwaitingSendLimitReached — maxAwaitingSendMappings announces are already
+// held for their recipients' keys; another one is refused before anything
+// is sent.
+var ErrAwaitingSendLimitReached = errors.New("file transfer: too many file announces wait for their recipients' keys")
+
+// ErrAwaitingSendMissing — there is no held announce under the reference:
+// it was never held, it already left, or it was removed.
+var ErrAwaitingSendMissing = errors.New("file transfer: no file announce waits under this reference")
 
 // ---------------------------------------------------------------------------
 // FileTransferManager
@@ -312,10 +338,22 @@ type SenderAnnounceToken struct {
 	committed   bool
 }
 
-// Commit turns the reservation into a real sender mapping. fileID is the
-// MessageID of the DM that was successfully sent; recipient is the peer
+// CommitRef turns the reservation into a real sender mapping. fileID is the
+// reference of the DM that was successfully sent; recipient is the peer
 // the DM was addressed to.
 func (t *SenderAnnounceToken) CommitRef(fileID domain.MessageRef, recipient domain.PeerIdentity) error {
+	return t.commit(fileID, recipient, senderAnnounced)
+}
+
+// CommitAwaitingRef turns the reservation into the mapping of an announce
+// held for the recipient's post-quantum key: it keeps the blob and is
+// persisted like any mapping, but is served only after
+// Manager.ActivateAwaitingSendRef, once the announce has left.
+func (t *SenderAnnounceToken) CommitAwaitingRef(fileID domain.MessageRef, recipient domain.PeerIdentity) error {
+	return t.commit(fileID, recipient, senderAwaitingSend)
+}
+
+func (t *SenderAnnounceToken) commit(fileID domain.MessageRef, recipient domain.PeerIdentity, state senderState) error {
 	if err := t.manager.validateRef(fileID, true); err != nil {
 		return err
 	}
@@ -348,7 +386,7 @@ func (t *SenderAnnounceToken) CommitRef(fileID domain.MessageRef, recipient doma
 		FileSize:    t.fileSize,
 		ContentType: t.contentType,
 		Recipient:   recipient,
-		State:       senderAnnounced,
+		State:       state,
 		CreatedAt:   time.Now(),
 	}
 
@@ -379,6 +417,7 @@ func (t *SenderAnnounceToken) CommitRef(fileID domain.MessageRef, recipient doma
 		log.Error().Err(err).
 			Str("file_id", logID(fileID.ID)).
 			Str("file_hash", t.fileHash).
+			Str("state", string(state)).
 			Msg("file_transfer: sender mapping committed in memory but persist failed — transfer may not survive restart")
 		return fmt.Errorf("%w: %w", ErrSenderMappingPersist, err)
 	}
@@ -388,9 +427,68 @@ func (t *SenderAnnounceToken) CommitRef(fileID domain.MessageRef, recipient doma
 		Str("recipient", recipient.String()).
 		Str("file_name", t.fileName).
 		Uint64("file_size", t.fileSize).
+		Str("state", string(state)).
 		Msg("file_transfer: registered sender mapping")
 
 	return nil
+}
+
+// ActivateAwaitingSendRef moves the mapping of a held announce that has
+// just left into announced, from where the recipient may download it. It
+// does not count against the active quota at admission: the announce was
+// admitted when it was composed, and refusing it now would leave a file
+// card nobody can serve.
+func (m *Manager) ActivateAwaitingSendRef(ref domain.MessageRef) error {
+	if err := m.validateRef(ref, true); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mapping, exists := m.senderMaps[ref]
+	if !exists || mapping.State != senderAwaitingSend {
+		return fmt.Errorf("%w: %s", ErrAwaitingSendMissing, logID(ref.ID))
+	}
+	mapping.State = senderAnnounced
+	if err := m.saveMappingsLockedErr(); err != nil {
+		return fmt.Errorf("%w: %w", ErrSenderMappingPersist, err)
+	}
+	log.Info().Str("file_id", logID(ref.ID)).Str("recipient", mapping.Recipient.String()).
+		Msg("file_transfer: held announce left, mapping announced")
+	return nil
+}
+
+// RestoredAwaitingSendRefs lists the held announces read back from disk at
+// startup, for the caller that owns their messages to reconcile each with
+// its message: activate the one whose announce left, drop the one whose
+// message is gone.
+func (m *Manager) RestoredAwaitingSendRefs() []domain.MessageRef {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var refs []domain.MessageRef
+	for ref, sm := range m.senderMaps {
+		if sm.restored && sm.State == senderAwaitingSend {
+			refs = append(refs, ref)
+		}
+	}
+	return refs
+}
+
+// AwaitingSendReady reports whether the announce held under ref may leave:
+// its mapping still waits and its blob is still on disk. A mapping lost or
+// tombstoned meanwhile — the blob vanished before a restart — is not.
+func (m *Manager) AwaitingSendReady(ref domain.MessageRef) bool {
+	if m.validateRef(ref, true) != nil || m.store == nil {
+		return false
+	}
+	m.mu.Lock()
+	mapping, exists := m.senderMaps[ref]
+	waiting := exists && mapping.State == senderAwaitingSend
+	hash := ""
+	if waiting {
+		hash = mapping.FileHash
+	}
+	m.mu.Unlock()
+	return waiting && m.store.HasFile(hash)
 }
 
 // Rollback releases the reserved sender slot and transmit-file pending
@@ -414,6 +512,18 @@ func (t *SenderAnnounceToken) Rollback() {
 	t.manager.store.RemoveUnreferenced(t.fileHash)
 
 	t.committed = true // prevent double-rollback
+}
+
+// awaitingSendCountLocked returns the number of announces held for their
+// recipients' keys. Caller must hold m.mu.
+func (m *Manager) awaitingSendCountLocked() int {
+	n := 0
+	for _, sm := range m.senderMaps {
+		if sm.State == senderAwaitingSend {
+			n++
+		}
+	}
+	return n
 }
 
 // activeSenderCountLocked returns the number of sender mappings that
@@ -496,6 +606,12 @@ func (m *Manager) PrepareFileAnnounce(
 	if m.activeSenderCountLocked()+m.pendingSenderSlots >= maxFileMappings {
 		return nil, fmt.Errorf("file mapping limit reached (%d)", maxFileMappings)
 	}
+	// Whether this announce will be held is decided only when it is sent,
+	// so its reservation counts against both bounds: a commit into either
+	// state then never exceeds its own.
+	if m.awaitingSendCountLocked()+m.pendingSenderSlots >= maxAwaitingSendMappings {
+		return nil, fmt.Errorf("%w (%d)", ErrAwaitingSendLimitReached, maxAwaitingSendMappings)
+	}
 
 	// Atomically verify the transmit blob exists and place the pending
 	// reservation. This eliminates the TOCTOU window where a concurrent
@@ -552,6 +668,12 @@ func (m *Manager) validateChunkRequest(
 
 	if senderIdentity != mapping.Recipient {
 		return chunkServePrep{}, fmt.Errorf("unauthorized: expected %s, got %s", mapping.Recipient, senderIdentity)
+	}
+
+	// The announce of a held mapping has not left: nobody was told the file
+	// exists, so a request for it is not one this node answers.
+	if mapping.State == senderAwaitingSend {
+		return chunkServePrep{}, fmt.Errorf("file announce has not been sent yet")
 	}
 
 	// Gate revivals of terminal mappings on the file mapping quota.

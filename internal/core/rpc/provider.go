@@ -180,17 +180,19 @@ type ChatlogProvider interface {
 // DMRouterProvider abstracts access to dm_router.
 type DMRouterProvider interface {
 	Snapshot() service.RouterSnapshot
-	// SendMessage queues a text DM. Returns
-	// service.ErrConversationDeleteInflight when an in-flight
-	// wipe is in progress for the peer; the caller
-	// should surface a localised "wipe in progress" hint and
-	// refuse the attempt.
-	SendMessage(to domain.PeerIdentity, msg domain.OutgoingDM) error
+	// SendMessage sends a text DM within ctx and answers once the message
+	// is handed on for delivery or held for the recipient's post-quantum
+	// layer key: the answer carries the message's id and which of the two
+	// it was. It never waits for the recipient's resolution. Returns
+	// service.ErrConversationDeleteInflight when an in-flight wipe is in
+	// progress for the peer; the caller should surface a localised "wipe in
+	// progress" hint and refuse the attempt.
+	SendMessage(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (service.QueuedMessage, error)
 	// SendFileAnnounce validates the transmit file, then asynchronously
 	// sends a file_announce DM and registers the sender-side mapping
 	// using the real DM message ID. Returns an error synchronously if
-	// pre-send validation fails (e.g. transmit file missing) or if a
-	// wipe is in progress for this peer — the
+	// ctx has ended, if pre-send validation fails (e.g. transmit file
+	// missing) or if a wipe is in progress for this peer — the
 	// outgoing barrier returns service.ErrConversationDeleteInflight
 	// (mapped to RPC ErrUnavailable / 503 in command_table) so the
 	// caller can render the same "wipe in progress" hint as for
@@ -198,7 +200,12 @@ type DMRouterProvider interface {
 	// onAsyncFailure (may be nil) is called inside the send goroutine
 	// when the async delivery fails, giving the caller a chance to
 	// restore UI state (e.g. re-attach the file for retry).
-	SendFileAnnounce(to domain.PeerIdentity, msg domain.OutgoingDM, meta domain.FileAnnouncePayload, onAsyncFailure func()) error
+	SendFileAnnounce(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM, meta domain.FileAnnouncePayload, onAsyncFailure func()) error
+	// AdmitRawDirectMessage is asked before a raw dm-topic frame of this
+	// node's identity is stored (sendMessage, importMessage): an envelope
+	// the contact's post-quantum requirement forbids is refused with
+	// service.ErrClassicRefusedForRequiredLayer.
+	AdmitRawDirectMessage(ctx context.Context, ref domain.MessageRef, body string) error
 	// SendMessageDelete removes the local copy of the target message —
 	// chatlog row and file-transfer state — and returns the route it
 	// took. Outgoing routes also leave a durable intent behind: the peer

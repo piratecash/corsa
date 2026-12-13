@@ -178,7 +178,7 @@ func TestHeldMessageLeavesNoPlaintextOnDiskAndIsReplacedInPlace(t *testing.T) {
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
 
 	const text = "boris-is-unreachable-7f3a9c"
-	if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: text, FromComposer: true}); err != nil {
+	if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: text, FromComposer: true}); err != nil {
 		t.Fatal(err)
 	}
 	held := awaitPendingRows(t, g, 1)[0]
@@ -211,8 +211,8 @@ func TestHeldMessageLeavesNoPlaintextOnDiskAndIsReplacedInPlace(t *testing.T) {
 }
 
 // §14 "order": while a message to the recipient waits, the next one waits
-// behind it even when the key is already known, and every other send path
-// is refused rather than let it overtake. The queue then leaves head first.
+// behind it even when the key is already known, through every send path.
+// The queue then leaves head first.
 func TestMessageBehindAPendingOneWaitsToo(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -220,26 +220,32 @@ func TestMessageBehindAPendingOneWaitsToo(t *testing.T) {
 	online := g.switchableRecipient(t)
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
 
-	if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: "first"}); err != nil {
+	if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "first"}); err != nil {
 		t.Fatal(err)
 	}
 	awaitPendingRows(t, g, 1)
 	online.Store(true)
 	g.liftLookupPause()
-	if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: "second"}); err != nil {
+	if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "second"}); err != nil {
 		t.Fatal(err)
 	}
-	queue := awaitPendingRows(t, g, 2)
-	if _, err := g.client.SendDirectMessageWithOwnDMResidence(ctx, ctx, g.peer(), domain.OutgoingDM{Body: "third"}); !errors.Is(err, ErrLayerKeyPending) {
-		t.Fatalf("a send past the queue = %v, want ErrLayerKeyPending", err)
+	awaitPendingRows(t, g, 2)
+	if third, err := g.client.SendDirectMessageWithOwnDMResidence(ctx, ctx, g.peer(), domain.OutgoingDM{Body: "third"}); err != nil || third.ReceiptStatus != string(domain.DeliveryStatusAwaitingKey) {
+		t.Fatalf("a send past the queue = %+v, %v; want it held behind", third, err)
 	}
+	queue := awaitPendingRows(t, g, 3)
 
 	if got := r.drainPendingTo(ctx, outboxDrainRequest{peer: g.peer()}); got != outboxDrained {
 		t.Fatalf("drain = %s, want %s", got, outboxDrained)
 	}
-	first, second := storedRow(t, g, queue[0].ID), storedRow(t, g, queue[1].ID)
-	if first.DeliveryStatus != domain.DeliveryStatusSent || second.DeliveryStatus != domain.DeliveryStatusSent || first.RowID >= second.RowID {
-		t.Fatalf("after the drain: first %s/%d, second %s/%d", first.DeliveryStatus, first.RowID, second.DeliveryStatus, second.RowID)
+	first, second, third := storedRow(t, g, queue[0].ID), storedRow(t, g, queue[1].ID), storedRow(t, g, queue[2].ID)
+	for _, row := range []chatlog.Entry{first, second, third} {
+		if row.DeliveryStatus != domain.DeliveryStatusSent {
+			t.Fatalf("after the drain: %s is %s", row.ID, row.DeliveryStatus)
+		}
+	}
+	if first.RowID >= second.RowID || second.RowID >= third.RowID {
+		t.Fatalf("after the drain the order is %d, %d, %d", first.RowID, second.RowID, third.RowID)
 	}
 	if shown := historyMessage(t, g, queue[0].ID); shown.Body != "first" {
 		t.Fatalf("head reads %q", shown.Body)
@@ -259,7 +265,7 @@ func TestHeadThatDoesNotOpenIsSettledAndTheQueueMovesOn(t *testing.T) {
 	bus.Subscribe(ebus.TopicMessageUndeliverable, func(event ebus.MessageUndeliverable) { settled <- event })
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: bus})
 	for _, body := range []string{"damaged", "intact"} {
-		if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: body}); err != nil {
+		if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: body}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -309,7 +315,7 @@ func TestRecipientRefusingDMsSettlesTheQueue(t *testing.T) {
 	g.switchableRecipient(t)
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
 	for _, body := range []string{"one", "two"} {
-		if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: body}); err != nil {
+		if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: body}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -344,7 +350,7 @@ func TestDeletingAPendingMessageAsksThePeerNothing(t *testing.T) {
 	online := g.switchableRecipient(t)
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
 	for _, body := range []string{"regretted", "kept"} {
-		if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: body}); err != nil {
+		if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: body}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -380,7 +386,7 @@ func TestReplacementOfAVanishedRowIsDiscarded(t *testing.T) {
 	g := newGatedClient(t)
 	online := g.switchableRecipient(t)
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
-	if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: "vanishing"}); err != nil {
+	if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "vanishing"}); err != nil {
 		t.Fatal(err)
 	}
 	held := awaitPendingRows(t, g, 1)[0]
@@ -392,7 +398,7 @@ func TestReplacementOfAVanishedRowIsDiscarded(t *testing.T) {
 	if answer := g.client.dm.awaitLayerLookup(ctx, g.peer()); answer != layerLookupFinished {
 		t.Fatalf("the recipient's key was not resolved: %d", answer)
 	}
-	outcome, err := g.client.dm.replacePendingDM(ctx, held)
+	outcome, err := g.client.dm.replacePendingDM(ctx, held, admitEveryPendingRow)
 	if err != nil || outcome.step != pendingReplacementDiscarded {
 		t.Fatalf("replacement of a vanished row = %+v, %v; want discarded", outcome, err)
 	}
@@ -428,7 +434,7 @@ func TestQueueUnderLoad(t *testing.T) {
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
 	const messages = 60
 	for i := 0; i < messages; i++ {
-		if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: "load " + strings.Repeat("x", i)}); err != nil {
+		if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "load " + strings.Repeat("x", i)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -456,6 +462,11 @@ func TestQueueUnderLoad(t *testing.T) {
 	}
 }
 
+// admitEveryPendingRow is the admission of a drain that refuses nothing.
+func admitEveryPendingRow(pendingRow) domain.Optional[domain.UndeliverableReason] {
+	return domain.None[domain.UndeliverableReason]()
+}
+
 func mustPendingDecision(t *testing.T) domain.PendingDMDecision {
 	t.Helper()
 	decision, err := domain.NewPendingDMDecision(domain.DefaultDMProtectionPolicy)
@@ -472,7 +483,7 @@ func TestHeldMessageIsNotReportedAsSent(t *testing.T) {
 	g := newGatedClient(t)
 	g.switchableRecipient(t)
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
-	if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: "held"}); err != nil {
+	if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "held"}); err != nil {
 		t.Fatal(err)
 	}
 	awaitPendingRows(t, g, 1)

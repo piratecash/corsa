@@ -163,7 +163,14 @@ Validation (synchronous, returns 400 on failure):
 - `reply_to` must be a valid UUID v4 string when present.
 - When chatlog is available (desktop mode), `reply_to` is checked against the conversation history — referencing a non-existent message is rejected before queueing.
 
-Response: `{"status": "pending", "to": "address"}`. The message is accepted for async delivery via DMRouter. Actual delivery happens in a background goroutine — check delivery receipts for confirmation.
+Response: `{"status": "pending", "message": "<text>", "to": "address", "id": "<uuid-v4>", "protection": "queued" | "awaiting_key"}`. The command answers once the message is stored, never after waiting for the recipient's post-quantum layer key ([layered-encryption.md](../protocol/layered-encryption.md) §19, §20):
+
+- `protection: "queued"` — the message was sealed and handed on for delivery; check delivery receipts for confirmation.
+- `protection: "awaiting_key"` — the recipient's layer key is not known yet (or earlier messages to it still wait for it): the message is stored as an `awaiting_key` row, and the node sends it by itself, in order, once the key is known.
+
+`id` is the message's id — the one its receipts, its deletion and the history use. `status` is always `"pending"`, as before these fields existed; `message` is text for a human, not for a client to parse. `rpc.Client.SendDM` decodes the answer into `rpc.SendDMAnswer` and refuses an answer without `id` or `protection`.
+
+Errors: 400 for a request the send cannot carry (`reply_to` missing from the conversation, recipient keys unknown, a message too large); 503 while a wipe of the conversation is in flight or the node is shutting down; 500 for a fault of the node.
 
 #### CLI
 
@@ -194,7 +201,7 @@ sendDm a1b2c3d4... hello world
 
 ### markContactClassicUntilKeys / clearContactClassicUntilKeys
 
-`markContactClassicUntilKeys identity=<40 lowercase hex>` sets the user's mark "classic until it has keys" on one contact ([layered-encryption.md](../protocol/layered-encryption.md) §18). While nothing is known about the contact's post-quantum layer, `sendDm` to it then seals the message with the classic layer alone instead of holding it — **such a message is not protected against a quantum adversary**. It is meant for a contact that cannot answer the layer lookup: a build before the layer, or any contact of a node without the datagram plane. The first verified record of the contact that lists its layer key ends the mark by itself; from then on the layer is required. `clearContactClassicUntilKeys identity=<same>` takes the mark back. The mark is stored in the state database and survives a restart.
+`markContactClassicUntilKeys identity=<40 lowercase hex>` sets the user's mark "classic until it has keys" on one contact ([layered-encryption.md](../protocol/layered-encryption.md) §18). While nothing is known about the contact's post-quantum layer, `sendDm` to it then seals the message with the classic layer alone instead of holding it, and the messages already held for it go the same way, in their order, unless the contact's layer was required when they were written — **such a message is not protected against a quantum adversary**. It is meant for a contact that cannot answer the layer lookup: a build before the layer, or any contact of a node without the datagram plane. The first verified record of the contact that lists its layer key ends the mark by itself; from then on the layer is required. `clearContactClassicUntilKeys identity=<same>` takes the mark back. The mark is stored in the state database and survives a restart.
 
 Both commands are `TransportLoopbackOnly`: a real loopback socket and configured RPC authentication are required, since the mark lowers the protection of every later message to the contact. A node without the desktop client (standalone `corsa-node`) registers them as unavailable (503).
 
@@ -207,9 +214,11 @@ corsa-cli markContactClassicUntilKeys identity=a1b2c3d4...
 corsa-cli clearContactClassicUntilKeys identity=a1b2c3d4...
 ```
 
-### importMessage
+### sendMessage / importMessage
 
-Import a message without delivery side effects: a raw `import_message` frame handed to the local node ([protocol/messaging.md](../protocol/messaging.md)). The reply is the node's frame: `message_stored`, `message_known`, or `{"type": "error", "code": "..."}`.
+`sendMessage` stores a raw `send_message` frame through the local node, with delivery; `importMessage` imports a raw `import_message` frame without delivery side effects ([protocol/messaging.md](../protocol/messaging.md)). The reply is the node's frame: `message_stored`, `message_known`, or `{"type": "error", "code": "..."}`.
+
+Both hand a ready envelope to the node and so bypass the gate that seals every other message of this node. On a node with the desktop client they keep to the contact's layer requirement anyway: a `dm` frame whose `address` is this node's identity, to a contact whose post-quantum layer is required ([layered-encryption.md](../protocol/layered-encryption.md) §19), is stored only when its envelope verifies as this node's and carries the outer layer. A classic envelope — or one that does not verify, a dm-v2 envelope included — is refused with 400 (`service.ErrClassicRefusedForRequiredLayer`) and never reaches the node. Frames of other senders, of other topics, and to contacts whose layer is not required pass as before. A standalone node keeps no contact requirements, and there is nothing to refuse.
 
 A layered envelope addressed to this node that the node refuses for good because of what its author signed ([layered-encryption.md](../protocol/layered-encryption.md) §15–§16) is answered with the code `layered-envelope-refused`. The refusal is counted like a network one, but its author is not sent `layer_rejected`: an import has no delivery side effects. Clients decide by the code, never by the message text.
 
@@ -381,7 +390,14 @@ fetchDmHeaders
 - `reply_to` должен быть валидным UUID v4, если указан.
 - При наличии chatlog (desktop-режим) `reply_to` проверяется по истории переписки — ссылка на несуществующее сообщение отклоняется до постановки в очередь.
 
-Ответ: `{"status": "pending", "to": "address"}`. Сообщение принято для асинхронной доставки через DMRouter. Фактическая отправка происходит в фоновой goroutine — используйте delivery receipts для подтверждения.
+Ответ: `{"status": "pending", "message": "<текст>", "to": "address", "id": "<uuid-v4>", "protection": "queued" | "awaiting_key"}`. Команда отвечает, как только сообщение сохранено, и никогда не ждёт постквантового ключа слоя получателя ([layered-encryption.md](../protocol/layered-encryption.md) §19, §20):
+
+- `protection: "queued"` — сообщение запечатано и передано в доставку; подтверждение — по delivery receipts.
+- `protection: "awaiting_key"` — ключ слоя получателя ещё не известен (или более ранние сообщения ему ещё его ждут): сообщение сохранено строкой `awaiting_key`, и узел сам отправит его, по порядку, когда ключ станет известен.
+
+`id` — идентификатор сообщения: тот, по которому идут его квитанции, удаление и история. `status` всегда `"pending"`, как и до появления этих полей; `message` — текст для человека, клиенту его разбирать не нужно. `rpc.Client.SendDM` декодирует ответ в `rpc.SendDMAnswer` и отвергает ответ без `id` или `protection`.
+
+Ошибки: 400 — запрос, который отправка не может выполнить (`reply_to` нет в переписке, ключи получателя неизвестны, сообщение слишком велико); 503 — пока идёт стирание переписки или узел останавливается; 500 — сбой узла.
 
 #### CLI
 
@@ -412,7 +428,7 @@ sendDm a1b2c3d4... hello world
 
 ### markContactClassicUntilKeys / clearContactClassicUntilKeys
 
-`markContactClassicUntilKeys identity=<40 строчных hex>` ставит одному контакту пометку пользователя «классика, пока нет ключей» ([layered-encryption.md](../protocol/layered-encryption.md) §18). Пока о постквантовом слое контакта ничего не известно, `sendDm` ему запечатывает сообщение одним классическим слоем, а не удерживает его — **такое сообщение не защищено от квантового противника**. Пометка нужна для контакта, который не может ответить на поиск слоя: сборки до слоя или любого контакта узла без плоскости датаграмм. Первая проверенная запись контакта, называющая его ключ слоя, сама заканчивает пометку; с этого момента слой обязателен. `clearContactClassicUntilKeys identity=<та же>` снимает пометку. Пометка хранится в базе состояния и переживает перезапуск.
+`markContactClassicUntilKeys identity=<40 строчных hex>` ставит одному контакту пометку пользователя «классика, пока нет ключей» ([layered-encryption.md](../protocol/layered-encryption.md) §18). Пока о постквантовом слое контакта ничего не известно, `sendDm` ему запечатывает сообщение одним классическим слоем, а не удерживает его, и так же, по порядку, уходят уже удержанные для него сообщения, если только слой контакта не был обязателен, когда они писались, — **такое сообщение не защищено от квантового противника**. Пометка нужна для контакта, который не может ответить на поиск слоя: сборки до слоя или любого контакта узла без плоскости датаграмм. Первая проверенная запись контакта, называющая его ключ слоя, сама заканчивает пометку; с этого момента слой обязателен. `clearContactClassicUntilKeys identity=<та же>` снимает пометку. Пометка хранится в базе состояния и переживает перезапуск.
 
 Обе команды имеют `TransportLoopbackOnly`: нужны настоящий loopback socket и настроенная аутентификация RPC, потому что пометка понижает защиту каждого следующего сообщения контакту. Узел без desktop-клиента (standalone `corsa-node`) регистрирует их как недоступные (503).
 
@@ -425,9 +441,11 @@ corsa-cli markContactClassicUntilKeys identity=a1b2c3d4...
 corsa-cli clearContactClassicUntilKeys identity=a1b2c3d4...
 ```
 
-### importMessage
+### sendMessage / importMessage
 
-Импорт сообщения без побочных эффектов доставки: сырой кадр `import_message`, переданный локальному узлу ([protocol/messaging.md](../protocol/messaging.md)). Ответ — кадр узла: `message_stored`, `message_known` или `{"type": "error", "code": "..."}`.
+`sendMessage` сохраняет сырой кадр `send_message` через локальный узел, с доставкой; `importMessage` импортирует сырой кадр `import_message` без побочных эффектов доставки ([protocol/messaging.md](../protocol/messaging.md)). Ответ — кадр узла: `message_stored`, `message_known` или `{"type": "error", "code": "..."}`.
+
+Обе команды передают узлу готовый конверт и тем самым обходят шлюз, через который запечатывается любое другое сообщение этого узла. На узле с desktop-клиентом они всё равно держатся требования слоя контакта: кадр `dm`, чей `address` — identity этого узла, контакту, у которого постквантовый слой обязателен ([layered-encryption.md](../protocol/layered-encryption.md) §19), сохраняется, только если его конверт проверяется как конверт этого узла и несёт внешний слой. Классический конверт — или не проходящий проверку, включая конверт dm-v2 — отвергается с 400 (`service.ErrClassicRefusedForRequiredLayer`) и до узла не доходит. Кадры других отправителей, других топиков и контактам без обязательного слоя проходят как раньше. Standalone-узел требований контактов не хранит, и отвергать ему нечего.
 
 На многослойный конверт, адресованный этому узлу, который узел окончательно отвергает из-за того, что подписал автор ([layered-encryption.md](../protocol/layered-encryption.md) §15–§16), отвечают кодом `layered-envelope-refused`. Отказ считается так же, как сетевой, но автору `layer_rejected` не отправляется: у импорта нет побочных эффектов доставки. Клиент решает по коду, а не по тексту сообщения.
 

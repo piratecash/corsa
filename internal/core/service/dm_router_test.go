@@ -5448,7 +5448,7 @@ func TestSendFileAnnounceAsyncFailureCallsOnFailure(t *testing.T) {
 	// SendFileAnnounce returns nil synchronously (pre-validation passes
 	// because fileBridge != nil). The goroutine then calls PrepareAndSend
 	// which fails because DesktopClient.localNode is nil.
-	err := r.SendFileAnnounce(peer, domain.OutgoingDM{
+	err := r.SendFileAnnounce(context.Background(), peer, domain.OutgoingDM{
 		Body: "test file",
 	}, domain.FileAnnouncePayload{
 		FileHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",

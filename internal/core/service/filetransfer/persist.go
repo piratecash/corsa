@@ -501,6 +501,7 @@ func (m *Manager) loadMappings() (activeHashes map[string]int) {
 				continue
 			}
 
+			sm.restored = true
 			m.senderMaps[sm.Ref] = sm
 
 		case "receiver":

@@ -134,14 +134,22 @@ func newNodeProviderWithMeta(t *testing.T, address, version string) *rpcmocks.Mo
 // MockDMRouterProvider helpers
 // ---------------------------------------------------------------------------
 
+// queuedForTest is a send the router accepted and handed on for delivery.
+var queuedForTest = service.QueuedMessage{
+	ID:         domain.MessageID("0b6c3a3e-6d3b-4a51-9c39-2f7f1f5d7a10"),
+	CreatedAt:  time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC),
+	Protection: domain.SendProtectionQueued,
+}
+
 // newDefaultDMRouterProvider creates a MockDMRouterProvider with all methods
 // set to reasonable defaults. Equivalent to the old `&mockDMRouterProvider{}`.
 func newDefaultDMRouterProvider(t *testing.T) *rpcmocks.MockDMRouterProvider {
 	t.Helper()
 	m := rpcmocks.NewMockDMRouterProvider(t)
 	m.On("Snapshot").Return(service.RouterSnapshot{}).Maybe()
-	m.On("SendMessage", mock.Anything, mock.Anything).Return(nil).Maybe()
-	m.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	m.On("SendMessage", mock.Anything, mock.Anything, mock.Anything).Return(queuedForTest, nil).Maybe()
+	m.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	m.On("AdmitRawDirectMessage", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	return m
 }
 

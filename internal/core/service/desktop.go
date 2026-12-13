@@ -87,6 +87,12 @@ type DesktopClient struct {
 	// gate wired later is open for exactly the window it exists to close.
 	removals *removalGate
 
+	// pendingQueues is the doorbell of the router's queue of messages held
+	// for their recipients' layer keys. Owned here because what rings it —
+	// the hold, DMCrypto's, and the user's classic mark — is built before
+	// the router.
+	pendingQueues *pendingQueueBell
+
 	// cancelConversationDeliveryFn is a test-only override for the node
 	// round-trip: what a wipe does with the answer — which messages the
 	// peer is asked about — cannot be exercised without controlling
@@ -286,6 +292,10 @@ type DirectMessage struct {
 	// read path opened, or what the send path sealed. The zero value is
 	// "undetermined" and is shown as such, never as classic.
 	Protection domain.MessageProtection
+	// SendOutcome is set on the echo of an own send only: whether the
+	// message was handed on for delivery or held for the recipient's layer
+	// key. A message read back from the store carries none.
+	SendOutcome domain.Optional[domain.SendProtectionOutcome]
 }
 
 // DMHeader is the minimal DM metadata used for sidebar population without
@@ -540,7 +550,8 @@ func (c *DesktopClient) wireSubServicesWithOwnDM(port *node.OwnDMProvenancePort)
 	c.reconcileOrphanAttachments(context.Background())
 	c.removals = newRemovalGate()
 	c.store = NewMessageStoreAdapter(c.chatlog, c.id, c.wipeTombstones, c.removals)
-	dmOpts := DMCryptoOpts{Envelopes: c.localNode.EnvelopeReader(), Protection: c.newDMProtection(), Removals: c.removals}
+	c.pendingQueues = newPendingQueueBell()
+	dmOpts := DMCryptoOpts{Envelopes: c.localNode.EnvelopeReader(), Protection: c.newDMProtection(), Removals: c.removals, PendingQueues: c.pendingQueues}
 	if port == nil {
 		c.dm = NewDMCrypto(c.rpc, c.chatlog, c.id, dmOpts)
 	} else {

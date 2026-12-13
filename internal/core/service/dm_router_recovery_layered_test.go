@@ -6,43 +6,21 @@ import (
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/chatlog"
-	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
 )
 
-// TestResendRetiresWhatItMustNotSendClassic: the classic re-send path
-// retires an original it cannot or must not re-send — a layered one (never
-// re-sent classic, whichever reader this node has) and a damaged one — with
-// its task and its durable intent, so no pass re-activates it and spends a
-// proof lookup on it.
+// TestResendRetiresWhatItMustNotSendClassic: the re-send path retires an
+// original it cannot re-send — one whose own copy does not open — with its
+// task and its durable intent, so no pass re-activates it and spends a
+// proof lookup on it. A layered original is re-sent under the layer and
+// never classic (TestResendOfALayeredOriginalNeverLeavesClassic).
 func TestResendRetiresWhatItMustNotSendClassic(t *testing.T) {
 	t.Parallel()
-	network := domain.NetworkID("gazeta-devnet")
 	for _, tc := range []struct {
 		name string
 		body func(t *testing.T, author, recipient *identity.Identity, id string) string
 	}{
-		{"layered original", func(t *testing.T, author, recipient *identity.Identity, id string) string {
-			layerKey := func(owner *identity.Identity) domain.LayerPublicKey {
-				key, err := owner.LayerEncapsulationKey(network, domain.LayerKindMLKEM768, 1)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return key
-			}
-			payload, err := directmsg.EncryptLayeredForMessage(author, domain.DMRecipient{
-				Address:      domain.PeerIdentityFromWire(recipient.Address),
-				BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
-			}, domain.OutgoingDM{CreatedAt: domain.TimeOf(time.Now().UTC()), Body: "resend me"}, directmsg.LayeredMessageOpts{
-				Network: network, MessageID: domain.MessageID(id),
-				RecipientLayerKey: layerKey(recipient), AuthorLayerKey: layerKey(author),
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			return payload
-		}},
 		{"damaged own copy", func(*testing.T, *identity.Identity, *identity.Identity, string) string {
 			return "not an envelope"
 		}},

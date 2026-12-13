@@ -304,6 +304,36 @@ func TestAwaitingKeyOutgoingToIsOneRecipientsQueue(t *testing.T) {
 	}
 }
 
+// TestAwaitingKeyOutgoingToOrdersByTheTimeEachJoined: the queue is ordered
+// by the time each message joined it — a recovery re-send joins at its
+// original's time, ahead of messages composed later — and messages of the
+// same second keep the order they were written in.
+func TestAwaitingKeyOutgoingToOrdersByTheTimeEachJoined(t *testing.T) {
+	store := storeFor(t, layeredSelf)
+	ctx := context.Background()
+	for _, row := range []struct{ id, at string }{
+		{"later-1", "2026-12-02T10:00:00Z"},
+		{"later-2", "2026-12-02T10:00:00Z"},
+		{"resend", "2026-12-02T09:00:00Z"},
+		{"last", "2026-12-02T10:00:01Z"},
+	} {
+		if _, err := store.AppendAwaitingKey(ctx, Entry{ID: row.id, Sender: layeredSelf, Recipient: layeredPeer, Body: "x", CreatedAt: row.at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queue, err := store.AwaitingKeyOutgoingTo(ctx, domain.PeerIdentityFromWire(layeredPeer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, entry := range queue {
+		ids = append(ids, entry.ID)
+	}
+	if want := []string{"resend", "later-1", "later-2", "last"}; !slices.Equal(ids, want) {
+		t.Fatalf("AwaitingKeyOutgoingTo = %v, want %v", ids, want)
+	}
+}
+
 func TestRetryAndReceiptSeedsExcludeLayeredStatuses(t *testing.T) {
 	store := storeFor(t, layeredSelf)
 	ctx := context.Background()

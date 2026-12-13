@@ -31,6 +31,18 @@ const (
 	pendingHeadFault
 )
 
+// reconcileHeldAnnounces settles the mappings of file announces held
+// before the restart against their messages. It runs with every pass of the
+// queue over the store, the first one included, so a file manager that
+// comes up after the router is reconciled on the next pass; a mapping kept
+// is listed again, and costs one read per pass.
+func (r *DMRouter) reconcileHeldAnnounces(ctx context.Context) {
+	if r.fileBridge == nil {
+		return
+	}
+	r.fileBridge.ReconcileRestoredAnnounces(ctx, r.client.chatlog.Store())
+}
+
 // newRouterOutbox is the scheduler of the router's queues. Its drains run
 // on the router's operation context, not the loop's: a drain that has
 // started writes and sends through the node like any send, and the loop's
@@ -42,15 +54,19 @@ func (r *DMRouter) newRouterOutbox() (*dmOutbox, error) {
 			return r.drainPendingTo(r.opContext(), request)
 		},
 		PendingRecipients: r.pendingRecipients,
+		Bell:              r.client.pendingQueues,
 	})
 }
 
-// pendingRecipients lists the recipients with messages waiting for a key.
+// pendingRecipients lists the recipients with messages waiting for a key,
+// after the held file announces restored at startup are reconciled with
+// their messages.
 func (r *DMRouter) pendingRecipients(ctx context.Context) ([]domain.PeerIdentity, error) {
 	store := r.client.chatlog.Store()
 	if store == nil {
 		return nil, nil
 	}
+	r.reconcileHeldAnnounces(ctx)
 	rows, err := store.AwaitingKeyOutgoing(ctx)
 	if err != nil {
 		return nil, err
@@ -124,14 +140,15 @@ func (r *DMRouter) drainPendingTo(ctx context.Context, request outboxDrainReques
 }
 
 // moveQueueHead tries to take the head of the queue out of it: settled when
-// the recipient refused direct messages or the row does not open, sent when
-// the gate can seal it now, discarded when it was deleted meanwhile.
+// the recipient refused direct messages, the row does not open or the file
+// it announces is gone, sent when the gate can seal it now, discarded when
+// it was deleted meanwhile.
 func (r *DMRouter) moveQueueHead(ctx context.Context, store *chatlog.Store, request outboxDrainRequest, row chatlog.Entry) pendingHeadStep {
 	ref := domain.MessageRef{Topic: "dm", ID: row.ID, Sender: row.Sender, Recipient: row.Recipient}
 	if request.dmRefused {
 		return r.settlePendingHead(ctx, store, ref, domain.UndeliverableRecipientRefusedDM)
 	}
-	replacement, err := r.client.dm.replacePendingDM(ctx, row)
+	replacement, err := r.client.dm.replacePendingDM(ctx, row, r.admitPendingHead)
 	switch {
 	case errors.Is(err, ErrLayerKeyPending), errors.Is(err, ErrRecipientKeysUnknown):
 		return pendingHeadWaits
@@ -142,9 +159,14 @@ func (r *DMRouter) moveQueueHead(ctx context.Context, store *chatlog.Store, requ
 	switch replacement.step {
 	case pendingReplacementUnopenable:
 		return r.settlePendingHead(ctx, store, ref, domain.UndeliverablePendingOpenFailed)
+	case pendingReplacementRefused:
+		return r.settlePendingHead(ctx, store, ref, replacement.verdict)
 	case pendingReplacementDiscarded:
 		log.Info().Str("message_id", logID(ref.ID)).Msg("dm_outbox_head_deleted_while_waiting")
 		return pendingHeadLeft
+	}
+	if replacement.echo.Command == domain.DMCommandFileAnnounce && r.fileBridge != nil {
+		r.fileBridge.HeldAnnounceLeft(ref)
 	}
 	if r.cache.ReplacePendingRef(ref, replacement.echo.ReceiptStatus) {
 		r.notify(UIEventMessagesUpdated)
@@ -153,8 +175,23 @@ func (r *DMRouter) moveQueueHead(ctx context.Context, store *chatlog.Store, requ
 	return pendingHeadLeft
 }
 
+// admitPendingHead refuses a held file announce whose file can no longer be
+// served — its mapping or its blob is gone — so the recipient is never
+// handed a file card nobody answers. Every other message is admitted.
+func (r *DMRouter) admitPendingHead(row pendingRow) domain.Optional[domain.UndeliverableReason] {
+	if row.text.Command != domain.DMCommandFileAnnounce {
+		return domain.None[domain.UndeliverableReason]()
+	}
+	if r.fileBridge != nil && r.fileBridge.HeldAnnounceReady(row.ref) {
+		return domain.None[domain.UndeliverableReason]()
+	}
+	log.Warn().Str("message_id", logID(row.ref.ID)).Msg("dm_outbox_held_announce_file_missing")
+	return domain.Some(domain.UndeliverableFileMissing)
+}
+
 // settlePendingHead settles a pending message undeliverable for reason and
-// announces it once the row has changed.
+// announces it once the row has changed. A settled file announce takes its
+// held mapping with it; a message that announced no file has none.
 func (r *DMRouter) settlePendingHead(ctx context.Context, store *chatlog.Store, ref domain.MessageRef, reason domain.UndeliverableReason) pendingHeadStep {
 	changed, err := store.MarkUndeliverable(ctx, ref, domain.DeliveryStatusAwaitingKey, reason)
 	if err != nil {
@@ -165,6 +202,9 @@ func (r *DMRouter) settlePendingHead(ctx context.Context, store *chatlog.Store, 
 		// Deleted, or replaced by a drain that is not this one: either way
 		// it is no longer the head of this queue.
 		return pendingHeadLeft
+	}
+	if r.fileBridge != nil {
+		r.fileBridge.HeldAnnounceSettled(ref)
 	}
 	log.Info().Str("message_id", logID(ref.ID)).Str("reason", reason.String()).Msg("dm_outbox_head_settled")
 	r.showUndeliverable(ebus.MessageUndeliverable{Ref: ref, Reason: reason})
@@ -178,15 +218,6 @@ func (r *DMRouter) settlePendingHead(ctx context.Context, store *chatlog.Store, 
 func (r *DMRouter) showUndeliverable(event ebus.MessageUndeliverable) {
 	if r.cache.SettleUndeliverableRef(event.Ref, event.Reason) {
 		r.notify(UIEventMessagesUpdated)
-	}
-}
-
-// noteHeldMessage wakes the recipient's queue after a send was held: it is
-// the queue's first message, or a drain running now may have read the store
-// before it.
-func (r *DMRouter) noteHeldMessage(to domain.PeerIdentity, sent *DirectMessage) {
-	if sent != nil && sent.ReceiptStatus == string(domain.DeliveryStatusAwaitingKey) {
-		r.outbox.note(to)
 	}
 }
 

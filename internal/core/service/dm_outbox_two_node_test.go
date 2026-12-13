@@ -72,7 +72,7 @@ func runHeldUntilOnline(t *testing.T, restart bool) {
 	importContact(t, author.DesktopClient, recipientID)
 	router, stopRouter := startOutboxRouter(t, author)
 	const text = "written while you were away"
-	if err := router.SendMessage(domain.PeerIdentityFromWire(recipientID.Address), domain.OutgoingDM{Body: text, FromComposer: true}); err != nil {
+	if err := router.SendMessageAsync(domain.PeerIdentityFromWire(recipientID.Address), domain.OutgoingDM{Body: text, FromComposer: true}); err != nil {
 		t.Fatal(err)
 	}
 	recipient := domain.PeerIdentityFromWire(recipientID.Address)

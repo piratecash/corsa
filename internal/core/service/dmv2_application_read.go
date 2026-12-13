@@ -41,7 +41,10 @@ func (o applicationDMOpener) openPending(id *identity.Identity, ref domain.Messa
 	if err != nil {
 		return openedDM{}, err
 	}
-	return openedDM{plain: &directmsg.PlainMessage{Body: text.Body, CreatedAt: createdAt, ReplyTo: string(text.ReplyTo)}}, nil
+	return openedDM{plain: &directmsg.PlainMessage{
+		Body: text.Body, CreatedAt: createdAt, ReplyTo: string(text.ReplyTo),
+		Command: string(text.Command), CommandData: text.CommandData, RetryOf: string(text.RetryOf),
+	}}, nil
 }
 
 // openRecord opens one stored record: a pending row with the identity's

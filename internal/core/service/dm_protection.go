@@ -11,7 +11,6 @@ import (
 	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
-	"github.com/piratecash/corsa/internal/core/node"
 )
 
 // dm_protection.go is the gate every outgoing direct message of the dm
@@ -157,8 +156,11 @@ func (o DMProtectionOpts) validate() error {
 }
 
 // sealDirectMessage seals msg to recipient under the protection the
-// contact's stored requirement allows, resolving the contact first when
-// the decision asks for it. ErrLayerKeyPending means nothing was sealed and
+// contact's stored requirement allows. It never waits for the contact's
+// resolution: when the decision asks for one it is started in the
+// background — or the one in flight is left to finish — and the message is
+// held. A caller that may wait does so before it seals (awaitLookupAnswer),
+// outside whatever it holds. ErrLayerKeyPending means nothing was sealed and
 // the message waits; any other error is a failure of the store or of the
 // seal itself.
 func (p *DMProtection) sealDirectMessage(ctx context.Context, recipient domain.DMRecipient, msg domain.OutgoingDM, id domain.MessageID) (sealedDM, error) {
@@ -176,9 +178,7 @@ func (p *DMProtection) sealDirectMessage(ctx context.Context, recipient domain.D
 		return sealedDM{}, err
 	}
 	if decided.decision.lookup == lookupBeforeSending {
-		if decided, err = p.decideAfterLookup(ctx, key); err != nil {
-			return sealedDM{}, err
-		}
+		p.lookups.startInBackground(key.Peer, p.clock, p.refreshFor(ctx, key))
 	}
 	return p.sealAsDecided(ctx, key, recipient, msg, id, decided)
 }
@@ -218,30 +218,6 @@ func (p *DMProtection) decideOn(requirement domain.ContactLayerRequirement, chan
 	return decidedProtection{decision: decision, requirement: requirement}, nil
 }
 
-// decideAfterLookup waits for the contact's resolution — the one in flight,
-// or a new one — and decides again on what it stored. A sender whose ctx
-// ends first, or a contact still within the pause after a fruitless
-// resolution, is decided on the stored state as it is: the message waits.
-func (p *DMProtection) decideAfterLookup(ctx context.Context, key domain.ContactLayerRequirementKey) (decidedProtection, error) {
-	outcome, finished := p.lookups.await(ctx, key.Peer, p.clock, p.refreshFor(ctx, key))
-	if ctx.Err() != nil {
-		// The resolution goes on without this sender; the stored state is
-		// what it was when the send began, so the message waits.
-		return decidedProtection{}, fmt.Errorf("%w: %s", ErrLayerKeyPending, holdAwaitingKey)
-	}
-	if !finished {
-		return p.decide(ctx, key)
-	}
-	if outcome.err != nil {
-		return decidedProtection{}, outcome.err
-	}
-	channel := layerKeyChannelAvailable
-	if errors.Is(outcome.refreshed.lookup, node.ErrLayerKeyChannelUnavailable) {
-		channel = layerKeyChannelUnavailable
-	}
-	return p.decideOn(outcome.refreshed.requirement, channel)
-}
-
 // refreshFor is one resolution of the contact. It runs under its own
 // budget, detached from the cancellation of the sender that started it: a
 // sender that stops waiting leaves the resolution to finish and store its
@@ -271,6 +247,9 @@ func (p *DMProtection) sealAsDecided(ctx context.Context, key domain.ContactLaye
 		}
 		return p.sealLayeredDM(recipient, msg, id, layerKey, pinned)
 	case protectionSendClassic:
+		if msg.RequireLayer {
+			return sealedDM{}, fmt.Errorf("%w: %s", ErrLayerKeyPending, holdPolicyRequiresLayer)
+		}
 		return p.sealClassicDM(recipient, msg, id)
 	default:
 		return sealedDM{}, heldMessageError(decision)

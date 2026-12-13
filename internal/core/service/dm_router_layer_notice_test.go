@@ -209,11 +209,14 @@ func TestDecryptFailedNeverResendsALayeredOriginalAsClassic(t *testing.T) {
 		return intact
 	}
 
-	for _, outcome := range []domain.LayerOpenOutcome{domain.LayerOpenOuterOpened, domain.LayerOpenAbsent, domain.LayerOpenNotLayered} {
+	// outer_opened is answered under the layer
+	// (TestOuterOpenedNoticeIsAnsweredUnderBothLayers); any other outcome
+	// names a recipient that could not read a layered re-send either.
+	for _, outcome := range []domain.LayerOpenOutcome{domain.LayerOpenAbsent, domain.LayerOpenNotLayered} {
 		router.handleInboundDecryptFailed(recipient.Address, notice(layeredID, outcome))
 		router.recovery.pass(context.Background())
 		if intent(layeredID) {
-			t.Fatalf("decrypt_failed (%s) admitted a classic re-send of a layered original", outcome)
+			t.Fatalf("decrypt_failed (%s) admitted a re-send of a layered original", outcome)
 		}
 	}
 	router.handleInboundDecryptFailed(recipient.Address, notice(classicID, domain.LayerOpenNotLayered))
@@ -234,14 +237,19 @@ func TestDecryptFailedNeverResendsALayeredOriginalAsClassic(t *testing.T) {
 
 	router.recovery.tryResend(ref)
 
-	router.recovery.mu.Lock()
-	_, queued := router.recovery.pendingResends[ref]
-	router.recovery.mu.Unlock()
-	if queued || intent(layeredID) {
-		t.Fatalf("a queued re-send of a layered original survived: queued=%v intent=%v", queued, intent(layeredID))
+	replacement, found, err := client.chatLog.EntryByRef(context.Background(), domain.MessageRef{Topic: "dm", ID: testUUID(0xE3), Sender: id.Address, Recipient: recipient.Address})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, found, err := client.chatLog.EntryByRef(context.Background(), domain.MessageRef{Topic: "dm", ID: testUUID(0xE3), Sender: id.Address, Recipient: recipient.Address}); err != nil || found {
-		t.Fatalf("a replacement row exists: found=%v err=%v", found, err)
+	if !found {
+		return
+	}
+	if replacement.DeliveryStatus == domain.DeliveryStatusAwaitingKey {
+		return
+	}
+	inspection, err := directmsg.InspectEnvelope(id.Address, identity.PublicKeyBase64(id.PublicKey), recipient.Address, replacement.Body)
+	if err != nil || inspection.Protection.IsClassic() {
+		t.Fatalf("the re-send of a layered original went out as %v (%v)", inspection.Protection, err)
 	}
 }
 

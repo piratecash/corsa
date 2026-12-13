@@ -20,10 +20,10 @@ func TestFileSendAnnounceSuccess(t *testing.T) {
 	var capturedTo domain.PeerIdentity
 	dmRouter := rpcmocks.NewMockDMRouterProvider(t)
 	dmRouter.On("Snapshot").Return(service.RouterSnapshot{}).Maybe()
-	dmRouter.On("SendMessage", mock.Anything, mock.Anything).Return(nil).Maybe()
-	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	dmRouter.On("SendMessage", mock.Anything, mock.Anything, mock.Anything).Return(queuedForTest, nil).Maybe()
+	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			capturedTo = args.Get(0).(domain.PeerIdentity)
+			capturedTo = args.Get(1).(domain.PeerIdentity)
 		}).
 		Return(nil)
 
@@ -52,8 +52,8 @@ func TestFileSendAnnounceValidationFailure(t *testing.T) {
 
 	dmRouter := rpcmocks.NewMockDMRouterProvider(t)
 	dmRouter.On("Snapshot").Return(service.RouterSnapshot{}).Maybe()
-	dmRouter.On("SendMessage", mock.Anything, mock.Anything).Return(nil).Maybe()
-	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	dmRouter.On("SendMessage", mock.Anything, mock.Anything, mock.Anything).Return(queuedForTest, nil).Maybe()
+	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(fmt.Errorf("transmit file not found for hash abc123hash"))
 
 	server := setupTestServerWithDMRouter(t, node, nil, dmRouter)
@@ -87,8 +87,8 @@ func TestFileSendAnnounceReturns503WhenWipePending(t *testing.T) {
 
 	dmRouter := rpcmocks.NewMockDMRouterProvider(t)
 	dmRouter.On("Snapshot").Return(service.RouterSnapshot{}).Maybe()
-	dmRouter.On("SendMessage", mock.Anything, mock.Anything).Return(nil).Maybe()
-	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	dmRouter.On("SendMessage", mock.Anything, mock.Anything, mock.Anything).Return(queuedForTest, nil).Maybe()
+	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(service.ErrConversationDeleteInflight)
 
 	server := setupTestServerWithDMRouter(t, node, nil, dmRouter)
@@ -252,10 +252,10 @@ func TestFileSendAnnounceDefaultContentType(t *testing.T) {
 	var capturedTo domain.PeerIdentity
 	dmRouter := rpcmocks.NewMockDMRouterProvider(t)
 	dmRouter.On("Snapshot").Return(service.RouterSnapshot{}).Maybe()
-	dmRouter.On("SendMessage", mock.Anything, mock.Anything).Return(nil).Maybe()
-	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	dmRouter.On("SendMessage", mock.Anything, mock.Anything, mock.Anything).Return(queuedForTest, nil).Maybe()
+	dmRouter.On("SendFileAnnounce", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			capturedTo = args.Get(0).(domain.PeerIdentity)
+			capturedTo = args.Get(1).(domain.PeerIdentity)
 		}).
 		Return(nil)
 

@@ -71,7 +71,7 @@ func TestUnmarkedUnknownContactIsHeld(t *testing.T) {
 	if h.stored(t).ClassicUntilKeys {
 		t.Fatal("the mark survived its removal")
 	}
-	sealed, err := h.seal(t.Context(), "nobody answers")
+	sealed, err := h.sendAfterLookup(t.Context(), "nobody answers")
 	requirePending(t, sealed, err)
 }
 
@@ -90,7 +90,7 @@ func TestStoredRecordWithKeysEndsTheMark(t *testing.T) {
 	h.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).
 		Return(recordAndKey(h.bobsRecord(t, 7), h.bobKey(t)), nil).Once()
 
-	sealed, err := h.seal(t.Context(), "bob has keys now")
+	sealed, err := h.sendAfterLookup(t.Context(), "bob has keys now")
 	if err != nil {
 		t.Fatalf("seal: %v", err)
 	}

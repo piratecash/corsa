@@ -388,7 +388,9 @@ Incoming DM:       delivered → seen   (starts at delivered, skips sent)
 - **undeliverable** — the terminal status of an outgoing message. Its reason
   (`domain.UndeliverableReason`) is stored in metadata as
   `undeliverable_reason`: `layer_rejected`, `unreadable_by_recipient`,
-  `pending_open_failed`, `no_signed_receipt` or `recipient_refused_dm`.
+  `pending_open_failed`, `no_signed_receipt`, `recipient_refused_dm` or
+  `file_missing` (a held file announce whose file was gone when its key
+  arrived).
 
 How a status may change is one table, `domain.DeliveryTransitionAllowed`
 (`internal/core/domain/delivery_transition.go`), not a rank. Each row names
@@ -397,7 +399,7 @@ the operation allowed to take it:
 | From | To | Operation | Chatlog method |
 |---|---|---|---|
 | `awaiting_key` | `sent` | replace the pending row | `ReplaceAwaitingKey` |
-| `awaiting_key` | `undeliverable(pending_open_failed \| recipient_refused_dm)` | settle | `MarkUndeliverable` |
+| `awaiting_key` | `undeliverable(pending_open_failed \| recipient_refused_dm \| file_missing)` | settle | `MarkUndeliverable` |
 | `sent` | `delivered`, `seen` | receipt | `UpdateStatusRef` |
 | `delivered` | `seen` | receipt | `UpdateStatusRef` |
 | `sent` | `undeliverable(layer_rejected \| unreadable_by_recipient \| no_signed_receipt)` | settle | `MarkUndeliverable`, `MarkLayeredSentUndeliverable` |
@@ -414,7 +416,7 @@ stateDiagram-v2
     [*] --> sent : Append (outgoing)
     [*] --> delivered : Append (incoming)
     awaiting_key --> sent : ReplaceAwaitingKey
-    awaiting_key --> undeliverable : pending_open_failed / recipient_refused_dm
+    awaiting_key --> undeliverable : pending_open_failed / recipient_refused_dm / file_missing
     sent --> delivered : receipt
     sent --> seen : receipt
     delivered --> seen : receipt
@@ -440,7 +442,11 @@ The layered methods of `chatlog.Store` (`internal/core/chatlog/layered_delivery.
 - `AwaitingKeyOutgoing(ctx) ([]Entry, error)` — this identity's pending rows in
   rowid order, for the startup wake-up.
 - `AwaitingKeyOutgoingTo(ctx, recipient) ([]Entry, error)` — one recipient's
-  queue: its pending rows in rowid order, drained head first.
+  queue, drained head first: its pending rows ordered by `created_at` (the
+  time each joined the queue, UTC whole seconds) and, within one second, by
+  rowid. The send path never lets an ordinary message's time go below the
+  queue's last one, and gives a recovery re-send its original's time, so a
+  re-send takes its original's place ahead of messages composed later.
 - `MarkUndeliverable(ctx, ref, from, reason) (bool, error)` — one message;
   a transition the table refuses returns `domain.ErrDeliveryTransitionRefused`
   before anything is written.
@@ -1754,7 +1760,9 @@ SQLite через общую state-базу, и отмена обязана ех
 - **undeliverable** — терминальный статус исходящего сообщения. Причина
   (`domain.UndeliverableReason`) хранится в metadata как
   `undeliverable_reason`: `layer_rejected`, `unreadable_by_recipient`,
-  `pending_open_failed`, `no_signed_receipt` или `recipient_refused_dm`.
+  `pending_open_failed`, `no_signed_receipt`, `recipient_refused_dm` или
+  `file_missing` (удержанный анонс файла, чьего файла к приходу ключа уже не
+  было).
 
 Как может меняться статус, задаёт одна таблица —
 `domain.DeliveryTransitionAllowed` (`internal/core/domain/delivery_transition.go`),
@@ -1763,7 +1771,7 @@ SQLite через общую state-базу, и отмена обязана ех
 | Из | В | Операция | Метод chatlog |
 |---|---|---|---|
 | `awaiting_key` | `sent` | замена ожидающей строки | `ReplaceAwaitingKey` |
-| `awaiting_key` | `undeliverable(pending_open_failed \| recipient_refused_dm)` | вердикт | `MarkUndeliverable` |
+| `awaiting_key` | `undeliverable(pending_open_failed \| recipient_refused_dm \| file_missing)` | вердикт | `MarkUndeliverable` |
 | `sent` | `delivered`, `seen` | receipt | `UpdateStatusRef` |
 | `delivered` | `seen` | receipt | `UpdateStatusRef` |
 | `sent` | `undeliverable(layer_rejected \| unreadable_by_recipient \| no_signed_receipt)` | вердикт | `MarkUndeliverable`, `MarkLayeredSentUndeliverable` |
@@ -1781,7 +1789,7 @@ stateDiagram-v2
     [*] --> sent : Append (исходящее)
     [*] --> delivered : Append (входящее)
     awaiting_key --> sent : ReplaceAwaitingKey
-    awaiting_key --> undeliverable : pending_open_failed / recipient_refused_dm
+    awaiting_key --> undeliverable : pending_open_failed / recipient_refused_dm / file_missing
     sent --> delivered : receipt
     sent --> seen : receipt
     delivered --> seen : receipt
@@ -1807,7 +1815,12 @@ stateDiagram-v2
 - `AwaitingKeyOutgoing(ctx) ([]Entry, error)` — ожидающие строки этой
   identity в порядке rowid, для пробуждения при старте.
 - `AwaitingKeyOutgoingTo(ctx, recipient) ([]Entry, error)` — очередь одного
-  получателя: его ожидающие строки в порядке rowid, разбираемые с головы.
+  получателя, разбираемая с головы: его ожидающие строки по `created_at`
+  (время, когда каждая встала в очередь, UTC с точностью до секунды), а в
+  пределах одной секунды — по rowid. Путь отправки не даёт времени обычного
+  сообщения опуститься ниже последнего в очереди, а переотправке
+  восстановления даёт время её оригинала, поэтому переотправка встаёт на место
+  оригинала впереди сообщений, набранных позже.
 - `MarkUndeliverable(ctx, ref, from, reason) (bool, error)` — одно сообщение;
   переход, который таблица запрещает, возвращает
   `domain.ErrDeliveryTransitionRefused` до любой записи.
