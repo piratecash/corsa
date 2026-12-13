@@ -28,8 +28,9 @@ const candidateCommit = "0123456789abcdef0123456789abcdef01234567"
 const candidateNotes = "docs/release-notes/RELEASE-v2.5.71.md"
 
 const (
-	reviewedReleaseSource = "7b61f7d5cdb35e47def44f26ab7ee4293280b5d7"
-	finalReleaseCandidate = "db7129b167e0ba74038ad3916f563a367275093a"
+	reviewedReleaseSource    = "7b61f7d5cdb35e47def44f26ab7ee4293280b5d7"
+	previousReleaseCandidate = "db7129b167e0ba74038ad3916f563a367275093a"
+	finalReleaseCandidate    = "78876fb98f9c5d3abcf26d49c066807ce48d8ff0"
 )
 
 func committedManifestPath() string {
@@ -188,8 +189,13 @@ func TestCommittedManifestPendingV2874(t *testing.T) {
 			continue
 		}
 		source := CommitHash(finalReleaseCandidate)
-		if c.ID == "first_contact_latency" {
+		switch c.ID {
+		case "first_contact_latency":
 			source = reviewedReleaseSource
+		case "probe_per_contract", "tls_first_switch", "pin_store_marker", "unsafe_pin_store_refusal",
+			"dial_paths_unified", "loopback_inbound_class", "self_record_min_session":
+			// Preserve the tested revisions of unchanged components.
+			source = previousReleaseCandidate
 		}
 		if c.Evidence.Commit == nil || *c.Evidence.Commit != source {
 			t.Errorf("%s must cite source %s", c.ID, source)
