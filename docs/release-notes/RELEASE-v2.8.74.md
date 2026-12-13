@@ -2,96 +2,88 @@
 
 ## English
 
-### Before upgrading from v2.6.72
+### Post-quantum encryption for direct messages
 
-**Stop Corsa and back up the entire data directory before the first launch.** Migration `0010` updates the state database. Older builds refuse to open it (`ErrSchemaTooNew`). Rolling back requires restoring the pre-upgrade backup. Messages and other changes made since the backup will be lost on restore.
+Corsa 2.8.74 adds post-quantum encryption to direct messages in Desktop and the SDK. With a compatible key from a contact's verified identity record, Corsa adds a second layer of encryption designed to keep recorded messages confidential even if a future quantum computer can break X25519.
 
-### Direct messages
+The outer layer uses HPKE with ML-KEM-768, HKDF-SHA256 and AES-256-GCM. Identity and key verification still rely on Ed25519. File contents and control messages use classic encryption. For prebuilt direct-message envelopes submitted over RPC, Corsa checks the contact's protection requirement and uses the encryption supplied by the caller. [Layered encryption](https://github.com/piratecash/corsa/blob/v2.8.74/docs/protocol/layered-encryption.md)
 
-- When a contact's verified identity record advertises a post-quantum key, Corsa adds an outer HPKE layer (ML-KEM-768, HKDF-SHA256, AES-256-GCM) to the existing encrypted message. Open the message menu to see the protection used and the reason for a delivery failure. File contents, control messages and prebuilt envelopes submitted over RPC keep their existing encryption.
-- If the key is required or the contact's capabilities are unknown, Corsa saves the message encrypted on disk and shows **Awaiting key**. Messages to that contact leave the queue in order. The timestamp reflects when you pressed Send, even if a key lookup took time.
-- A v2.6.72 relay can forward a layered message. A recipient on v2.6.72 can read only the classic format. For a new contact whose own node confirms it has no layer key, Corsa sends in the classic format. A layered message requires a receipt signed for that envelope. Neither v2.6.72 nor the intermediate build `9c5fe0d` can confirm a layered message. The latter can read it, but the sender may still see **Sent** throughout retries. Classic receipts are unchanged.
-- If a contact rolls back after advertising a key, Corsa stops retrying outstanding layered messages once it confirms the downgrade. New messages wait. You can explicitly send or resend eligible messages without PQ from the message menu. If a queued retry requires PQ, the option to send without PQ is unavailable for that retry and later messages in the same queue until the retry leaves the queue. The contact menu lets you review and remove a protection requirement. Restoring an identity alone does not restore per-contact protection settings.
-- Desktop shows the unread count on supported app icons. In **Peers**, a `dht` badge beside the version identifies a connected peer advertising `overlay_xor_relay_v1`.
+- **Waiting for a key.** If the key is required or the contact's capabilities are unknown, Corsa stores the message encrypted on disk and shows **Awaiting key**. The queue sends messages to each contact in order and preserves the time you pressed Send.
+- **Older versions.** Under the default policy, Corsa uses classic encryption when the contact's own node confirms it has no post-quantum key and the contact has no requirement for one. A v2.6.72 relay can forward layered messages and their receipts between upgraded nodes. A v2.6.72 recipient reads only the classic format. The intermediate build `9c5fe0d` can read layered messages, but its receipts lack the signature bound to the exact envelope that v2.8.74 requires. The sender may see **Sent** for the duration of retries. Classic messages use their existing receipt rules.
+- **If a contact rolls back.** After confirming the rollback, Corsa stops retrying unconfirmed layered messages to that contact and holds new messages. The message menu shows which encryption was used, why delivery failed and, where available, lets you send or resend without PQ. A queued message that requires PQ blocks that option for itself and later messages until it leaves the queue. You can review and remove a contact's PQ requirement from the contact menu.
+
+### Unread count on the app icon
+
+Corsa shows the total unread message count on the macOS Dock icon, the Windows taskbar icon and compatible Linux launchers. Android publishes the count through a notification when permitted. Its launcher determines how the badge appears.
+
+### DHT preparation and opt-in peer lookup
+
+The headless full node supports an opt-in lookup by identity over authenticated protocol 31 sessions. Set `CORSA_D1_ROLE` and restart `corsa-node`.
+
+- **`off` (default)** disables overlay lookup. Ordinary messaging uses the mesh in all three modes.
+- **`responder` (D1)** answers `FIND_NODE` for the node's own identity or relays a request to a directly connected target. The target signs a fresh challenge and the initiator verifies it against the requested identity. The node caps requests per session and across the node. It rejects requests targeting the requester's own identity even when that peer has a second connection.
+- **`xor` (D2)** also selects a next hop by XOR distance among existing authenticated sessions. Call the authenticated loopback RPC `findNode` with `target` set to the other node's 40-character lowercase hexadecimal identity. The call returns the original request and the verified signed reply. In **Peers**, the `dht` badge identifies a connected peer advertising XOR relay support.
+
+Both active roles require durable identity pins. Once all 16,000 ordinary slots are occupied, the node refuses new unapproved identities without a reservation. XOR lookups have two limits per node, three starts in a rolling 30-second window and three requests in flight. Forwarded requests can use two places in each, leaving room for a local lookup.
+
+The lookup was tested locally across two relays. Discovery and replacement of XOR neighbors were exercised on the test stand. Relays can see the target identity, and a single operator can hold several identities. Response time depends on available sessions and request limits.
+
+Initial mesh synchronization now sends the route table while the outbound session drains its queue, so large tables can make progress as space becomes available. Builds use Go 1.27.5.
 
 ### SDK and RPC
 
-Check `sendDm.protection` or the SDK result's `DirectMessage.Protection` for `queued` or `awaiting_key`. Start the runtime to drain the queue. Resolving new keys requires datagrams, enabled by default in Desktop and the daemon and disabled by default in the SDK. With an embedded Desktop client, wait for `DesktopClient.Close(timeout)` to return true before closing the state database. [SDK](https://github.com/piratecash/corsa/blob/v2.8.74/docs/sdk.md) · [Message RPC](https://github.com/piratecash/corsa/blob/v2.8.74/docs/rpc/message.md)
+Check `sendDm.protection` or the SDK result's `DirectMessage.Protection` for `queued` or `awaiting_key`. Start the runtime to drain the queue. Resolving new keys requires datagrams, enabled by default in Desktop and the daemon. Enable them explicitly in the SDK. With an embedded Desktop client, wait for `DesktopClient.Close(timeout)` to return true before closing the state database. [SDK](https://github.com/piratecash/corsa/blob/v2.8.74/docs/sdk.md) · [Message RPC](https://github.com/piratecash/corsa/blob/v2.8.74/docs/rpc/message.md)
 
-### Looking up a peer by identity
+### Before upgrading from v2.6.72
 
-A headless full node can answer `FIND_NODE` for its own identity or relay a request to a directly connected target. The target signs the initiator's fresh challenge. The initiator checks that signature against the requested identity. The relay sees the target identity. Timing depends on available sessions and request limits. D1 offers no six-second response guarantee.
-
-The responder enforces both per-session and node-wide request limits. A peer cannot ask the relay to return the request to its own identity through a second connection.
-
-The default for `CORSA_D1_ROLE` is `off`. To participate as a D1 responder, set `CORSA_D1_ROLE=responder` and restart `corsa-node`. To disable it, set `off` and restart. Peers negotiate `overlay_find_node_v1` and `overlay_responder_v1` on authenticated sessions. The minimum peer protocol is 31. Ordinary messaging and delivery continue to use the existing mesh.
-
-### D2 XOR lookup on the headless node
-
-Set `CORSA_D1_ROLE=xor` and restart `corsa-node` to select the next hop by XOR distance among already connected peers. Nodes negotiate `overlay_xor_relay_v1` on their sessions. On the initiating node, call the loopback RPC `findNode` with `target` set to the other node's 40-character lowercase hexadecimal identity. A successful call returns the challenge and the target's signed answer after verification. The local four-process scenario follows A → R1 → R2 → T. Network checks and resource measurements are scheduled after nodes upgrade.
-
-In `xor` mode, the node starts at most three lookups per rolling 30 seconds and runs at most three concurrently. Forwarded lookups may use at most two of each, leaving room for a local lookup. A single neighbor can use both forwarding slots. Completion frees a concurrent slot only.
-
-Both `responder` and `xor` require durable identity pins. At 16,000 occupied ordinary slots, new unapproved identities without a reservation are refused. Existing pins remain valid. A full store can limit connectivity.
-
-### Initial route synchronization
-
-The node now starts sending its initial route table while the outbound session is already draining its queue. Large tables can make progress as space becomes available.
-
-### Privacy scope
-
-The overlay design guarantee applies to one verified identity. One operator can hold several identities. Separating Q roles provides no Sybil resistance. D1 provides no anonymous-routing guarantee.
+**Stop Corsa and back up the entire data directory before the first launch.** Migration `0010` adds delivery states and per-contact protection settings to the state database. Older builds refuse to open it (`ErrSchemaTooNew`). To roll back, restore the pre-upgrade backup. This discards messages and other changes made since the backup. An identity-only backup omits per-contact protection settings.
 
 ### Secure sessions and Docker
 
 Keep the identity, its pin-store marker and its matching secure-session store together. On a port or path change, move all three and configure the new paths. Unsafe ownership, write permissions or links cause startup to fail before the node listens. In Docker, mount a private directory owned by the daemon user (UID/GID `10001:10001` in the standard image), with mode `0700` for the directory and `0600` for the store and marker.
 
-Protocol 31 initiates TLS even with the legacy probe-first switch configured. Identity proof protects the authenticated session. It does not establish protection against relayed proofs across the entire network. Roll back only to a build that supports secure sessions, using the backup made before migration 0010.
+Protocol 31 initiates TLS even with the legacy probe-first switch configured. Identity proofs are bound to their authenticated session. For rollback, use a build that supports secure sessions and the backup made before migration `0010`.
 
 ## Русский
 
-### Перед обновлением с v2.6.72
+### Постквантовое шифрование личных сообщений
 
-**Остановите Corsa и сделайте резервную копию всего каталога данных до первого запуска.** Миграция `0010` обновит базу состояния. Старая версия откажется открывать её с ошибкой `ErrSchemaTooNew`. Для отката понадобится копия до обновления. При восстановлении пропадут сообщения и другие изменения, сделанные после создания копии.
+В Corsa 2.8.74 появилось постквантовое шифрование личных сообщений в приложении и SDK. Когда у контакта есть совместимый ключ в проверенной записи, Corsa добавляет второй слой шифрования. Он рассчитан на то, чтобы перехваченные сегодня сообщения оставались закрытыми, даже если в будущем квантовые компьютеры смогут взломать X25519.
 
-### Личные сообщения
+Внешний слой использует HPKE с ML-KEM-768, HKDF-SHA256 и AES-256-GCM. Подлинность идентичностей и ключей по-прежнему проверяется с помощью Ed25519. Содержимое файлов и служебные сообщения используют классическое шифрование. Для готового конверта личного сообщения, переданного по RPC, Corsa проверяет требование контакта и использует шифрование, выбранное вызывающей стороной. [Многослойное шифрование](https://github.com/piratecash/corsa/blob/v2.8.74/docs/protocol/layered-encryption.md#русский)
 
-- Если в проверенной записи контакта есть постквантовый ключ, Corsa добавляет к зашифрованному сообщению внешний слой HPKE (ML-KEM-768, HKDF-SHA256, AES-256-GCM). В меню сообщения видны способ защиты и причина ошибки доставки. Для содержимого файлов, служебных сообщений и готовых конвертов, переданных по RPC, сохраняется прежнее шифрование.
-- Если ключ обязателен или возможности контакта пока неизвестны, Corsa сохраняет сообщение на диске в зашифрованном виде и показывает ожидание ключа. Сообщения одному получателю уходят в порядке отправки. Время сообщения соответствует моменту нажатия кнопки отправки, даже если поиск ключа занял время.
-- Посредник v2.6.72 может передать сообщение с двумя слоями защиты. Получатель на v2.6.72 читает только классический формат. Если узел нового контакта сам подтвердил отсутствие ключа, Corsa использует классический формат. Для многослойного сообщения нужна квитанция с подписью, привязанной к конверту. Ни v2.6.72, ни промежуточная сборка `9c5fe0d` не могут подтвердить доставку такого сообщения. Сборка `9c5fe0d` может его прочитать, но у отправителя статус «Отправлено» может сохраняться до конца повторных попыток. Для классических сообщений правила прежние.
-- Если контакт опубликовал ключ, а затем вернулся на старую версию, после подтверждения отката Corsa прекращает повторную доставку сообщений с постквантовым слоем. Новые сообщения ждут ключа. В меню сообщения можно подтвердить отправку или повторную отправку без PQ, когда это доступно. Если для повтора в очереди обязателен слой PQ, отправка без PQ недоступна для него и следующих сообщений этому контакту, пока повтор не покинет очередь. В меню контакта можно проверить и снять требование защиты. Копия одной только идентичности не содержит настроек защиты контактов.
-- На поддерживаемых платформах значок приложения показывает число непрочитанных сообщений. Во вкладке «Пиры» метка `dht` рядом с версией означает, что подключённый пир объявил `overlay_xor_relay_v1`.
+- **Ожидание ключа.** Если ключ обязателен или возможности контакта пока неизвестны, Corsa сохраняет сообщение на диске в зашифрованном виде и показывает статус «ожидает ключ». Очередь сохраняет порядок отправки каждому контакту и время нажатия кнопки отправки.
+- **Совместимость со старыми версиями.** По умолчанию Corsa отправляет сообщение с классическим шифрованием, если узел контакта сам подтвердил отсутствие постквантового ключа и для контакта этот ключ не обязателен. Посредник v2.6.72 может передавать многослойные сообщения и их квитанции между обновлёнными узлами. Получатель на v2.6.72 читает только классический формат. Промежуточная сборка `9c5fe0d` читает многослойные сообщения, но в её квитанциях нет подписи, привязанной к конкретному конверту, которую требует v2.8.74. У отправителя статус «Отправлено» может сохраняться до конца повторных попыток. Для классических сообщений действуют прежние правила подтверждения.
+- **Если контакт откатил версию.** После подтверждения отката Corsa прекращает повторную отправку неподтверждённых многослойных сообщений этому контакту и ставит новые в очередь. В меню сообщения видны способ защиты и причина сбоя доставки. Там же можно отправить или повторно отправить сообщение без PQ, если это разрешено. Пока в очереди находится сообщение с обязательной PQ-защитой, этот вариант недоступен для него и сообщений за ним. В меню контакта можно проверить и снять требование постквантовой защиты.
+
+### Счётчик непрочитанных на значке приложения
+
+Corsa показывает общее число непрочитанных сообщений на значке в Dock macOS, на панели задач Windows и в совместимых лаунчерах Linux. На Android счётчик передаётся через уведомление при наличии разрешения, а вид значка зависит от лаунчера.
+
+### Подготовка к DHT и поиск узлов
+
+На полном консольном узле можно включить поиск по идентичности через аутентифицированные сессии протокола 31. Задайте `CORSA_D1_ROLE` и перезапустите `corsa-node`.
+
+- **`off` (по умолчанию)** отключает поиск через оверлей. Обычная доставка сообщений во всех трёх режимах идёт через mesh-сеть.
+- **`responder` (D1)** отвечает на `FIND_NODE` для своей идентичности или передаёт запрос напрямую подключённой цели. Цель подписывает одноразовый запрос, а инициатор проверяет подпись по искомой идентичности. Узел ограничивает запросы на сессию и на весь узел. Запрос к собственной идентичности пира отклоняется, даже если у пира есть второе соединение.
+- **`xor` (D2)** также выбирает следующий узел по XOR-расстоянию среди уже установленных аутентифицированных сессий. Локальный RPC `findNode` с аутентификацией принимает в `target` идентификатор другого узла из 40 шестнадцатеричных символов в нижнем регистре. В ответе приходят исходный запрос и проверенный подписанный ответ цели. Во вкладке «Пиры» метка `dht` обозначает подключённого пира, объявившего поддержку пересылки по XOR.
+
+Для обеих активных ролей нужно сохранять привязки идентичностей на диске. Когда заняты все 16 000 обычных мест, узел отклоняет новые неодобренные идентичности без резерва. Для XOR-поиска действуют два лимита на узел — три запуска за любые 30 секунд и три одновременных запроса. Пересылка может занять два места в каждом лимите, оставляя место для локального поиска.
+
+Поиск через двух посредников проверен локально. Обнаружение и замену XOR-соседей проверили на стенде. Посредники видят идентификатор цели, а один оператор может владеть несколькими идентичностями. Время ответа зависит от доступных сессий и лимитов запросов.
+
+При начальной синхронизации mesh узел отправляет таблицу маршрутов параллельно с обработкой исходящей очереди. Большие таблицы передаются по мере освобождения места. Сборки используют Go 1.27.5.
 
 ### SDK и RPC
 
 Поле `protection` в ответе `sendDm` и поле `DirectMessage.Protection` в SDK различают `queued` и `awaiting_key`. Для обработки очереди запустите runtime. Поиск новых ключей требует датаграмм. В Desktop и консольном узле они включены по умолчанию, в SDK их нужно включить явно. При встраивании Desktop закрывайте базу состояния после того, как `DesktopClient.Close(timeout)` вернёт `true`. [SDK](https://github.com/piratecash/corsa/blob/v2.8.74/docs/sdk.md) · [RPC сообщений](https://github.com/piratecash/corsa/blob/v2.8.74/docs/rpc/message.md)
 
-### Поиск узла по идентичности
+### Перед обновлением с v2.6.72
 
-Консольный полный узел может отвечать на `FIND_NODE` для своей идентичности или передавать запрос непосредственно подключённой цели. Цель подписывает свежий случайный вызов инициатора. Инициатор проверяет подпись по запрошенной идентичности. Посредник видит идентичность цели. Время ответа зависит от доступных сессий и лимитов запросов. D1 не гарантирует ответ за шесть секунд.
-
-Узел ограничивает частоту запросов и для отдельной сессии, и суммарно по всем сессиям. Через вторую сессию пир также не может попросить посредника переслать запрос обратно на собственный идентификатор.
-
-По умолчанию `CORSA_D1_ROLE` имеет значение `off`. Чтобы узел отвечал на запросы D1, задайте `CORSA_D1_ROLE=responder` и перезапустите `corsa-node`. Чтобы отключить роль, задайте `off` и перезапустите узел. Пиры согласуют возможности `overlay_find_node_v1` и `overlay_responder_v1` при установлении аутентифицированной сессии. Минимальная версия протокола — 31. Сообщения и их доставка продолжают использовать действующую mesh-сеть.
-
-### Поиск D2 по XOR на консольном узле
-
-Чтобы узел выбирал следующий переход по XOR-расстоянию до цели среди уже подключённых пиров, задайте `CORSA_D1_ROLE=xor` и перезапустите `corsa-node`. Узлы согласуют `overlay_xor_relay_v1` при установлении сессии. На узле-инициаторе вызовите локальный RPC `findNode` и передайте в `target` идентификатор другого узла из 40 шестнадцатеричных символов в нижнем регистре. При успехе вызов возвращает исходный запрос и подписанный ответ цели после проверки подписи. Локальный сценарий на четырёх процессах проходит по пути A → R1 → R2 → T. Сетевые проверки и замеры ресурсов запланированы после обновления узлов.
-
-В режиме `xor` узел начинает не более трёх поисков за любые 30 секунд и ведёт не более трёх одновременно. Пересылка занимает максимум два места в каждом лимите. Один сосед может занять оба места пересылки. Одно место остаётся для своего поиска. Завершение освобождает только место среди одновременных запросов.
-
-Для `responder` и `xor` обязательна долговечная привязка идентичности. При заполнении 16 000 обычных мест узел отклоняет новые идентичности без одобрения или резерва. Прежние привязки сохраняются. Заполнение хранилища может ограничить подключение новых соседей.
-
-### Начальная синхронизация маршрутов
-
-Узел начинает отправлять таблицу маршрутов, когда исходящая сессия уже обрабатывает свою очередь. Большая таблица передаётся по мере освобождения места в очереди.
-
-### Границы приватности
-
-Гарантия дизайна оверлея относится к одной проверенной идентичности. Один оператор может владеть несколькими идентичностями. Разделение ролей Q не обеспечивает устойчивости к атаке Сивиллы. D1 не гарантирует анонимность маршрута.
+**Остановите Corsa и сделайте резервную копию всего каталога данных до первого запуска.** Миграция `0010` добавляет в базу состояния статусы доставки и настройки защиты контактов. Старые сборки откажутся открывать базу с ошибкой `ErrSchemaTooNew`. Для отката восстановите копию до обновления. При этом пропадут сообщения и другие изменения, сделанные после создания копии. Копия одной идентичности не содержит настроек защиты контактов.
 
 ### Защищённые сессии и Docker
 
 Файл идентичности, его маркер и соответствующее хранилище закреплённых идентификаторов пиров (pin store) переносятся вместе. При смене порта или каталога перенесите все три файла и укажите новые пути. Небезопасный владелец, права на запись или ссылки приводят к отказу запуска до открытия сетевого порта. В Docker подключите отдельный каталог, принадлежащий пользователю демона (UID/GID `10001:10001` в стандартном образе). Для каталога задайте права `0700`, для хранилища и маркера — `0600`.
 
-В протоколе 31 узел начинает соединение с TLS даже при включённой старой настройке предварительного опроса. Подтверждение идентичности защищает конкретную сессию. Оно не гарантирует защиту всей сети от ретрансляции доказательств. Для отката используйте только сборку с поддержкой защищённых сессий и резервную копию, сделанную до миграции 0010.
+В протоколе 31 узел начинает соединение с TLS даже при включённой старой настройке предварительного опроса. Доказательство идентичности привязано к конкретной аутентифицированной сессии. Для отката используйте сборку с поддержкой защищённых сессий и резервную копию до миграции `0010`.

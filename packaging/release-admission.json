@@ -174,7 +174,7 @@
       "executor": "owner",
       "check": "The owner approves the exact bilingual file for v2.8.74. Verify its SHA-256 from the release tree before tagging.",
       "evidence": {
-        "report": "docs/release-notes/RELEASE-v2.8.74.md SHA-256 977a381ec7013d4deea1750af3b0bf7a63a564079d3aef70686f98fed51836c6. English and Russian notes cover old recipients including step 3, queue restrictions, shared XOR forwarding capacity, required identity pins, secure-session rollback, migration 0010, PQ limitations, Docker and relay visibility. Awaiting owner approval of these bytes.",
+        "report": "docs/release-notes/RELEASE-v2.8.74.md SHA-256 865fec9a3428126af56b6683858169fa34e37476052de47e8ee38b49818ef34f. English and Russian notes lead with post-quantum direct messages, followed by app-icon unread counts and opt-in DHT lookup. They cover old recipients including step 3, queue restrictions, shared XOR forwarding capacity, required identity pins, secure-session rollback, migration 0010, PQ limitations, Docker and relay visibility. Awaiting owner approval of these bytes.",
         "commit": null
       },
       "status": "partial"
