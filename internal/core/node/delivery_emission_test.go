@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/config"
@@ -2230,50 +2231,56 @@ func TestShedReceiptEventOutlivesTheRetryEntry(t *testing.T) {
 		Status: protocol.ReceiptStatusDelivered,
 	}
 
-	// A wedged subscriber on a REAL bus: the handler never returns, so the
-	// inbox fills and the bus sheds. (newTestService leaves eventBus nil,
-	// and a nil bus never sheds, so the bare fixture proves nothing.)
-	svc.eventBus = ebus.New()
-	wedge := make(chan struct{})
-	svc.eventBus.Subscribe(ebus.TopicReceiptUpdated, func(protocol.LocalChangeEvent) { <-wedge })
-	for range 200 {
+	synctest.Test(t, func(t *testing.T) {
+		svc.eventBus = ebus.New()
+		defer svc.eventBus.Shutdown()
+		wedge := make(chan struct{})
+		release := sync.OnceFunc(func() { close(wedge) })
+		defer release()
+
+		delivered := 0
+		svc.eventBus.Subscribe(ebus.TopicReceiptUpdated, func(got protocol.LocalChangeEvent) {
+			<-wedge
+			if got.MessageID == string(target) {
+				delivered++
+			}
+		})
+
+		// Block the drainer BEFORE filling its inbox. Otherwise it can take
+		// its first event just before the retry and free a slot for it.
+		filler := protocol.LocalChangeEvent{MessageID: "filler"}
+		svc.eventBus.Publish(ebus.TopicReceiptUpdated, filler)
+		synctest.Wait()
+		for range 200 {
+			if _, dropped := svc.eventBus.PublishReporting(ebus.TopicReceiptUpdated, filler); dropped > 0 {
+				break
+			}
+		}
+
+		owed := func() bool {
+			svc.deliveryMu.RLock()
+			defer svc.deliveryMu.RUnlock()
+			_, kept := svc.pendingUIEvents[localChangeMessageRef(event)]
+			return kept
+		}
 		svc.publishRetryableLocalChange(ebus.TopicReceiptUpdated, event)
-	}
-
-	svc.deliveryMu.RLock()
-	_, kept := svc.pendingUIEvents[localChangeMessageRef(event)]
-	svc.deliveryMu.RUnlock()
-	if !kept {
-		close(wedge)
-		t.Fatal("a shed receipt event was dropped; only a full reload would correct the badge")
-	}
-
-	// A pass while the subscriber is still wedged must LEAVE the debt in
-	// place: the publish fails, so nothing is settled.
-	now := time.Now().UTC()
-	svc.repairLocalDeliveryRecord(now.Add(deliveryAnnounceRetry + time.Second))
-	svc.deliveryMu.RLock()
-	_, stillKept := svc.pendingUIEvents[localChangeMessageRef(event)]
-	svc.deliveryMu.RUnlock()
-	if !stillKept {
-		close(wedge)
-		t.Fatal("the pass consumed the event without delivering it; nothing is left to retry")
-	}
-
-	// The subscriber drains. The next pass settles the debt and removes it.
-	close(wedge)
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		svc.repairLocalDeliveryRecord(time.Now().UTC().Add(deliveryAnnounceRetry + time.Second))
-		svc.deliveryMu.RLock()
-		_, owed := svc.pendingUIEvents[localChangeMessageRef(event)]
-		svc.deliveryMu.RUnlock()
-		if !owed {
-			return
+		if !owed() {
+			t.Fatal("a shed receipt event was dropped; only a full reload would correct the badge")
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the event was never delivered once the subscriber drained")
+
+		time.Sleep(deliveryAnnounceRetry)
+		svc.repairLocalDeliveryRecord(time.Now().UTC())
+		if !owed() {
+			t.Fatal("the pass consumed the event without delivering it; nothing is left to retry")
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
+
+		release()
+		synctest.Wait()
+		time.Sleep(deliveryAnnounceRetry)
+		svc.repairLocalDeliveryRecord(time.Now().UTC())
+		synctest.Wait()
+		if owed() || delivered != 1 {
+			t.Fatalf("after draining: pending=%v, deliveries=%d, want false and 1", owed(), delivered)
+		}
+	})
 }
