@@ -1,5 +1,9 @@
 # D1: observation calendar decision proposal / Предложение решения о календаре наблюдения
 
+> **Archive · 2026-12-13.** The [release policy](../release.md) retires all pilots, observation windows and rollout thresholds for every release.
+> **Архив.** По [решению владельца](../release.md) ни для одного выпуска не применяются пилоты, сроки наблюдения и пороги распространения.
+> The recorded Tor deferral below still applies. Решение о переносе замеров Tor остаётся в силе.
+
 <a id="measurement-scope-2026-10-23"></a>
 
 ## Current measurement scope / Текущая область измерений — 2026-10-23

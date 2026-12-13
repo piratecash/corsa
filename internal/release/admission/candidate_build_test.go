@@ -125,9 +125,14 @@ func TestReleaseCIKeepsTheApprovedTestScopeAndCGOChecks(t *testing.T) {
 		t.Fatal("release test job is missing")
 	}
 	selected, tagged, cgo, controls := 0, 0, 0, 0
-	controlsIndex, releaseIndex := -1, -1
+	manifestIndex, controlsIndex, releaseIndex := -1, -1, -1
 	for index, step := range job.Steps {
 		switch strings.TrimSpace(step.Run) {
+		case "go test -count=1 -v -run '^TestCommittedReleaseManifest$' ./internal/release/admission":
+			if manifestIndex >= 0 || step.If.Kind != 0 || step.ContinueOnError.Kind != 0 {
+				t.Fatal("CI must validate the release manifest once, unconditionally")
+			}
+			manifestIndex = index
 		case "bash scripts/run-ci-test-step.sh test-release":
 			selected++
 			releaseIndex = index
@@ -142,6 +147,9 @@ func TestReleaseCIKeepsTheApprovedTestScopeAndCGOChecks(t *testing.T) {
 				t.Fatal("CI preflight controls must run unconditionally and fail on errors")
 			}
 		}
+	}
+	if manifestIndex < 0 || manifestIndex >= releaseIndex {
+		t.Fatal("CI must validate the release manifest before running release tests")
 	}
 	if selected != 1 || tagged != 1 || cgo != 1 || controls != 1 || controlsIndex >= releaseIndex {
 		t.Fatal("CI must run the approved package selection, tagged CGO suite and preflight refusal controls")

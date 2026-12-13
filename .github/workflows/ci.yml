@@ -117,6 +117,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Validate release manifest and show outstanding checks
+        run: go test -count=1 -v -run '^TestCommittedReleaseManifest$' ./internal/release/admission
+
       - name: Install Linux desktop build deps
         run: |
           sudo apt-get update

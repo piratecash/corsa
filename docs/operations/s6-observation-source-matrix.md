@@ -1,5 +1,8 @@
 # S6 observation sources / Источники наблюдения S6
 
+> **Archive · 2026-12-13.** The [release policy](../release.md) retires all pilots, observation windows and rollout thresholds for every release.
+> **Архив.** По [решению владельца](../release.md) ни для одного выпуска не применяются пилоты, сроки наблюдения и пороги распространения.
+
 ## Current verification scope / Текущая область проверки — 2026-10-23
 
 The [later owner decision](../operations/d1-release-decision-proposal.md#measurement-scope-2026-10-23) defers real Windows/DACL and Tor measurements while work proceeds on macOS/Linux. Earlier unconditional Windows/Tor release prerequisites below are superseded only in that scope; the historical results are retained. Windows and Tor remain UNVERIFIED/UNKNOWN, never PASS. Schema 2 retains all 17 conditions: 7 done, 2 partial, 7 not_done and 1 deferred (`tor_phase_measurement`). The unsafe-store composite remains partial; clearnet/real-old-release first-contact timing and timeout derivation remain required. Proxy/no-direct-fallback, authentication, independent crypto review, other tests, G2 and separate release decisions remain required. The gate is closed. Any Tor observation role remains deferred; macOS/Linux data establishes no Tor threshold or guarantee.

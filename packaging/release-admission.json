@@ -53,7 +53,7 @@
       "executor": "developer",
       "check": "Obtain separate authorization for load and use the same Common32 and pin-write profile for v2.6.72 and the final candidate. Record source, toolchain, flags, CPU, peak memory, writes and reloads. Any decision to accept a later measurement must explicitly cover v2.8.74.",
       "evidence": {
-        "report": "On 2026-12-13 the owner approved scheduling v2.8.74 load measurements after the network upgrade. No pre-release network pilot. Common32 and pin-write results for this candidate versus v2.6.72 remain outstanding. Record the source, bench configuration and results when measured. Historical reports docs/operations/s6-common32-baseline-dev-2026-11-02.ru.md and docs/operations/s6-pin-write-baseline-dev-2026-11-02.ru.md cover ac53899e47970217662f6e45fe199196ea184072 against rebuilt v2.5.71 only. No standalone 512 MB verdict.",
+        "report": "On 2026-12-13 the owner approved scheduling v2.8.74 load measurements after the network upgrade. Common32 and pin-write results for this candidate versus v2.6.72 remain outstanding. Record the source, bench configuration and results when measured. Historical reports docs/operations/s6-common32-baseline-dev-2026-11-02.ru.md and docs/operations/s6-pin-write-baseline-dev-2026-11-02.ru.md cover ac53899e47970217662f6e45fe199196ea184072 against rebuilt v2.5.71 only. No standalone 512 MB verdict.",
         "commit": "78876fb98f9c5d3abcf26d49c066807ce48d8ff0"
       },
       "status": "partial"
@@ -152,18 +152,7 @@
       "executor": "owner",
       "check": "Record the owner decision for this version including role defaults, session prerequisites, message protection and migration.",
       "evidence": {
-        "report": "Secure sessions shipped separately in v2.6.72. G2 approved v1, relay visibility of the target and P0 without a six-second response guarantee. On 2026-12-13 the owner confirmed D1 off by default for v2.8.74 and N-in for explicitly selected responder and xor. XOR lookup uses existing authenticated sessions on the headless node. No pre-release network pilot. The remaining scope for approval covers Desktop changes, layered direct messages and migration 0010 with pre-upgrade backup. The owner requested fixes for RCPT-1, RAW-1, PEND-2 and D2-1 before release. This is not acceptance of remaining findings or approval to publish. Owner disposition pending for the documented layered receipt incompatibility with v2.6.72 and step 3 and the remaining Medium and Low risks listed in crypto_review.",
-        "commit": null
-      },
-      "status": "partial"
-    },
-    {
-      "id": "network_observation_plan",
-      "condition": "Approve the observation window, controls and thresholds for v2.8.74 before the tag. Any wider overlay activation requires its own decision.",
-      "executor": "owner",
-      "check": "Record the owner-approved period, metrics, stop conditions and decision on expansion. Separate the plan from results collected after nodes upgrade.",
-      "evidence": {
-        "report": "On 2026-12-13 the owner confirmed that v2.8.74 network measurements start only after the network upgrade. No pre-release pilot. Proposed window is seven complete UTC days from the first UTC midnight after upgrade. Record build, role, clock skew, restarts, peer capabilities, signed success and failure counts, latency distribution, mesh delivery, CPU, peak memory and bytes/s. Compare matched off and responder nodes, retain v2.5.71 and Desktop behind NAT as compatibility controls where available. Record opt-in XOR separately. The two earlier O-1a periodic attempts failed final accounting (docs/refactoring/index.md). For O-1a compare periodic traffic at 10,000 routes only with valid counters and comparable windows, then compare reconnects separately. Stop expansion on any accepted invalid proof, lost pin, protection downgrade or reproducible mesh delivery regression. Require at least one verified target reply on each exercised lookup route, zero stop events and complete comparable windows before considering expansion. Missing evidence holds the decision. No six-second SLA. Window, controls and thresholds pending owner approval.",
+        "report": "Secure sessions shipped separately in v2.6.72. G2 approved v1, relay visibility of the target and P0 without a six-second response guarantee. On 2026-12-13 the owner confirmed D1 off by default for v2.8.74 and N-in for explicitly selected responder and xor. XOR lookup uses existing authenticated sessions on the headless node. The remaining scope for approval covers Desktop changes, layered direct messages and migration 0010 with pre-upgrade backup. The owner requested fixes for RCPT-1, RAW-1, PEND-2 and D2-1 before release. This is not acceptance of remaining findings or approval to publish. Owner disposition pending for the documented layered receipt incompatibility with v2.6.72 and step 3 and the remaining Medium and Low risks listed in crypto_review.",
         "commit": null
       },
       "status": "partial"

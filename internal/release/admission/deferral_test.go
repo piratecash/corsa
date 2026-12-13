@@ -49,7 +49,7 @@ func TestOnlyRecordedTorDecisionCanDeferACondition(t *testing.T) {
 func TestTorDeferralPreservesEveryOtherReleaseObligation(t *testing.T) {
 	// This independent list catches deleting an obligation from both the gate
 	// and its manifest. Tor remains listed even when explicitly deferred.
-	want := []ConditionID{"crypto_review", "tor_phase_measurement", "first_contact_latency", "compat_real_releases", "load_run_on_candidate", "probe_per_contract", "tls_first_switch", "pin_store_marker", "unsafe_pin_store_refusal", "dial_paths_unified", "loopback_inbound_class", "self_record_min_session", "owner_session_choices", "owner_release_shape", "network_observation_plan", "final_candidate_checks", "release_notes"}
+	want := []ConditionID{"crypto_review", "tor_phase_measurement", "first_contact_latency", "compat_real_releases", "load_run_on_candidate", "probe_per_contract", "tls_first_switch", "pin_store_marker", "unsafe_pin_store_refusal", "dial_paths_unified", "loopback_inbound_class", "self_record_min_session", "owner_session_choices", "owner_release_shape", "final_candidate_checks", "release_notes"}
 	if !slices.Equal(RequiredConditions(), want) {
 		t.Fatal("release obligation set changed", RequiredConditions())
 	}

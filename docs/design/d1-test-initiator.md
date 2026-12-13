@@ -50,25 +50,13 @@ final 13b-D1 measurements and thresholds under separate authorization, PR5
 accounting and observability, full construction/inverse closure, final QA and
 release decisions. No previous native result transfers to this Source.
 
-## Single lookup for the D1 pilot
+## Local signed lookup
 
-For a local PR-6 check, start two regular full `corsa-node` processes with `CORSA_D1_ROLE=responder`, separate data directories and loopback listeners. Configure R to connect to T. Run the client below against R using T's identity as the target. An unset role or `CORSA_D1_ROLE=off` selects the ordinary handshake without the D1 capabilities.
-
-The stand client connects to R over TLSv2, checks its pinned identity and advertised capabilities, sends one FIND_NODE with a fresh challenge, and verifies T’s signature on the same connection. R and T must be distinct nodes with an established direct session. Take both identities from the pilot configuration. For release verification, build the test binary and run it independently of the daemons.
-
-With all three flags omitted the binary runs its built-in loopback scenario. Supplying any pilot flag selects the pilot path and requires all three values.
+Run the test without flags to use its built-in loopback nodes. It checks the signature of T through R.
 
 ```sh
-go test -c -o ./d1-pilot.test ./internal/core/node
-./d1-pilot.test -test.run='^TestD1PilotSignedLookup$' -test.v \
-  -d1.relay="${RELAY_IP_PORT:?}" -d1.relay-id="${RELAY_ID:?}" -d1.target-id="${TARGET_ID:?}"
+go test -count=1 -run '^TestD1PilotSignedLookup$' ./internal/core/node
 ```
-
-For the delivery check at release after the nodes update, use two test Desktop clients. Connect one to R and the other to the Off control. Verify that R and Off have a live session and that the clients have no alternative path for this check. Send a direct message with a unique marker and confirm its text and sender on the receiving client. A `pending` response only acknowledges queueing. The regular headless node forwards messages and returns 503 for its `sendDm` RPC because the app starts without a DMRouter. The message is addressed to the receiving client, so the relays can keep their default DM acceptance settings. [Send command](../rpc/message.md)
-
-## Release verification
-
-The owner cancelled the standalone network pilot on 2026-12-06. Use the one-shot client locally during development. Network verification and measurements take place at release after the nodes update. Off remains the default.
 
 ## Limits in the stock node
 

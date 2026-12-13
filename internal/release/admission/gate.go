@@ -36,7 +36,6 @@ var requiredConditions = []ConditionID{
 	"self_record_min_session",
 	"owner_session_choices",
 	"owner_release_shape",
-	"network_observation_plan",
 	finalCandidateCondition,
 	"release_notes",
 }

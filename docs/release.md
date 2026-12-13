@@ -1,28 +1,16 @@
 # Releases
 
-## Current DEV policy after 2.5.71 — 2026-10-30
+## Release policy / Правила выпуска
 
-The interim release [v2.5.71](https://github.com/piratecash/corsa/releases/tag/v2.5.71)
-was published from `f8139aa949df89e3f51f0a240eaf440b6f171255` with an explicit,
-version-specific test deferral. That history is retained in its release notes.
-DEV removes that admission exception, its approval file and every tag-specific
-test skip. All future release attempts use the ordinary 17-condition S6 gate,
-mandatory product tests, Python controls, CGO tests, lint and five platform builds.
-The published tag and its artifacts are unchanged. S6 and D1/G2 remain incomplete.
+**All versions.** The owner retired live pilots and mandatory observation windows on 2026-12-13.
+No release requires a live baseline, a waiting period, an adoption threshold or a post-release report.
+The local S6 tests exercise the code offline. Separate performance checks do not require a live deployment.
+Earlier schedules in decision records are historical.
 
-Checks runs on every push to `dev` and `master`, and on pull requests. Tests runs
-independently of lint. A push checks its final commit, not each intermediate commit
-in a bulk push. `make test-release` runs all Node tests without version or tag
-exceptions. Only `internal/overlaysim` retains its separately approved D1 deferral;
-ordinary `make test` / `make test-all` still include it. No deferred result is PASS.
-
-**Текущая политика DEV после 2.5.71:** опубликованный промежуточный выпуск и его
-артефакты сохранены. Временный admission, его approval-файл и пропуски тестов по
-тегу удаляются из DEV. Будущие выпуски требуют обычный gate из 17 условий S6,
-продуктовые/Python/CGO-тесты, lint и пять платформенных сборок. Все Node-тесты снова
-обязательны; только отдельная отсрочка overlaysim до D1 сохраняется. S6 и D1/G2
-не завершены. Checks выполняется на push в dev/master и PR, Tests независим от lint;
-для bulk push проверяется последний SHA. Пропуск не считается PASS.
+**Для всех версий.** С 13 декабря 2026 года по решению владельца мы не проводим пилоты
+и недельные наблюдения. Выпуск не требует сбора данных с боевых узлов, ожидания до или
+после тега, порога распространения или отчёта после обновления. Тесты S6 выполняются локально.
+Отдельные проверки производительности можно проводить на стенде. Прежние календари отменены.
 
 ## Interim 2.5.71 publication — 2026-10-30
 
@@ -51,7 +39,7 @@ Python и CGO-тестов с сохранением admission, lint и пяти
 > applicable emitted-product/routing/TLS/pin tests and builds remain required.
 > D1/G2 activation is outside this S6 release; older G2 requirements below
 > concern that separate activation boundary. Applicable conditions in the
-> 17-condition gate, independent crypto review, the full suite and final
+> release gate, independent crypto review, the full suite and final
 > release admission remain fail-closed until accepted evidence and owner
 > decision; recorded Windows/Tor deferrals stay UNVERIFIED.
 >
@@ -65,34 +53,20 @@ Python и CGO-тестов с сохранением admission, lint и пяти
 > до D1, не PASS; общий make test-all не зелёный. Все остальные применимые
 > тесты выпускаемых продуктов, routing/TLS/pins и сборки сохраняются.
 > Активация D1/G2 вне этого S6-релиза; прежние требования G2 ниже относятся
-> к отдельной границе активации. Применимые условия gate из 17 пунктов,
+> к отдельной границе активации. Применимые условия допуска,
 > независимая crypto review, полный набор тестов и итоговый допуск остаются
 > закрытыми до принятия свидетельств и решения владельца; записанные
 > отсрочки Windows/Tor остаются UNVERIFIED.
 
-## Current verification scope / Текущая область проверки — 2026-10-23
+## Scope / Область проверки
 
-The [later owner decision](operations/d1-release-decision-proposal.md#measurement-scope-2026-10-23) defers real Windows/DACL and Tor measurements while work proceeds on macOS/Linux. Earlier unconditional Windows/Tor release prerequisites below are superseded only in that scope; the historical results are retained. Windows and Tor remain UNVERIFIED/UNKNOWN, never PASS. Schema 2 retains all 17 conditions: 7 done, 2 partial, 7 not_done and 1 deferred (`tor_phase_measurement`). The unsafe-store composite remains partial; clearnet/real-old-release first-contact timing and timeout derivation remain required. Proxy/no-direct-fallback, authentication, independent crypto review, other tests, G2 and separate release decisions remain required. The gate is closed. Any Tor observation role remains deferred; macOS/Linux data establishes no Tor threshold or guarantee.
+[The recorded Tor deferral](operations/d1-release-decision-proposal.md#measurement-scope-2026-10-23)
+remains in force. Proxy safety and authentication still apply. Codex and Claude Fable review
+the same candidate and recheck fixes to the reviewed paths.
 
-[Последнее решение владельца](operations/d1-release-decision-proposal.md#measurement-scope-2026-10-23) переносит реальные Windows/DACL и Tor замеры; работа идёт на macOS/Linux. Прежние безусловные требования Windows/Tor ниже заменены только в этой области, исторические результаты сохранены. Фактический статус — UNVERIFIED/UNKNOWN, не PASS. Schema 2 сохраняет 17 условий: 7 done, 2 partial, 7 not_done и 1 deferred (`tor_phase_measurement`). Условие небезопасного хранилища остаётся partial; clearnet/настоящие старые выпуски, замеры первого контакта и вывод timeout остаются обязательными. Proxy/no-direct-fallback, аутентификация, независимая криптоэкспертиза, остальные проверки, G2 и отдельные решения о выпуске сохраняются. Gate закрыт. Tor-роль наблюдения отложена; данные macOS/Linux не доказывают пороги или гарантии Tor.
-
-### Cryptographic reviewers / Участники крипторевью — 2026-11-02
-
-The owner assigned `crypto_review` to Codex in the security reviewer role and
-Claude Fable, with separate reports on the same full candidate SHA and re-review
-of affected fixes by both models. A human expert is outside the current plan.
-This supersedes earlier reviewer assignments below without turning any open
-finding or missing coverage into PASS. The received source-only report on
-`2c5262a14510e26b18688d5c06821af4fe2e81d3` leaves MSG-1/2/3 and TRUST-1 open;
-`crypto_review` remains `not_done`. See the [current review package](operations/s6-external-review-package.md).
-
-Владелец поручил `crypto_review` двум моделям: Codex в роли специалиста по
-безопасности и Claude Fable. Нужны отдельные отчёты на одном полном SHA кандидата
-и повторная проверка затронутых исправлений обеими моделями. Человеческая
-экспертиза исключена из текущего плана; это заменяет прежнее назначение ревьюеров
-ниже, сохраняя открытые находки и пробелы покрытия. Source-only отчёт по
-`2c5262a14510e26b18688d5c06821af4fe2e81d3` оставляет MSG-1/2/3 и TRUST-1 открытыми;
-`crypto_review` остаётся `not_done`. [Действующий пакет ревью](operations/s6-external-review-package.md).
+[Решение по Tor](operations/d1-release-decision-proposal.md#measurement-scope-2026-10-23)
+остаётся в силе. Сохраняются проверки прокси и аутентификации. Codex и Claude Fable
+проверяют один и тот же коммит и повторно рассматривают затронутые исправления.
 
 ## English
 
@@ -201,30 +175,16 @@ change to the manifest and to that test together.
 — would publish without being checked. Protect `v*` tags with a ruleset: creating, updating and
 deleting them restricted to the owner, no force-update.
 
-### Current state
+### Preparing each release
 
-The release order is: complete the secure-session admission checks, publish the secure session in
-its own release, observe that release in the live network for the owner's approved period and
-criteria, then consider the overlay responder release (D1). D1 also requires the accepted design and
-wire contract and a load run on its final candidate against the approved resource budget. Passing
-local tests or completing the secure-session implementation does not replace any of these steps.
-
-The gate is **closed**. The [admission manifest](../packaging/release-admission.json)
-records nine conditions with evidence, two partial conditions, five open conditions,
-and the Tor measurement deferral as UNVERIFIED as of 2026-11-12.
-`release_decision` is `null`.
-
-The load evidence covers the matched Common32 and pin-write component runs on their
-named source. The loopback evidence covers the Linux arm64 Node component and its
-admission limits. Changes affecting either result require reassessment on the final
-candidate. The approved scope keeps K2/R1b/R2/N-in off. The conformance of the
-shipped entry points and operator restrictions remains partial. Pin-store startup
-refusal is also partial, with native Windows/DACL still UNVERIFIED.
-
-The five open conditions are the two-model cryptographic review on the candidate,
-clearnet first-contact latency, the complete observation plan, final candidate
-checks, and approval of the versioned release notes. The approved observation
-calendar and spread thresholds are part of the observation plan.
+1. Set the build version, prepare bilingual notes and update the [manifest](../packaging/release-admission.json).
+   Leave `release_decision` null until the owner approves this version.
+2. On pull requests and pushes to `dev` or `master`, Checks validates the manifest against the build
+   and reports remaining conditions. A draft can pass CI. The test reads the version and progress
+   from the build and manifest, so changing them needs no edits to Go tests.
+3. Attach evidence, verify the release builds and record the owner's decision.
+   From a clean checkout with full history run `make release-admission RELEASE_TAG=vX.Y.Z`
+   before tagging. Publication still requires the tag workflow's full admission check.
 
 ## Русский
 
@@ -332,27 +292,13 @@ calendar and spread thresholds are part of the observation plan.
 опубликует выпуск без проверки. Защитите теги `v*` ruleset-ом: создание, изменение и удаление —
 только владелец, без force-update.
 
-### Текущее состояние
+### Подготовка каждого выпуска
 
-Порядок выпуска: выполнить условия допуска защищённой сессии, опубликовать её отдельным выпуском,
-наблюдать этот выпуск в живой сети в течение утверждённого владельцем срока по утверждённым
-критериям, затем рассматривать выпуск оверлейного ответчика (D1). Для D1 также нужны принятый дизайн
-и wire-контракт и нагрузочный прогон финального кандидата по утверждённому ресурсному бюджету.
-Успешные локальные тесты и завершённая реализация защищённой сессии эти этапы не заменяют.
-
-Гейт **закрыт**. На 12 ноября 2026 года [манифест допуска](../packaging/release-admission.json)
-содержит девять условий со свидетельствами, два частичных, пять открытых и
-отсрочку замера Tor со статусом UNVERIFIED. `release_decision` имеет значение `null`.
-
-Свидетельства нагрузки относятся к сопоставимым прогонам Common32 и компонента
-записи pins на указанных исходниках. Свидетельства loopback относятся к компоненту
-Node на Linux arm64 и его лимитам допуска. Изменения, затрагивающие эти результаты,
-требуют повторной оценки на финальном кандидате. По утверждённой области K2/R1b/R2/N-in
-выключены. Сверка выпускаемых точек входа и операторских ограничений остаётся
-частичной. Проверка отказа старта с небезопасным хранилищем pins также частичная,
-реальные Windows/DACL остаются UNVERIFIED.
-
-Пять открытых условий охватывают крипторевью двумя моделями на кандидате,
-задержку первого соединения clearnet, полный план наблюдения, проверки финального
-кандидата и утверждение описания выпуска для его версии. Утверждённые календарь и
-пороги распространения входят в план наблюдения.
+1. Установите версию сборки, подготовьте двуязычные заметки и обновите [манифест](../packaging/release-admission.json).
+   До решения владельца оставьте `release_decision` равным `null`.
+2. При каждом PR и push в `dev` или `master` задача Checks сверяет манифест со сборкой
+   и показывает незакрытые условия. Черновик может пройти CI. Версия и статусы берутся
+   из сборки и манифеста. При их смене править тесты Go не требуется.
+3. Запишите результаты проверок, проверьте сборки и зафиксируйте решение владельца.
+   До тега запустите `make release-admission RELEASE_TAG=vX.Y.Z` в чистой копии с полной историей.
+   При публикации по тегу GitHub Actions повторяет полную проверку допуска.

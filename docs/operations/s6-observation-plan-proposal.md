@@ -1,5 +1,8 @@
 # S6: full observation proposal / Полный проект наблюдения
 
+> **Archive · 2026-12-13.** The [release policy](../release.md) retires all pilots, observation windows and rollout thresholds for every release.
+> **Архив.** По [решению владельца](../release.md) ни для одного выпуска не применяются пилоты, сроки наблюдения и пороги распространения.
+
 ## Current verification scope / Текущая область проверки — 2026-10-23
 
 The [owner decision](d1-release-decision-proposal.md#measurement-scope-2026-10-23) defers native Windows/DACL and real Tor measurements while work proceeds on macOS and Linux. Those runtime results remain UNVERIFIED. The [release admission manifest](../../packaging/release-admission.json) records the current status of all 17 conditions. The approved local two-node first-contact diagnostic can establish local timing bounds. The clearnet distribution with real older releases and the timeout derivation still require evidence. Proxy and authentication checks and the two separately attributed crypto reviews remain required. The Tor observation role is deferred. G2 and release require separate decisions.
