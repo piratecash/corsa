@@ -623,7 +623,7 @@ type Service struct {
 	// only ever evicted by LRU capacity, never on receipt.
 	sentDMIDs *boundedKnownIdentities
 	// Protected refs use the same retention window as sentDMIDs. deliveryMu owns both.
-	signedSentDMIDs map[string]domain.ReceiptSignaturePolicy
+	signedSentDMIDs map[string]sentReceiptBinding
 	// seenAckJournal / deliveryFailureJournal are the optional durable
 	// journals behind awaitingSeenAck and the retry-abandonment path
 	// (delivery_retry.go). Set once by RegisterDeliveryOutbox before Run —
@@ -8859,7 +8859,7 @@ func (s *Service) storePeerDeliveryReceipt(ctx context.Context, receipt protocol
 // receiptWriter reads the authority of the exact delivering transport with
 // peerMu held. That transport is also the only return path for an old seen ack.
 func (s *Service) storeDeliveryReceiptFrom(ctx context.Context, receipt protocol.DeliveryReceipt, directReply func(protocol.DeliveryReceipt), receiptWriter func(legacyOnly bool) *netcore.NetCore) receiptOutcome {
-	if !s.authenticateReceiptSignature(receipt) {
+	if !s.authenticateReceiptSignature(ctx, &receipt) {
 		return receiptOutcome{}
 	}
 	unsignedLocal := receipt.Signature == "" && receipt.Recipient == s.identity.Address
@@ -8893,7 +8893,7 @@ func (s *Service) storeDeliveryReceiptFrom(ctx context.Context, receipt protocol
 	log.Trace().Str("site", "storeDeliveryReceipt").Str("phase", "lock_wait").Str("msg_id", string(receipt.MessageID)).Msg("delivery_mu_writer")
 	s.deliveryMu.Lock()
 	log.Trace().Str("site", "storeDeliveryReceipt").Str("phase", "lock_held").Str("msg_id", string(receipt.MessageID)).Msg("delivery_mu_writer")
-	if unsignedLocal && s.requiresLiveReceiptSignatureLocked(receipt, receiptWriter != nil) {
+	if s.missingLiveEnvelopeBindingLocked(receipt) || (unsignedLocal && s.requiresLiveReceiptSignatureLocked(receipt, receiptWriter != nil)) {
 		s.deliveryMu.Unlock()
 		s.peerMu.Unlock()
 		return receiptOutcome{}
@@ -11037,7 +11037,7 @@ func (s *Service) handleInboundRelayDeliveryReceipt(connID domain.ConnID, frame 
 		return
 	}
 
-	if !s.authenticateReceiptSignature(receipt) {
+	if !s.authenticateReceiptSignature(s.runCtx, &receipt) {
 		return
 	}
 
@@ -11634,11 +11634,12 @@ func incomingMessageFromFrame(frame protocol.Frame) (incomingMessage, error) {
 		return incomingMessage{}, fmt.Errorf("parse message timestamp: %w", err)
 	}
 
+	ref := domain.MessageRef{Topic: frame.Topic, ID: frame.ID, Sender: frame.Address, Recipient: frame.Recipient}.TrimWireSpace()
 	msg := incomingMessage{
-		ID:         protocol.MessageID(strings.TrimSpace(frame.ID)),
-		Topic:      strings.TrimSpace(frame.Topic),
-		Sender:     strings.TrimSpace(frame.Address),
-		Recipient:  strings.TrimSpace(frame.Recipient),
+		ID:         protocol.MessageID(ref.ID),
+		Topic:      ref.Topic,
+		Sender:     ref.Sender,
+		Recipient:  ref.Recipient,
 		Flag:       protocol.MessageFlag(strings.TrimSpace(frame.Flag)),
 		CreatedAt:  timestamp.UTC(),
 		TTLSeconds: frame.TTLSeconds,

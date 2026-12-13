@@ -12,6 +12,42 @@ import (
 	"github.com/piratecash/corsa/internal/core/protocol"
 )
 
+func TestLocalD2ReservesLocalLookupWithinGlobalBudget(t *testing.T) {
+	now := time.Unix(1000, 0)
+	d := localD2Lookup{pending: make(map[domain.FindNodeRequestID]*localD2Request)}
+	for i := range 2 {
+		if !d.hasBudget(now, true) {
+			t.Fatal("relay refused too early")
+		}
+		d.recordStart(now, true)
+		d.pending[domain.FindNodeRequestID(i+1)] = &localD2Request{relayed: true}
+	}
+	later := now.Add(30 * time.Second)
+	if d.hasBudget(later, true) || !d.hasBudget(later, false) {
+		t.Fatal("relays consumed the local concurrency reservation")
+	}
+	clear(d.pending)
+	if d.hasBudget(now, true) || !d.hasBudget(now, false) {
+		t.Fatal("completed relays consumed the local start reservation")
+	}
+	d.recordStart(now, false)
+	if d.hasBudget(later.Add(-time.Nanosecond), false) || d.hasBudget(now, true) {
+		t.Fatal("global start limit exceeded")
+	}
+	if !d.hasBudget(later, true) || !d.hasBudget(later, false) {
+		t.Fatal("rolling window did not expire")
+	}
+	for range 3 {
+		if !d.hasBudget(later, false) {
+			t.Fatal("local calls must be able to use all three slots")
+		}
+		d.recordStart(later, false)
+	}
+	if d.hasBudget(later, true) || d.hasBudget(later, false) {
+		t.Fatal("relay escaped global start limit")
+	}
+}
+
 func TestLocalD2FourNodeLookup(t *testing.T) {
 	var nodes [4]*Service
 	var keys [4]*identity.Identity
@@ -79,6 +115,15 @@ func TestLocalD2FourNodeLookup(t *testing.T) {
 		}
 	}
 	checkTopology()
+	// An unknown identity has no signer in this topology. The caller's
+	// deadline releases its slot and a subsequent genuine lookup succeeds.
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	unknown := ids[3]
+	unknown[19] ^= 1
+	if _, err := nodes[0].LookupLocalD2(ctx, unknown); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("unreachable target: %v", err)
+	}
 	result, err := nodes[0].LookupLocalD2(t.Context(), ids[3])
 	if err != nil || result.Answer.Target != ids[3] || result.Answer.PublicKey.Fingerprint() != ids[3].String() {
 		t.Fatalf("A lookup: target %s, err %v", result.Answer.Target, err)
@@ -94,17 +139,16 @@ func TestLocalD2FourNodeLookup(t *testing.T) {
 		t.Fatalf("T completed %d signatures, want 1", c.Completed)
 	}
 	t.Log("verified T signature at A over A → R1 → R2 → T with live degrees 1,2,2,1")
-	// An unknown identity has no signer in this topology. The caller's
-	// deadline releases its slot and a subsequent genuine lookup succeeds.
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	defer cancel()
-	unknown := ids[3]
-	unknown[19] ^= 1
-	if _, err := nodes[0].LookupLocalD2(ctx, unknown); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("unreachable target: %v", err)
+	// Two forwarded starts, including the cancelled search, still leave
+	// R1 one local start. A third forwarded request cannot use it.
+	if _, err := nodes[1].startLocalD2(t.Context(), ids[0], result.Request); !errors.Is(err, errD2Busy) {
+		t.Fatalf("third relay: %v", err)
 	}
-	if _, err := nodes[0].LookupLocalD2(t.Context(), ids[3]); err != nil {
-		t.Fatalf("lookup after cancellation: %v", err)
+	if _, err := nodes[1].LookupLocalD2(t.Context(), ids[2]); err != nil {
+		t.Fatalf("reserved local lookup: %v", err)
+	}
+	if _, err := nodes[1].LookupLocalD2(t.Context(), ids[2]); !errors.Is(err, errD2Busy) {
+		t.Fatalf("fourth start: %v", err)
 	}
 }
 

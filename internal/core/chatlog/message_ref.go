@@ -67,6 +67,14 @@ func (s *Store) EntryByRef(ctx context.Context, ref domain.MessageRef) (Entry, b
 	return entry, err == nil, err
 }
 
+// LayeredReceiptBody resolves the accepted copy by its full reference. In
+// particular, a new duplicate packet cannot choose what we sign.
+func (s *Store) LayeredReceiptBody(ctx context.Context, ref domain.MessageRef) (string, error) {
+	var body string
+	err := s.db.QueryRowContext(ctx, `SELECT body FROM messages WHERE topic=? AND id=? AND sender=? AND recipient=?`, ref.Topic, ref.ID, ref.Sender, ref.Recipient).Scan(&body)
+	return body, err
+}
+
 // ReceiptSignaturePolicy reads the durable receipt policy of one exact
 // message without opening its body. A dm-v2 row is strict by its prefix,
 // including rows saved before the metadata flag existed; a prefix only

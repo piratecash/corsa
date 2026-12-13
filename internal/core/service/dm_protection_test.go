@@ -610,6 +610,11 @@ func TestProtectionRefusesClassicOnlySealForARequiredContact(t *testing.T) {
 		t.Fatalf("classic-only seal refused for a contact nothing is required of: %v", err)
 	}
 	h.requireBobsKnown(t)
+	crypto := DMCrypto{id: h.alice, protection: h.protection}
+	padded := domain.MessageRef{Topic: "dm ", ID: "id", Sender: " " + h.alice.Address, Recipient: h.bob.Address + " "}
+	if err := crypto.admitRawOwnEnvelope(t.Context(), padded, "invalid"); !errors.Is(err, ErrClassicRefusedForRequiredLayer) {
+		t.Fatalf("padded raw DM for a required contact: %v", err)
+	}
 	if err := h.protection.refuseClassicOnly(t.Context(), h.bobPeer()); !errors.Is(err, ErrClassicRefusedForRequiredLayer) {
 		t.Fatalf("classic-only seal for a required contact = %v, want ErrClassicRefusedForRequiredLayer", err)
 	}

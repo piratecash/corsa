@@ -305,7 +305,9 @@ func (d *DMCrypto) replacePendingDM(ctx context.Context, entry chatlog.Entry, ad
 	}
 	msg := domain.OutgoingDM{
 		Body: row.text.Body, ReplyTo: replyTo, RetryOf: row.text.RetryOf, Command: row.text.Command, CommandData: row.text.CommandData,
-		RequireLayer: row.text.RequireLayer, WithoutLayer: row.text.WithoutLayer || row.withoutLayerByUser, PresetID: domain.MessageID(row.ref.ID), CreatedAt: domain.TimeOf(row.createdAt),
+		RequireLayer: row.text.RequireLayer, // A queue-wide choice cannot override the encrypted resend requirement.
+		WithoutLayer: !row.text.RequireLayer && (row.text.WithoutLayer || row.withoutLayerByUser),
+		PresetID:     domain.MessageID(row.ref.ID), CreatedAt: domain.TimeOf(row.createdAt),
 	}
 	sealed, err := d.protection.sealPendingDM(ctx, domain.DMRecipient{Address: row.to, BoxKeyBase64: contact.BoxKey}, msg, msg.PresetID, row.decision)
 	if err != nil {
@@ -367,6 +369,13 @@ func (d *DMCrypto) replyTargetStillThere(ctx context.Context, to domain.PeerIden
 		return "", nil
 	}
 	return replyTo, nil
+}
+
+// Only the authenticated plaintext distinguishes a layered resend from
+// a normal message queued for a contact with a required key.
+func (d *DMCrypto) pendingAllowsClassic(entry chatlog.Entry) bool {
+	row, err := d.openPendingRow(entry)
+	return err == nil && !row.text.RequireLayer
 }
 
 // openPendingRow opens a pending row this identity wrote. A row that is not

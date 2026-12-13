@@ -65,8 +65,9 @@ func (v ContactProtectionView) Queued(id domain.MessageID) (QueuedMessageView, b
 // decision snapshot it was stored with, absent when the row stores none
 // this build can read.
 type queuedMessage struct {
-	id       domain.MessageID
-	snapshot domain.Optional[domain.PendingDMDecision]
+	blocksClassic bool
+	id            domain.MessageID
+	snapshot      domain.Optional[domain.PendingDMDecision]
 }
 
 // holdWaitReasons names, for the author, each reason the gate holds a
@@ -100,13 +101,15 @@ func (p *DMProtection) contactProtection(ctx context.Context, peer domain.PeerId
 		return ContactProtectionView{}, err
 	}
 	view := contactStateView(requirement, p.policy)
+	canChooseClassic := true
 	for at, queued := range queue {
+		canChooseClassic = canChooseClassic && !queued.blocksClassic
 		wait := domain.Some(domain.LayerWaitBehindEarlierMessage)
 		if at == 0 {
 			wait = headWaitReason(decided.decision, queued.snapshot)
 		}
 		view.Queue = append(view.Queue, QueuedMessageView{
-			ID: queued.id, Wait: wait, WithoutLayerOffered: p.withoutLayerOffered(queued.snapshot),
+			ID: queued.id, Wait: wait, WithoutLayerOffered: canChooseClassic && p.withoutLayerOffered(queued.snapshot),
 		})
 	}
 	return view, nil

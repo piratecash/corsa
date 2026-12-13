@@ -55,7 +55,7 @@ implementing it lives in `internal/core/domain/layer.go`, `internal/core/identit
   re-send. The router drains each recipient's queue head first once the key is known and puts every
   envelope into its row in place through the node's replacement door (§20). Only other commands
   still get `ErrLayerKeyPending` while messages to the recipient wait, so nothing overtakes them.
-- **A layered message that is never signed for ends.** An unsigned delivered receipt for a
+- **Unsigned direct receipts have a limit.** An unsigned delivered receipt for a
   `layered_strict` message is refused (§15) and, over the recipient's proved session, counted; at
   the limit the message settles `undeliverable(no_signed_receipt)`, its delivery stops, and a late
   signed receipt still moves it to delivered (§20). Desktop shows a terminal status as "not
@@ -243,31 +243,19 @@ send path end to end (§19, §20).
 | `TestLayeredDMToReleasedRecipient` (build tag `interop`) | v2.6.72 as the recipient: it declares no `key_material`, so `RequestLayerKey` ends with `ErrLayerKeyNotReceived`; an `lp1.` message sealed to it anyway is stored as one it cannot read and answered with an unsigned `delivered`, which the author refuses — the message stays pending and keeps its retry |
 | `TestLayerKeysRecordThroughReleasedNode` (build tag `interop`) | v2.6.72 and a record with `layer_keys`: the release merges it from `push_identity` and keeps the session, writes body and signature to its trust store byte for byte, and a third node of this build that reaches the owner only through the release resolves the same bytes, with the same kid (§17) |
 | `TestLayerKeysRecordAcrossReleasedRelay` (build tag `interop`) | two nodes of this build behind v2.6.72: the author resolves the recipient's record through the release, fetches the key named by its `layer_keys` over `key_material`, and delivers an `lp1.` message with signed receipts |
-| `TestLayeredDMToReleasedRecipientOverItsInboundSessionSignsDelivered` (build tag `interop`) | v2.6.72 as the recipient, reached only over a session the author dialled: the release signs `delivered` for the `lp1.` message it cannot read, and the author ends the delivery as delivered |
+| `TestLayeredDMToReleasedRecipientOverItsInboundSessionSignsDelivered` (build tag `interop`) | v2.6.72 stores the layered envelope, but its direct reference-only receipt leaves the author's retry active |
 | `TestGatedClassicMarkSendsHeldMessageToReleasedRecipient` (build tag `interop`, `node_test`) | the protection gate and the recipient's queue against v2.6.72 that cannot be reached when the message is written: the message waits (`layer_unknown`, the one-off classic offered) and nothing is sent; the "classic until it has keys" mark sends it classic at once, noted `contact_marked_classic`, and once the release comes up it stores an envelope a classic-only reader opens |
-| `TestGatedLayeredDMToStepThreeRecipient` (build tag `interop`, `node_test`) | the build of rollout step 3 (`CORSA_INTEROP_BIN_LAYER_STEP3`: it reads `lp1.`, answers `key_material`, publishes `layer_keys` and sends classic) as the recipient: the gate resolves it and seals under both layers, the step-3 node admits the message — its admission opens both layers — and signs `delivered`, and the contact is required with a verified key |
-| `TestGatedClassicDMFromStepThreeSenderAndLayeredReply` (build tag `interop`, `node_test`) | the other direction: a classic message of the step-3 build, submitted to its node as its application does, is read by this build; the reply is held until the contact is resolved, its layer becomes required from its record, and the reply goes under both layers and opens with the step-3 identity |
-| `TestGatedSendAfterStepThreeContactRolledBackToRelease` (build tag `interop`, `node_test`) | a contact that ran step 3 confirms a layered message, goes down while a second one is sent, and comes back as v2.6.72 on the same identity and data directory: the release pushes its own record with a higher `seq` and no `layer_keys` over its own session, which the author states as a live answer; the second message is settled `unreadable_by_recipient`, the first keeps `delivered`, and the next one is held as "contact downgraded" with sending without the layer offered (see the note below) |
+| `TestGatedLayeredDMToStepThreeRecipient` (build tag `interop`, `node_test`) | the step-3 recipient (`CORSA_INTEROP_BIN_LAYER_STEP3`) can open the message. Its v1 receipt cannot confirm this envelope |
+| `TestGatedClassicDMFromStepThreeSenderAndLayeredReply` (build tag `interop`, `node_test`) | the current node reads a classic message from step 3 and sends a layered reply that step 3 can open |
+| `TestGatedSendAfterStepThreeContactRolledBackToRelease` (build tag `interop`, `node_test`) | after step 3 rolls back to v2.6.72, a live higher-sequence record without layer keys settles both outstanding messages as `unreadable_by_recipient`. The next message waits for a decision |
 | `TestLayeredDMArtifactsCarryNoSecret` (`internal/core/rpc`) | two running nodes with their databases, clients, routers and RPC tables: the answers of `sendDm`, the mark and release commands and the history commands, the `lp1.` envelopes inside them (decoded), both identity records, every table and file of both data directories (`pd1.` rows, metadata), the protection view and the send echo under every format verb, and every log line at trace level carry no signing key, seed, box key, layer key PRK or `seed_gen` (the ML-KEM decapsulation key in its 64-byte form) and no pending seal key, in any encoding, the decimal one included |
 
-**v2.6.72 signs `delivered` for a message it cannot read.** For every direct message addressed to it
-that it stores, a re-sent copy included, the release signs a `delivered` receipt without opening the
-message and sends it straight to the author over the author's identity-proved session that offers
-signed direct delivery — measured over the session the author dialled, the only kind there is, since
-the release cannot dial the author. The signature says the node stored
-the message, not that anybody read it, and this build accepts it for a `layered_strict` message:
-the author sees "delivered" on a message the recipient cannot read, and the limit on unsigned
-receipts (`no_signed_receipt`, §20) never applies. That limit therefore fires only when the author
-is not a direct inbound peer of the recipient: the receipt then arrives unsigned. The window is narrow: the author seals under the layer only to a contact whose
-verified record listed a layer key, so this needs a contact that rolled back below the build that
-publishes `layer_keys`. The window closes when the author sees the contact's new record: the
-release issues one without the field and with a higher `seq` and pushes it over its own session
-(`push_identity`). That push is the contact's live answer (§18), so the author marks the contact
-downgraded at once, settles the layered messages still sent to it
-`undeliverable(unreadable_by_recipient)` and holds the next one
-(`TestGatedSendAfterStepThreeContactRolledBackToRelease`). A message the release signed `delivered`
-before that keeps its status. The protocol does not change for it; the case is recorded so that
-"delivered" is not read as "read".
+**Older recipients.** v2.6.72 can store a layered message without opening it. Its direct signature
+covers only the reference. The step-3 build can open the message but uses the same old signature.
+Neither signature confirms a layered envelope in this release. A v2.6.72 intermediary can still forward
+a protected receipt between upgraded endpoints. Classic messages keep their existing receipt rules.
+A relayed receipt or a rejected v1 signature does not advance the unsigned receipt counter (§20).
+Delivery may stay pending through the retry budget.
 
 A released `corsa-node` does not run the application's decrypt recovery, so it never sends
 `decrypt_failed`; a released application does, without `layer_open_outcome`, and that notice is
@@ -516,8 +504,15 @@ and forwards.
 | `strict` | `dm-v2` | never | no |
 | `layered_strict` | the profile-1 classification alone, without decryption | **never**, the proved-direct relaxation included | yes |
 
-The relaxation for a proved legacy session does not apply to `layered_strict`: every build that
-reads the profile signs its receipts. An unsigned delivered refused for a `layered_strict` message
+For `layered_strict`, sign `delivered`, `seen` and `seen_ack` with the domain
+`corsa-dm-receipt-v2\x00`, a length-prefixed 32-byte SHA-256 digest of the canonical unsigned
+envelope followed by its author signature, then the same fields as v1 (network, topic, ID, author,
+recipient, status, Unix seconds). Each endpoint derives the digest from its authenticated envelope.
+The digest is local and never supplied by a receipt frame. Missing evidence fails closed for this
+policy, including after restart. The signature confirms the specified envelope. It cannot guarantee
+decryption or prevent suppression by a duplicate ID. No legacy-session exception applies.
+
+An unsigned delivered refused for a `layered_strict` message
 over the recipient's own proved session is not only dropped: it is counted towards the limit that
 ends the message as `undeliverable(no_signed_receipt)` (§20). The policy is stored with the message on both sides under its
 own metadata key ([chatlog.md](../chatlog.md)), so it holds after a restart and does not depend on
@@ -1138,18 +1133,19 @@ the queue, UTC whole seconds — and, within one second, by rowid
 - **Deleting** a pending message is local: the row carries `never_emitted`, so the peer is asked
   nothing.
 
-**The limit on unsigned receipts (`no_signed_receipt`).** A recipient whose build stores a layered
-message without reading it answers it, and every re-sent copy, with an unsigned delivered receipt
-that the author refuses (§15). Without a limit the author would retry for the whole retry budget
-and show "sent" for ever. So every refused receipt that counts is counted in the row
+Raw RPC `sendMessage` and `importMessage` trim the reference and body as the node does before
+checking the contact requirement. A queued retry with authenticated `RequireLayer` cannot be
+marked or drained as classic. A separate permitted classic resend creates a new message ID.
+
+**The limit on unsigned receipts (`no_signed_receipt`).** This is an event counter, not a deadline.
+Only eligible unsigned responses advance the persistent tally
 (`unsigned_delivered_count`, `unsigned_delivered_first_at`, `unsigned_delivered_last_at`), and at
 the limit the message ends (`internal/core/node/unsigned_receipt_limit.go`).
 
 - **What counts.** An unsigned `delivered` for a `layered_strict` message that reached the policy
   check over the recipient's own proved session. Not counted: a `seen`; a receipt relayed or without
   that session — anybody's word, which would let a stranger end the message; a message of any other
-  policy; a signed receipt. v2.6.72 signs its `delivered` when the author is its only proven inbound
-  writer, and the message then ends as delivered although unread (§9).
+  policy; any signed receipt, including an invalid or reference-only signature (§9).
 - **The tally.** A receipt within 10 minutes of the previous counted one is not counted; the limit
   is three counted receipts AND 24 hours since the first (`domain.UnsignedDeliveredTally`). Time is
   the node's delivery clock, handed to the store, so a test drives it; the tally lives in the row and
@@ -1410,7 +1406,7 @@ confirm, authenticated loopback only); `internal/core/storage/migrations/layered
   головы и через дверь замены узла ставит каждый конверт на место его строки (§20). Только прочие
   команды по-прежнему получают `ErrLayerKeyPending`, пока получателю ждут сообщения, — так их
   никто не обгоняет.
-- **Многослойное сообщение, за которое так и не расписались, завершается.** Неподписанная
+- **У прямых неподписанных квитанций есть предел.** Неподписанная
   delivered для сообщения `layered_strict` отвергается (§15) и, если пришла по доказанной сессии
   получателя, засчитывается; на пределе сообщение получает `undeliverable(no_signed_receipt)`, его
   доставка останавливается, а поздняя подписанная квитанция всё равно переводит его в delivered
@@ -1600,31 +1596,20 @@ production-путь. Тесты `TestGated…` отправляют через �
 | `TestLayeredDMToReleasedRecipient` (build-тег `interop`) | v2.6.72 как получатель: он не объявляет `key_material`, поэтому `RequestLayerKey` заканчивается `ErrLayerKeyNotReceived`; сообщение `lp1.`, всё же запечатанное ему, он сохраняет как нечитаемое и отвечает неподписанным `delivered`, который автор отвергает, — сообщение остаётся ожидающим доставки и сохраняет повторы |
 | `TestLayerKeysRecordThroughReleasedNode` (build-тег `interop`) | v2.6.72 и запись с `layer_keys`: выпуск принимает её из `push_identity` и не закрывает сессию, записывает тело и подпись в своё хранилище доверия байт в байт, а третий узел этой сборки, который достаёт владельца только через выпуск, получает те же байты с тем же kid (§17) |
 | `TestLayerKeysRecordAcrossReleasedRelay` (build-тег `interop`) | два узла этой сборки за v2.6.72: автор получает запись получателя через выпуск, запрашивает через `key_material` ключ, названный в её `layer_keys`, и доставляет сообщение `lp1.` с подписанными квитанциями |
-| `TestLayeredDMToReleasedRecipientOverItsInboundSessionSignsDelivered` (build-тег `interop`) | v2.6.72 как получатель, достижимый только по сессии, которую набрал автор: выпуск подписывает `delivered` для сообщения `lp1.`, которое не может прочесть, и автор завершает доставку как доставленную |
+| `TestLayeredDMToReleasedRecipientOverItsInboundSessionSignsDelivered` (build-тег `interop`) | v2.6.72 сохраняет конверт, но прямая квитанция с подписью только по ссылке оставляет повторы у автора активными |
 | `TestGatedClassicMarkSendsHeldMessageToReleasedRecipient` (build-тег `interop`, `node_test`) | шлюз защиты и очередь получателя против v2.6.72, недостижимого в момент набора: сообщение ждёт (`layer_unknown`, предложена разовая классика) и ничего не отправляется; пометка «классика, пока нет ключей» сразу отправляет его классикой с отметкой `contact_marked_classic`, а когда выпуск поднимается, он сохраняет конверт, который открывает читатель только классики |
-| `TestGatedLayeredDMToStepThreeRecipient` (build-тег `interop`, `node_test`) | сборка шага 3 (`CORSA_INTEROP_BIN_LAYER_STEP3`: читает `lp1.`, отвечает на `key_material`, публикует `layer_keys` и отправляет классикой) как получатель: шлюз разрешает её и запечатывает под двумя слоями, узел шага 3 принимает сообщение — его приём открывает оба слоя — и подписывает `delivered`, а контакт требуется с проверенным ключом |
-| `TestGatedClassicDMFromStepThreeSenderAndLayeredReply` (build-тег `interop`, `node_test`) | обратное направление: классическое сообщение сборки шага 3, переданное её узлу так же, как это делает её приложение, читается этой сборкой; ответ удерживается, пока контакт не разрешён, слой становится требуемым по его записи, и ответ уходит под двумя слоями и открывается идентичностью шага 3 |
-| `TestGatedSendAfterStepThreeContactRolledBackToRelease` (build-тег `interop`, `node_test`) | контакт, работавший на шаге 3, подтверждает многослойное сообщение, останавливается, пока уходит второе, и возвращается как v2.6.72 с той же идентичностью и папкой данных: выпуск проталкивает собственную запись с большим `seq` и без `layer_keys` по своей сессии, и автор считает её живым ответом; второе сообщение завершается `unreadable_by_recipient`, первое сохраняет `delivered`, а следующее удерживается как «контакт понизил версию» с предложением отправить без слоя (см. замечание ниже) |
+| `TestGatedLayeredDMToStepThreeRecipient` (build-тег `interop`, `node_test`) | сборка шага 3 (`CORSA_INTEROP_BIN_LAYER_STEP3`) читает сообщение. Её квитанция v1 не подтверждает этот конверт |
+| `TestGatedClassicDMFromStepThreeSenderAndLayeredReply` (build-тег `interop`, `node_test`) | текущий узел читает классическое сообщение от сборки шага 3 и отправляет ответ со слоем, который та может открыть |
+| `TestGatedSendAfterStepThreeContactRolledBackToRelease` (build-тег `interop`, `node_test`) | при откате с шага 3 на v2.6.72 живая запись с большим `seq` без ключей слоя завершает оба неподтверждённых сообщения с причиной `unreadable_by_recipient`. Следующее сообщение ждёт решения |
 | `TestLayeredDMArtifactsCarryNoSecret` (`internal/core/rpc`) | два работающих узла с базами, клиентами, роутерами и таблицами RPC: ответы `sendDm`, команд пометки и снятия требования и команд истории, конверты `lp1.` в них (раскодированные), обе записи идентичности, все таблицы и файлы обеих папок данных (строки `pd1.`, metadata), представление защиты и эхо отправки под каждым глаголом формата и каждая строка лога на уровне trace не содержат ни ключа подписи, ни зерна, ни box-ключа, ни PRK вывода ключа слоя, ни `seed_gen` (ключа декапсуляции ML-KEM в его 64-байтовой форме), ни ключа печати отложенного сообщения — ни в одной кодировке, включая десятичную |
 
-**v2.6.72 подписывает `delivered` для сообщения, которое не может прочесть.** На каждое сохранённое
-личное сообщение, адресованное ему, включая переотправленную копию, выпуск подписывает квитанцию
-`delivered`, не открывая сообщения, и шлёт её прямо автору по доказанной сессии автора, которая
-предлагает подписанную прямую доставку, — измерено по сессии, которую набрал автор, и другой здесь
-не бывает: выпуск набрать автора не может. Подпись говорит, что узел сохранил сообщение, а не что
-его кто-то прочёл, и эта сборка принимает её для сообщения `layered_strict`: автор видит
-«доставлено» на сообщении, которое получатель прочесть не может, и предел неподписанных квитанций
-(`no_signed_receipt`, §20) не срабатывает никогда. Поэтому этот предел срабатывает только тогда,
-когда автор — не прямой входящий пир получателя: квитанция тогда приходит неподписанной. Окно
-узкое: автор запечатывает под слоем только контакту, чья проверенная запись называла ключ слоя,
-поэтому нужен контакт, откатившийся ниже сборки, публикующей `layer_keys`. Окно закрывается, когда
-автор видит новую запись контакта: выпуск выпускает её без этого поля и с большим `seq` и
-проталкивает по собственной сессии (`push_identity`). Такой push — живой ответ контакта (§18),
-поэтому автор сразу отмечает, что контакт понизил версию, завершает многослойные сообщения ему, ещё
-находящиеся в `sent`, как `undeliverable(unreadable_by_recipient)` и удерживает следующее
-(`TestGatedSendAfterStepThreeContactRolledBackToRelease`). Сообщение, которое выпуск до этого
-подписал как `delivered`, свой статус сохраняет. Протокол ради этого не меняется; случай записан,
-чтобы «доставлено» не читалось как «прочитано».
+**Старые получатели.** v2.6.72 может сохранить многослойное сообщение, не открыв его.
+По прямой сессии узел подписывает только ссылку. Сборка шага 3 открывает сообщение,
+но подписывает ту же ссылку. Обе подписи недостаточны для подтверждения многослойного
+конверта в этом выпуске. Посредник v2.6.72 может передать защищённую квитанцию между
+обновлёнными узлами. Для классических сообщений правила прежние. Квитанция через
+посредника и отклонённая подпись v1 не увеличивают счётчик неподписанных квитанций (§20).
+Сообщение может остаться без подтверждения до исчерпания повторов.
 
 Выпущенный `corsa-node` не запускает восстановление после неудачной расшифровки — оно часть
 приложения, — поэтому `decrypt_failed` не шлёт никогда; выпущенное приложение шлёт его без
@@ -1872,8 +1857,16 @@ production-путь. Тесты `TestGated…` отправляют через �
 | `strict` | `dm-v2` | никогда | нет |
 | `layered_strict` | одна классификация профиля 1, без расшифровки | **никогда**, включая послабление для доказанной прямой сессии | да |
 
-Послабление для доказанной старой сессии к `layered_strict` не применяется: любая сборка, читающая
-профиль, подписывает свои квитанции. Неподписанная delivered, отвергнутая для сообщения
+Для `layered_strict` подпись `delivered`, `seen` и `seen_ack` охватывает домен
+`corsa-dm-receipt-v2\x00`, 32 байта SHA-256 от канонического конверта без подписи
+с добавленной в конец подписью автора (перед хешем указывается его длина), затем поля v1
+(сеть, тема, ID, автор, получатель, статус и время Unix в секундах). Каждый участник
+сам вычисляет хеш по проверенному конверту. В кадре квитанции хеша нет. Если данных
+недостаточно, в том числе после перезапуска, подтверждение отклоняется без перехода
+на v1. Подпись привязывает статус к конверту. Она не гарантирует расшифровку и не исключает
+потерю сообщения при совпадении ID. Исключения для старых сессий нет.
+
+Неподписанная delivered, отвергнутая для сообщения
 `layered_strict` по собственной доказанной сессии получателя, не просто отбрасывается: она
 засчитывается в предел, который завершает сообщение как `undeliverable(no_signed_receipt)` (§20).
 Политика хранится вместе с сообщением у обеих сторон под
@@ -2510,11 +2503,14 @@ RPC-команды: он принимает только кадр `send_message`
 - **Удаление** ожидающего сообщения локальное: у строки есть `never_emitted`, поэтому собеседника
   ни о чём не спрашивают.
 
-**Предел неподписанных квитанций (`no_signed_receipt`).** Получатель, чья сборка сохраняет
-многослойное сообщение, не читая его, отвечает на него и на каждую переотправленную копию
-неподписанной delivered, которую автор отвергает (§15). Без предела автор повторял бы отправку весь
-бюджет повторов и вечно показывал бы «отправлено». Поэтому каждая отвергнутая квитанция, которая
-засчитывается, считается в строке (`unsigned_delivered_count`, `unsigned_delivered_first_at`,
+Команды RPC `sendMessage` и `importMessage` убирают пробелы по краям полей ссылки и тела
+по тем же правилам, что и узел, до проверки требования контакта. Для повтора с защищённым
+`RequireLayer` нельзя выбрать отправку без слоя или снять требование при обработке очереди.
+Отдельная разрешённая отправка без слоя создаёт сообщение с новым ID.
+
+**Предел неподписанных квитанций (`no_signed_receipt`).** Одного истечения времени недостаточно.
+Только подходящие неподписанные ответы увеличивают счётчик в строке
+(`unsigned_delivered_count`, `unsigned_delivered_first_at`,
 `unsigned_delivered_last_at`), и на пределе сообщение завершается
 (`internal/core/node/unsigned_receipt_limit.go`).
 
@@ -2522,8 +2518,7 @@ RPC-команды: он принимает только кадр `send_message`
   проверки политики по собственной доказанной сессии получателя. Не засчитываются: `seen`;
   квитанция, пришедшая через ретранслятор или без этой сессии, — чьё угодно слово, которое
   позволило бы постороннему завершить сообщение; сообщение любой другой политики; подписанная
-  квитанция. v2.6.72 подписывает свою `delivered`, когда автор — её единственный доказанный входящий
-  писатель, и тогда сообщение завершается доставленным, хотя не прочитано (§9).
+  квитанция, даже если проверка подписи не прошла или подпись охватывает только ссылку (§9).
 - **Счёт.** Квитанция в пределах 10 минут от предыдущей засчитанной не засчитывается; предел — три
   засчитанные квитанции И 24 часа от первой (`domain.UnsignedDeliveredTally`). Время — часы
   доставки узла, передаваемые хранилищу, поэтому тест ими управляет; счёт живёт в строке и

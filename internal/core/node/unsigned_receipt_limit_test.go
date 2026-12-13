@@ -45,6 +45,15 @@ func (c *fakeDeliveryClock) set(at time.Time) {
 
 // unsignedLimitFixture is a node holding one of its own layered messages for
 // delivery, with a store that answers the limit on the domain tally.
+type limitReceiptStore struct {
+	*MockMessageStore
+	body string
+}
+
+func (s limitReceiptStore) LayeredReceiptBody(context.Context, domain.MessageRef) (string, error) {
+	return s.body, nil
+}
+
 type unsignedLimitFixture struct {
 	svc       *Service
 	bus       *ebus.Bus
@@ -89,7 +98,7 @@ func newUnsignedLimitFixture(t *testing.T) *unsignedLimitFixture {
 	envelope := protocol.Envelope{
 		ID: messageID, Topic: "dm", Sender: f.ref.Sender, Recipient: f.ref.Recipient, CreatedAt: createdAt,
 		ReceiptSignature: domain.ReceiptSignatureLayeredStrict,
-		Payload:          []byte(sealDMBody(t, svc.identity, f.recipient.Address, identity.BoxPublicKeyBase64(f.recipient.BoxPublicKey))),
+		Payload:          []byte(sealLayeredDMForTest(t, svc.identity, f.recipient, f.ref, "pending delivery", createdAt)),
 	}
 	svc.deliveryMu.Lock()
 	svc.registerAwaitingDeliveredLocked(envelope, createdAt, false)
@@ -98,7 +107,7 @@ func newUnsignedLimitFixture(t *testing.T) *unsignedLimitFixture {
 	f.store = NewMockMessageStore(t)
 	f.store.EXPECT().ReceiptSignaturePolicy(mock.Anything, f.ref).Return(domain.ReceiptSignatureLayeredStrict, nil).Maybe()
 	f.store.EXPECT().RecordUnsignedDelivered(mock.Anything, f.ref, mock.Anything).RunAndReturn(f.recordUnsignedDelivered).Maybe()
-	svc.RegisterMessageStore(f.store)
+	svc.RegisterMessageStore(limitReceiptStore{f.store, string(envelope.Payload)})
 	return f
 }
 
@@ -317,11 +326,16 @@ func TestLateSignedReceiptReachesTheStoreAfterTheLimit(t *testing.T) {
 
 	signed := unsignedDeliveredForTest(f.ref, first.Add(30*time.Hour).Truncate(time.Second))
 	id, _ := confirmedMessageOf(signed)
-	var err error
+	fp, err := f.svc.receiptFingerprint(t.Context(), f.ref, domain.ReceiptSignatureLayeredStrict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed.EnvelopeFingerprint = fp
 	signed.Signature, err = protocol.SignDeliveryReceipt(domain.NetworkID(networkName), deliveryMessageRef(id), signed, f.recipient)
 	if err != nil {
 		t.Fatalf("sign the late receipt: %v", err)
 	}
+	signed.EnvelopeFingerprint = domain.EnvelopeFingerprint{} // only the signature travels
 	signed.SignerPublicKey = identity.PublicKeyBase64(f.recipient.PublicKey)
 	if outcome := f.svc.storeDeliveryReceipt(t.Context(), signed); !outcome.stored || !outcome.ackable {
 		t.Fatalf("the late signed receipt was not accepted: %+v", outcome)

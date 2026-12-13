@@ -1546,11 +1546,11 @@ func sendDMRefusal(err error) CommandResponse {
 // stored. Without a router there is no contact layer requirement to break:
 // a node without the client keeps none.
 func refuseRawDirectMessage(req CommandRequest, dmRouter DMRouterProvider, frame protocol.Frame) (CommandResponse, bool) {
-	if dmRouter == nil || frame.Topic != "dm" {
+	ref := domain.MessageRef{Topic: frame.Topic, ID: frame.ID, Sender: frame.Address, Recipient: frame.Recipient}.TrimWireSpace()
+	if dmRouter == nil || ref.Topic != "dm" {
 		return CommandResponse{}, false
 	}
-	ref := domain.MessageRef{Topic: frame.Topic, ID: frame.ID, Sender: frame.Address, Recipient: frame.Recipient}
-	err := dmRouter.AdmitRawDirectMessage(commandContext(req), ref, frame.Body)
+	err := dmRouter.AdmitRawDirectMessage(commandContext(req), ref, strings.TrimSpace(frame.Body))
 	switch {
 	case err == nil:
 		return CommandResponse{}, false

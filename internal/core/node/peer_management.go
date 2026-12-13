@@ -4016,7 +4016,7 @@ func (s *Service) dispatchPeerSessionFrame(address domain.PeerAddress, session *
 			log.Info().Str("peer", string(address)).Str("message_id", string(receipt.MessageID)).Str("recipient", receipt.Recipient).Str("status", receipt.Status).Msg("received relay_delivery_receipt")
 			return
 		}
-		if !s.authenticateReceiptSignature(receipt) {
+		if !s.authenticateReceiptSignature(s.runCtx, &receipt) {
 			return
 		}
 		// Fast-path dedupe: read-only check suppresses already-delivered receipts.

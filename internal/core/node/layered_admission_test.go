@@ -287,6 +287,37 @@ func TestLayeredStrictRefusesUnsignedReceipts(t *testing.T) {
 		if policy, err := svc.localReceiptSignaturePolicy(t.Context(), ref); err != nil || policy != domain.ReceiptSignatureLayeredStrict {
 			t.Fatalf("%s: policy = %v, %v; want layered_strict", phase, policy, err)
 		}
+		// Even an authentic v1 signature by the intended recipient is not
+		// evidence for this envelope. A second layered copy under the same
+		// reference must not confirm the stored original either.
+		other := sealLayeredDMForTest(t, author, recipient, ref, "different body", createdAt)
+		otherFP, err := svc.layeredFingerprint(ref, other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		original, err := svc.receiptFingerprint(t.Context(), ref, domain.ReceiptSignatureLayeredStrict)
+		if err != nil || original.IsZero() {
+			t.Fatalf("%s: missing original fingerprint: %v", phase, err)
+		}
+		for _, fp := range []domain.EnvelopeFingerprint{{}, otherFP, original} {
+			signed := unsigned
+			signed.EnvelopeFingerprint = fp
+			signed.Signature, err = protocol.SignDeliveryReceipt(domain.NetworkID(networkName), ref, signed, recipient)
+			if err != nil {
+				t.Fatal(err)
+			}
+			signed.SignerPublicKey = identity.PublicKeyBase64(recipient.PublicKey)
+			signed.EnvelopeFingerprint = domain.EnvelopeFingerprint{}
+			if svc.authenticateReceiptSignature(t.Context(), &signed) != (fp == original) {
+				t.Fatalf("%s: receipt verification did not match stored body", phase)
+			}
+			if fp == original {
+				continue
+			}
+			if got := svc.storeDeliveryReceipt(t.Context(), signed); got.stored || got.ackable {
+				t.Fatalf("%s: wrong envelope signed receipt accepted: %+v", phase, got)
+			}
+		}
 		for name, outcome := range map[string]receiptOutcome{
 			"relayed":              svc.storeDeliveryReceipt(t.Context(), unsigned),
 			"proved legacy direct": svc.storeDeliveryReceiptFrom(t.Context(), unsigned, nil, provedLegacyDirect),
@@ -321,5 +352,14 @@ func TestReseededLayeredMessageKeepsItsPolicy(t *testing.T) {
 		ReceiptSignature: domain.ReceiptSignatureUnsigned}
 	if got := svc.reseededReceiptSignature(envelope, identity.PublicKeyBase64(svc.identity.PublicKey)); got != domain.ReceiptSignatureLayeredStrict {
 		t.Fatalf("reseeded policy = %v, want layered_strict", got)
+	}
+	envelope.ReceiptSignature = domain.ReceiptSignatureLayeredStrict
+	svc.deliveryMu.Lock()
+	svc.awaitingDelivered[messageIdentityOf(envelope)] = &deliveryRetryEntry{Envelope: envelope}
+	svc.deliveryMu.Unlock()
+	policy := svc.liveReceiptSignaturePolicy(ref)
+	fp, err := svc.receiptFingerprint(t.Context(), ref, policy)
+	if err != nil || fp.IsZero() || policy != domain.ReceiptSignatureLayeredStrict {
+		t.Fatalf("retry without cached sent ID lost envelope binding: %v, %v", policy, err)
 	}
 }

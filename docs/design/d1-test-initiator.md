@@ -69,3 +69,9 @@ For the delivery check at release after the nodes update, use two test Desktop c
 ## Release verification
 
 The owner cancelled the standalone network pilot on 2026-12-06. Use the one-shot client locally during development. Network verification and measurements take place at release after the nodes update. Off remains the default.
+
+## Limits in the stock node
+
+In `xor` mode, the node starts at most three lookups per rolling 30 seconds and runs at most three concurrently. Forwarded lookups may use at most two of each, leaving room for a local lookup. Completion frees a concurrent slot only.
+
+Both `responder` and `xor` require durable identity pins. At 16,000 occupied ordinary slots, new unapproved identities without a reservation are refused. Existing pins remain valid. A full store can limit connectivity.

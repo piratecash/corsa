@@ -17,6 +17,13 @@ type MessageRef struct {
 	Recipient string
 }
 
+// TrimWireSpace matches the node's raw message parser. Apply it only at
+// the raw frame boundary, before deciding which policies cover a message.
+func (r MessageRef) TrimWireSpace() MessageRef {
+	return MessageRef{Topic: strings.TrimSpace(r.Topic), ID: strings.TrimSpace(r.ID),
+		Sender: strings.TrimSpace(r.Sender), Recipient: strings.TrimSpace(r.Recipient)}
+}
+
 // Key is an unambiguous encoding for in-memory indexes and Bloom inputs.
 // Length framing keeps attacker-chosen delimiters from merging references.
 func (r MessageRef) Key() string {

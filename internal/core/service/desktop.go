@@ -754,6 +754,11 @@ func (c *DesktopClient) RecordUnsignedDelivered(ctx context.Context, ref domain.
 	return c.store.RecordUnsignedDelivered(ctx, ref, at)
 }
 
+// LayeredReceiptBody returns the envelope saved for a layered receipt.
+func (c *DesktopClient) LayeredReceiptBody(ctx context.Context, ref domain.MessageRef) (string, error) {
+	return c.store.LayeredReceiptBody(ctx, ref)
+}
+
 // ReceiptSignaturePolicy forwards to MessageStoreAdapter. See
 // MessageStoreAdapter for how the policy is stored.
 func (c *DesktopClient) ReceiptSignaturePolicy(ctx context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {

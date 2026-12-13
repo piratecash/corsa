@@ -105,28 +105,31 @@ func TestSendDMRefusalIsMappedByType(t *testing.T) {
 // the post-quantum layer is required for — is answered with a validation
 // error and never reaches the node, through either raw command.
 func TestRawDirectMessageRefusedByTheRequirementIsNotStored(t *testing.T) {
-	for _, command := range []string{"sendMessage", "importMessage"} {
-		t.Run(command, func(t *testing.T) {
-			node := rpcmocks.NewMockNodeProvider(t)
-			dmRouter := rpcmocks.NewMockDMRouterProvider(t)
-			dmRouter.On("Snapshot").Return(service.RouterSnapshot{}).Maybe()
-			want := domain.MessageRef{Topic: "dm", ID: string(queuedForTest.ID), Sender: "self-address", Recipient: validTo}
-			dmRouter.EXPECT().AdmitRawDirectMessage(mock.Anything, want, "classic-envelope").
-				Return(fmt.Errorf("%w: message is classic", service.ErrClassicRefusedForRequiredLayer)).Once()
-			server := setupTestServerWithDMRouter(t, node, nil, dmRouter)
+	for _, pad := range []string{"", " \t"} {
+		for _, command := range []string{"sendMessage", "importMessage"} {
+			t.Run(command, func(t *testing.T) {
+				node := rpcmocks.NewMockNodeProvider(t)
+				dmRouter := rpcmocks.NewMockDMRouterProvider(t)
+				dmRouter.On("Snapshot").Return(service.RouterSnapshot{}).Maybe()
+				want := domain.MessageRef{Topic: "dm", ID: string(queuedForTest.ID), Sender: "self-address", Recipient: validTo}
+				dmRouter.EXPECT().AdmitRawDirectMessage(mock.Anything, want, "classic-envelope").
+					Return(fmt.Errorf("%w: message is classic", service.ErrClassicRefusedForRequiredLayer)).Once()
+				server := setupTestServerWithDMRouter(t, node, nil, dmRouter)
 
-			code, result := postJSON(t, server, "/rpc/v1/exec", map[string]interface{}{
-				"command": command,
-				"args": map[string]interface{}{
-					"topic": "dm", "id": want.ID, "address": want.Sender, "recipient": want.Recipient, "body": "classic-envelope",
-				},
+				code, result := postJSON(t, server, "/rpc/v1/exec", map[string]interface{}{
+					"command": command,
+					"args": map[string]interface{}{
+						"topic": "dm" + pad, "id": want.ID + pad, "address": pad + want.Sender, "recipient": want.Recipient + pad, "body": pad + "classic-envelope",
+					},
+				})
+
+				expectStatusCode(t, code, 400)
+				expectFieldExists(t, result, "error")
+				node.AssertNotCalled(t, "HandleLocalFrame", mock.Anything)
 			})
-
-			expectStatusCode(t, code, 400)
-			expectFieldExists(t, result, "error")
-			node.AssertNotCalled(t, "HandleLocalFrame", mock.Anything)
-		})
+		}
 	}
+
 }
 
 // A raw frame of another topic is not the requirement's: it is not asked,

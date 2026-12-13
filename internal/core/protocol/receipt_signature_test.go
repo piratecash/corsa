@@ -38,6 +38,22 @@ func TestSignedDeliveryReceiptBindsOriginalMessage(t *testing.T) {
 				t.Fatal(err)
 			}
 			pub := identity.PublicKeyBase64(signer.PublicKey)
+			bound := r
+			bound.EnvelopeFingerprint[0] = 1
+			boundSig, err := SignDeliveryReceipt(network, ref, bound, signer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := VerifyDeliveryReceipt(network, ref, bound, pub, boundSig); err != nil {
+				t.Fatal(err)
+			}
+			if VerifyDeliveryReceipt(network, ref, r, pub, boundSig) == nil || VerifyDeliveryReceipt(network, ref, bound, pub, signature) == nil {
+				t.Fatal("receipt versions were interchangeable")
+			}
+			bound.EnvelopeFingerprint[1] = 2
+			if VerifyDeliveryReceipt(network, ref, bound, pub, boundSig) == nil {
+				t.Fatal("different envelope confirmed")
+			}
 			r.ObservedAt = r.DeliveredAt.Add(time.Hour)
 			if err := VerifyDeliveryReceipt(network, ref, r, pub, signature); err != nil {
 				t.Fatal(err)

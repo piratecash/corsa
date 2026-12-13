@@ -110,6 +110,22 @@ func TestWithoutLayerByUserIsRefusedUnderRequire(t *testing.T) {
 // A held message carries the policy it was composed under: one composed
 // under require_layered is refused the choice even if the gate's own policy
 // would allow it now.
+func TestLayeredResendRefusesClassicOverride(t *testing.T) {
+	h := newProtectionHarness(t, domain.DMProtectionPreferLayered)
+	msg := h.message("layered resend")
+	msg.WithoutLayer, msg.RequireLayer = true, true
+	if _, err := h.protection.sealDirectMessage(t.Context(), h.recipient(), msg, protectionTestID); !errors.Is(err, domain.ErrSendWithoutLayerRefused) {
+		t.Fatalf("immediate resend: %v", err)
+	}
+	snapshot, err := domain.NewPendingDMDecision(domain.DMProtectionPreferLayered, domain.LayerKindMLKEM768)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.protection.sealPendingDM(t.Context(), h.recipient(), msg, protectionTestID, snapshot); !errors.Is(err, domain.ErrSendWithoutLayerRefused) {
+		t.Fatalf("held resend: %v", err)
+	}
+}
+
 func TestWithoutLayerByUserRespectsTheHeldSnapshot(t *testing.T) {
 	t.Parallel()
 	h := newProtectionHarness(t, domain.DMProtectionPreferLayered)

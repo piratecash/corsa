@@ -75,6 +75,9 @@ type Envelope struct {
 }
 
 type DeliveryReceipt struct {
+	// Local verification input only. Both endpoints derive it from their
+	// own accepted envelope. A receipt frame must never supply this value.
+	EnvelopeFingerprint domain.EnvelopeFingerprint `json:"-"`
 	// NegotiatedSignature is local dispatch bookkeeping for signed DM v1.
 	NegotiatedSignature bool
 	// Signature is the receipt author’s optional end-to-end proof.

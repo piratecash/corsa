@@ -476,6 +476,17 @@ func storedReceiptSignature(envelope protocol.Envelope) domain.ReceiptSignatureP
 	return envelope.ReceiptSignature
 }
 
+func (a *MessageStoreAdapter) LayeredReceiptBody(ctx context.Context, ref domain.MessageRef) (string, error) {
+	if a == nil || a.chatlog == nil || a.chatlog.Store() == nil {
+		return "", errors.New("receipt body store unavailable")
+	}
+	ctx, err := beginStoreCall(ctx)
+	if err != nil {
+		return "", err
+	}
+	return a.chatlog.Store().LayeredReceiptBody(ctx, ref)
+}
+
 // ReceiptSignaturePolicy exposes the exact persisted message policy to Node.
 func (a *MessageStoreAdapter) ReceiptSignaturePolicy(ctx context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
 	if a == nil || a.chatlog == nil || a.chatlog.Store() == nil {

@@ -88,7 +88,7 @@ func (c *DesktopClient) ContactProtection(ctx context.Context, peer domain.PeerI
 	}
 	waiting := make([]queuedMessage, 0, len(queue))
 	for i := range queue {
-		waiting = append(waiting, queuedMessage{id: domain.MessageID(queue[i].ID), snapshot: pendingRecordDecision(&queue[i])})
+		waiting = append(waiting, queuedMessage{id: domain.MessageID(queue[i].ID), snapshot: pendingRecordDecision(&queue[i]), blocksClassic: !c.dm.pendingAllowsClassic(queue[i])})
 	}
 	return protection.contactProtection(ctx, peer, waiting)
 }
@@ -113,7 +113,7 @@ func (c *DesktopClient) SendWaitingWithoutLayer(ctx context.Context, peer domain
 	if err != nil {
 		return 0, err
 	}
-	chosen, err := waitingThrough(queue, through, protection)
+	chosen, err := c.dm.waitingThrough(queue, through, protection)
 	if err != nil {
 		return 0, err
 	}
@@ -129,10 +129,10 @@ func (c *DesktopClient) SendWaitingWithoutLayer(ctx context.Context, peer domain
 
 // waitingThrough is the ids of queue from its head through the message
 // through, each of which the author may send without the layer.
-func waitingThrough(queue []chatlog.Entry, through domain.MessageID, protection *DMProtection) ([]domain.MessageID, error) {
+func (d *DMCrypto) waitingThrough(queue []chatlog.Entry, through domain.MessageID, protection *DMProtection) ([]domain.MessageID, error) {
 	var chosen []domain.MessageID
 	for i := range queue {
-		if !protection.withoutLayerOffered(pendingRecordDecision(&queue[i])) {
+		if !protection.withoutLayerOffered(pendingRecordDecision(&queue[i])) || !d.pendingAllowsClassic(queue[i]) {
 			return nil, domain.ErrSendWithoutLayerRefused
 		}
 		chosen = append(chosen, domain.MessageID(queue[i].ID))

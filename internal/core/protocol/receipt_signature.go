@@ -33,7 +33,12 @@ func receiptTranscript(network domain.NetworkID, ref domain.MessageRef, receipt 
 	}
 
 	var buf bytes.Buffer
-	buf.WriteString("corsa-dm-receipt-v1\x00")
+	if receipt.EnvelopeFingerprint.IsZero() {
+		buf.WriteString("corsa-dm-receipt-v1\x00")
+	} else {
+		buf.WriteString("corsa-dm-receipt-v2\x00")
+		writeLengthPrefixed(&buf, receipt.EnvelopeFingerprint[:])
+	}
 	for _, field := range []string{network.String(), ref.Topic, ref.ID, ref.Sender, ref.Recipient, receipt.Status} {
 		writeLengthPrefixed(&buf, []byte(field))
 	}

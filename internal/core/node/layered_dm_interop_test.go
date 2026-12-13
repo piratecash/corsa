@@ -262,22 +262,13 @@ func TestLayeredDMToReleasedRecipientSettlesNoSignedReceipt(t *testing.T) {
 	}
 }
 
-// TestLayeredDMToReleasedRecipientOverItsInboundSessionSignsDelivered pins
-// the release's other answer to a profile-1 message it cannot read. For every
-// direct message addressed to it that it stores — a re-sent copy included —
-// the release signs a delivered receipt without opening the message and
-// sends it straight to the author over the author's proved session that
-// offers signed_direct_delivery_v1 and mesh_relay_v1, when that session is
-// the only one. Measured here over a connection the author dialled; the
-// release cannot dial the author at all. The signature says the node stored
-// the message, not that anybody read it, and this build accepts it for a
-// layered_strict message: the delivery ends as delivered although the
-// recipient cannot read the message, and the limit on unsigned receipts
-// never applies.
+// A v2.6.72 recipient can sign the message reference, but cannot
+// acknowledge the envelope. Its direct reply must not end a layered retry.
 func TestLayeredDMToReleasedRecipientOverItsInboundSessionSignsDelivered(t *testing.T) {
 	fuse, releases := layeredDMReleases(t)
 	for _, release := range releases {
 		t.Run(release.release, func(t *testing.T) {
+			logPath := captureNodeLog(t)
 			old := startReleasedNode(t, fuse, release, freeAddress(t))
 			undeliverable := make(chan ebus.MessageUndeliverable, 1)
 			bus := ebus.New()
@@ -298,31 +289,28 @@ func TestLayeredDMToReleasedRecipientOverItsInboundSessionSignsDelivered(t *test
 			awaitReleasedSessionsWith(t, old, author, releasedSessionInboundOnly)
 
 			ref := sendLayeredDM(t, author, old.keys, layerKeyForTest(t, old.keys))
-			var signed protocol.ReceiptFrame
-			waitForConditionMsg(t, 15*time.Second, "the release's signed delivered was not accepted", func() bool {
-				for _, receipt := range author.fetchDeliveryReceiptsFrame(author.Address()).Receipts {
-					if receipt.MessageID == ref.ID {
-						signed = receipt
-						return true
-					}
-				}
-				return false
+			waitForConditionMsg(t, 15*time.Second, "missing direct receipt from the release", func() bool {
+				return receiptInLog(logPath, func(record receiptLogRecord) bool {
+					return receiptArrivalLogged(record.Message) && record.MessageID == ref.ID && record.Recipient == ref.Sender && record.Status == protocol.ReceiptStatusDelivered
+				})
 			})
-			if signed.Status != protocol.ReceiptStatusDelivered || signed.Signature == "" || signed.Sender != ref.Recipient {
-				t.Fatalf("accepted receipt %+v, want delivered signed by the release", signed)
-			}
 			if !releasedNodeHolds(t, old, ref) {
-				t.Fatal("the release signed delivered for a message it does not hold")
+				t.Fatal("release did not store the message")
+			}
+			for _, receipt := range author.fetchDeliveryReceiptsFrame(author.Address()).Receipts {
+				if receipt.MessageID == ref.ID {
+					t.Fatal("unbound receipt confirmed a layered envelope")
+				}
 			}
 			author.deliveryMu.RLock()
 			_, retrying := author.awaitingDelivered[author.ownMessageIdentity(protocol.MessageID(ref.ID), ref.Recipient)]
 			author.deliveryMu.RUnlock()
-			if retrying {
-				t.Fatal("the signed delivered did not end the delivery retry")
+			if !retrying {
+				t.Fatal("unbound receipt ended the delivery retry")
 			}
 			select {
 			case event := <-undeliverable:
-				t.Fatalf("a message confirmed by a signed receipt was settled %+v", event)
+				t.Fatalf("a single historical receipt settled the message %+v", event)
 			default:
 			}
 		})

@@ -364,7 +364,7 @@ func (p *DMProtection) sealClassicDM(recipient domain.DMRecipient, msg domain.Ou
 // asked, because the choice is the author's way out of whatever that state
 // holds the message for.
 func (p *DMProtection) sealWithoutLayerByUser(recipient domain.DMRecipient, msg domain.OutgoingDM, id domain.MessageID, policy domain.DMProtectionPolicy) (sealedDM, error) {
-	if policy != domain.DMProtectionPreferLayered || p.policy != domain.DMProtectionPreferLayered {
+	if msg.RequireLayer || policy != domain.DMProtectionPreferLayered || p.policy != domain.DMProtectionPreferLayered {
 		return sealedDM{}, domain.ErrSendWithoutLayerRefused
 	}
 	sealed, err := p.sealClassicDM(recipient, msg, id)

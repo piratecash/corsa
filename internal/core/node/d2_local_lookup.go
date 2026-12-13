@@ -22,18 +22,20 @@ var (
 )
 
 type localD2Lookup struct {
-	xorRelay  bool
-	discovery d2Discovery
-	allowlist []domain.PeerIdentity
-	mu        sync.Mutex
-	pending   map[domain.FindNodeRequestID]*localD2Request
-	starts    [3]time.Time
+	xorRelay    bool
+	discovery   d2Discovery
+	allowlist   []domain.PeerIdentity
+	mu          sync.Mutex
+	pending     map[domain.FindNodeRequestID]*localD2Request
+	starts      [3]time.Time
+	relayStarts [2]time.Time
 }
 type localD2Link struct {
 	life *proofTransportLifetime
 	core *netcore.NetCore
 }
 type localD2Request struct {
+	relayed bool
 	next    localD2Link
 	request protocol.FindNodeRequest
 	reply   chan protocol.FindNodeAnswer
@@ -179,6 +181,39 @@ func (s *Service) d2NextHop(from, target domain.PeerIdentity) d2Peer {
 	return best
 }
 
+// The caller holds mu. Relays share both global bounds but cannot take
+// the last local slot, even if a pending request outlives the time window.
+func (d *localD2Lookup) hasBudget(now time.Time, relay bool) bool {
+	const window = 30 * time.Second
+	if len(d.pending) >= len(d.starts) || now.Sub(d.starts[0]) < window {
+		return false
+	}
+	if !relay {
+		return true
+	}
+	if now.Sub(d.relayStarts[0]) < window {
+		return false
+	}
+	n := 0
+	for _, q := range d.pending {
+		if q.relayed {
+			n++
+		}
+	}
+	return n < len(d.relayStarts)
+}
+
+// Charge successful sends only. Finishing a request releases concurrency
+// but never refunds its start in either rolling window.
+func (d *localD2Lookup) recordStart(now time.Time, relay bool) {
+	copy(d.starts[:], d.starts[1:])
+	d.starts[len(d.starts)-1] = now
+	if relay {
+		copy(d.relayStarts[:], d.relayStarts[1:])
+		d.relayStarts[len(d.relayStarts)-1] = now
+	}
+}
+
 func (s *Service) startLocalD2(ctx context.Context, from domain.PeerIdentity, request protocol.FindNodeRequest) (*localD2Request, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -202,19 +237,18 @@ func (s *Service) startLocalD2(ctx context.Context, from domain.PeerIdentity, re
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := time.Now()
-	// Three concurrent lookups and at most three starts per 30 s across all targets.
-	if len(d.pending) >= len(d.starts) || d.pending[request.ID] != nil || now.Sub(d.starts[0]) < 30*time.Second {
+	relay := !from.IsZero()
+	if d.pending[request.ID] != nil || !d.hasBudget(now, relay) {
 		return nil, errD2Busy
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	q := &localD2Request{next: next, request: request, reply: make(chan protocol.FindNodeAnswer, 1)}
+	q := &localD2Request{relayed: relay, next: next, request: request, reply: make(chan protocol.FindNodeAnswer, 1)}
 	if status := next.core.SendRaw(append(frame, '\n')); status != netcore.SendOK {
 		return nil, netcore.SendStatusToError(status)
 	}
-	copy(d.starts[:], d.starts[1:])
-	d.starts[len(d.starts)-1] = now
+	d.recordStart(now, relay)
 	d.pending[request.ID] = q
 	return q, nil
 }

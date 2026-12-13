@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
@@ -26,6 +27,8 @@ import (
 // It fails closed: an envelope that cannot be inspected is refused, since
 // "not known to be layered" is what the requirement forbids.
 func (d *DMCrypto) admitRawOwnEnvelope(ctx context.Context, ref domain.MessageRef, body string) error {
+	ref = ref.TrimWireSpace()
+	body = strings.TrimSpace(body)
 	if ref.Topic != "dm" || ref.Sender != d.id.Address {
 		return nil
 	}

@@ -21,6 +21,34 @@ import (
 // head and every message before the chosen one go classic, in order, and
 // nothing behind it is touched.
 
+func TestSendWithoutLayerCannotMarkLayeredResend(t *testing.T) {
+	g := newGatedClient(t)
+	g.switchableRecipient(t)
+	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
+	if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "held resend", RequireLayer: true}); err != nil {
+		t.Fatal(err)
+	}
+	queue := awaitPendingRows(t, g, 1)
+	view, err := g.client.ContactProtection(t.Context(), g.peer())
+	if err != nil || len(view.Queue) != 1 || view.Queue[0].WithoutLayerOffered {
+		t.Fatalf("queue = %+v, %v", view.Queue, err)
+	}
+	id := domain.MessageID(queue[0].ID)
+	if n, err := g.client.SendWaitingWithoutLayer(t.Context(), g.peer(), id); !errors.Is(err, domain.ErrSendWithoutLayerRefused) || n != 0 {
+		t.Fatalf("marked %d: %v", n, err)
+	}
+	// A choice recorded by an earlier build cannot relax the sealed retry.
+	if _, err := g.client.chatLog.MarkSendWithoutLayer(t.Context(), g.peer(), []domain.MessageID{id}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.drainPendingTo(t.Context(), outboxDrainRequest{peer: g.peer()}); got != outboxWaitingForKey {
+		t.Fatalf("pending resend: %v", got)
+	}
+	if storedRow(t, g, string(id)).DeliveryStatus != domain.DeliveryStatusAwaitingKey {
+		t.Fatal("resend left the queue without a key")
+	}
+}
+
 func TestSendWithoutLayerThroughTheChosenMessage(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

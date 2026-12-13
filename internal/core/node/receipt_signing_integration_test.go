@@ -170,6 +170,14 @@ func waitForSignedReceipt(t *testing.T, from, to *Service, ref domain.MessageRef
 				t.Fatal(err)
 			}
 			key := identity.PublicKeyBase64(to.identity.PublicKey)
+			policy, err := from.localReceiptSignaturePolicy(t.Context(), ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipt.EnvelopeFingerprint, err = from.receiptFingerprint(t.Context(), ref, policy)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if err := protocol.VerifyDeliveryReceipt(domain.NetworkID(networkName), ref, receipt, key, frame.Signature); err != nil {
 				t.Fatalf("%s receipt signature: %v", status, err)
 			}

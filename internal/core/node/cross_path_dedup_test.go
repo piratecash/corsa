@@ -157,6 +157,10 @@ func (s *chatlogBackedStore) RecordUnsignedDelivered(ctx context.Context, ref do
 	return UnsignedDeliveredSettled, nil
 }
 
+func (s *chatlogBackedStore) LayeredReceiptBody(ctx context.Context, ref domain.MessageRef) (string, error) {
+	return s.store.LayeredReceiptBody(ctx, ref)
+}
+
 // ReceiptSignaturePolicy reads the real chatlog, like the production store.
 func (s *chatlogBackedStore) ReceiptSignaturePolicy(_ context.Context, ref domain.MessageRef) (domain.ReceiptSignaturePolicy, error) {
 	return s.store.ReceiptSignaturePolicy(context.Background(), ref)

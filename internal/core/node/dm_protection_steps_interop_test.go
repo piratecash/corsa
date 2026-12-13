@@ -172,7 +172,7 @@ func requireLayeredReadBy(t *testing.T, network domain.NetworkID, reader *identi
 // layer key and serves it over key_material, so the first message to it is
 // resolved and sealed under both layers. The step-3 node admits it — its
 // admission opens both layers and refuses what does not open — and signs
-// its delivered: the author's row ends delivered.
+// its delivered using the old reference-only format, which must not settle the row.
 func TestGatedLayeredDMToStepThreeRecipient(t *testing.T) {
 	for _, build := range node.LayerStepThreeBuildsForInterop(t) {
 		t.Run(build.Version(), func(t *testing.T) {
@@ -191,10 +191,9 @@ func TestGatedLayeredDMToStepThreeRecipient(t *testing.T) {
 			ref := domain.MessageRef{Topic: "dm", ID: sent.ID, Sender: author.id.Address, Recipient: stepThree.Identity().Address}
 			body := waitStoredBody(t, stepThree, ref, "the step-3 node")
 			requireLayeredReadBy(t, author.svc.LayerNetwork(), stepThree.Identity(), ref, author.id, body, gatedInteropBody)
-			node.WaitForConditionForInterop(t, 30*time.Second, "the step-3 node's delivered never reached the author", func() bool {
-				row, found := author.ownMessage(stepThreeID, sent.ID)
-				return found && row.ReceiptStatus == string(domain.DeliveryStatusDelivered)
-			})
+			if row, found := author.ownMessage(stepThreeID, sent.ID); !found || row.ReceiptStatus == string(domain.DeliveryStatusDelivered) {
+				t.Fatal("reference-only proof confirmed the layered message")
+			}
 			if stepThree.Logged(t, "layered_envelope_refused") {
 				t.Fatal("the step-3 node refused the layered message")
 			}
@@ -266,14 +265,14 @@ func TestGatedClassicDMFromStepThreeSenderAndLayeredReply(t *testing.T) {
 // TestGatedSendAfterStepThreeContactRolledBackToRelease is the contact's
 // rollback (docs/protocol/layered-encryption.md, "Terminal status"): it ran
 // the step-3 build — its layer is required and its key pinned after the
-// first message, which it confirmed — and then went back to the release on
+// first message, which it stored — and then went back to the release on
 // the same identity and data directory. A second message went under both
 // layers while it was down and is still sent. The release issues its own
 // record, with a higher seq and no layer key, and pushes it over its own
 // session to the author: a live answer without the layer, above the seq the
 // requirement was set at. The author concludes the downgrade from it at
-// once: the second message is settled unreadable_by_recipient, the first
-// keeps delivered, and the next message is held as "contact downgraded",
+// once: both outstanding messages settle unreadable_by_recipient because
+// step 3 cannot sign an envelope-bound receipt. The next message is held,
 // with sending without the layer offered.
 func TestGatedSendAfterStepThreeContactRolledBackToRelease(t *testing.T) {
 	builds := node.LayerStepThreeBuildsForInterop(t)
@@ -293,7 +292,7 @@ func TestGatedSendAfterStepThreeContactRolledBackToRelease(t *testing.T) {
 				})
 				first := author.send(contactID)
 				requireProtection(t, "the first message", first.Protection, true)
-				author.waitStatus(contactID, first.ID, domain.DeliveryStatusDelivered)
+				waitStoredBody(t, contact, domain.MessageRef{Topic: "dm", ID: first.ID, Sender: author.id.Address, Recipient: contactID.String()}, "the step-3 contact")
 				before, held := author.svc.VerifiedRecord(network, contactID)
 				if !held || before.LayerKeys.ForKind(domain.LayerKindMLKEM768).State() != domain.LayerKindKeysListed {
 					t.Fatalf("the step-3 contact's record does not list its layer key: held %v", held)
@@ -319,8 +318,9 @@ func TestGatedSendAfterStepThreeContactRolledBackToRelease(t *testing.T) {
 				if reason, noted := settled.OwnNote.Undeliverable.Get(); !noted || reason != domain.UndeliverableUnreadableByRecipient {
 					t.Fatalf("the message sent before the rollback settled for %v, want unreadable_by_recipient", settled.OwnNote.Undeliverable)
 				}
-				if row, found := author.ownMessage(contactID, first.ID); !found || row.ReceiptStatus != string(domain.DeliveryStatusDelivered) {
-					t.Fatalf("the message the contact confirmed became %q", row.ReceiptStatus)
+				firstSettled := author.waitStatus(contactID, first.ID, domain.DeliveryStatusUndeliverable)
+				if reason, ok := firstSettled.OwnNote.Undeliverable.Get(); !ok || reason != domain.UndeliverableUnreadableByRecipient {
+					t.Fatalf("step-3 message settled for %v", reason)
 				}
 
 				third := author.submit(contactID, "after the rollback")
