@@ -63,7 +63,7 @@ type DMCrypto struct {
 	// pendingQueues tells the queue of a message held for its recipient's
 	// key. nil tells nobody: the queue's pass over the store finds the
 	// message.
-	pendingQueues *pendingQueueBell
+	pendingQueues *peerDoorbell
 	// onDecryptFailure is the §4.10 single entry point: every decrypt path
 	// (live, previews, batch) reports through it. Optional — nil means no
 	// recovery subsystem is wired (SDK consumers). Set once at wiring time
@@ -261,7 +261,7 @@ type DMCryptoOpts struct {
 	// PendingQueues is the doorbell of the queue that sends held messages:
 	// a hold rings it, so the queue learns of the recipient at once. A
 	// client without the queue passes none.
-	PendingQueues *pendingQueueBell
+	PendingQueues *peerDoorbell
 }
 
 // NewDMCrypto wires the dependencies that the DM crypto path needs: the
@@ -318,7 +318,19 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 	if d.onSendSuccess != nil {
 		d.onSendSuccess(outgoing.ref.Recipient)
 	}
-	return d.ownSentEcho(ctx, outgoing, sealed.protection, reply), nil
+	d.noteOwnSend(ctx, outgoing.ref, sealed.note)
+	echo := d.ownSentEcho(ctx, outgoing, sealed.protection, reply)
+	echo.OwnNote.Send = sealed.note
+	return echo, nil
+}
+
+// ownNoteOfRow is the note of entry when it is one of this identity's own
+// rows; a contact's row carries none.
+func (d *DMCrypto) ownNoteOfRow(entry chatlog.Entry) domain.OwnMessageNote {
+	if entry.Sender != d.id.Address {
+		return domain.OwnMessageNote{}
+	}
+	return ownMessageNoteOf(entry)
 }
 
 // prepareOwnDM checks msg and fixes everything the seal is bound to: the
@@ -947,6 +959,7 @@ func (d *DMCrypto) FetchConversation(ctx context.Context, peerAddress domain.Pee
 			PersistedStatus: string(entry.DeliveryStatus),
 			AwaitingWire:    awaitingWire(entry.Metadata),
 			Pending:         pendingRecordDecision(&entry),
+			OwnNote:         d.ownNoteOfRow(entry),
 		})
 	}
 

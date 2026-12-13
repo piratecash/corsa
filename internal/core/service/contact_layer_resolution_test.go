@@ -234,7 +234,7 @@ func TestOldAddresseeFreshLiveAnswer(t *testing.T) {
 		t.Fatalf("the negative answer was not recorded with its seq and time: %+v", signal)
 	}
 	requireDecision(t, chain.decide(t, refreshed.requirement, domain.DMProtectionPreferLayered),
-		expectedDecision{action: protectionSendClassic, lookup: lookupNone, withoutLayer: true})
+		expectedDecision{action: protectionSendClassic, lookup: lookupNone, withoutLayer: domain.Some(domain.ClassicRecipientHasNoLayer)})
 	requireDecision(t, chain.decide(t, refreshed.requirement, domain.DMProtectionRequireLayered),
 		expectedDecision{action: protectionHold, hold: holdFor(holdPolicyRequiresLayer), lookup: lookupNone})
 }

@@ -22,6 +22,7 @@ func TestMessageStatusLine(t *testing.T) {
 		name      string
 		status    string
 		delivered domain.OptionalTime
+		reason    domain.Optional[domain.UndeliverableReason]
 		want      string
 		wantShown bool
 	}{
@@ -36,14 +37,22 @@ func TestMessageStatusLine(t *testing.T) {
 		{name: "expired", status: "expired", want: "<chat.status.expired>", wantShown: true},
 		{name: "sent", status: "sent", want: "<chat.status.sent>", wantShown: true},
 		{name: "awaiting the recipient's key", status: "awaiting_key", want: "<chat.status.awaiting_key>", wantShown: true},
-		{name: "undeliverable", status: "undeliverable", want: "<chat.status.undeliverable>", wantShown: true},
+		// The terminal status is two groups: what reached the recipient's
+		// side and was not delivered, and what never left this node.
+		{name: "undeliverable, reason not stored", status: "undeliverable", want: "<chat.status.not_delivered>", wantShown: true},
+		{name: "layer rejected", status: "undeliverable", reason: domain.Some(domain.UndeliverableLayerRejected), want: "<chat.status.not_delivered>", wantShown: true},
+		{name: "unreadable by the recipient", status: "undeliverable", reason: domain.Some(domain.UndeliverableUnreadableByRecipient), want: "<chat.status.not_delivered>", wantShown: true},
+		{name: "no signed receipt", status: "undeliverable", reason: domain.Some(domain.UndeliverableNoSignedReceipt), want: "<chat.status.not_delivered>", wantShown: true},
+		{name: "pending open failed", status: "undeliverable", reason: domain.Some(domain.UndeliverablePendingOpenFailed), want: "<chat.status.not_sent>", wantShown: true},
+		{name: "recipient refused DMs", status: "undeliverable", reason: domain.Some(domain.UndeliverableRecipientRefusedDM), want: "<chat.status.not_sent>", wantShown: true},
+		{name: "file missing", status: "undeliverable", reason: domain.Some(domain.UndeliverableFileMissing), want: "<chat.status.not_sent>", wantShown: true},
 		{name: "nothing known yet", want: "", wantShown: false},
 		{name: "a status the UI does not show", status: "pending", want: "", wantShown: false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			message := service.DirectMessage{ReceiptStatus: tt.status, DeliveredAt: tt.delivered}
+			message := service.DirectMessage{ReceiptStatus: tt.status, DeliveredAt: tt.delivered, OwnNote: domain.OwnMessageNote{Undeliverable: tt.reason}}
 			got, shown := messageStatusText(message, tr)
 			if shown != tt.wantShown {
 				t.Fatalf("shown = %v, want %v", shown, tt.wantShown)

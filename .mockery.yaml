@@ -23,6 +23,7 @@ packages:
       EndpointBindingProvider: {}
       IdentityPinProvider: {}
       ContactLayerMarkProvider: {}
+      ContactLayerReleaseProvider: {}
       EndpointDialDelayProvider: {}
   # --- Metrics collector ---
   github.com/piratecash/corsa/internal/core/metrics:

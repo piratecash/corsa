@@ -97,6 +97,15 @@ const (
 	//   func(event ebus.MessageUndeliverable)
 	TopicMessageUndeliverable = "message.undeliverable"
 
+	// TopicContactClassicMarkEnded is emitted after a verified record
+	// listing a contact's post-quantum key ended the user's mark "classic
+	// until it has keys" on that contact, once the change is stored. The
+	// window tells the author; the mark itself is read from the store.
+	//
+	// Handler signature:
+	//   func(peer domain.PeerIdentity)
+	TopicContactClassicMarkEnded = "contact.classic_mark_ended"
+
 	// TopicMessageControl is emitted when a control DM
 	// (message_delete, message_delete_ack, ...) arrives on the dedicated
 	// control wire topic (protocol.TopicControlDM). Unlike TopicMessageNew,

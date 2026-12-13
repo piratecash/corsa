@@ -1197,6 +1197,90 @@ signed receipt reaches the bubble),
 `TestUnreadableNoticeDowngradeIsStoredAndLogged` (the downgrade rule and its record),
 `TestUnreadableNoticeAfterConfirmationOnlyMarks` in `internal/core/chatlog`.
 
+### 21. What the interface shows
+
+**Status.** Implemented and tested in Desktop; the screens are listed in [ui.md](../ui.md),
+"Post-quantum protection". This section is the contract the window draws from.
+
+**What the author's own messages store.** Next to the status a row of the author stores in its
+metadata ([storage.md](../storage.md)) what only the send knew: `classic_reason` — why a message
+went without the layer (`recipient_has_no_layer`: the contact has none, row 1 of §18;
+`sent_by_user`: the author chose it; `contact_marked_classic`: the "classic until it has keys"
+mark), `layer_key_conflict` — the message was sealed under the pin of a contact with a key
+conflict, and the reason of a terminal `undeliverable` (§20). They are written after the send,
+never before it; a failed write is logged and leaves the message as it is. A message read back
+carries them as `domain.OwnMessageNote`.
+
+**Two terminal statuses on the bubble.** `undeliverable` is shown as "not delivered" when the
+message reached the network (`layer_rejected`, `unreadable_by_recipient`, `no_signed_receipt`, or a
+verdict without a stored reason) and as "not sent" when it never left (`pending_open_failed`,
+`recipient_refused_dm`, `file_missing`) — `domain.UndeliverableReason.ReachedNetwork`. The reason
+itself is in the message menu.
+
+**Why a message waits.** For each message waiting for its contact's key the author is told why
+(`domain.LayerWaitReason`), read from the stored requirement, the message's stored decision
+snapshot and its place in the queue — never stored, so it says what holds the message now:
+`contact_downgraded`, `awaiting_key`, `key_channel_unavailable` (the last lookup failed because this
+node has no datagram plane), `layer_unknown`, `policy_requires_layer`, and
+`behind_earlier_message` for a message that is not the head. A head the queue is about to send has
+no reason. Reading it changes nothing: no lookup starts, no mark ends
+(`DesktopClient.ContactProtection`).
+
+**Sending without the layer, by the author's choice.** Under `prefer_layered` only, and only for
+messages whose own snapshot was composed under it, the author may send a waiting message without
+the layer: the head alone, or a later message together with every message before it, so the queue
+keeps its order. The choice is recorded on those rows (`send_without_layer`, one update that touches
+only the named `awaiting_key` rows of that contact), and the queue's own drain sends them — it is
+the single path that moves a pending row, so nothing races it. The drain seals such a row classic
+with `classic_reason = sent_by_user` and does not wait for a lookup for it. Nothing else changes:
+other messages keep waiting, the contact's requirement is untouched. Refused with
+`domain.ErrSendWithoutLayerRefused` under `require_layered` or when any of the chosen messages was
+composed under it, and with `domain.ErrHeldMessageNotFound` when the chosen message no longer waits.
+
+**Resending without the layer.** A text message settled `unreadable_by_recipient` or
+`no_signed_receipt` may be sent again without the layer: a NEW message with a new id whose `retry_of`
+names the original (§16), sealed classic with `sent_by_user`. The original keeps its status; the
+recipient may supersede its unreadable copy by the `retry_of`. Not offered for `layer_rejected` (the
+recipient read the envelope and refused it), for messages that never left, or for a file announce,
+and refused under `require_layered` (`domain.ErrResendWithoutLayerNotOffered`,
+`ErrSendWithoutLayerRefused`).
+
+**Releasing the requirement, previewed.** Release (§18) goes in two steps. The preview shows the
+required contact's state — the seq it is required since, whether a key is pinned from a verified
+record, the conflict count — and names it with a token: SHA-256 over the domain string
+`corsa/contact-layer-release/v1` and the requirement's key, required seq, best pin, conflict count
+and downgrade, each length-prefixed (`domain.LayerReleaseToken`, 64 lowercase hex). It is a digest of
+public state, not a secret. The confirmation carries the token back and releases only when the
+stored state still yields it, check and release in one transaction; otherwise it is refused with
+`domain.ErrLayerReleasePreviewStale`, and a contact no longer required with
+`domain.ErrContactLayerNotRequired`. Messages already waiting keep the snapshot they were composed
+under. Over RPC the pair is `previewContactLayerRelease` / `confirmContactLayerRelease`,
+`TransportLoopbackOnly` with authentication; the window calls the same handlers as
+`…UI`, `TransportInProcessOnly` ([rpc/message.md](../rpc/message.md)).
+
+**The mark ending by itself.** When a verified record listing the contact's key ends the "classic
+until it has keys" mark (§18), the recorder logs `layer_classic_until_keys_ended` and, after the
+commit, the router publishes `contact.classic_mark_ended` on the event bus; the window says so on
+the contact's status line.
+
+**After the migration.** The first run that migrated an existing state database through `0010`
+shows a one-time notice: earlier releases no longer open the file, going back is only possible from
+a copy made before, and contacts would see a downgrade. A fresh install does not show it.
+
+**Executable checks.** `internal/core/domain/delivery_vocabulary_test.go` (the codecs of both new
+reasons), `undeliverable_reason_group_test.go`, `layer_release_test.go`;
+`internal/core/chatlog/own_send_note_test.go`; in `internal/core/service`:
+`dm_protection_send_note_test.go` (each note at seal, the author's choice under each policy and
+snapshot, the note across a reload), `contact_protection_view_test.go`,
+`dm_send_without_layer_test.go` (through the chosen message, a message that no longer waits, the
+chosen head skips the lookup, the resend is a new message naming the original, offered only for an
+unreadable layer, `require_layered` refuses every choice), `contact_layer_release_test.go`,
+`contact_classic_mark_end_test.go`, `dm_router_classic_mark_end_test.go`;
+`internal/core/rpc/contact_layer_release_commands_test.go` (transport policies, preview and
+confirm, authenticated loopback only); `internal/core/storage/migrations/layered_delivery_test.go`
+(`CrossedLayeredDelivery`); the window's in `internal/app/desktop` (`pq_message_test.go`,
+`pq_state_test.go`, `upgrade_notice_test.go`).
+
 ---
 
 ## Русский
@@ -2420,3 +2504,88 @@ Ed25519 открывает внешний слой и ожидающие стр�
 `TestUnreadableNoticeDowngradesAtTheBestKnownSeq` и
 `TestUnreadableNoticeDowngradeIsStoredAndLogged` (правило понижения и его запись),
 `TestUnreadableNoticeAfterConfirmationOnlyMarks` в `internal/core/chatlog`.
+
+### 21. Что показывает интерфейс
+
+**Статус.** Реализовано и проверено в Desktop; экраны перечислены в [ui.md](../ui.md),
+«Постквантовая защита». Этот раздел — контракт, по которому рисует окно.
+
+**Что хранят собственные сообщения автора.** Рядом со статусом строка автора хранит в метаданных
+([storage.md](../storage.md)) то, что знала только отправка: `classic_reason` — почему сообщение
+ушло без слоя (`recipient_has_no_layer`: у контакта его нет, строка 1 из §18; `sent_by_user`: так
+решил автор; `contact_marked_classic`: пометка «классика, пока нет ключей»), `layer_key_conflict` —
+сообщение запечатано под пином контакта с конфликтом ключа, и причину конечного `undeliverable`
+(§20). Они пишутся после отправки, никогда до неё; неудачная запись логируется и оставляет
+сообщение как есть. Прочитанное обратно сообщение несёт их как `domain.OwnMessageNote`.
+
+**Два конечных статуса на пузыре.** `undeliverable` показывается как «не доставлено», если
+сообщение уходило в сеть (`layer_rejected`, `unreadable_by_recipient`, `no_signed_receipt` или
+вердикт без сохранённой причины), и как «не отправлено», если оно не уходило
+(`pending_open_failed`, `recipient_refused_dm`, `file_missing`) —
+`domain.UndeliverableReason.ReachedNetwork`. Сама причина — в меню сообщения.
+
+**Почему сообщение ждёт.** Для каждого сообщения, ждущего ключ контакта, автору говорится почему
+(`domain.LayerWaitReason`) — по сохранённому требованию, сохранённому снимку решения сообщения и его
+месту в очереди; причина не хранится, поэтому говорит, что держит сообщение сейчас:
+`contact_downgraded`, `awaiting_key`, `key_channel_unavailable` (последний поиск не удался, потому
+что у узла нет плоскости датаграмм), `layer_unknown`, `policy_requires_layer` и
+`behind_earlier_message` для сообщения, которое не голова очереди. У головы, которую очередь вот-вот
+отправит, причины нет. Чтение ничего не меняет: поиск не начинается, пометка не снимается
+(`DesktopClient.ContactProtection`).
+
+**Отправка без слоя по выбору автора.** Только под `prefer_layered` и только для сообщений, чей
+собственный снимок составлен под ней, автор может отправить ждущее сообщение без слоя: одну голову
+или более позднее сообщение вместе со всеми, что перед ним, — очередь сохраняет порядок. Выбор
+записывается в эти строки (`send_without_layer`, одно обновление, которое трогает только названные
+строки `awaiting_key` этого контакта), а отправляет их штатная выгрузка очереди — это единственный
+путь, который двигает ожидающую строку, поэтому гонки нет. Выгрузка запечатывает такую строку
+классикой с `classic_reason = sent_by_user` и не ждёт для неё поиска. Больше ничего не меняется:
+остальные сообщения ждут дальше, требование к контакту не трогается. Отказ
+`domain.ErrSendWithoutLayerRefused` под `require_layered` или если хоть одно из выбранных сообщений
+составлено под ней, и `domain.ErrHeldMessageNotFound`, если выбранное сообщение больше не ждёт.
+
+**Повторная отправка без слоя.** Текстовое сообщение, завершённое `unreadable_by_recipient` или
+`no_signed_receipt`, можно отправить снова без слоя: это НОВОЕ сообщение с новым id, чей `retry_of`
+называет оригинал (§16), запечатанное классикой с `sent_by_user`. Оригинал сохраняет свой статус;
+получатель может заменить свою нечитаемую копию по `retry_of`. Не предлагается для `layer_rejected`
+(получатель прочитал конверт и отказал), для сообщений, которые не уходили, и для анонса файла;
+отвергается под `require_layered` (`domain.ErrResendWithoutLayerNotOffered`,
+`ErrSendWithoutLayerRefused`).
+
+**Снятие требования с просмотром.** Снятие (§18) идёт в два шага. Просмотр показывает состояние
+обязательного контакта — с какого seq слой обязателен, запинен ли ключ из проверенной записи, число
+конфликтов — и называет его токеном: SHA-256 над доменной строкой `corsa/contact-layer-release/v1` и
+ключом требования, обязательным seq, лучшим пином, числом конфликтов и понижением версии, каждое с
+префиксом длины (`domain.LayerReleaseToken`, 64 строчных hex). Это дайджест публичного состояния, а
+не секрет. Подтверждение возвращает токен, и снятие происходит, только если сохранённое состояние
+всё ещё даёт его, — проверка и снятие в одной транзакции; иначе отказ
+`domain.ErrLayerReleasePreviewStale`, а для контакта, который больше не обязателен, —
+`domain.ErrContactLayerNotRequired`. Уже ждущие сообщения сохраняют снимок, под которым составлены.
+По RPC пара — `previewContactLayerRelease` / `confirmContactLayerRelease`, `TransportLoopbackOnly` с
+аутентификацией; окно вызывает те же обработчики как `…UI`, `TransportInProcessOnly`
+([rpc/message.md](../rpc/message.md)).
+
+**Пометка снимается сама.** Когда проверенная запись с ключом контакта снимает пометку «классика,
+пока нет ключей» (§18), регистратор пишет в лог `layer_classic_until_keys_ended`, а после коммита
+роутер публикует в шине событий `contact.classic_mark_ended`; окно говорит об этом в строке статуса
+контакта.
+
+**После миграции.** Первый запуск, который мигрировал существующую базу состояния через `0010`,
+показывает разовое уведомление: прежние релизы больше не открывают файл, вернуться можно только из
+копии, сделанной до обновления, а контакты увидят понижение версии. На свежей установке оно не
+показывается.
+
+**Исполнимые проверки.** `internal/core/domain/delivery_vocabulary_test.go` (кодеки обеих новых
+причин), `undeliverable_reason_group_test.go`, `layer_release_test.go`;
+`internal/core/chatlog/own_send_note_test.go`; в `internal/core/service`:
+`dm_protection_send_note_test.go` (каждая отметка при запечатывании, выбор автора при каждой политике
+и снимке, отметка после перезагрузки), `contact_protection_view_test.go`,
+`dm_send_without_layer_test.go` (до выбранного сообщения, сообщение, которое больше не ждёт,
+выбранная голова не ждёт поиска, повтор — новое сообщение со ссылкой на оригинал, предлагается
+только для нечитаемого слоя, `require_layered` отвергает любой выбор),
+`contact_layer_release_test.go`, `contact_classic_mark_end_test.go`,
+`dm_router_classic_mark_end_test.go`; `internal/core/rpc/contact_layer_release_commands_test.go`
+(транспортные политики, просмотр и подтверждение, только аутентифицированный loopback);
+`internal/core/storage/migrations/layered_delivery_test.go` (`CrossedLayeredDelivery`); проверки
+окна в `internal/app/desktop` (`pq_message_test.go`, `pq_state_test.go`,
+`upgrade_notice_test.go`).

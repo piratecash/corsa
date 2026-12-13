@@ -81,6 +81,14 @@ func TestLayeredDeliveryUpgradeKeepsEveryLegacyRow(t *testing.T) {
 			if got := upgraded.SchemaVersion(); got != layeredDeliveryVersion {
 				t.Fatalf("SchemaVersion = %s, want %d", got, layeredDeliveryVersion)
 			}
+			// The window warns once after this upgrade: an earlier build
+			// no longer opens the file.
+			if got := upgraded.OpenedAtVersion(); got != layeredDeliveryVersion-1 {
+				t.Fatalf("OpenedAtVersion = %s, want %d", got, layeredDeliveryVersion-1)
+			}
+			if !migrations.CrossedLayeredDelivery(upgraded.OpenedAtVersion(), upgraded.SchemaVersion()) {
+				t.Fatal("the upgrade through version 10 is not reported as crossing it")
+			}
 			if got := messageIdentityProjection(t, upgraded.Executor(), messagesProjection); !reflect.DeepEqual(got, rows) {
 				t.Fatalf("messages changed across version 10:\nbefore: %v\nafter:  %v", rows, got)
 			}
@@ -116,6 +124,22 @@ func TestLayeredDeliveryIsRefusedByThePreviousBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := current.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A new file and a file already at version 10 crossed nothing: the
+	// warning is for an upgrade only.
+	if current.OpenedAtVersion() != 0 || migrations.CrossedLayeredDelivery(current.OpenedAtVersion(), current.SchemaVersion()) {
+		t.Fatalf("a new file opened at %s and reads as crossing version 10", current.OpenedAtVersion())
+	}
+	reopened, err := storage.Open(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.OpenedAtVersion() != layeredDeliveryVersion || migrations.CrossedLayeredDelivery(reopened.OpenedAtVersion(), reopened.SchemaVersion()) {
+		t.Fatalf("a reopened file opened at %s and reads as crossing version 10", reopened.OpenedAtVersion())
+	}
+	if err := reopened.Close(); err != nil {
 		t.Fatal(err)
 	}
 

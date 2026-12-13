@@ -136,6 +136,16 @@ func Run() error {
 	if err != nil {
 		return fmt.Errorf("open state database: %w", err)
 	}
+	// The run that migrated an existing database through the
+	// layered-delivery format owes the user a one-time notice: from now on
+	// an earlier release no longer opens the file. Saved at once so a
+	// restart before the window shows it does not lose it; a save that fails
+	// still shows it this run.
+	if prefs.noteLayeredDeliveryUpgrade(migrations.CrossedLayeredDelivery(database.OpenedAtVersion(), database.SchemaVersion())) {
+		if err := prefs.Save(); err != nil {
+			log.Warn().Err(err).Msg("layered_delivery_notice_save_failed")
+		}
+	}
 	// The deferred cleanup covers the paths that never reach the UI's shutdown
 	// hook — a failure while building the app. Once the window takes over,
 	// uiOwnsShutdown alone decides, and it is written on THIS goroutine before

@@ -23,11 +23,7 @@ func testKit(t *testing.T) Kit {
 	if err != nil {
 		t.Fatalf("load close icon: %v", err)
 	}
-	layers, err := widget.NewIcon(icons.MapsLayers)
-	if err != nil {
-		t.Fatalf("load layers icon: %v", err)
-	}
-	return Kit{Theme: material.NewTheme(), CloseIcon: icon, LayersIcon: layers}
+	return Kit{Theme: material.NewTheme(), CloseIcon: icon}
 }
 
 func testMenuPopup(labels ...string) MenuPopup {

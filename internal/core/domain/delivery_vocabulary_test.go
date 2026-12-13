@@ -119,6 +119,71 @@ func deliveryVocabulary() []textCodec {
 			},
 		},
 		{
+			name:    "ClassicSendReason",
+			field:   "classic_reason",
+			invalid: ErrInvalidClassicSendReason,
+			values: map[string]func() encoding.TextMarshaler{
+				"recipient_has_no_layer": func() encoding.TextMarshaler { return ClassicRecipientHasNoLayer },
+				"sent_by_user":           func() encoding.TextMarshaler { return ClassicSentByUser },
+				"contact_marked_classic": func() encoding.TextMarshaler { return ClassicContactMarked },
+			},
+			decode: func(text []byte) (any, error) {
+				var r ClassicSendReason
+				err := r.UnmarshalText(text)
+				return r, err
+			},
+			unset: ClassicSendReason(0),
+			inside: func(text string) ([]byte, error) {
+				var r ClassicSendReason
+				if err := r.UnmarshalText([]byte(text)); err != nil {
+					return nil, err
+				}
+				return json.Marshal(classicNoteForTest{Reason: r})
+			},
+			outside: func(data []byte) (string, error) {
+				var decoded classicNoteForTest
+				if err := json.Unmarshal(data, &decoded); err != nil {
+					return "", err
+				}
+				text, err := decoded.Reason.MarshalText()
+				return string(text), err
+			},
+		},
+		{
+			name:    "LayerWaitReason",
+			field:   "wait_reason",
+			invalid: ErrInvalidLayerWaitReason,
+			values: map[string]func() encoding.TextMarshaler{
+				"contact_downgraded":      func() encoding.TextMarshaler { return LayerWaitContactDowngraded },
+				"awaiting_key":            func() encoding.TextMarshaler { return LayerWaitAwaitingKey },
+				"key_channel_unavailable": func() encoding.TextMarshaler { return LayerWaitKeyChannelUnavailable },
+				"layer_unknown":           func() encoding.TextMarshaler { return LayerWaitLayerUnknown },
+				"policy_requires_layer":   func() encoding.TextMarshaler { return LayerWaitPolicyRequiresLayer },
+				"behind_earlier_message":  func() encoding.TextMarshaler { return LayerWaitBehindEarlierMessage },
+			},
+			decode: func(text []byte) (any, error) {
+				var r LayerWaitReason
+				err := r.UnmarshalText(text)
+				return r, err
+			},
+			unset: LayerWaitReason(0),
+			inside: func(text string) ([]byte, error) {
+				var r LayerWaitReason
+				if err := r.UnmarshalText([]byte(text)); err != nil {
+					return nil, err
+				}
+				return json.Marshal(waitReasonForTest{Reason: r})
+			},
+			outside: func(data []byte) (string, error) {
+				var decoded waitReasonForTest
+				if err := json.Unmarshal(data, &decoded); err != nil {
+					return "", err
+				}
+				text, err := decoded.Reason.MarshalText()
+				return string(text), err
+			},
+		},
+		{
 			name:    "DeliveryStatus",
 			field:   "delivery_status",
 			invalid: ErrInvalidDeliveryStatus,
@@ -160,6 +225,14 @@ func deliveryVocabulary() []textCodec {
 type pendingSnapshotForTest struct {
 	Policy DMProtectionPolicy `json:"protection_policy"`
 	Kinds  []LayerKind        `json:"required_kinds"`
+}
+
+type classicNoteForTest struct {
+	Reason ClassicSendReason `json:"classic_reason"`
+}
+
+type waitReasonForTest struct {
+	Reason LayerWaitReason `json:"wait_reason"`
 }
 
 type undeliverableRowForTest struct {

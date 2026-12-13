@@ -151,7 +151,7 @@ Topics (defined in `internal/core/ebus/topics.go`): `peer.connected`,
 `message.new`, `receipt.updated`, `message.sent`, `message.send.failed`,
 `message.control`, `message.delete.completed`, `message.undeliverable`,
 `file.sent`, `file.send.failed`, `file.received`,
-`contact.added`, `contact.removed`,
+`contact.added`, `contact.removed`, `contact.classic_mark_ended`,
 `identity.added`, `aggregate.status.changed`, `version.policy.changed`.
 
 The `message.delete.completed` topic carries a `MessageDeleteOutcome`
@@ -432,7 +432,7 @@ flowchart LR
 `message.new`, `receipt.updated`, `message.sent`, `message.send.failed`,
 `message.control`, `message.delete.completed`, `message.undeliverable`,
 `file.sent`, `file.send.failed`, `file.received`,
-`contact.added`, `contact.removed`,
+`contact.added`, `contact.removed`, `contact.classic_mark_ended`,
 `identity.added`, `aggregate.status.changed`, `version.policy.changed`.
 
 Топик `message.delete.completed` несёт payload `MessageDeleteOutcome`

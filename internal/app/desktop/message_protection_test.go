@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/gpu/headless"
 	"gioui.org/io/event"
 	"gioui.org/io/input"
 	"gioui.org/layout"
@@ -450,4 +451,72 @@ func TestMessageMenuIsWideEnoughForTheProtectionBlock(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestMessageMenuMarkCarriesNoNumber: the menu's header row is the icon, the
+// gap and the header — no layer count beside the icon, because the numbered
+// algorithm lines right under it count the layers already. The bubble keeps
+// its number: there nothing else counts them. Checked on the width the menu
+// asks for and on what is drawn: the first ink after the icon is the header's.
+func TestMessageMenuMarkCarriesNoNumber(t *testing.T) {
+	w := newProtectionTestWindow()
+	view := describeProtection(layeredProtectionForTest(t), "en")
+	const density = 2
+	gtx := layout.Context{
+		Ops:         new(op.Ops),
+		Metric:      unit.Metric{PxPerDp: density, PxPerSp: density},
+		Constraints: layout.Constraints{Max: image.Pt(4000, 400)},
+	}
+	side, gap, inset := gtx.Dp(14), gtx.Dp(unit.Dp(protectionMarkGapDp)), ui.ProtectionMarkLeadingInkPx(gtx)
+	header := w.protectionHeaderLabel(view)
+	widest := side + gap + header.Layout(gtx).Size.X - inset
+	for _, line := range view.algorithms {
+		label := w.protectionAlgorithmLabel(line)
+		widest = max(widest, label.Layout(gtx).Size.X-leadingInkPx(gtx, label))
+	}
+	if got := w.protectionBlockNaturalWidthPx(gtx, view); got != widest {
+		t.Errorf("natural width is %dpx, want %dpx: the widest row with no number beside the icon", got, widest)
+	}
+
+	const width, height = 480, 80
+	window, err := headless.NewWindow(width, height)
+	if err != nil {
+		t.Skipf("no headless GPU context here: %v", err)
+	}
+	defer window.Release()
+	ops := new(op.Ops)
+	w.protectionHeaderRow(layout.Context{
+		Ops:         ops,
+		Metric:      unit.Metric{PxPerDp: density, PxPerSp: density},
+		Constraints: layout.Constraints{Max: image.Pt(width, height)},
+	}, view)
+	if err := window.Frame(ops); err != nil {
+		t.Fatalf("render frame: %v", err)
+	}
+	shot := image.NewRGBA(image.Rect(0, 0, width, height))
+	if err := window.Screenshot(shot); err != nil {
+		t.Fatalf("screenshot: %v", err)
+	}
+	// The icon's box spans [-inset, side-inset); whatever is drawn right of
+	// it must not start before the gap is over.
+	iconEnd := side - inset
+	for x := iconEnd; x < width; x++ {
+		if !inkInColumn(shot, x) {
+			continue
+		}
+		if textStart := iconEnd + gap; x < textStart-1 {
+			t.Fatalf("ink at x=%d right after the icon (ending at %d), before the header at %d: a number is drawn beside the icon", x, iconEnd, textStart)
+		}
+		return
+	}
+	t.Fatal("nothing drawn after the icon; the header is missing")
+}
+
+func inkInColumn(img *image.RGBA, x int) bool {
+	for y := img.Bounds().Min.Y; y < img.Bounds().Max.Y; y++ {
+		if _, _, _, alpha := img.At(x, y).RGBA(); alpha >= 0x2000 {
+			return true
+		}
+	}
+	return false
 }

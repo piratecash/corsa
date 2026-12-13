@@ -20,14 +20,14 @@ type expectedDecision struct {
 	lookup         protectionLookup
 	classicOffered bool
 	keyConflict    bool
-	withoutLayer   bool
+	withoutLayer   domain.Optional[domain.ClassicSendReason]
 }
 
 func requireDecision(t *testing.T, got protectionDecision, want expectedDecision) {
 	t.Helper()
 	gotShape := expectedDecision{
 		action: got.action, hold: got.hold, lookup: got.lookup,
-		classicOffered: got.classicOffered, keyConflict: got.keyConflict, withoutLayer: got.withoutLayer,
+		classicOffered: got.classicOffered, keyConflict: got.keyConflict, withoutLayer: got.classicReason,
 	}
 	if gotShape != want {
 		t.Fatalf("decision = %+v, want %+v", gotShape, want)
@@ -153,19 +153,19 @@ func TestProtectionDecisionTable(t *testing.T) {
 		{
 			name:        "row 4: not required, fresh negative answer",
 			requirement: fx.negative(time.Hour),
-			prefer:      expectedDecision{action: protectionSendClassic, lookup: lookupNone, withoutLayer: true},
+			prefer:      expectedDecision{action: protectionSendClassic, lookup: lookupNone, withoutLayer: domain.Some(domain.ClassicRecipientHasNoLayer)},
 			require:     expectedDecision{action: protectionHold, hold: holdFor(holdPolicyRequiresLayer), lookup: lookupNone},
 		},
 		{
 			name:        "row 4: a released requirement is not required",
 			requirement: released,
-			prefer:      expectedDecision{action: protectionSendClassic, lookup: lookupNone, withoutLayer: true},
+			prefer:      expectedDecision{action: protectionSendClassic, lookup: lookupNone, withoutLayer: domain.Some(domain.ClassicRecipientHasNoLayer)},
 			require:     expectedDecision{action: protectionHold, hold: holdFor(holdPolicyRequiresLayer), lookup: lookupNone},
 		},
 		{
 			name:        "row 5: not required, unknown, marked classic until keys",
 			requirement: marked,
-			prefer:      expectedDecision{action: protectionSendClassic, lookup: lookupNone, withoutLayer: true},
+			prefer:      expectedDecision{action: protectionSendClassic, lookup: lookupNone, withoutLayer: domain.Some(domain.ClassicContactMarked)},
 			require:     expectedDecision{action: protectionHold, hold: holdFor(holdPolicyRequiresLayer), lookup: lookupNone},
 		},
 		{

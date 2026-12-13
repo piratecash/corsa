@@ -71,3 +71,27 @@ func (r *UndeliverableReason) UnmarshalText(text []byte) error {
 	*r = reason
 	return nil
 }
+
+// ReachedNetwork reports whether a message settled for r had been put on
+// the wire: the recipient's side answered about it. A message settled while
+// it still waited for its recipient's key never left this node. The two are
+// shown apart — "not delivered" and "not sent" — because they ask different
+// things of the author. A value that is not a reason reached nothing.
+func (r UndeliverableReason) ReachedNetwork() bool {
+	switch r {
+	case UndeliverableLayerRejected, UndeliverableUnreadableByRecipient, UndeliverableNoSignedReceipt:
+		return true
+	default:
+		return false
+	}
+}
+
+// OffersResendWithoutLayer reports whether the author may send the text of
+// a message settled for r again, as a new message without the post-quantum
+// layer: the recipient's build cannot read the layer. A recipient that
+// refused the envelope on its own grounds (layer_rejected) would refuse the
+// layer of any new message too, and a message that never left this node has
+// nothing to be resent after.
+func (r UndeliverableReason) OffersResendWithoutLayer() bool {
+	return r == UndeliverableUnreadableByRecipient || r == UndeliverableNoSignedReceipt
+}

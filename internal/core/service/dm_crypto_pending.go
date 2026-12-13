@@ -45,13 +45,17 @@ type pendingDMText struct {
 	// RequireLayer survives the wait: a re-send of a layered message is
 	// never sealed classic, whichever way it leaves the queue.
 	RequireLayer bool `json:"require_layer,omitempty"`
+	// WithoutLayer survives the wait too: a resend the author chose to send
+	// without the layer that still queues behind earlier messages is sealed
+	// classic once it reaches the head.
+	WithoutLayer bool `json:"without_layer,omitempty"`
 }
 
 // pendingTextOf is the part of msg a pending row seals.
 func pendingTextOf(msg domain.OutgoingDM) pendingDMText {
 	return pendingDMText{
 		Body: msg.Body, ReplyTo: msg.ReplyTo, Command: msg.Command, CommandData: msg.CommandData,
-		RetryOf: msg.RetryOf, RequireLayer: msg.RequireLayer,
+		RetryOf: msg.RetryOf, RequireLayer: msg.RequireLayer, WithoutLayer: msg.WithoutLayer,
 	}
 }
 
@@ -260,6 +264,9 @@ type pendingRow struct {
 	createdAt time.Time
 	decision  domain.PendingDMDecision
 	text      pendingDMText
+	// withoutLayerByUser is the author's choice, made while the message
+	// waited, to send it without the layer (chatlog.MarkSendWithoutLayer).
+	withoutLayerByUser bool
 }
 
 // replacePendingDM seals one pending row as the contact's stored state
@@ -294,7 +301,7 @@ func (d *DMCrypto) replacePendingDM(ctx context.Context, entry chatlog.Entry, ad
 	}
 	msg := domain.OutgoingDM{
 		Body: row.text.Body, ReplyTo: replyTo, RetryOf: row.text.RetryOf, Command: row.text.Command, CommandData: row.text.CommandData,
-		RequireLayer: row.text.RequireLayer, PresetID: domain.MessageID(row.ref.ID), CreatedAt: domain.TimeOf(row.createdAt),
+		RequireLayer: row.text.RequireLayer, WithoutLayer: row.text.WithoutLayer || row.withoutLayerByUser, PresetID: domain.MessageID(row.ref.ID), CreatedAt: domain.TimeOf(row.createdAt),
 	}
 	sealed, err := d.protection.sealPendingDM(ctx, domain.DMRecipient{Address: row.to, BoxKeyBase64: contact.BoxKey}, msg, msg.PresetID, row.decision)
 	if err != nil {
@@ -318,6 +325,7 @@ func (d *DMCrypto) replacePendingDM(ctx context.Context, entry chatlog.Entry, ad
 	if d.onSendSuccess != nil {
 		d.onSendSuccess(row.to.String())
 	}
+	d.noteOwnSend(ctx, row.ref, sealed.note)
 	log.Info().Str("message_id", logID(row.ref.ID)).Str("recipient", logID(row.ref.Recipient)).
 		Str("protection", sealed.protection.String()).Msg("dm_pending_sent")
 	return pendingReplacement{step: pendingReplacementSent, echo: &DirectMessage{
@@ -334,6 +342,7 @@ func (d *DMCrypto) replacePendingDM(ctx context.Context, entry chatlog.Entry, ad
 		Seq:           entry.RowID,
 		Protection:    sealed.protection,
 		SendOutcome:   domain.Some(domain.SendProtectionQueued),
+		OwnNote:       domain.OwnMessageNote{Send: sealed.note},
 	}}, nil
 }
 
@@ -370,6 +379,10 @@ func (d *DMCrypto) openPendingRow(entry chatlog.Entry) (pendingRow, error) {
 	if err != nil {
 		return pendingRow{}, fmt.Errorf("%w: %w", identity.ErrPendingOpenFailed, err)
 	}
+	withoutLayerByUser, err := chatlog.SendWithoutLayerFromMetadata(entry.Metadata)
+	if err != nil {
+		return pendingRow{}, fmt.Errorf("%w: %w", identity.ErrPendingOpenFailed, err)
+	}
 	createdAt, err := time.Parse(time.RFC3339, entry.CreatedAt)
 	if err != nil {
 		return pendingRow{}, fmt.Errorf("%w: created_at: %w", identity.ErrPendingOpenFailed, err)
@@ -385,6 +398,8 @@ func (d *DMCrypto) openPendingRow(entry chatlog.Entry) (pendingRow, error) {
 		createdAt: createdAt.UTC(),
 		decision:  decision,
 		text:      text,
+
+		withoutLayerByUser: withoutLayerByUser,
 	}, nil
 }
 

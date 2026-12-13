@@ -59,6 +59,9 @@ func (p *DMProtection) pendingDecisionFor(ctx context.Context, peer domain.PeerI
 // message whose snapshot forbade it: that takes the user's explicit choice.
 // ErrLayerKeyPending means the message keeps waiting.
 func (p *DMProtection) sealPendingDM(ctx context.Context, recipient domain.DMRecipient, msg domain.OutgoingDM, id domain.MessageID, snapshot domain.PendingDMDecision) (sealedDM, error) {
+	if msg.WithoutLayer {
+		return p.sealWithoutLayerByUser(recipient, msg, id, snapshot.Policy())
+	}
 	key, err := p.requirementKey(recipient.Address)
 	if err != nil {
 		return sealedDM{}, err

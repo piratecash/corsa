@@ -91,7 +91,11 @@ type DesktopClient struct {
 	// for their recipients' layer keys. Owned here because what rings it —
 	// the hold, DMCrypto's, and the user's classic mark — is built before
 	// the router.
-	pendingQueues *pendingQueueBell
+	pendingQueues *peerDoorbell
+	// classicMarkEnded is rung when a record listing a contact's key ended
+	// the user's mark "classic until it has keys"; the router tells the
+	// window. Owned here for the same reason as pendingQueues.
+	classicMarkEnded *peerDoorbell
 
 	// cancelConversationDeliveryFn is a test-only override for the node
 	// round-trip: what a wipe does with the answer — which messages the
@@ -168,6 +172,9 @@ type MessageRecord struct {
 	// that then refused left the sender looking at a message nothing had
 	// carried. See chatlog/emission.go for why the two are separate bits.
 	AwaitingWire bool
+	// OwnNote is what an own row stores about its protection for the
+	// author: the send's note and an undeliverable reason.
+	OwnNote domain.OwnMessageNote
 }
 
 // DeliveryReceipt is the service-layer representation of a delivery-state
@@ -296,6 +303,10 @@ type DirectMessage struct {
 	// message was handed on for delivery or held for the recipient's layer
 	// key. A message read back from the store carries none.
 	SendOutcome domain.Optional[domain.SendProtectionOutcome]
+	// OwnNote is set on the author's own messages: why one went without
+	// the layer or under a disputed key, and why one was settled
+	// undeliverable. A message of the contact carries none.
+	OwnNote domain.OwnMessageNote
 }
 
 // DMHeader is the minimal DM metadata used for sidebar population without
@@ -550,7 +561,8 @@ func (c *DesktopClient) wireSubServicesWithOwnDM(port *node.OwnDMProvenancePort)
 	c.reconcileOrphanAttachments(context.Background())
 	c.removals = newRemovalGate()
 	c.store = NewMessageStoreAdapter(c.chatlog, c.id, c.wipeTombstones, c.removals)
-	c.pendingQueues = newPendingQueueBell()
+	c.pendingQueues = newPeerDoorbell()
+	c.classicMarkEnded = newPeerDoorbell()
 	dmOpts := DMCryptoOpts{Envelopes: c.localNode.EnvelopeReader(), Protection: c.newDMProtection(), Removals: c.removals, PendingQueues: c.pendingQueues}
 	if port == nil {
 		c.dm = NewDMCrypto(c.rpc, c.chatlog, c.id, dmOpts)

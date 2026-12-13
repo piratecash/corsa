@@ -50,8 +50,8 @@ func NewConversationCache() *ConversationCache {
 //     a stale nor an unknown live status overwrites a pending or terminal
 //     one; at the same place the real DeliveredAt wins over a synthetic
 //     one — the same comparison UpdateStatus makes, for the same reason;
-//   - a message in both keeps the snapshot's protection when the snapshot
-//     determined one, and the live one otherwise (mergeProtection);
+//   - a message in both keeps the snapshot's protection and own note when
+//     the snapshot has them, and the live ones otherwise (mergeProtection);
 //   - a message the snapshot does not carry is kept only if the read
 //     COULD NOT HAVE SEEN IT: no row yet, or a row that appeared after the
 //     read began. Anything else the read covered and did not return has
@@ -153,7 +153,17 @@ func mergeDeliveryState(into *DirectMessage, live DirectMessage) {
 // outranks the live copy — which may be a send echo stating what the sender
 // meant to seal — but a reload that could not determine the protection must
 // not take away what the live copy already knew.
+//
+// The own note follows the same rule part by part: the stored note is
+// written after the send and the verdict, so a read that raced them may
+// not carry it yet.
 func mergeProtection(into *DirectMessage, live DirectMessage) {
+	if into.OwnNote.Send.Empty() {
+		into.OwnNote.Send = live.OwnNote.Send
+	}
+	if !into.OwnNote.Undeliverable.Present() {
+		into.OwnNote.Undeliverable = live.OwnNote.Undeliverable
+	}
 	if into.Protection.Determined() {
 		return
 	}
@@ -353,17 +363,21 @@ func (c *ConversationCache) updateStatusLocked(idx int, status string, delivered
 
 // ReplacePendingRef shows the in-place replacement of a pending message:
 // the bubble that awaited its recipient's key takes the status the send
-// reported. It is the only way out of awaiting_key in the cache — a receipt
-// never moves a pending message (receiptViewStep) — and it moves nothing
-// else.
-func (c *ConversationCache) ReplacePendingRef(ref domain.MessageRef, shown string) bool {
+// reported, what it was sealed under and what the send noted about that.
+// It is the only way out of awaiting_key in the cache — a receipt never
+// moves a pending message (receiptViewStep) — and it moves nothing else.
+func (c *ConversationCache) ReplacePendingRef(ref domain.MessageRef, echo DirectMessage) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	idx, exists := c.index[ref.Key()]
 	if !exists || c.messages[idx].ReceiptStatus != string(domain.DeliveryStatusAwaitingKey) {
 		return false
 	}
-	c.messages[idx].ReceiptStatus = shown
+	c.messages[idx].ReceiptStatus = echo.ReceiptStatus
+	if echo.Protection.Determined() {
+		c.messages[idx].Protection = echo.Protection
+	}
+	c.messages[idx].OwnNote.Send = echo.OwnNote.Send
 	return true
 }
 
@@ -387,6 +401,7 @@ func (c *ConversationCache) SettleUndeliverableRef(ref domain.MessageRef, reason
 		return false
 	}
 	c.messages[idx].ReceiptStatus = string(domain.DeliveryStatusUndeliverable)
+	c.messages[idx].OwnNote.Undeliverable = domain.Some(reason)
 	return true
 }
 
@@ -479,6 +494,18 @@ func (c *ConversationCache) uniqueIndexLocked(id string) (int, bool) {
 		}
 	}
 	return index, count == 1
+}
+
+// MessageByRef returns a copy of the message ref names, if the cache holds
+// it.
+func (c *ConversationCache) MessageByRef(ref domain.MessageRef) (DirectMessage, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	idx, exists := c.index[ref.Key()]
+	if !exists {
+		return DirectMessage{}, false
+	}
+	return c.messages[idx], true
 }
 
 func (c *ConversationCache) ResolveMessageID(id string) (domain.MessageRef, bool, error) {

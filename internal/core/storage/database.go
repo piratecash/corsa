@@ -117,11 +117,14 @@ type Config struct {
 // Database is the opened, migrated state database. Only the composition root
 // that called Open may Close it.
 type Database struct {
-	db        *sql.DB
-	now       func() time.Time
-	location  Location
-	owner     domain.PeerIdentity
-	version   Version
+	db       *sql.DB
+	now      func() time.Time
+	location Location
+	owner    domain.PeerIdentity
+	version  Version
+	// openedAt is the version the file was at when this Open found it;
+	// zero for a file this Open created.
+	openedAt  Version
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -533,6 +536,7 @@ func prepare(ctx context.Context, db *sql.DB, cfg Config, location Location, now
 		location: location,
 		owner:    cfg.Owner,
 		version:  after,
+		openedAt: before,
 	}, nil
 }
 
@@ -593,6 +597,10 @@ func (d *Database) Location() Location { return d.location }
 
 // SchemaVersion reports the version the file is at after Open.
 func (d *Database) SchemaVersion() Version { return d.version }
+
+// OpenedAtVersion reports the version the file was at before this Open
+// migrated it; zero for a file this Open created.
+func (d *Database) OpenedAtVersion() Version { return d.openedAt }
 
 // Owner reports the identity the database is bound to.
 func (d *Database) Owner() domain.PeerIdentity { return d.owner }

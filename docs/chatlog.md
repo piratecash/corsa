@@ -944,6 +944,18 @@ classic envelope, once the sender's key is known), and otherwise it is owed
 none. See
 [protocol/layered-encryption.md](protocol/layered-encryption.md) §16.
 
+**Own send note.** An outgoing `dm` row records, after its send, what only the
+send knew (`NoteOwnSend`, one `json_set`; an empty note writes nothing):
+`classic_reason` (`domain.ClassicSendReason` as text) when it went without the
+post-quantum layer, and `"layer_key_conflict":true` when it was sealed under the
+pin of a contact with a key conflict. A waiting (`awaiting_key`) row the author
+chose to send without the layer carries `"send_without_layer":true`
+(`MarkSendWithoutLayer`: one update over the named ids, only `awaiting_key` rows
+from self to that recipient); the queue's drain reads it. Each is read by its
+own function (`OwnSendNoteFromMetadata`, `SendWithoutLayerFromMetadata`), which
+refuses a value it does not know rather than reading it as absent. See
+[protocol/layered-encryption.md](protocol/layered-encryption.md) §21.
+
 **Design note on `reply_to`:** reply threading is implemented via the `ReplyTo`
 field inside `PlainMessage`, which is fully encrypted within the AES-GCM envelope.
 The relay server and the local chatlog SQLite never see this value in plaintext.
@@ -2315,6 +2327,19 @@ outbox, metadata политики которой не разбирается, в
 (классический конверт, когда ключ отправителя известен), иначе оно ей не
 положено. См.
 [protocol/layered-encryption.md](protocol/layered-encryption.md) §16.
+
+**Отметка своей отправки.** Исходящая строка `dm` после отправки записывает
+то, что знала только отправка (`NoteOwnSend`, один `json_set`; пустая отметка
+ничего не пишет): `classic_reason` (`domain.ClassicSendReason` текстом), если
+сообщение ушло без постквантового слоя, и `"layer_key_conflict":true`, если
+оно запечатано под пином контакта с конфликтом ключа. Ждущая (`awaiting_key`)
+строка, которую автор решил отправить без слоя, несёт
+`"send_without_layer":true` (`MarkSendWithoutLayer`: одно обновление по
+названным id, только строки `awaiting_key` от себя этому получателю); её
+читает выгрузка очереди. Каждый ключ читает своя функция
+(`OwnSendNoteFromMetadata`, `SendWithoutLayerFromMetadata`), которая отвергает
+незнакомое значение, а не читает его как отсутствие. См.
+[protocol/layered-encryption.md](protocol/layered-encryption.md) §21.
 
 **Архитектурное решение по `reply_to`:** цепочки ответов реализованы через
 поле `ReplyTo` внутри `PlainMessage`, которое полностью шифруется в AES-GCM

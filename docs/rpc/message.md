@@ -214,6 +214,27 @@ corsa-cli markContactClassicUntilKeys identity=a1b2c3d4...
 corsa-cli clearContactClassicUntilKeys identity=a1b2c3d4...
 ```
 
+### previewContactLayerRelease / confirmContactLayerRelease
+
+The release of one contact's post-quantum requirement ([layered-encryption.md](../protocol/layered-encryption.md) §18, §21), in two steps. `previewContactLayerRelease identity=<40 lowercase hex>` changes nothing and returns the state the release would act on, named by a token:
+
+```json
+{"identity": "<address>", "required_since": 7, "key_verified": true, "key_conflicts": 1, "confirm_token": "<64 lowercase hex>"}
+```
+
+`confirmContactLayerRelease identity=<same> confirm=<confirm_token>` releases the requirement only if the contact's stored state still yields that token — a newer record or another key conflict since the preview makes it refuse. After the release, if the contact answers without a post-quantum key, later messages to it go with the classic layer alone without asking — **such a message is not protected against a quantum adversary**. Messages already waiting keep the decision they were written under, the pinned key and the conflict counter stay, and the requirement comes back by itself with a newer record of the contact that lists its key. Response: `{"identity": "<address>", "released": true}`.
+
+The token is a SHA-256 digest of the contact's public state, not a secret. Both commands are `TransportLoopbackOnly` and need configured RPC authentication: a request without credentials on an authenticated listener is 401, and one from a non-loopback socket is 403. The desktop window calls the same handlers as `previewContactLayerReleaseUI` / `confirmContactLayerReleaseUI`, which are `TransportInProcessOnly` — every HTTP request for them is refused with 403. A node without the desktop client registers all four as unavailable (503).
+
+Errors: 400 for a missing or malformed identity or token, a contact whose layer is not required (`domain.ErrContactLayerNotRequired`), or a state that changed since the preview (`domain.ErrLayerReleasePreviewStale` — preview again); 503 when the client has no protection gate.
+
+#### CLI / console
+
+```bash
+corsa-cli previewContactLayerRelease identity=a1b2c3d4...
+corsa-cli confirmContactLayerRelease identity=a1b2c3d4... confirm=<confirm_token>
+```
+
 ### sendMessage / importMessage
 
 `sendMessage` stores a raw `send_message` frame through the local node, with delivery; `importMessage` imports a raw `import_message` frame without delivery side effects ([protocol/messaging.md](../protocol/messaging.md)). The reply is the node's frame: `message_stored`, `message_known`, or `{"type": "error", "code": "..."}`.
@@ -439,6 +460,27 @@ sendDm a1b2c3d4... hello world
 ```bash
 corsa-cli markContactClassicUntilKeys identity=a1b2c3d4...
 corsa-cli clearContactClassicUntilKeys identity=a1b2c3d4...
+```
+
+### previewContactLayerRelease / confirmContactLayerRelease
+
+Снятие постквантового требования к одному контакту ([layered-encryption.md](../protocol/layered-encryption.md) §18, §21), в два шага. `previewContactLayerRelease identity=<40 строчных hex>` ничего не меняет и возвращает состояние, на которое подействует снятие, названное токеном:
+
+```json
+{"identity": "<address>", "required_since": 7, "key_verified": true, "key_conflicts": 1, "confirm_token": "<64 строчных hex>"}
+```
+
+`confirmContactLayerRelease identity=<та же> confirm=<confirm_token>` снимает требование, только если сохранённое состояние контакта всё ещё даёт этот токен: более новая запись или ещё один конфликт ключа после просмотра приводят к отказу. После снятия, если контакт ответит без постквантового ключа, следующие сообщения ему уйдут одним классическим слоем без вопроса — **такое сообщение не защищено от квантового противника**. Уже ждущие сообщения сохраняют решение, под которым написаны, запиненный ключ и счётчик конфликтов остаются, а требование вернётся само с более новой записью контакта, называющей его ключ. Ответ: `{"identity": "<address>", "released": true}`.
+
+Токен — дайджест SHA-256 публичного состояния контакта, а не секрет. Обе команды имеют `TransportLoopbackOnly` и требуют настроенной аутентификации RPC: запрос без учётных данных на аутентифицированном слушателе — 401, запрос с не-loopback сокета — 403. Desktop-окно вызывает те же обработчики как `previewContactLayerReleaseUI` / `confirmContactLayerReleaseUI` с `TransportInProcessOnly` — любой HTTP-запрос к ним отвергается с 403. Узел без desktop-клиента регистрирует все четыре как недоступные (503).
+
+Ошибки: 400 — отсутствующая или неверная identity или токен, контакт, у которого слой не обязателен (`domain.ErrContactLayerNotRequired`), или состояние, изменившееся после просмотра (`domain.ErrLayerReleasePreviewStale` — посмотрите ещё раз); 503 — у клиента нет шлюза защиты.
+
+#### CLI / консоль
+
+```bash
+corsa-cli previewContactLayerRelease identity=a1b2c3d4...
+corsa-cli confirmContactLayerRelease identity=a1b2c3d4... confirm=<confirm_token>
 ```
 
 ### sendMessage / importMessage

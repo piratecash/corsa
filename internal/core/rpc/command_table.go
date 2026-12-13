@@ -349,6 +349,12 @@ func RegisterAllCommands(t *CommandTable, node NodeProvider, chatlog ChatlogProv
 	}
 	RegisterContactLayerCommands(t, cm)
 
+	var cr ContactLayerReleaseProvider
+	if provider, ok := chatlog.(ContactLayerReleaseProvider); ok {
+		cr = provider
+	}
+	RegisterContactLayerReleaseCommands(t, cr)
+
 	var dd EndpointDialDelayProvider
 	if d, ok := node.(EndpointDialDelayProvider); ok {
 		dd = d

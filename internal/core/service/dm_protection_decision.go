@@ -131,8 +131,9 @@ type protectionDecision struct {
 	// keyConflict marks a layered send to a contact some record named
 	// another key for.
 	keyConflict bool
-	// withoutLayer marks a classic send as sent without the layer.
-	withoutLayer bool
+	// classicReason is present exactly for protectionSendClassic: why the
+	// message goes without the layer, recorded with it for the author.
+	classicReason domain.Optional[domain.ClassicSendReason]
 }
 
 // protectionFacts are the answers the rows ask, read once from the state.
@@ -205,14 +206,14 @@ var protectionTable = []protectionRow{
 	{ // Not required, and the contact's own node said no in the last day.
 		applies: func(f protectionFacts) bool { return f.freshNegative },
 		decide: map[domain.DMProtectionPolicy]func(protectionFacts) protectionDecision{
-			domain.DMProtectionPreferLayered:  sendClassic,
+			domain.DMProtectionPreferLayered:  sendClassic(domain.ClassicRecipientHasNoLayer),
 			domain.DMProtectionRequireLayered: holdWith(holdPolicyRequiresLayer, lookupNone, false),
 		},
 	},
 	{ // Not required, unknown, and the user marked the contact classic until it has keys.
 		applies: func(f protectionFacts) bool { return f.classicUntilKeys },
 		decide: map[domain.DMProtectionPolicy]func(protectionFacts) protectionDecision{
-			domain.DMProtectionPreferLayered:  sendClassic,
+			domain.DMProtectionPreferLayered:  sendClassic(domain.ClassicContactMarked),
 			domain.DMProtectionRequireLayered: holdWith(holdPolicyRequiresLayer, lookupNone, false),
 		},
 	},
@@ -253,8 +254,11 @@ func sendLayered(f protectionFacts) protectionDecision {
 	return protectionDecision{action: protectionSendLayered, key: f.verifiedKey, lookup: lookup, keyConflict: f.keyConflict}
 }
 
-func sendClassic(protectionFacts) protectionDecision {
-	return protectionDecision{action: protectionSendClassic, lookup: lookupNone, withoutLayer: true}
+// sendClassic seals classic for reason, which the message is stored with.
+func sendClassic(reason domain.ClassicSendReason) func(protectionFacts) protectionDecision {
+	return func(protectionFacts) protectionDecision {
+		return protectionDecision{action: protectionSendClassic, lookup: lookupNone, classicReason: domain.Some(reason)}
+	}
 }
 
 // decideProtection decides how one message to the contact of requirement is

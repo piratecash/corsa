@@ -40,6 +40,15 @@ func PublishMessageUndeliverable(bus *Bus, event MessageUndeliverable) {
 	bus.Publish(TopicMessageUndeliverable, event)
 }
 
+// PublishContactClassicMarkEnded emits TopicContactClassicMarkEnded with
+// the contact whose mark ended.
+func PublishContactClassicMarkEnded(bus *Bus, peer domain.PeerIdentity) {
+	if bus == nil {
+		return
+	}
+	bus.Publish(TopicContactClassicMarkEnded, peer)
+}
+
 // PublishContactRemoved emits TopicContactRemoved with a typed peer identity.
 func PublishContactRemoved(bus *Bus, identity domain.PeerIdentity) {
 	if bus == nil {

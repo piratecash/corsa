@@ -189,7 +189,7 @@ func (w *Window) protectionTip(ref domain.MessageRef) *component.TipArea {
 	return tip
 }
 
-// msgMenuProtectionLine is the head of the message menu: the mark, when the
+// msgMenuProtectionLine is the head of the message menu: the mark's icon, when the
 // message has one, and the header beside it; the algorithm lines below. It
 // is a header, not an item — it takes no press and no focus.
 func (w *Window) msgMenuProtectionLine(gtx layout.Context, message service.DirectMessage) layout.Dimensions {
@@ -204,7 +204,9 @@ func (w *Window) msgMenuProtectionLine(gtx layout.Context, message service.Direc
 				// An algorithm is technical text: left to right in every
 				// locale, like the status row, so "1 · X25519 …" never
 				// reads with its number at the far end.
-				return layout.Inset{Top: unit.Dp(2)}.Layout(leftToRight(gtx), w.protectionAlgorithmLabel(line).Layout)
+				return layout.Inset{Top: unit.Dp(2)}.Layout(leftToRight(gtx), func(gtx layout.Context) layout.Dimensions {
+					return inkAlignedLabel(gtx, w.protectionAlgorithmLabel(line))
+				})
 			}))
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
@@ -215,24 +217,35 @@ func (w *Window) msgMenuProtectionLine(gtx layout.Context, message service.Direc
 // message menu. Named because the menu's width is worked out from it too.
 const protectionMarkGapDp = 6
 
-// protectionHeaderRow is the mark, the gap, and the header in the header
-// colour.
+// protectionHeaderRow is the mark's icon, the gap, and the header in the
+// header colour. The icon goes without the number the bubble shows beside it:
+// the numbered algorithm lines right below count the layers, and a count in
+// the header only repeated them. The row is moved back so its first ink — the mark's, or the header's when
+// there is no mark — starts on the edge the algorithm lines and the items
+// start their ink on.
 func (w *Window) protectionHeaderRow(gtx layout.Context, view protectionView) layout.Dimensions {
-	children := make([]layout.FlexChild, 0, 2)
-	if view.mark != nil {
-		mark := *view.mark
-		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Right: unit.Dp(protectionMarkGapDp)}.Layout(leftToRight(gtx), func(gtx layout.Context) layout.Dimensions {
-				return w.kit().ProtectionMark(gtx, mark)
-			})
-		}))
+	label := w.protectionHeaderLabel(view)
+	if view.mark == nil {
+		return inkAlignedLabel(gtx, label)
 	}
-	children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-		label := material.Caption(w.theme, view.header)
-		label.Color = contextMenuHeaderColor()
-		return label.Layout(gtx)
-	}))
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, children...)
+	mark := *view.mark
+	return inkAligned(gtx, ui.ProtectionMarkLeadingInkPx(gtx), func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Right: unit.Dp(protectionMarkGapDp)}.Layout(leftToRight(gtx), func(gtx layout.Context) layout.Dimensions {
+					return w.kit().ProtectionMarkIcon(gtx, mark)
+				})
+			}),
+			layout.Flexed(1, label.Layout),
+		)
+	})
+}
+
+// protectionHeaderLabel is the header line's text in the header colour.
+func (w *Window) protectionHeaderLabel(view protectionView) material.LabelStyle {
+	label := material.Caption(w.theme, view.header)
+	label.Color = contextMenuHeaderColor()
+	return label
 }
 
 // protectionAlgorithmLabel is one algorithm line of the menu. It is set in
@@ -264,19 +277,24 @@ func (w *Window) msgMenuWantWidthPx(gtx layout.Context) int {
 
 // protectionBlockNaturalWidthPx is the width of the widest row of the
 // protection block laid out without a width limit: the header row (mark, gap,
-// header) or one algorithm line.
+// header) or one algorithm line. Each row is counted less the amount it is
+// moved back to start its ink on the edge, since that is room it does not
+// take on the right.
 func (w *Window) protectionBlockNaturalWidthPx(gtx layout.Context, view protectionView) int {
 	measure := gtx
 	measure.Ops = new(op.Ops)
 	measure.Constraints = layout.Constraints{Max: image.Pt(math.MaxInt32/4, gtx.Constraints.Max.Y)}
 
-	header := material.Caption(w.theme, view.header).Layout(measure).Size.X
+	label := w.protectionHeaderLabel(view)
+	header := label.Layout(measure).Size.X - leadingInkPx(measure, label)
 	if view.mark != nil {
-		header += w.kit().ProtectionMark(measure, *view.mark).Size.X + gtx.Dp(unit.Dp(protectionMarkGapDp))
+		header = label.Layout(measure).Size.X + w.kit().ProtectionMarkIcon(measure, *view.mark).Size.X +
+			gtx.Dp(unit.Dp(protectionMarkGapDp)) - ui.ProtectionMarkLeadingInkPx(measure)
 	}
 	widest := header
 	for _, line := range view.algorithms {
-		widest = max(widest, w.protectionAlgorithmLabel(line).Layout(measure).Size.X)
+		algorithm := w.protectionAlgorithmLabel(line)
+		widest = max(widest, algorithm.Layout(measure).Size.X-leadingInkPx(measure, algorithm))
 	}
 	return widest
 }

@@ -80,6 +80,13 @@ type OutgoingDM struct {
 	// message that went out under the layer, and such a message is never
 	// sent again classic. Local only, not part of the wire message.
 	RequireLayer bool
+	// WithoutLayer is the author's explicit choice to seal this message
+	// without the post-quantum layer: the one-off action on a message that
+	// waits for its recipient's key, or the resend of one its recipient
+	// could not read. Only prefer_layered honours it — under
+	// require_layered it is refused — and it is never set by anything but
+	// that choice. Local only, not part of the wire message.
+	WithoutLayer bool
 	Command      DMCommand // e.g. DMCommandFileAnnounce; empty for regular DMs
 	CommandData  string    // JSON-encoded payload (e.g. FileAnnouncePayload); empty for regular DMs
 	// FromComposer marks a send originated by the desktop composer (not RPC).

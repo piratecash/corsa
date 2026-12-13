@@ -1191,6 +1191,20 @@ minutes; a waiting head is retried after 30 s, doubling to 11 min. Every
 through `SettleUndeliverableRef`; the in-place replacement through
 `ReplacePendingRef`. A receipt moves neither.
 
+**The author's choices without the layer.** `ResendWithoutLayer` re-sends a
+text message settled `unreadable_by_recipient` or `no_signed_receipt` as a NEW
+message: the cached text and reply, a new id, `retry_of` the original, sealed
+without the layer (`OutgoingDM.WithoutLayer`) through the ordinary
+`SendMessageAsync`; the store confirms the verdict first, since the cache may
+show it late. Sending waiting messages without the layer does not go through
+the router at all: the client marks the rows and wakes the queue, whose drain
+is the only path that moves a pending row
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §21). The
+router also relays the client's doorbell for a "classic until it has keys"
+mark a record ended: after the store change, it logs
+`dm_contact_classic_mark_ended` and publishes `contact.classic_mark_ended`
+(`relayClassicMarkEnded`).
+
 ### A replaced pending message keeps one bubble
 
 When the sealed envelope of a pending message replaces its row
@@ -2407,6 +2421,19 @@ receipt отсутствует. Рендеринг switch также явно о
 `message.undeliverable` — и очереди, и узла — доходит до пузыря через
 `SettleUndeliverableRef`, замена на месте — через `ReplacePendingRef`. Квитанция
 не двигает ни то, ни другое.
+
+**Выбор автора без слоя.** `ResendWithoutLayer` переотправляет текстовое
+сообщение, завершённое `unreadable_by_recipient` или `no_signed_receipt`, как
+НОВОЕ: текст и ответ из кэша, новый id, `retry_of` на оригинал, запечатано без
+слоя (`OutgoingDM.WithoutLayer`) через обычный `SendMessageAsync`; сначала
+вердикт подтверждает хранилище, потому что кэш может показать его с опозданием.
+Отправка ждущих сообщений без слоя через роутер не идёт вовсе: клиент помечает
+строки и будит очередь, чья выгрузка — единственный путь, который двигает
+ожидающую строку ([protocol/layered-encryption.md](protocol/layered-encryption.md)
+§21). Ещё роутер передаёт звонок клиента о пометке «классика, пока нет ключей»,
+которую сняла запись: после изменения в хранилище он пишет в лог
+`dm_contact_classic_mark_ended` и публикует `contact.classic_mark_ended`
+(`relayClassicMarkEnded`).
 
 ### Замещённое ожидающее сообщение остаётся одним пузырём
 

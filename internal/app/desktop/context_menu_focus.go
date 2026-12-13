@@ -367,7 +367,13 @@ func (w *Window) peerMenuItems() []event.Tag {
 		// the click handler for "Set alias" already focuses it directly.
 		return []event.Tag{&w.aliasEditor, &w.ctxMenuAliasSave, &w.ctxMenuAliasCancel}
 	}
-	return []event.Tag{&w.ctxMenuAlias, &w.ctxMenuCopy, &w.ctxMenuDelete, &w.ctxMenuClearChat}
+	items := []event.Tag{&w.ctxMenuAlias, &w.ctxMenuCopy}
+	for _, tag := range []event.Tag{w.peerMenuMarkTag(), w.peerMenuReleaseTag()} {
+		if tag != nil {
+			items = append(items, tag)
+		}
+	}
+	return append(items, &w.ctxMenuDelete, &w.ctxMenuClearChat)
 }
 
 // msgMenuItems mirrors peerMenuItems for the message context menu, and for the
@@ -407,6 +413,9 @@ func (w *Window) msgMenuItems() []event.Tag {
 		items = w.reactionRow.row.Tags(w.reactionRow.quick)
 	}
 	items = append(items, &w.msgCtxReply, &w.msgCtxCopy)
+	if tag := w.msgMenuPQTag(); tag != nil {
+		items = append(items, tag)
+	}
 	if w.contextMenuDeleteEnabled() {
 		items = append(items, &w.msgCtxDelete)
 	}

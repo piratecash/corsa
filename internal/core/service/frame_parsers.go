@@ -598,6 +598,7 @@ func decryptDirectMessagesWithOpener(id *identity.Identity, opener applicationDM
 			DeliveredAtFromReceipt: fromReceipt,
 			Seq:                    item.Seq,
 			Protection:             opened.protection,
+			OwnNote:                item.OwnNote,
 		})
 		noteSuccess(&out[len(out)-1])
 	}

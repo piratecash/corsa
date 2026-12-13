@@ -108,7 +108,7 @@ func (r *DMRouter) drainPendingTo(ctx context.Context, request outboxDrainReques
 	stamp := r.peerStampOf(request.peer)
 
 	answer := layerLookupNotRun
-	if !request.dmRefused {
+	if !request.dmRefused && !headChosenWithoutLayer(ctx, store, request.peer) {
 		var err error
 		if answer, err = r.awaitLayerKeyOutsideBarrier(&slot, stamp); err != nil {
 			return outboxInterrupted
@@ -137,6 +137,19 @@ func (r *DMRouter) drainPendingTo(ctx context.Context, request outboxDrainReques
 		}
 	}
 	return outboxDrained
+}
+
+// headChosenWithoutLayer reports whether the author chose to send the head
+// of peer's queue without the layer: it goes classic whatever the contact's
+// resolution answers, so the drain does not wait for one. A queue that
+// cannot be read is answered no, and the drain reads it again itself.
+func headChosenWithoutLayer(ctx context.Context, store *chatlog.Store, peer domain.PeerIdentity) bool {
+	queue, err := store.AwaitingKeyOutgoingTo(ctx, peer)
+	if err != nil || len(queue) == 0 {
+		return false
+	}
+	chosen, err := chatlog.SendWithoutLayerFromMetadata(queue[0].Metadata)
+	return err == nil && chosen
 }
 
 // moveQueueHead tries to take the head of the queue out of it: settled when
@@ -168,7 +181,7 @@ func (r *DMRouter) moveQueueHead(ctx context.Context, store *chatlog.Store, requ
 	if replacement.echo.Command == domain.DMCommandFileAnnounce && r.fileBridge != nil {
 		r.fileBridge.HeldAnnounceLeft(ref)
 	}
-	if r.cache.ReplacePendingRef(ref, replacement.echo.ReceiptStatus) {
+	if r.cache.ReplacePendingRef(ref, *replacement.echo) {
 		r.notify(UIEventMessagesUpdated)
 	}
 	r.notify(UIEventSidebarUpdated)

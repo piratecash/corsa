@@ -120,7 +120,6 @@ type Window struct {
 	copyIcon                 *widget.Icon
 	shareIcon                *widget.Icon
 	closeIcon                *widget.Icon
-	layersIcon               *widget.Icon
 	attachIcon               *widget.Icon
 	emojiIcon                *widget.Icon
 	sendIcon                 *widget.Icon
@@ -303,6 +302,13 @@ type Window struct {
 	peerMenuFocus      menuFocusState
 	msgMenuFocus       menuFocusState
 	identityPanelFocus menuFocusState
+
+	// pq is the contacts' post-quantum protection as last read, and the
+	// widgets and dialogs of the author's choices about it. See pq_state.go.
+	pq pqWindowState
+	// pqSource replaces client as the protection backend; nil in production.
+	// A test sets it to drive the protection surfaces without a node.
+	pqSource pqBackend
 
 	// menuBtnRects holds the last known WINDOW-space rectangle of each "⋯"
 	// button, captured during layout on frames where a pointer press lets us
@@ -633,7 +639,7 @@ func (w *Window) anyEditorFocused(gtx layout.Context) bool {
 // set it. Two pointer copies per call is not a cost worth a class of nil
 // panics.
 func (w *Window) kit() ui.Kit {
-	return ui.Kit{Theme: w.theme, CloseIcon: w.closeIcon, LayersIcon: w.layersIcon, EmojiFace: emojiTypeface}
+	return ui.Kit{Theme: w.theme, CloseIcon: w.closeIcon, EmojiFace: emojiTypeface}
 }
 
 // newAppTheme creates a fresh material.Theme with the application colour scheme.
@@ -684,7 +690,6 @@ type windowIcons struct {
 	brokenImage     *widget.Icon
 	hourglass       *widget.Icon
 	check           *widget.Icon
-	layers          *widget.Icon
 	emojiCategories map[emojiCategoryID]*widget.Icon
 }
 
@@ -717,7 +722,6 @@ func loadWindowIcons() (windowIcons, error) {
 		{name: "broken-image", data: icons.ImageBrokenImage, dst: &loaded.brokenImage},
 		{name: "hourglass", data: icons.ActionHourglassEmpty, dst: &loaded.hourglass},
 		{name: "check", data: icons.NavigationCheck, dst: &loaded.check},
-		{name: "layers", data: icons.MapsLayers, dst: &loaded.layers},
 	}
 	for _, definition := range definitions {
 		icon, err := loadUIIcon(definition.name, definition.data)
@@ -811,7 +815,6 @@ func NewWindow(client *service.DesktopClient, router *service.DMRouter, eventBus
 		copyIcon:                 loadedIcons.copy,
 		shareIcon:                loadedIcons.share,
 		closeIcon:                loadedIcons.close,
-		layersIcon:               loadedIcons.layers,
 		attachIcon:               loadedIcons.attach,
 		emojiIcon:                loadedIcons.emoji,
 		sendIcon:                 loadedIcons.send,
@@ -1116,6 +1119,9 @@ func (w *Window) startPolling(window *app.Window) {
 		w.eventBus.Subscribe(ebus.TopicReactionsChanged, func(domain.PeerIdentity) {
 			w.noteReactionsChanged()
 		})
+		// The mark "no PQ until keys" ended by itself: the contact
+		// published its layer key. Said on the contact's status line.
+		w.subscribeContactProtection(w.eventBus)
 	}
 
 	go func() {
@@ -1393,6 +1399,10 @@ func (w *Window) layout(gtx layout.Context) layout.Dimensions {
 		w.handleReplyContextClicks(gtx)
 	}
 	w.handlePendingActions()
+	// Before the actions: a menu opened this frame asks for its contact's
+	// protection, and the items it draws read the answer.
+	w.syncContactProtection()
+	w.openDueNotices()
 	w.handleActions(gtx)
 	ui.Fill(gtx, color.NRGBA{R: 12, G: 15, B: 20, A: 255})
 
@@ -1505,7 +1515,7 @@ func (w *Window) layoutWindowSurfaces(gtx layout.Context, inset layout.Inset) la
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 			gtx = w.disableUnderConsoleModal(gtx)
-			if w.identityPanelVisible {
+			if w.identityPanelVisible || w.pqDialogOpen() {
 				gtx = gtx.Disabled()
 			}
 			return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -1553,6 +1563,7 @@ func (w *Window) layoutWindowSurfaces(gtx layout.Context, inset layout.Inset) la
 			}
 			return w.layoutConsoleOverlay(gtx)
 		}),
+		layout.Stacked(w.layoutPQDialog),
 	)
 }
 
@@ -2279,6 +2290,11 @@ func (w *Window) handleActions(gtx layout.Context) {
 	if w.consoleModalVisible() {
 		return
 	}
+	// A protection dialog covers the window the same way, and for the same
+	// reason nothing under it is read.
+	if w.pqDialogOpen() {
+		return
+	}
 
 	if identityWasOpen {
 		if w.identityPanelVisible {
@@ -2345,6 +2361,7 @@ func (w *Window) handleActions(gtx layout.Context) {
 
 	w.handleContextMenuActions(gtx)
 	w.handleMsgContextMenuActions(gtx)
+	w.handlePQActions(gtx)
 	// Reply set/cancel clicks are handled by handleReplyContextClicks earlier in
 	// the frame (before handlePendingActions), not here.
 }
@@ -3232,9 +3249,14 @@ func (w *Window) layoutPendingDeletesCaption(gtx layout.Context, peer domain.Pee
 // not say which is which, and the two mean opposite things: one is work
 // this node still owes the wire, the other is work the peer owes us.
 func (w *Window) headerPendingCaption(peer domain.PeerIdentity) string {
-	parts := make([]string, 0, 2)
+	parts := make([]string, 0, 3)
 	if queued := w.awaitingDeliveryCaption(peer); queued != "" {
 		parts = append(parts, queued)
+	}
+	// What holds the queue, when it is the recipient's key: right after the
+	// count it explains.
+	if waiting := w.queueWaitingCaption(peer); waiting != "" {
+		parts = append(parts, waiting)
 	}
 	if deletes := w.pendingDeletesCaption(peer); deletes != "" {
 		parts = append(parts, deletes)
@@ -4049,6 +4071,7 @@ func (w *Window) layoutComposerCard(gtx layout.Context) layout.Dimensions {
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return w.layoutFailedSends(gtx)
 			}),
+			layout.Rigid(w.layoutQueuePlaque),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return w.layoutReplyPreview(gtx)
 			}),
@@ -6830,14 +6853,29 @@ func messageStatusText(message service.DirectMessage, tr func(string, ...any) st
 		"sent":     "chat.status.sent",
 		// A message held for the recipient's layer key stays in the
 		// conversation under this mark instead of going back to the composer.
-		string(domain.DeliveryStatusAwaitingKey):   "chat.status.awaiting_key",
-		string(domain.DeliveryStatusUndeliverable): "chat.status.undeliverable",
+		string(domain.DeliveryStatusAwaitingKey): "chat.status.awaiting_key",
+	}
+	if message.ReceiptStatus == string(domain.DeliveryStatusUndeliverable) {
+		return tr(undeliverableStatusKey(message.OwnNote)), true
 	}
 	key, ok := pending[message.ReceiptStatus]
 	if !ok {
 		return "", false
 	}
 	return tr(key), true
+}
+
+// undeliverableStatusKey is the terminal status line of one message, in
+// two groups: "not sent" for a message that never left this node, "not
+// delivered" for one that reached the recipient's side. A message whose
+// reason is not known reads as not delivered: the claim that it never left
+// this node needs the reason that says so. The reason itself is in the
+// message menu.
+func undeliverableStatusKey(note domain.OwnMessageNote) string {
+	if reason, stored := note.Undeliverable.Get(); stored && !reason.ReachedNetwork() {
+		return "chat.status.not_sent"
+	}
+	return "chat.status.not_delivered"
 }
 
 // messageSelectable returns a reusable Selectable widget for the given
@@ -7493,6 +7531,7 @@ func (w *Window) layoutContextMenuItems(gtx layout.Context) layout.Dimensions {
 		sc.row(nil, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuHeader(gtx)
 		}),
+		sc.row(nil, w.peerMenuProtectionLines),
 		sc.row(nil, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuSeparator(gtx)
 		}),
@@ -7505,6 +7544,10 @@ func (w *Window) layoutContextMenuItems(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuItem(gtx, &w.ctxMenuCopy, w.t("context.copy_identity"),
 				contextMenuItemColor())
 		}),
+		// The protection items, each drawn and listed for focus under one
+		// rule (peerMenuMarkTag, peerMenuReleaseTag).
+		sc.row(w.peerMenuMarkTag(), w.peerMenuMarkItem),
+		sc.row(w.peerMenuReleaseTag(), w.peerMenuReleaseItem),
 		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
 		sc.row(&w.ctxMenuDelete, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuItem(gtx, &w.ctxMenuDelete, w.t("context.delete_identity"),
@@ -7718,7 +7761,7 @@ func (w *Window) contextMenuItem(gtx layout.Context, btn *widget.Clickable, labe
 		}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			lbl := material.Body2(w.theme, label)
 			lbl.Color = fg
-			return lbl.Layout(gtx)
+			return inkAlignedLabel(gtx, lbl)
 		})
 	})
 }
@@ -7751,7 +7794,7 @@ func (w *Window) contextMenuItemDisabled(gtx layout.Context, label string) layou
 	}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		lbl := material.Body2(w.theme, label)
 		lbl.Color = fg
-		return lbl.Layout(gtx)
+		return inkAlignedLabel(gtx, lbl)
 	})
 }
 
@@ -8538,6 +8581,12 @@ func (w *Window) layoutMsgContextMenuItems(gtx layout.Context) layout.Dimensions
 			return w.msgMenuProtectionLine(gtx, *w.msgContextMsg)
 		}),
 		sc.row(nil, func(gtx layout.Context) layout.Dimensions {
+			if w.msgContextMsg == nil {
+				return layout.Dimensions{}
+			}
+			return w.msgMenuProtectionNotes(gtx, *w.msgContextMsg)
+		}),
+		sc.row(nil, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuSeparator(gtx)
 		}),
 		sc.row(&w.msgCtxReply, func(gtx layout.Context) layout.Dimensions {
@@ -8549,6 +8598,9 @@ func (w *Window) layoutMsgContextMenuItems(gtx layout.Context) layout.Dimensions
 			return w.contextMenuItem(gtx, &w.msgCtxCopy, w.t("context.copy_message"),
 				contextMenuItemColor())
 		}),
+		// The protection item: send without the layer, or resend without
+		// it. Drawn and listed for focus under one rule (msgMenuPQTag).
+		sc.row(w.msgMenuPQTag(), w.msgMenuPQItem),
 		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
 		sc.row(deleteTag, func(gtx layout.Context) layout.Dimensions {
 			// Delete uses a warning-tinted label so the destructive

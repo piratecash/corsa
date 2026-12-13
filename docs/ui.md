@@ -489,14 +489,20 @@ row when it has a status OR a mark; an incoming one only when it has a mark.
 `desktop/message_protection.go`) says that a message was read under more than
 one encryption layer: a 14dp icon and the exact number of layers in Caption
 digits right after it, one colour for both. Two layers draw the Material
-`layers` icon; three and more draw a three-leaf icon of the same 24-unit grid,
-filled from a `clip.Path` (a rhombus over two chevron bands, gap and band 2
-units along x = 12, every edge at the `layers` slope 5.5/9). The colour says
-where the layer list came from (`ui.ProtectionMarkColor`): `#b482ff` for a
-profile of the protocol's registry, `#40c4c8` for one the user put together.
-No data produces the second today — there is no profile editor yet — but the
-component takes it already. The mark does not depend on the delivery status:
-it is drawn at every status and on incoming messages alike.
+`layers` shape; three and more draw a three-leaf icon of the same 24-unit grid
+(a rhombus over two chevron bands, gap and band 2 units along x = 12, every
+edge at the `layers` slope 5.5/9). Both icons are filled from a `clip.Path`
+(`layoutLayerIcon`) in the very colour the digits are drawn in. The Material
+glyph is not drawn through `widget.Icon`: that rasterises through a palette
+converted to linear light and shows the result as sRGB, which made the icon
+visibly darker than the number beside it. The colour is the status line's,
+`ui.MessageStatusColor()` (`#6e82a0` at alpha 180), for every origin
+(`ui.ProtectionMarkColor`, owner decision of 13.12.2026): the mark annotates
+the message the way the ticks and the time do, and a hue of its own made it
+the loudest thing in the bubble. The registry profile and the user's own are
+told apart by the menu's header, not by colour; no data produces the second
+today — there is no profile editor yet. The mark does not depend on the
+delivery status: it is drawn at every status and on incoming messages alike.
 
 What the mark says comes from `service.DirectMessage.Protection`
 (`domain.MessageProtection`): the protection the message was read under,
@@ -517,14 +523,20 @@ that ends without being delivered — its pending row did not open, the recipien
 turned direct messages off, the recipient's node refused it (`layer_rejected`),
 the recipient's build can no longer read the layer (`unreadable_by_recipient`),
 it was never signed for (`no_signed_receipt`), or any other terminal verdict
-announced as `message.undeliverable` — reads `chat.status.undeliverable` (`not delivered` /
-`не доставлено`); the router puts that verdict on the bubble as soon as it is
+announced as `message.undeliverable` — reads one of two statuses, by whether
+the message reached the network (`domain.UndeliverableReason.ReachedNetwork`):
+`chat.status.not_delivered` (`not delivered` / `не доставлено`) for
+`layer_rejected`, `unreadable_by_recipient`, `no_signed_receipt` and for a
+verdict whose reason is not stored, `chat.status.not_sent` (`not sent` / `не
+отправлено`) for `pending_open_failed`, `recipient_refused_dm` and
+`file_missing`. The reason itself is in the message menu (see "Post-quantum
+protection" below). The router puts the verdict on the bubble as soon as it is
 announced. A file announce is held the same way: its card stays in the
 conversation with the delivery line `chat.status.awaiting_key`, and the files
 tab shows its transfer as `console.file.state.awaiting_send` (`Awaiting key` /
 `Ждёт ключ`) — the file is kept, but nothing is served until the announce has
 left. When the key arrives it leaves in its place in the queue; if its file is
-gone by then, it ends `chat.status.undeliverable` (reason `file_missing`).
+gone by then, it ends `chat.status.not_sent` (reason `file_missing`).
 Nothing about a held message is a failed send, so there is no status-line
 caption for it. The captions of failed sends are one table in `window.go`
 (`sendFailureCaptions`): the first entry whose error the failure wraps picks
@@ -533,8 +545,8 @@ the caption.
 | State | Mark | Header (en / ru) | Algorithm lines |
 | --- | --- | --- | --- |
 | classic layer alone (a classic dm-v1 envelope, every dm-v2 message) | none | `Encryption: P2P, no PQ` / `Шифрование: P2P, без PQ` (`chat.protection.header.classic`) | `X25519 + AES-256-GCM` |
-| built-in profile (today profile 1 = classic + ML-KEM-768) | count, purple | `Encryption: P2P, post-quantum` / `Шифрование: P2P, постквантовое` (`chat.protection.header.builtin`) | `1 · X25519 + AES-256-GCM`, `2 · ML-KEM-768` |
-| custom profile (no data produces it yet) | count, teal | `Encryption: P2P, custom profile “%s”` / `Шифрование: P2P, свой профиль «%s»` (`chat.protection.header.custom`) | one numbered line per layer |
+| built-in profile (today profile 1 = classic + ML-KEM-768) | count, status colour | `Encryption: P2P, post-quantum` / `Шифрование: P2P, постквантовое` (`chat.protection.header.builtin`) | `1 · X25519 + AES-256-GCM`, `2 · ML-KEM-768` |
+| custom profile (no data produces it yet) | count, status colour | `Encryption: P2P, custom profile “%s”` / `Шифрование: P2P, свой профиль «%s»` (`chat.protection.header.custom`) | one numbered line per layer |
 | not determined | none | `Encryption: unknown` / `Шифрование: не определено` (`chat.protection.unknown`) | none |
 
 Layers and their order come from the profile registry
@@ -561,8 +573,11 @@ per-message maps when a message goes. On a phone there is no TipArea: a long
 press on the bubble opens the message menu, and a TipArea passes the press
 through and fires on the same 500 ms threshold, so one press would open both.
 On every build the message menu opens with a header block and a separator
-under it: the mark when there is one, 6dp, and the header in the header colour
-(Caption `#8c9bb2`); below it each algorithm line, 2dp apart, in Caption at
+under it: the mark's icon when there is one — WITHOUT the count, which the
+numbered algorithm lines right below already give (`ui.Kit.ProtectionMarkIcon`,
+same phrase for a screen reader as the full mark; owner decision of
+13.12.2026) — 6dp, and the header in the header colour (Caption `#8c9bb2`);
+below it each algorithm line, 2dp apart, in Caption at
 the size of the header but in the fixed-width face the chat header's address
 uses (`monoTypeface`, Go Mono) and in the colour of the menu's items
 (`contextMenuItemColor`, `#f5f7fa`) — the algorithm is the content the header
@@ -572,11 +587,68 @@ end of its line. The block takes no press and is not a stop of the menu's focus
 ring. It is the only place a classic message and an undetermined one are told
 apart, since neither has a mark.
 
+Every row of the block and every item under it starts its INK on one column,
+the content edge 12dp in (`ink_alignment.go`). Boxes on one edge are not
+enough: the icon is drawn 3 units into its 24-unit grid
+(`ui.ProtectionMarkLeadingInkPx`) and every glyph carries its own side
+bearing, read from the shaper (`leadingInkPx`), so the header row, each
+algorithm line and each item (`contextMenuItem`) is moved back by its own
+amount and given that much more room. Left to right only; a right-to-left row
+starts its ink at the other end. The card's width want counts each row less
+its move. A render test checks the first ink column of every row at densities
+1, 1.5, 2 and 3.
+
 The card asks for 180dp, or for as much as the block needs to set its header
 and every algorithm line on one line each (`msgMenuWantWidthPx`), whichever is
 wider. An algorithm line has no break inside its names, so a narrower card
 would not wrap it at a space but cut a name in two ("AES-256-GC" over "M").
 The want is still cut down to the window by `msgOverlayWidth`.
+
+**Post-quantum protection** (`pq_message.go`, `pq_contact.go`, `pq_state.go`,
+`pq_dialog.go`, `pq_layout.go`) is what the window shows and offers about the
+contact's post-quantum layer beyond the mark; the protocol side is
+[protocol/layered-encryption.md](protocol/layered-encryption.md), "What the
+interface shows". Everything here reads the contact's protection as
+`service.ContactProtectionView` (`DesktopClient.ContactProtection`): the
+policy, whether the layer is required and since which record, a verified key,
+a downgrade, key conflicts, the mark "no PQ until keys", and for each message
+waiting for the key why it waits (`domain.LayerWaitReason`) and whether the
+author may send it without the layer. The read is off the UI goroutine
+(`readContactProtection`) and is started by the frame when the open
+conversation's waiting or settled messages change, when a menu opens, and for
+every cached contact after a choice or after the mark ended by itself
+(`TopicContactClassicMarkEnded`). Until it arrives nothing is offered. Each own
+message carries `OwnNote` (`domain.OwnMessageNote`): why it went without the
+layer (`domain.ClassicSendReason`, stored at send), whether it was sealed
+under a disputed key, and the stored reason it was settled undeliverable.
+
+| | Where | When |
+| --- | --- | --- |
+| A. status | bubble status line | `awaiting key` while waiting; `not delivered` / `not sent` when settled (above) |
+| B. explanation | message menu, Caption lines under the protection block, header colour, wrapping | the wait reason of a waiting own message (`chat.protection.why.<reason>`, `behind_earlier_message` when it is not the head, nothing for a head about to go, `awaiting_key` until the read); the settled reason; under a "no PQ" header the classic reason (`chat.protection.classic.<reason>`); a key conflict; `File: P2P, no PQ` on any file message |
+| C. items | message menu, after Copy | prefer only: `Send without PQ` on the queue head, `Without PQ: this and all earlier` deeper in the queue (only when every message up to it may go), `Resend without PQ` on a text message settled `no_signed_receipt` or `unreadable_by_recipient` |
+| D. confirmation | modal | before every C item and the plaque's button: title (single, or the counted batch title), body, the downgrade paragraph when the contact downgraded; `Send without PQ` / `Cancel` |
+| E. waiting queue | header caption `· queue waiting for PQ key` after the waiting count; plaque over the composer | while an own message of the open conversation waits for the key; the plaque offers `Send without PQ` (the head, through D) when the head may go and `Details` (opens the head's menu); under require_layered it says `Sending without PQ is turned off in settings.` and offers nothing |
+| F. contact state | contact menu, under its header | `PQ: required`, `PQ: contact downgraded`, `No PQ until keys`, `Key conflict: N` with its hint, each only when true |
+| G. mark | contact menu item | while the layer is not required: `No PQ until keys` (asks first, modal) / `Turn off “no PQ”` (at once); when the contact publishes its key the mark ends by itself and the status line says so |
+| H. release | contact menu item `Remove PQ requirement…`, modal | while the layer is required: preview (`PQ required since record #N · Key verified · Key conflicts: N`), body, the checkbox `I understand new messages may go without PQ.`, then `Remove requirement`; a stale preview is refused and asked again |
+| I. notice | one-time modal | after the run that migrated an existing database through the layered-delivery format (`migrations.CrossedLayeredDelivery`), recorded in the preferences (`layered_delivery_notice`: `due` → `shown`); never on a fresh install; closing it any way counts as shown |
+| J. status line | the contact's status line | `Sent without PQ.` after D; the mark ending by itself; `PQ requirement removed.` after H |
+
+Every choice is the author's explicit action and acts only on what it names:
+sending without the layer marks the chosen messages, head through the chosen
+one, in the store (`chatlog.MarkSendWithoutLayer`), and the queue's own drain
+sends them in order — no second sending path; a resend is a NEW message with
+a new id and `retry_of` the original, sent without the layer, the original
+staying as it is. Under require_layered none of it is offered and the
+service refuses it with `domain.ErrSendWithoutLayerRefused`. The release goes
+through the window's in-process commands `previewContactLayerReleaseUI` /
+`confirmContactLayerReleaseUI` (`TransportInProcessOnly`, checked before the
+call), the same handlers as the operator's loopback-only pair
+([rpc/message.md](rpc/message.md)). While a protection dialog is open the
+window under it takes no input. A status fits a phone's status line (20
+characters in Russian) and every new menu item wraps at most once in its card
+in every language; both are tests (`pq_mobile_width_test.go`).
 
 **Jumping to a quoted message** (`chat_jump.go`) is what a click on a reply
 quote does: the conversation moves so the quoted message is centred, and that
@@ -2322,15 +2394,21 @@ ref сообщения по ID, телом может быть карточка 
 **Значок защиты** (`protection_mark.go`; отображение — в
 `desktop/message_protection.go`) говорит, что сообщение прочитано из-под
 нескольких слоёв шифрования: иконка 14dp и сразу за ней точное число слоёв
-цифрами Caption, обе одним цветом. Для двух слоёв — Material-иконка `layers`;
-для трёх и больше — трёхлистовая иконка в той же 24-сетке, залитая через
-`clip.Path` (ромб над двумя лентами-шевронами, промежуток и толщина ленты 2
-единицы по линии x = 12, все грани с наклоном `layers` 5.5/9). Цвет говорит, откуда
-список слоёв (`ui.ProtectionMarkColor`): `#b482ff` — профиль из реестра
-протокола, `#40c4c8` — собранный пользователем. Второго сейчас не порождают
-никакие данные — конструктора профилей ещё нет, — но компонент его уже
-принимает. Значок не зависит от статуса доставки: он рисуется при любом статусе
-и у входящих тоже.
+цифрами Caption, обе одним цветом. Для двух слоёв — форма Material `layers`;
+для трёх и больше — трёхлистовая иконка в той же 24-сетке (ромб над двумя
+лентами-шевронами, промежуток и толщина ленты 2 единицы по линии x = 12, все
+грани с наклоном `layers` 5.5/9). Обе иконки заливаются через `clip.Path`
+(`layoutLayerIcon`) ровно тем цветом, которым нарисованы цифры. Material-глиф
+не рисуется через `widget.Icon`: тот растеризует через палитру, переведённую в
+линейный свет, и показывает результат как sRGB, — иконка выходила заметно
+темнее числа рядом. Цвет — цвет строки статуса, `ui.MessageStatusColor()`
+(`#6e82a0` с альфой 180), для любого происхождения (`ui.ProtectionMarkColor`,
+решение владельца от 13.12.2026): значок поясняет сообщение так же, как
+галочки и время, а собственный оттенок делал его самым громким в пузыре.
+Профиль из реестра и собственный различаются заголовком в меню, а не цветом;
+второго сейчас не порождают никакие данные — конструктора профилей ещё нет.
+Значок не зависит от статуса доставки: он рисуется при любом статусе и у
+входящих тоже.
 
 Что говорит значок, берётся из `service.DirectMessage.Protection`
 (`domain.MessageProtection`): защита, под которой сообщение прочитано; её
@@ -2353,14 +2431,19 @@ ref сообщения по ID, телом может быть карточка 
 больше не читает слой (`unreadable_by_recipient`), за него так и не
 расписались (`no_signed_receipt`), или любой другой конечный вердикт,
 объявленный как
-`message.undeliverable`, — показывает `chat.status.undeliverable` (`not
-delivered` / `не доставлено`); роутер ставит этот вердикт на пузырь сразу после
-объявления. Анонс файла удерживается так же: его карточка остаётся в
+`message.undeliverable`, — показывает один из двух статусов, смотря по тому,
+уходило ли оно в сеть (`domain.UndeliverableReason.ReachedNetwork`):
+`chat.status.not_delivered` (`not delivered` / `не доставлено`) для
+`layer_rejected`, `unreadable_by_recipient`, `no_signed_receipt` и для вердикта
+без сохранённой причины, `chat.status.not_sent` (`not sent` / `не отправлено`)
+для `pending_open_failed`, `recipient_refused_dm` и `file_missing`. Сама
+причина — в меню сообщения (см. «Постквантовая защита» ниже). Роутер ставит
+вердикт на пузырь сразу после объявления. Анонс файла удерживается так же: его карточка остаётся в
 переписке со строкой доставки `chat.status.awaiting_key`, а вкладка файлов
 показывает его передачу как `console.file.state.awaiting_send` (`Awaiting key` /
 `Ждёт ключ`) — файл сохраняется, но ничего не раздаётся, пока анонс не ушёл.
 Когда ключ станет известен, анонс уходит на своём месте в очереди; если к этому
-времени его файла уже нет, он завершается `chat.status.undeliverable` (причина
+времени его файла уже нет, он завершается `chat.status.not_sent` (причина
 `file_missing`). Удержанное сообщение — не неудачная отправка, поэтому подписи
 в строке статуса для него нет. Подписи неудачных отправок — одна таблица в
 `window.go` (`sendFailureCaptions`): подпись выбирает первая запись, чью ошибку
@@ -2369,8 +2452,8 @@ delivered` / `не доставлено`); роутер ставит этот в
 | Состояние | Значок | Заголовок (en / ru) | Строки алгоритмов |
 | --- | --- | --- | --- |
 | только классический слой (классический конверт dm-v1, любое сообщение dm-v2) | нет | `Encryption: P2P, no PQ` / `Шифрование: P2P, без PQ` (`chat.protection.header.classic`) | `X25519 + AES-256-GCM` |
-| встроенный профиль (сейчас профиль 1 = классика + ML-KEM-768) | число, фиолетовый | `Encryption: P2P, post-quantum` / `Шифрование: P2P, постквантовое` (`chat.protection.header.builtin`) | `1 · X25519 + AES-256-GCM`, `2 · ML-KEM-768` |
-| свой профиль (данные его пока не порождают) | число, бирюзовый | `Encryption: P2P, custom profile “%s”` / `Шифрование: P2P, свой профиль «%s»` (`chat.protection.header.custom`) | по нумерованной строке на слой |
+| встроенный профиль (сейчас профиль 1 = классика + ML-KEM-768) | число, цвет статуса | `Encryption: P2P, post-quantum` / `Шифрование: P2P, постквантовое` (`chat.protection.header.builtin`) | `1 · X25519 + AES-256-GCM`, `2 · ML-KEM-768` |
+| свой профиль (данные его пока не порождают) | число, цвет статуса | `Encryption: P2P, custom profile “%s”` / `Шифрование: P2P, свой профиль «%s»` (`chat.protection.header.custom`) | по нумерованной строке на слой |
 | не определено | нет | `Encryption: unknown` / `Шифрование: не определено` (`chat.protection.unknown`) | нет |
 
 Слои и их порядок берутся из реестра профилей (`LayerProfileID.Layers()`), а не
@@ -2396,8 +2479,10 @@ delivered` / `не доставлено`); роутер ставит этот в
 пузырь открывает меню сообщения, а TipArea пропускает нажатие насквозь и
 срабатывает на тот же порог 500 мс — одно нажатие открыло бы и то, и другое. На
 всех сборках меню сообщения начинается с блока-заголовка и разделителя под
-ним: значок, если он есть, 6dp и заголовок цветом заголовка (Caption
-`#8c9bb2`); ниже, через 2dp, каждая строка алгоритма — Caption того же
+ним: иконка значка, если он есть, — БЕЗ числа, его и так дают пронумерованные
+строки алгоритмов ниже (`ui.Kit.ProtectionMarkIcon`, для экранного диктора та
+же фраза, что у полного значка; решение владельца от 13.12.2026), — 6dp и
+заголовок цветом заголовка (Caption `#8c9bb2`); ниже, через 2dp, каждая строка алгоритма — Caption того же
 размера, но моноширинным шрифтом адреса из шапки чата (`monoTypeface`, Go Mono)
 и цветом пунктов меню (`contextMenuItemColor`, `#f5f7fa`): алгоритм — это
 содержание, о котором говорит заголовок, и читается он посимвольно. Строки
@@ -2406,11 +2491,69 @@ delivered` / `не доставлено`); роутер ставит этот в
 кольцо меню. Только там различаются классическое сообщение и сообщение с
 неопределённой защитой: значка нет ни у того, ни у другого.
 
+Каждая строка блока и каждый пункт под ним начинают ЧЕРНИЛА в одной колонке —
+на краю содержимого, в 12dp от края карточки (`ink_alignment.go`). Коробок на
+одном краю мало: иконка нарисована с отступом 3 единицы в своей 24-сетке
+(`ui.ProtectionMarkLeadingInkPx`), а у каждого глифа свой боковой отступ,
+который читается из шейпера (`leadingInkPx`), поэтому строка заголовка, каждая
+строка алгоритма и каждый пункт (`contextMenuItem`) сдвигаются назад на свою
+величину и получают ровно столько же места. Только слева направо: у строки
+справа налево чернила начинаются с другого конца. Запрос ширины карточки
+считает каждую строку за вычетом её сдвига. Тест рендером проверяет первую
+колонку чернил каждой строки на плотностях 1, 1.5, 2 и 3.
+
 Карточка просит 180dp или столько, сколько нужно блоку, чтобы заголовок и каждая
 строка алгоритма уместились в одну строку (`msgMenuWantWidthPx`), — что больше.
 Внутри имён алгоритма разрывов нет, поэтому узкая карточка переносила бы строку
 не по пробелу, а посреди имени («AES-256-GC» и ниже «M»). Запрос по-прежнему
 урезается до окна в `msgOverlayWidth`.
+
+**Постквантовая защита** (`pq_message.go`, `pq_contact.go`, `pq_state.go`,
+`pq_dialog.go`, `pq_layout.go`) — то, что окно показывает и предлагает о
+постквантовом слое контакта сверх значка; протокольная сторона —
+[protocol/layered-encryption.md](protocol/layered-encryption.md), «What the
+interface shows». Всё здесь читает защиту контакта как
+`service.ContactProtectionView` (`DesktopClient.ContactProtection`): политику,
+обязателен ли слой и с какой записи, проверенный ключ, понижение версии,
+конфликты ключа, пометку «без PQ, пока нет ключей», а для каждого сообщения,
+ждущего ключ, — почему оно ждёт (`domain.LayerWaitReason`) и можно ли автору
+отправить его без слоя. Чтение идёт вне UI-горутины (`readContactProtection`);
+его запускает кадр, когда меняются ждущие или завершённые сообщения открытой
+переписки, когда открывается меню, и для всех закэшированных контактов после
+выбора автора или после того, как пометка снялась сама
+(`TopicContactClassicMarkEnded`). Пока ответа нет, ничего не предлагается.
+Каждое своё сообщение несёт `OwnNote` (`domain.OwnMessageNote`): почему оно ушло
+без слоя (`domain.ClassicSendReason`, сохраняется при отправке), запечатано ли
+оно под оспоренным ключом, и сохранённую причину, по которой оно завершено
+недоставленным.
+
+| | Где | Когда |
+| --- | --- | --- |
+| A. статус | строка статуса пузыря | `ожидает ключ`, пока ждёт; `не доставлено` / `не отправлено` после завершения (выше) |
+| B. пояснение | меню сообщения, строки Caption под блоком защиты, цвет заголовка, с переносом | причина ожидания своего сообщения (`chat.protection.why.<причина>`, `behind_earlier_message`, если оно не голова очереди, ничего — для головы, которая вот-вот уйдёт, `awaiting_key` до ответа чтения); причина завершения; под заголовком «без PQ» — классическая причина (`chat.protection.classic.<причина>`); конфликт ключа; `Файл: P2P, без PQ` у любого сообщения с файлом |
+| C. пункты | меню сообщения, после «Копировать» | только prefer: `Отправить без PQ` у головы очереди, `Без PQ — это и все предыдущие` глубже в очереди (только если уйти могут все сообщения до него), `Отправить заново без PQ` у текстового сообщения, завершённого `no_signed_receipt` или `unreadable_by_recipient` |
+| D. подтверждение | модальное окно | перед каждым пунктом C и кнопкой плашки: заголовок (одиночный или пакетный со счётчиком), тело, абзац о понижении версии, если контакт её понизил; `Отправить без PQ` / `Отмена` |
+| E. ждущая очередь | подпись в шапке `· очередь ждёт PQ-ключ` после счётчика ждущих; плашка над полем ввода | пока своё сообщение открытой переписки ждёт ключ; плашка предлагает `Отправить без PQ` (голову, через D), если голове можно уйти, и `Подробнее` (открывает меню головы); под require_layered она говорит `Отправка без PQ отключена в настройках.` и ничего не предлагает |
+| F. состояние контакта | меню контакта, под заголовком | `PQ: обязательно`, `PQ: адресат понизил версию`, `Без PQ, пока нет ключей`, `Конфликт ключа: N` с подсказкой — каждое, только если верно |
+| G. пометка | пункт меню контакта | пока слой не обязателен: `Без PQ, пока нет ключей` (сначала спрашивает, модально) / `Снять «без PQ»` (сразу); когда контакт публикует ключ, пометка снимается сама, и строка статуса говорит об этом |
+| H. снятие требования | пункт меню контакта `Снять требование PQ…`, модально | пока слой обязателен: просмотр (`PQ обязателен с записи №N · Ключ проверен · Конфликтов ключа: N`), тело, галка `Понимаю: новые сообщения могут уйти без PQ.`, затем `Снять требование`; устаревший просмотр отвергается, и его просят посмотреть ещё раз |
+| I. уведомление | разовое модальное окно | после запуска, который мигрировал существующую базу через формат layered-delivery (`migrations.CrossedLayeredDelivery`), отмечено в настройках (`layered_delivery_notice`: `due` → `shown`); на свежей установке никогда; закрытие любым способом считается показом |
+| J. строка статуса | строка статуса контакта | `Отправлено без PQ.` после D; автоснятие пометки; `Требование PQ снято.` после H |
+
+Каждый выбор — явное действие автора и касается только того, что он называет:
+отправка без слоя помечает в хранилище выбранные сообщения, от головы до
+выбранного (`chatlog.MarkSendWithoutLayer`), а отправляет их по порядку штатная
+выгрузка очереди — второго пути отправки нет; повторная отправка — НОВОЕ
+сообщение с новым id и `retry_of` на оригинал, отправленное без слоя, оригинал
+остаётся как есть. Под require_layered ничего из этого не предлагается, и
+сервис отвечает отказом `domain.ErrSendWithoutLayerRefused`. Снятие требования
+идёт через внутрипроцессные команды окна `previewContactLayerReleaseUI` /
+`confirmContactLayerReleaseUI` (`TransportInProcessOnly`, проверяется до
+вызова) — те же обработчики, что у loopback-only пары оператора
+([rpc/message.md](rpc/message.md)). Пока открыт диалог защиты, окно под ним
+ввода не принимает. Статус помещается в строку статуса телефона (20 знаков
+по-русски), а каждый новый пункт меню переносится в своей карточке не больше
+одного раза на любом языке; и то, и другое — тесты (`pq_mobile_width_test.go`).
 
 **Прыжок к цитируемому сообщению** (`chat_jump.go`) — то, что делает клик по
 цитате: диалог сдвигается так, чтобы цитируемое сообщение оказалось по центру,

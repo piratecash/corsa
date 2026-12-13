@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
 	"github.com/piratecash/corsa/internal/core/domain"
+	"github.com/piratecash/corsa/internal/core/node"
 )
 
 // dm_protection_lookups.go keeps one resolution of a contact's layer at a
@@ -29,12 +31,21 @@ import (
 type layerLookups struct {
 	mu          sync.Mutex
 	inflight    map[domain.PeerIdentity]*layerLookupCall
-	pausedUntil map[domain.PeerIdentity]time.Time
+	pausedUntil map[domain.PeerIdentity]layerLookupPauseEntry
 	stopped     bool
 
 	lifetime context.Context
 	cancel   context.CancelFunc
 	running  sync.WaitGroup
+}
+
+// layerLookupPauseEntry is the pause after a fruitless resolution of a
+// contact and what that resolution found: whether this node had no key
+// channel to ask with. The author is shown the latter as the reason a
+// message waits, for as long as the pause stands on it.
+type layerLookupPauseEntry struct {
+	until              time.Time
+	channelUnavailable bool
 }
 
 // layerLookupRun is one resolution, run on the lookups' lifetime.
@@ -62,7 +73,7 @@ func newLayerLookups() *layerLookups {
 	lifetime, cancel := context.WithCancel(context.Background())
 	return &layerLookups{
 		inflight:    make(map[domain.PeerIdentity]*layerLookupCall),
-		pausedUntil: make(map[domain.PeerIdentity]time.Time),
+		pausedUntil: make(map[domain.PeerIdentity]layerLookupPauseEntry),
 		lifetime:    lifetime,
 		cancel:      cancel,
 	}
@@ -146,7 +157,10 @@ func (l *layerLookups) finish(peer domain.PeerIdentity, call *layerLookupCall, c
 	call.outcome = layerLookupOutcome{refreshed: refreshed, err: err}
 	delete(l.inflight, peer)
 	if err != nil || refreshed.lookup != nil {
-		l.pausedUntil[peer] = clock().Add(layerLookupPause)
+		l.pausedUntil[peer] = layerLookupPauseEntry{
+			until:              clock().Add(layerLookupPause),
+			channelUnavailable: errors.Is(refreshed.lookup, node.ErrLayerKeyChannelUnavailable),
+		}
 	} else {
 		delete(l.pausedUntil, peer)
 	}
@@ -157,15 +171,23 @@ func (l *layerLookups) finish(peer domain.PeerIdentity, call *layerLookupCall, c
 // pausedLocked reports whether peer is within the pause after a fruitless
 // resolution, dropping a pause that has run out. Caller holds l.mu.
 func (l *layerLookups) pausedLocked(peer domain.PeerIdentity, now time.Time) bool {
-	until, paused := l.pausedUntil[peer]
+	pause, paused := l.pausedUntil[peer]
 	if !paused {
 		return false
 	}
-	if !now.Before(until) {
+	if !now.Before(pause.until) {
 		delete(l.pausedUntil, peer)
 		return false
 	}
 	return true
+}
+
+// keyChannelUnavailable reports whether the last resolution of peer found no
+// key channel on this node, while the pause after it lasts.
+func (l *layerLookups) keyChannelUnavailable(peer domain.PeerIdentity, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.pausedLocked(peer, now) && l.pausedUntil[peer].channelUnavailable
 }
 
 // liftPause ends the pause of peer: something new is known about the

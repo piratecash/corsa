@@ -983,7 +983,12 @@ func (r *DMRouter) SendMessageAsync(to domain.PeerIdentity, msg domain.OutgoingD
 		defer slot.release()
 
 		var sent *DirectMessage
-		_, err := r.awaitLayerKeyOutsideBarrier(&slot, stampBeforeSend)
+		var err error
+		// A message the author chose to send without the layer goes
+		// classic whatever the contact's resolution answers.
+		if !msg.WithoutLayer {
+			_, err = r.awaitLayerKeyOutsideBarrier(&slot, stampBeforeSend)
+		}
 		if err == nil {
 			ctx, cancel := context.WithTimeout(r.opContext(), sendTimeout)
 			sent, err = r.client.SendDirectMessage(ctx, to, msg)
@@ -1853,6 +1858,17 @@ func (r *DMRouter) Start() {
 			defer r.loopOps.Done()
 			defer r.endOp()
 			r.outbox.run(r.loopCtx)
+		}()
+	}
+
+	// 3d. The end of a contact's mark "classic until it has keys", rung by
+	// the client's recorder once the change is stored, told to the window.
+	if r.beginOp() {
+		r.loopOps.Add(1)
+		go func() {
+			defer r.loopOps.Done()
+			defer r.endOp()
+			r.relayClassicMarkEnded(r.loopCtx)
 		}()
 	}
 

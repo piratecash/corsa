@@ -76,6 +76,10 @@ type DMProtectionOpts struct {
 	Policy domain.DMProtectionPolicy
 	// Clock is the time decisions and merges are made at.
 	Clock func() time.Time
+	// ClassicMarkEnded is rung for a contact whose mark "classic until it
+	// has keys" a record listing its key ended. Optional: a gate without
+	// it tells nobody.
+	ClassicMarkEnded *peerDoorbell
 }
 
 // DMProtection is the gate. It holds no state of a contact besides the
@@ -92,10 +96,12 @@ type DMProtection struct {
 	lookups        *layerLookups
 }
 
-// sealedDM is what the gate sealed and the protection it sealed under.
+// sealedDM is what the gate sealed, the protection it sealed under, and
+// what the send records about that protection for the author.
 type sealedDM struct {
 	ciphertext string
 	protection domain.MessageProtection
+	note       domain.OwnSendNote
 }
 
 // NewDMProtection builds the gate. A missing dependency — nil, or a nil
@@ -109,9 +115,10 @@ func NewDMProtection(opts DMProtectionOpts) (*DMProtection, error) {
 		resolution: contactLayerResolution{
 			resolver: opts.Resolver,
 			recorder: newContactLayerRequirementRecorder(contactLayerRequirementRecorderOpts{
-				Store: opts.Requirements,
-				Clock: opts.Clock,
-				Log:   log.Logger,
+				Store:     opts.Requirements,
+				Clock:     opts.Clock,
+				Log:       log.Logger,
+				MarkEnded: opts.ClassicMarkEnded,
 			}),
 		},
 		identity:       opts.Identity,
@@ -168,6 +175,9 @@ func (p *DMProtection) sealDirectMessage(ctx context.Context, recipient domain.D
 		// A note to oneself has no contact requirement: both copies are the
 		// author's own, under the author's own key.
 		return p.sealLayeredDM(recipient, msg, id, p.authorLayerKey, p.authorLayerKey.KID)
+	}
+	if msg.WithoutLayer {
+		return p.sealWithoutLayerByUser(recipient, msg, id, p.policy)
 	}
 	key, err := p.requirementKey(recipient.Address)
 	if err != nil {
@@ -252,12 +262,16 @@ func (p *DMProtection) sealAsDecided(ctx context.Context, key domain.ContactLaye
 		if !known || !isPinned {
 			return sealedDM{}, fmt.Errorf("%w: the decision named no pinned key", errLayerKeyNotPinnedAtSeal)
 		}
-		return p.sealLayeredDM(recipient, msg, id, layerKey, pinned)
+		sealed, err := p.sealLayeredDM(recipient, msg, id, layerKey, pinned)
+		sealed.note.KeyConflict = err == nil && decision.keyConflict
+		return sealed, err
 	case protectionSendClassic:
 		if msg.RequireLayer {
 			return sealedDM{}, fmt.Errorf("%w: %s", ErrLayerKeyPending, holdPolicyRequiresLayer)
 		}
-		return p.sealClassicDM(recipient, msg, id)
+		sealed, err := p.sealClassicDM(recipient, msg, id)
+		sealed.note.WithoutLayer = decision.classicReason
+		return sealed, err
 	default:
 		return sealedDM{}, heldMessageError(decision)
 	}
@@ -304,6 +318,26 @@ func (p *DMProtection) sealClassicDM(recipient domain.DMRecipient, msg domain.Ou
 		return sealedDM{}, err
 	}
 	return sealedDM{ciphertext: ciphertext, protection: domain.ClassicMessageProtection()}, nil
+}
+
+// sealWithoutLayerByUser seals classic a message the author chose to send
+// without the layer. policy is the one the message is sealed under: the
+// gate's own for a message sent now, the snapshot's for a held one. Only
+// prefer_layered honours the choice; the contact's stored state is not
+// asked, because the choice is the author's way out of whatever that state
+// holds the message for.
+func (p *DMProtection) sealWithoutLayerByUser(recipient domain.DMRecipient, msg domain.OutgoingDM, id domain.MessageID, policy domain.DMProtectionPolicy) (sealedDM, error) {
+	if policy != domain.DMProtectionPreferLayered || p.policy != domain.DMProtectionPreferLayered {
+		return sealedDM{}, domain.ErrSendWithoutLayerRefused
+	}
+	sealed, err := p.sealClassicDM(recipient, msg, id)
+	if err != nil {
+		return sealedDM{}, err
+	}
+	sealed.note.WithoutLayer = domain.Some(domain.ClassicSentByUser)
+	log.Info().Str("message_id", logID(string(id))).Str("recipient", logID(recipient.Address.String())).
+		Msg("dm_sealed_without_layer_by_user")
+	return sealed, nil
 }
 
 // refuseClassicOnly is asked before a seal that has no outer layer at all

@@ -6,6 +6,7 @@ import (
 	"math"
 	"testing"
 
+	"gioui.org/f32"
 	"gioui.org/io/input"
 	"gioui.org/io/semantic"
 	"gioui.org/io/system"
@@ -124,26 +125,19 @@ func TestStatusRowAddsTheBubbleGapOnlyWhenPresent(t *testing.T) {
 	}
 }
 
-// TestProtectionMarkColoursPerOrigin pins the two design tokens and the
-// refusal of an origin that is neither.
+// TestProtectionMarkColoursPerOrigin: the mark is the colour of the status
+// line it sits in, for both origins, and an origin that is neither has none.
+// The count and the icon say what the mark is; a hue of its own made it the
+// loudest thing in the bubble, louder than the text it annotates.
 func TestProtectionMarkColoursPerOrigin(t *testing.T) {
-	for _, tc := range []struct {
-		origin ProtectionOrigin
-		want   color.NRGBA
-	}{
-		{ProtectionBuiltin, color.NRGBA{R: 0xb4, G: 0x82, B: 0xff, A: 255}},
-		{ProtectionCustom, color.NRGBA{R: 0x40, G: 0xc4, B: 0xc8, A: 255}},
-	} {
-		got, ok := ProtectionMarkColor(tc.origin)
-		if !ok || got != tc.want {
-			t.Errorf("ProtectionMarkColor(%d) = %v, %v; want %v", tc.origin, got, ok, tc.want)
+	for _, origin := range []ProtectionOrigin{ProtectionBuiltin, ProtectionCustom} {
+		got, ok := ProtectionMarkColor(origin)
+		if !ok || got != MessageStatusColor() {
+			t.Errorf("ProtectionMarkColor(%d) = %v, %v; want the status colour %v", origin, got, ok, MessageStatusColor())
 		}
 	}
 	if _, ok := ProtectionMarkColor(0); ok {
 		t.Error("the zero origin has a colour; it is not an origin")
-	}
-	if builtin, _ := ProtectionMarkColor(ProtectionBuiltin); builtin == MessageStatusColor() {
-		t.Error("the mark is the status colour; it would read as part of the ticks")
 	}
 }
 
@@ -226,14 +220,62 @@ func TestThreeLayerIconGeometry(t *testing.T) {
 	}
 }
 
-// TestThreeLayerIconIsTheMarkSize: the drawn icon takes exactly the mark's
-// 14dp square at any density, like the Material one beside it.
-func TestThreeLayerIconIsTheMarkSize(t *testing.T) {
+// TestLayerIconsAreTheMarkSize: both drawn icons take exactly the mark's
+// 14dp square at any density.
+func TestLayerIconsAreTheMarkSize(t *testing.T) {
 	for _, density := range []float32{1, 2, 3.5} {
-		gtx := testGtx(400, 100, density)
-		dims := layoutThreeLayerIcon(gtx, color.NRGBA{A: 255}, gtx.Dp(protectionMarkIconDp))
-		if want := gtx.Dp(protectionMarkIconDp); dims.Size != image.Pt(want, want) {
-			t.Errorf("density %v: icon is %v, want %dx%d", density, dims.Size, want, want)
+		for _, leaves := range [][][]f32.Point{twoLayerIconLeaves[:], threeLayerIconLeaves[:]} {
+			gtx := testGtx(400, 100, density)
+			dims := layoutLayerIcon(gtx, leaves, color.NRGBA{A: 255}, gtx.Dp(protectionMarkIconDp))
+			if want := gtx.Dp(protectionMarkIconDp); dims.Size != image.Pt(want, want) {
+				t.Errorf("density %v, %d leaves: icon is %v, want %dx%d", density, len(leaves), dims.Size, want, want)
+			}
+		}
+	}
+}
+
+// TestLayerIconsStartTheirInkAtTheInset: both icons begin at x = 3 of their
+// grid, which is what ProtectionMarkLeadingInkPx moves a menu row back by.
+func TestLayerIconsStartTheirInkAtTheInset(t *testing.T) {
+	for _, leaves := range [][][]f32.Point{twoLayerIconLeaves[:], threeLayerIconLeaves[:]} {
+		least := float32(24)
+		for _, leaf := range leaves {
+			for _, point := range leaf {
+				least = min(least, point.X)
+			}
+		}
+		if least != protectionMarkIconInkInset {
+			t.Errorf("%d leaves start at x=%v, want %d", len(leaves), least, protectionMarkIconInkInset)
+		}
+	}
+}
+
+// TestProtectionMarkIconIsTheIconAlone: the menu's form of the mark is the
+// icon without the number — the numbered algorithm lines under it already
+// count the layers — and it still carries the mark's phrase for a screen
+// reader, for every icon it can draw.
+func TestProtectionMarkIconIsTheIconAlone(t *testing.T) {
+	const phrase = "Protection: 2 layers — classic + ML-KEM-768 (profile 1)"
+	for _, layers := range []int{2, 3} {
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         new(op.Ops),
+			Source:      router.Source(),
+			Metric:      unit.Metric{PxPerDp: 2, PxPerSp: 2},
+			Constraints: layout.Constraints{Max: image.Pt(400, 100)},
+		}
+		dims := testKit(t).ProtectionMarkIcon(gtx, ProtectionMark{Layers: layers, Origin: ProtectionBuiltin, Description: phrase})
+		side := gtx.Dp(protectionMarkIconDp)
+		if dims.Size != image.Pt(side, side) {
+			t.Errorf("layers=%d: icon-only mark is %v, want the %dpx icon alone", layers, dims.Size, side)
+		}
+		router.Frame(gtx.Ops)
+		described := false
+		for _, node := range router.AppendSemantics(nil) {
+			described = described || node.Desc.Description == phrase
+		}
+		if !described {
+			t.Errorf("layers=%d: no semantic node describes the icon-only mark as %q", layers, phrase)
 		}
 	}
 }

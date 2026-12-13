@@ -96,7 +96,7 @@ type dmOutboxOpts struct {
 	// Bell is rung by the client when a recipient's queue may move: every
 	// hold of a message, whatever entry sent it, and the user's mark that
 	// lets held messages go. The recipient is due at once.
-	Bell *pendingQueueBell
+	Bell *peerDoorbell
 }
 
 // outboxRecipient is the schedule of one recipient's queue.
@@ -122,7 +122,7 @@ type dmOutbox struct {
 	clock             func() time.Time
 	drain             func(context.Context, outboxDrainRequest) outboxDrainResult
 	pendingRecipients func(context.Context) ([]domain.PeerIdentity, error)
-	bell              *pendingQueueBell
+	bell              *peerDoorbell
 	// wake is a one-slot doorbell for the run loop: a send never blocks,
 	// and one pending ring covers any number of wake-ups.
 	wake chan struct{}

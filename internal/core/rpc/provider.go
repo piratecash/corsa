@@ -103,6 +103,18 @@ type ContactLayerMarkProvider interface {
 	ClearContactClassicUntilKeys(ctx context.Context, peer domain.PeerIdentity) error
 }
 
+// ContactLayerReleaseProvider previews and confirms the author's release of
+// one contact's post-quantum requirement (docs/protocol/layered-encryption.md,
+// "Contact layer requirement"). The confirmation names the preview's token
+// and is refused with domain.ErrLayerReleasePreviewStale when the contact's
+// state moved since. The client that owns the protection gate implements
+// it; the operator's commands are TransportLoopbackOnly, the window's
+// TransportInProcessOnly.
+type ContactLayerReleaseProvider interface {
+	PreviewContactLayerRelease(ctx context.Context, peer domain.PeerIdentity) (domain.LayerReleasePreview, error)
+	ConfirmContactLayerRelease(ctx context.Context, peer domain.PeerIdentity, token domain.LayerReleaseToken) error
+}
+
 // IdentityPinProvider previews and confirms exactly one identity pin removal.
 // Implementations must refuse confirmation without verified durable recovery
 // and an external restart fence. It grants no endpoint or permanent exception.

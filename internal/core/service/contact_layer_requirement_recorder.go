@@ -16,23 +16,28 @@ import (
 // store's transaction and logs what deserves it. It decides nothing about a
 // send; that is decideProtection's job, on the state this stores.
 type contactLayerRequirementRecorder struct {
-	store ContactLayerRequirements
-	clock func() time.Time
-	log   zerolog.Logger
+	store     ContactLayerRequirements
+	clock     func() time.Time
+	log       zerolog.Logger
+	markEnded *peerDoorbell
 }
 
 // contactLayerRequirementRecorderOpts collects what the recorder is built
-// from; every field is required.
+// from; every field but MarkEnded is required.
 type contactLayerRequirementRecorderOpts struct {
 	Store ContactLayerRequirements
 	// Clock is the time a merge is made at: the freshness of a negative
 	// answer and the moment of the last check are measured against it.
 	Clock func() time.Time
 	Log   zerolog.Logger
+	// MarkEnded is rung for a contact whose mark "classic until it has
+	// keys" a record listing its key ended, once that is stored, so the
+	// author is told. A recorder without it tells nobody.
+	MarkEnded *peerDoorbell
 }
 
 func newContactLayerRequirementRecorder(opts contactLayerRequirementRecorderOpts) *contactLayerRequirementRecorder {
-	return &contactLayerRequirementRecorder{store: opts.Store, clock: opts.Clock, log: opts.Log}
+	return &contactLayerRequirementRecorder{store: opts.Store, clock: opts.Clock, log: opts.Log, markEnded: opts.MarkEnded}
 }
 
 // Load returns the stored requirement of key.
@@ -90,13 +95,20 @@ func (r *contactLayerRequirementRecorder) applyPositive(ctx context.Context, key
 	now := r.clock()
 	announcements := record.LayerKeys.ForKind(key.Kind).Keys()
 	var merge layerSignalMerge
+	var markEnded bool
 	stored, err := r.store.Update(ctx, key, func(current domain.ContactLayerRequirement) (domain.ContactLayerRequirement, error) {
 		var mergeErr error
 		merge, mergeErr = mergePositiveLayerRecord(current, record.Seq, announcements, now)
+		markEnded = current.ClassicUntilKeys && !merge.next.ClassicUntilKeys
 		return merge.next, mergeErr
 	})
 	if err != nil {
 		return domain.ContactLayerRequirement{}, fmt.Errorf("service: merge the layer record of %s: %w", key.Peer, err)
+	}
+	if markEnded {
+		r.log.Info().Str("peer", key.Peer.String()).Str("kind", key.Kind.String()).
+			Uint64("record_seq", uint64(record.Seq)).Msg("layer_classic_until_keys_ended")
+		r.markEnded.ring(key.Peer)
 	}
 	if merge.outcome == layerSignalKeyConflict {
 		// Logged after the commit: the counter is the durable evidence, the
@@ -156,6 +168,25 @@ func (r *contactLayerRequirementRecorder) ReleaseRequirement(ctx context.Context
 		return domain.ContactLayerRequirement{}, fmt.Errorf("service: release the layer requirement of %s: %w", key.Peer, err)
 	}
 	if releasedAt, ok := stored.Standing.Released(); ok && released {
+		r.log.Info().Str("peer", key.Peer.String()).Str("kind", key.Kind.String()).
+			Uint64("released_seq", uint64(releasedAt)).Msg("layer_requirement_released")
+	}
+	return stored, nil
+}
+
+// ReleasePreviewedRequirement is the user's explicit release of the
+// requirement they were shown a preview of: refused with
+// domain.ErrLayerReleasePreviewStale when the stored state is no longer the
+// one token names, and with domain.ErrContactLayerNotRequired when there is
+// no requirement; nothing is written then.
+func (r *contactLayerRequirementRecorder) ReleasePreviewedRequirement(ctx context.Context, key domain.ContactLayerRequirementKey, token domain.LayerReleaseToken) (domain.ContactLayerRequirement, error) {
+	stored, err := r.store.Update(ctx, key, func(current domain.ContactLayerRequirement) (domain.ContactLayerRequirement, error) {
+		return releasePreviewed(current, token)
+	})
+	if err != nil {
+		return domain.ContactLayerRequirement{}, fmt.Errorf("service: release the layer requirement of %s: %w", key.Peer, err)
+	}
+	if releasedAt, ok := stored.Standing.Released(); ok {
 		r.log.Info().Str("peer", key.Peer.String()).Str("kind", key.Kind.String()).
 			Uint64("released_seq", uint64(releasedAt)).Msg("layer_requirement_released")
 	}

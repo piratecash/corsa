@@ -38,7 +38,7 @@ func newScheduleTestOutbox(t *testing.T, clock func() time.Time, drain func(cont
 		Clock:             clock,
 		Drain:             drain,
 		PendingRecipients: func(context.Context) ([]domain.PeerIdentity, error) { return nil, nil },
-		Bell:              newPendingQueueBell(),
+		Bell:              newPeerDoorbell(),
 	})
 	if err != nil {
 		t.Fatal(err)

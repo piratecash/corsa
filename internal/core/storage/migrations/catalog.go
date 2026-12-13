@@ -262,3 +262,15 @@ func Catalog() []storage.Migration {
 		},
 	}
 }
+
+// layeredDeliveryVersion is the migration after which a build of an
+// earlier release no longer opens the file (0010_layered_delivery).
+const layeredDeliveryVersion storage.Version = 10
+
+// CrossedLayeredDelivery reports whether an Open that found the file at
+// openedAt and left it at now migrated an existing file through the
+// layered-delivery format: the point after which an earlier build no longer
+// opens it. A file this Open created crossed nothing.
+func CrossedLayeredDelivery(openedAt, now storage.Version) bool {
+	return openedAt > 0 && openedAt < layeredDeliveryVersion && now >= layeredDeliveryVersion
+}

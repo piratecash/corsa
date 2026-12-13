@@ -32,6 +32,10 @@ func TestEveryPreferenceSurvivesASaveAndLoad(t *testing.T) {
 			field.Set(reflect.ValueOf([]string{"🔥"}))
 		case reflect.Map:
 			field.Set(reflect.ValueOf(map[string]string{"peer": "alias"}))
+		case reflect.Pointer:
+			// The one optional field: the database-upgrade notice.
+			shown := layeredDeliveryNoticeShown
+			field.Set(reflect.ValueOf(&shown))
 		default:
 			t.Fatalf("field %s has kind %s, which this test does not know how to populate",
 				value.Type().Field(i).Name, field.Kind())

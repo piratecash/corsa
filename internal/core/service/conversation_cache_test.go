@@ -514,10 +514,10 @@ func TestCacheTakesPendingAndTerminalStatusesOnlyByTheirOwnMethods(t *testing.T)
 	if cache.UpdateStatusRef(ref("pending"), MessageStatusSent, domain.OptionalTime{}, false) {
 		t.Fatal("a receipt took a message out of awaiting_key")
 	}
-	if !cache.ReplacePendingRef(ref("pending"), MessageStatusQueued) {
+	if !cache.ReplacePendingRef(ref("pending"), DirectMessage{ReceiptStatus: MessageStatusQueued}) {
 		t.Fatal("the replacement did not reach the bubble")
 	}
-	if cache.ReplacePendingRef(ref("seen"), MessageStatusSent) {
+	if cache.ReplacePendingRef(ref("seen"), DirectMessage{ReceiptStatus: MessageStatusSent}) {
 		t.Fatal("the replacement moved a message that was not pending")
 	}
 	if !cache.SettleUndeliverableRef(ref("doomed"), domain.UndeliverablePendingOpenFailed) {
@@ -530,6 +530,52 @@ func TestCacheTakesPendingAndTerminalStatusesOnlyByTheirOwnMethods(t *testing.T)
 	for _, msg := range cache.Messages() {
 		if msg.ReceiptStatus != want[msg.ID] {
 			t.Fatalf("%s shows %q, want %q", msg.ID, msg.ReceiptStatus, want[msg.ID])
+		}
+	}
+}
+
+// What the replacement sealed, and why a message was settled, reach the
+// bubble with the status: the menu under it explains both without a reload.
+func TestCacheCarriesTheOwnNoteOfReplacementAndVerdict(t *testing.T) {
+	cache := NewConversationCache()
+	alice, bob := domaintest.ID("alice"), domaintest.ID("bob")
+	ref := func(id string) domain.MessageRef {
+		return domain.MessageRef{Topic: "dm", ID: id, Sender: alice.String(), Recipient: bob.String()}
+	}
+	awaiting := string(domain.DeliveryStatusAwaitingKey)
+	cache.Load(bob, []DirectMessage{
+		{ID: "pending", Sender: alice, Recipient: bob, ReceiptStatus: awaiting},
+		{ID: "sent", Sender: alice, Recipient: bob, ReceiptStatus: MessageStatusSent},
+	}, 0)
+	note := domain.OwnSendNote{WithoutLayer: domain.Some(domain.ClassicSentByUser)}
+	if !cache.ReplacePendingRef(ref("pending"), DirectMessage{
+		ReceiptStatus: MessageStatusSent, Protection: domain.ClassicMessageProtection(), OwnNote: domain.OwnMessageNote{Send: note},
+	}) {
+		t.Fatal("the replacement did not reach the bubble")
+	}
+	if !cache.SettleUndeliverableRef(ref("sent"), domain.UndeliverableNoSignedReceipt) {
+		t.Fatal("the verdict did not reach the bubble")
+	}
+	got := map[string]DirectMessage{}
+	for _, msg := range cache.Messages() {
+		got[msg.ID] = msg
+	}
+	if got["pending"].OwnNote.Send != note || got["pending"].Protection != domain.ClassicMessageProtection() {
+		t.Fatalf("replaced bubble: note %+v, protection %v", got["pending"].OwnNote, got["pending"].Protection)
+	}
+	if reason, ok := got["sent"].OwnNote.Undeliverable.Get(); !ok || reason != domain.UndeliverableNoSignedReceipt {
+		t.Fatalf("settled bubble: reason %v, %v", reason, ok)
+	}
+
+	// A reload whose rows do not store the note yet keeps what the live
+	// copy knew.
+	cache.Load(bob, []DirectMessage{
+		{ID: "pending", Sender: alice, Recipient: bob, ReceiptStatus: MessageStatusSent, Seq: 1},
+		{ID: "sent", Sender: alice, Recipient: bob, ReceiptStatus: string(domain.DeliveryStatusUndeliverable), Seq: 2},
+	}, 2)
+	for _, msg := range cache.Messages() {
+		if msg.OwnNote.Send.Empty() && msg.OwnNote.Undeliverable == (domain.Optional[domain.UndeliverableReason]{}) {
+			t.Fatalf("%s lost its note on reload", msg.ID)
 		}
 	}
 }

@@ -23,6 +23,10 @@ type Preferences struct {
 	// goes straight to a third party, outside the p2p transport, and shows
 	// that party this node's IP address. See internal/core/updatecheck.
 	CheckGitHubReleases bool `json:"check_github_releases,omitempty"`
+	// LayeredDeliveryNotice is the one-time notice that the state database
+	// moved to a format earlier releases cannot open; nil when it was never
+	// due. See upgrade_notice.go.
+	LayeredDeliveryNotice *layeredDeliveryNotice `json:"layered_delivery_notice,omitempty"`
 }
 
 func LoadPreferences(path string) (*Preferences, error) {
