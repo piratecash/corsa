@@ -103,6 +103,44 @@ func startClientNodeWith(t *testing.T, cfg config.Node) *runningClient {
 // stop runs once, at the latest at cleanup.
 func startClientNodeAs(t *testing.T, cfg config.Node, id *identity.Identity, dbPath string) (*runningClient, func()) {
 	t.Helper()
+	return launchClientNode(t, cfg, id, dbPath, nodeKeepsNoStore)
+}
+
+// startStoringClientNodeAs is startClientNodeAs whose node keeps its messages
+// in the client, registered before the node runs — as the application does
+// it. Registering the store on a node already running races the node's
+// session goroutines, which read it.
+func startStoringClientNodeAs(t *testing.T, cfg config.Node, id *identity.Identity, dbPath string) (*runningClient, func()) {
+	t.Helper()
+	return launchClientNode(t, cfg, id, dbPath, nodeKeepsClientStore)
+}
+
+// startStoringLayerClientNode is startLayerClientNode whose node keeps its
+// messages in the client (startStoringClientNodeAs).
+func startStoringLayerClientNode(t *testing.T, address string, peers ...string) *runningClient {
+	t.Helper()
+	cfg := clientNodeConfig(t, address, peers)
+	cfg.Type = domain.NodeTypeFull
+	cfg.EnableDatagramV1 = true
+	id, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("generate identity: %v", err)
+	}
+	client, _ := startStoringClientNodeAs(t, cfg, id, filepath.Join(t.TempDir(), "state.db"))
+	return client
+}
+
+// nodeStore says whether the node of a test client keeps its messages in the
+// client.
+type nodeStore int
+
+const (
+	nodeKeepsNoStore nodeStore = iota + 1
+	nodeKeepsClientStore
+)
+
+func launchClientNode(t *testing.T, cfg config.Node, id *identity.Identity, dbPath string, storage nodeStore) (*runningClient, func()) {
+	t.Helper()
 	address := cfg.ListenAddress
 	database := newTestStateDBAt(t, domain.PeerIdentityFromWire(id.Address), dbPath)
 	store := testChatlogStore(database.Executor(), domain.PeerIdentityFromWire(id.Address))
@@ -117,6 +155,18 @@ func startClientNodeAs(t *testing.T, cfg config.Node, id *identity.Identity, dbP
 	bus.Subscribe(ebus.TopicMessageControl, func(event protocol.LocalChangeEvent) {
 		control <- event
 	})
+
+	c := &DesktopClient{
+		id:                id,
+		appCfg:            config.App{Version: "test"},
+		localNode:         svc,
+		chatLog:           store,
+		layerRequirements: layerrequirement.NewStore(database.Executor()),
+	}
+	c.wireSubServices()
+	if storage == nodeKeepsClientStore {
+		svc.RegisterMessageStore(c)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -135,15 +185,6 @@ func startClientNodeAs(t *testing.T, cfg config.Node, id *identity.Identity, dbP
 		})
 	}
 	t.Cleanup(stop)
-
-	c := &DesktopClient{
-		id:                id,
-		appCfg:            config.App{Version: "test"},
-		localNode:         svc,
-		chatLog:           store,
-		layerRequirements: layerrequirement.NewStore(database.Executor()),
-	}
-	c.wireSubServices()
 	return &runningClient{DesktopClient: c, address: address, control: control, bus: bus}, stop
 }
 

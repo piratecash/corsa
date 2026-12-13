@@ -18,12 +18,10 @@ import (
 func TestLayeredDMBetweenTwoNodesOfThisBuild(t *testing.T) {
 	t.Parallel()
 	addressB := freeLoopbackAddress(t)
-	b := startLayerClientNode(t, addressB)
-	a := startLayerClientNode(t, freeLoopbackAddress(t), addressB)
+	b := startStoringLayerClientNode(t, addressB)
+	a := startStoringLayerClientNode(t, freeLoopbackAddress(t), addressB)
 	importContact(t, a.DesktopClient, b.id)
 	importContact(t, b.DesktopClient, a.id)
-	a.localNode.RegisterMessageStore(a.DesktopClient)
-	b.localNode.RegisterMessageStore(b.DesktopClient)
 	waitForSession(t, a, b.Address())
 	waitForLayerKeyChannel(t, a, b)
 

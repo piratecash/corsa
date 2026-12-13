@@ -14,8 +14,9 @@ import (
 
 // dm_outbox.go schedules the queues of messages held for their recipients'
 // layer keys (docs/protocol/layered-encryption.md, "The pending message").
-// The queue itself is the store: a recipient's pending rows in rowid order
-// (chatlog.AwaitingKeyOutgoingTo). What lives here is only who is drained
+// The queue itself is the store: a recipient's pending rows in the order
+// each joined it (chatlog.AwaitingKeyOutgoingTo), which the send path keeps
+// equal to the order they were written in (DMCrypto.sendTurns). What lives here is only who is drained
 // when — one drain per recipient at a time, a bounded number of drains at
 // once, and a pause that grows while a recipient's head keeps waiting.
 //

@@ -55,15 +55,24 @@ func (r *DMRouter) awaitLayerKeyOutsideBarrier(slot *sendSlot, stamp peerStamp) 
 	waitCtx, cancel := context.WithTimeout(ctx, layerLookupBudget)
 	answer := r.client.dm.awaitLayerLookup(waitCtx, slot.peer)
 	cancel()
+	return answer, r.retakeSlotAfterWait(slot, stamp, errConversationMovedDuringLayerWait)
+}
+
+// retakeSlotAfterWait takes back the slot a send gave back for a wait, and
+// checks the barrier and the stamp again: a wipe that ran meanwhile is not
+// undone by the message. moved is the error for a conversation wiped
+// during the wait. An error means the send must not go on; the slot is not
+// held then.
+func (r *DMRouter) retakeSlotAfterWait(slot *sendSlot, stamp peerStamp, moved error) error {
 	if !slot.reacquire() {
-		return answer, ErrConversationDeleteInflight
+		return ErrConversationDeleteInflight
 	}
 	r.mu.RLock()
 	current := r.stampIsCurrentLocked(slot.peer, stamp)
 	r.mu.RUnlock()
 	if !current {
 		slot.release()
-		return answer, errConversationMovedDuringLayerWait
+		return moved
 	}
-	return answer, nil
+	return nil
 }

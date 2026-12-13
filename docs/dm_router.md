@@ -1164,6 +1164,51 @@ with `ErrConversationDeleteInflight`, and nothing is sealed or stored. The
 barrier is released exactly once whichever way the send ends (`sendSlot`).
 A send that needs no resolution does not release the barrier at all.
 
+### The order of one recipient's messages
+
+The messages the author sends to one recipient keep the order they were sent in
+at every step: the row each is stored in (its rowid, the order of the
+conversation and of the cache, which places a message by its `Seq`), the time
+it joins the recipient's queue, the order the queue sends it in and the order
+the node is handed it. Two lines keep that order; both are `recipientTurns`
+(`recipient_turns.go`), one line per recipient, whose turns come one at a time
+in the order they were taken.
+
+- **The composer's line** (`DMRouter.composerTurns`,
+  `dm_router_send_order.go`). `SendMessageAsync` and the file-announce send
+  return before anything is sealed and run in goroutines of their own, and the
+  first message to a contact may wait for the contact's resolution; a message
+  sent a moment later that needs none — one sent without the layer, or one that
+  found the answer already in — would be sealed and stored first. So each takes
+  its turn among the composer's sends to the recipient when it is called,
+  before its goroutine starts, and waits for it before it waits for the contact
+  or seals. A turn that has come costs nothing. A send that must wait gives its
+  place under the wipe barrier back for the wait, as for the key
+  (`awaitComposerTurnOutsideBarrier`) — the earlier message may be waiting for
+  the network, and a wipe must not wait for it — takes it back afterwards and
+  compares the stamp: a conversation wiped meanwhile fails the send with
+  `ErrConversationDeleteInflight`, and nothing is sealed or stored. The wait
+  ends with the router (`ErrRouterShuttingDown`). The turn is left when the
+  send has finished, its echo placed.
+- **The send point's turn** (`DMCrypto.sendTurns`). Every entry — the
+  composer's sends, the RPC's `SendMessage`, the SDK,
+  `DesktopClient.SendDirectMessage`, the file bridge, the recovery re-send —
+  fixes the message (its id and moment), reads the recipient's queue, asks the
+  gate, and holds the row or hands the message to the node within the
+  recipient's turn, one send at a time; the wait for the turn ends with the
+  caller's context. Without it a send could read an empty queue while another
+  was holding a message, and then be sealed and stored after it while
+  joining the queue ahead of it (or be handed to the node first): the
+  conversation and the queue would disagree about which came first.
+
+Between entries the order is the order they reach the send point: a message of
+the RPC is not ordered against a composer message still waiting for the
+contact's resolution in the composer's line. The queue's drain takes neither
+turn — it inserts nothing, and a pending row leaves the queue only once the
+node has it, so a send that reads the queue in its turn never overtakes a
+message still in it. A recovery re-send carries its original's time and goes
+ahead of the messages composed after the original by design (below).
+
 ### The queue of messages held for a key
 
 A message the gate holds — a text, a file announce, a recovery re-send; any
@@ -2414,6 +2459,53 @@ receipt отсутствует. Рендеринг switch также явно о
 `ErrConversationDeleteInflight`, и ничего не запечатывается и не сохраняется.
 Барьер отпускается ровно один раз, как бы отправка ни закончилась (`sendSlot`).
 Отправка, которой разрешение не нужно, барьер не отпускает вовсе.
+
+### Порядок сообщений одному получателю
+
+Сообщения, которые автор отправляет одному получателю, сохраняют порядок
+отправки на каждом шаге: строка, в которой каждое хранится (её rowid — порядок
+переписки и кэша, который ставит сообщение по `Seq`), время, когда оно встаёт в
+очередь получателя, порядок, в котором очередь его отправляет, и порядок, в
+котором оно передаётся узлу. Этот порядок держат две очереди ходов; обе —
+`recipientTurns` (`recipient_turns.go`), по одной линии на получателя, ходы в
+которой наступают по одному в порядке, в котором их взяли.
+
+- **Линия композера** (`DMRouter.composerTurns`, `dm_router_send_order.go`).
+  `SendMessageAsync` и отправка анонса файла возвращаются раньше, чем что-либо
+  запечатано, и работают каждая в своей горутине, а первое сообщение контакту
+  может ждать разрешения контакта; сообщение, отправленное мгновением позже,
+  которому разрешение не нужно, — отправленное без слоя или заставшее ответ уже
+  готовым — было бы запечатано и сохранено раньше. Поэтому каждая отправка
+  берёт свой ход среди отправок композера этому получателю в момент вызова, до
+  запуска горутины, и дожидается его прежде, чем ждать контакта или
+  запечатывать. Наступивший ход ничего не стоит. Отправка, которой нужно
+  ждать, на время ожидания отдаёт своё место под барьером стирания, как и при
+  ожидании ключа (`awaitComposerTurnOutsideBarrier`), — более раннее сообщение
+  может само ждать сети, и стирание не должно ждать его, — потом берёт место
+  снова и сверяет штамп: диалог, стёртый тем временем, завершает отправку с
+  `ErrConversationDeleteInflight`, и ничего не запечатывается и не
+  сохраняется. Ожидание заканчивается вместе с роутером
+  (`ErrRouterShuttingDown`). Ход отпускается, когда отправка закончилась и её
+  эхо поставлено.
+- **Ход точки отправки** (`DMCrypto.sendTurns`). Каждый вход — отправки
+  композера, `SendMessage` у RPC, SDK, `DesktopClient.SendDirectMessage`,
+  файловый мост, переотправка восстановления — фиксирует сообщение (id и
+  момент), читает очередь получателя, спрашивает шлюз и удерживает строку или
+  передаёт сообщение узлу в ход получателя, по одной отправке за раз; ожидание
+  хода заканчивается вместе с контекстом вызывающего. Без него отправка могла
+  прочитать пустую очередь, пока другая удерживала сообщение, а затем быть
+  запечатанной и сохранённой после него, но встать в очередь впереди него (или
+  первой уйти узлу): переписка и очередь разошлись бы в том, какое из двух было
+  раньше.
+
+Между входами порядок — это порядок, в котором они дошли до точки отправки:
+сообщение RPC не упорядочивается относительно сообщения композера, которое ещё
+ждёт разрешения контакта в линии композера. Разбор очереди не берёт ни одного
+хода: он ничего не вставляет, а ожидающая строка покидает очередь только после
+того, как её получил узел, поэтому отправка, читающая очередь в свой ход,
+никогда не обгоняет сообщение, которое ещё в ней. Переотправка восстановления
+несёт время оригинала и намеренно идёт впереди сообщений, набранных после
+оригинала (ниже).
 
 ### Очередь сообщений, удержанных до ключа
 

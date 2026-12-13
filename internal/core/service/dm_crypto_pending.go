@@ -108,6 +108,10 @@ func (d *DMCrypto) pendingQueueOf(ctx context.Context, to domain.PeerIdentity) (
 // joins at its original's time, which it carries. Any other message joins
 // at the end: its time is not earlier than the queue's last one, so a clock
 // set back while messages wait cannot put a later message ahead of them.
+// The caller holds the recipient's send turn (DMCrypto.sendTurns), so the
+// queue read here is still the queue when the row is written: without it a
+// row written meanwhile would end up ahead of this one in the conversation and
+// behind it in the queue.
 func (d *DMCrypto) queuedAt(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (time.Time, error) {
 	createdAt := msg.CreatedAt.Time().UTC()
 	if msg.RetryOf != "" {
@@ -139,7 +143,7 @@ func (d *DMCrypto) holdPendingDM(ctx context.Context, to domain.PeerIdentity, ms
 	if d.protection == nil {
 		return nil, ErrDMProtectionUnavailable
 	}
-	to = domain.PeerIdentityFromWire(strings.TrimSpace(to.String()))
+	to = normalizedRecipient(to)
 	msg.Body = strings.TrimSpace(msg.Body)
 	ref := domain.MessageRef{Topic: "dm", ID: string(msg.PresetID), Sender: d.id.Address, Recipient: to.String()}
 	if err := directmsg.CheckLayeredInnerSize(ref, msg); err != nil {

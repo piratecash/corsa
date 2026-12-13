@@ -1102,7 +1102,15 @@ the queue, UTC whole seconds — and, within one second, by rowid
   message composed later never overtakes one composed earlier. Its queue time is never below the
   time of the queue's last row, so a clock that moved back does not put it ahead. A recovery re-send
   carries its original's time instead, and takes its original's place: ahead of the messages
-  composed after the original.
+  composed after the original. Reading the queue, fixing the queue time and writing the row (or
+  handing the message to the node) are one step per recipient: the send point runs one send to a
+  recipient at a time (`DMCrypto.sendTurns`), so the queue's order (`created_at`, then rowid) and
+  the conversation's (rowid) are the same order and no send slips between another's read and
+  write. The composer's sends — a text and a file announce, which return before anything is
+  sealed and may wait for the contact's resolution — take their turn when they are called
+  (`DMRouter.composerTurns`): a message sent later, even one that needs no key, waits for the
+  earlier ones to the same recipient, outside the conversation's wipe barrier (`docs/dm_router.md`,
+  "The order of one recipient's messages").
 - **Draining** (`service/dm_router_outbox.go`). One drain per recipient at a time, at most four
   recipients at once. A drain holds the conversation's send slot like a send, waits for the
   contact's resolution outside it (§19), reads the queue and, before every row, checks the
@@ -1228,7 +1236,12 @@ waits behind the queue and is served only once it leaves, a missing blob settles
 recovery re-send takes its original's place, `outer_opened` is answered under both layers and never
 classic, a bare Ed25519 import opens the outer layer and the pending rows),
 `internal/core/service/filetransfer/awaiting_send_test.go` (the held mapping is not served, survives
-a restart and is bounded), `TestAwaitingKeyOutgoingToOrdersByTheTimeEachJoined` in
+a restart and is bounded), `internal/core/service/dm_send_order_test.go` (a later composer
+message, a text or behind a file announce, waits for the earlier one outside the wipe barrier and is
+stored after it; a send from any entry waits for the earlier send's turn; concurrent holds queue in
+the order they were written; a wipe or the router's stop during the wait; a caller that stops
+waiting stores nothing), `TestQueueUnderLoad` (sixty composer messages queue, are stored and leave
+in the order they were sent), `TestAwaitingKeyOutgoingToOrdersByTheTimeEachJoined` in
 `internal/core/chatlog`, and, under the `interop` tag,
 `TestLayeredDMToReleasedRecipientSettlesNoSignedReceipt` in
 `internal/core/node/layered_dm_interop_test.go`: the release's unsigned receipts, counted across a
@@ -2459,7 +2472,15 @@ RPC-команды: он принимает только кадр `send_message`
   шлюза, так что сообщение, составленное позже, никогда не обгоняет составленное раньше. Его время в
   очереди не меньше времени последней строки очереди, поэтому часы, ушедшие назад, не ставят его
   вперёд. Переотправка восстановления несёт вместо этого время своего оригинала и встаёт на его
-  место: впереди сообщений, составленных после оригинала.
+  место: впереди сообщений, составленных после оригинала. Чтение очереди, фиксация времени в
+  очереди и запись строки (или передача сообщения узлу) — один шаг на получателя: точка отправки
+  выполняет по одной отправке получателю за раз (`DMCrypto.sendTurns`), поэтому порядок очереди
+  (`created_at`, затем rowid) и порядок переписки (rowid) совпадают, и ни одна отправка не
+  вклинивается между чтением и записью другой. Отправки композера — текст и анонс файла, которые
+  возвращаются раньше, чем что-либо запечатано, и могут ждать разрешения контакта, — берут свой ход
+  в момент вызова (`DMRouter.composerTurns`): сообщение, отправленное позже, даже не нуждающееся в
+  ключе, ждёт более ранних сообщений тому же получателю, вне барьера стирания переписки
+  (`docs/dm_router.md`, «Порядок сообщений одному получателю»).
 - **Разбор** (`service/dm_router_outbox.go`). Один разбор на получателя одновременно, не больше
   четырёх получателей сразу. Разбор держит слот отправки переписки, как отправка, ждёт разрешения
   контакта вне его (§19), читает очередь и перед каждой строкой сверяет штамп переписки: очистка
@@ -2593,8 +2614,13 @@ Ed25519, золотой вектор `TestPendingGoldenVector`, тест уте�
 на место оригинала, на `outer_opened` отвечают под двумя слоями и никогда классикой, импорт голого
 Ed25519 открывает внешний слой и ожидающие строки),
 `internal/core/service/filetransfer/awaiting_send_test.go` (удержанный маппинг не раздаётся,
-переживает перезапуск и ограничен), `TestAwaitingKeyOutgoingToOrdersByTheTimeEachJoined` в
-`internal/core/chatlog` и под тегом `interop` — `TestLayeredDMToReleasedRecipientSettlesNoSignedReceipt` в
+переживает перезапуск и ограничен), `internal/core/service/dm_send_order_test.go` (более позднее
+сообщение композера — текст или идущее за анонсом файла — ждёт более раннего вне барьера стирания и
+сохраняется после него; отправка с любого входа ждёт хода более ранней; параллельные удержания
+встают в очередь в порядке записи; стирание или остановка роутера во время ожидания; вызывающий,
+переставший ждать, ничего не сохраняет), `TestQueueUnderLoad` (шестьдесят сообщений композера
+встают в очередь, сохраняются и уходят в порядке отправки),
+`TestAwaitingKeyOutgoingToOrdersByTheTimeEachJoined` в `internal/core/chatlog` и под тегом `interop` — `TestLayeredDMToReleasedRecipientSettlesNoSignedReceipt` в
 `internal/core/node/layered_dm_interop_test.go`: неподписанные квитанции релиза, засчитанные на
 протяжении суток по часам автора, завершают сообщение в chatlog автора, останавливают его доставку и
 объявляют об этом. Разбор автором уведомлений получателя:

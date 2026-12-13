@@ -32,7 +32,10 @@ type gatedClient struct {
 	self      *identity.Identity
 	recipient *identity.Identity
 	resolver  *MockLayerKeyResolver
-	db        storage.Executor
+	// noStoredRecord is the node's default answer that it holds no record
+	// of the recipient; a test that answers otherwise unsets it first.
+	noStoredRecord *MockLayerKeyResolver_VerifiedRecord_Call
+	db             storage.Executor
 }
 
 func newGatedClient(t *testing.T) gatedClient {
@@ -51,7 +54,7 @@ func newGatedClientAt(t *testing.T, dbPath string) gatedClient {
 	}
 	importContact(t, client, recipient)
 	resolver := NewMockLayerKeyResolver(t)
-	expectNoStoredRecord(resolver)
+	noStoredRecord := expectNoStoredRecord(resolver)
 	authorKey, err := client.localNode.OwnLayerKey()
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +68,7 @@ func newGatedClientAt(t *testing.T, dbPath string) gatedClient {
 		t.Fatal(err)
 	}
 	client.dm.protection = protection
-	g := gatedClient{client: client, self: self, recipient: recipient, resolver: resolver, db: db}
+	g := gatedClient{client: client, self: self, recipient: recipient, resolver: resolver, noStoredRecord: noStoredRecord, db: db}
 	// The gate never waits for a resolution it starts, so a test can end
 	// with one still writing the state database; it must finish before the
 	// test's temporary directory is removed (cleanups run last-in first-out).

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -426,6 +427,8 @@ func TestHeldMessageTooLargeForTheLayerIsRefusedAtCompose(t *testing.T) {
 
 // §14 "load": many messages to many recipients wait and all of them leave,
 // each recipient's in order, through a bounded number of drains at a time.
+// The order is the one the composer sent them in: it is the queue's order,
+// the conversation's (rowid) and the order they leave in.
 func TestQueueUnderLoad(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -433,12 +436,19 @@ func TestQueueUnderLoad(t *testing.T) {
 	online := g.switchableRecipient(t)
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
 	const messages = 60
-	for i := 0; i < messages; i++ {
-		if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "load " + strings.Repeat("x", i)}); err != nil {
+	composed := make([]domain.MessageID, messages)
+	for i := range composed {
+		composed[i] = newTestMessageID(t)
+		if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "load " + strings.Repeat("x", i), PresetID: composed[i]}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	queue := awaitPendingRows(t, g, messages)
+	for i, row := range queue {
+		if domain.MessageID(row.ID) != composed[i] {
+			t.Fatalf("queue position %d holds the message sent as %d", i, slices.Index(composed, domain.MessageID(row.ID)))
+		}
+	}
 	online.Store(true)
 	g.liftLookupPause()
 

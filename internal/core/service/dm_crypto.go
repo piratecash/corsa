@@ -64,6 +64,10 @@ type DMCrypto struct {
 	// key. nil tells nobody: the queue's pass over the store finds the
 	// message.
 	pendingQueues *peerDoorbell
+	// sendTurns runs the sends to one recipient one at a time, from the
+	// moment the message is fixed to the moment it is held or handed to the
+	// node, so the queue a send reads is still the queue when it writes.
+	sendTurns recipientTurns
 	// onDecryptFailure is the §4.10 single entry point: every decrypt path
 	// (live, previews, batch) reports through it. Optional — nil means no
 	// recovery subsystem is wired (SDK consumers). Set once at wiring time
@@ -295,7 +299,19 @@ type ownOutgoingDM struct {
 	msg       domain.OutgoingDM
 }
 
+// sendDirectMessageWithResidence sends msg in the recipient's turn: the
+// queue it reads to decide whether to hold the message, the time the
+// message joins the queue at and the row it is held or stored in are one
+// step no other send to the recipient interleaves with. Without the turn a
+// send could read an empty queue, then be overtaken by a message held
+// meanwhile, and the conversation (rowid) and the queue (created_at) would
+// disagree about which of the two came first.
 func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (*DirectMessage, error) {
+	turn := d.sendTurns.take(normalizedRecipient(to))
+	defer turn.leave()
+	if err := turn.await(ctx); err != nil {
+		return nil, fmt.Errorf("wait for the earlier send to the recipient: %w", err)
+	}
 	outgoing, err := d.prepareOwnDM(ctx, to, msg)
 	if err != nil {
 		return nil, err
@@ -324,6 +340,11 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 	return echo, nil
 }
 
+// normalizedRecipient is the recipient as the send path keys it.
+func normalizedRecipient(to domain.PeerIdentity) domain.PeerIdentity {
+	return domain.PeerIdentityFromWire(strings.TrimSpace(to.String()))
+}
+
 // ownNoteOfRow is the note of entry when it is one of this identity's own
 // rows; a contact's row carries none.
 func (d *DMCrypto) ownNoteOfRow(entry chatlog.Entry) domain.OwnMessageNote {
@@ -336,7 +357,7 @@ func (d *DMCrypto) ownNoteOfRow(entry chatlog.Entry) domain.OwnMessageNote {
 // prepareOwnDM checks msg and fixes everything the seal is bound to: the
 // recipient's box key, the message's ID and the moment it was composed at.
 func (d *DMCrypto) prepareOwnDM(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (ownOutgoingDM, error) {
-	to = domain.PeerIdentityFromWire(strings.TrimSpace(to.String()))
+	to = normalizedRecipient(to)
 	msg.Body = strings.TrimSpace(msg.Body)
 	msg.ReplyTo = domain.MessageID(strings.TrimSpace(string(msg.ReplyTo)))
 	if err := validateOwnOutgoingDM(to, msg); err != nil {

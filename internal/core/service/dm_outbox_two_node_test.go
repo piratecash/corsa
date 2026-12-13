@@ -67,8 +67,7 @@ func runHeldUntilOnline(t *testing.T, restart bool) {
 	authorCfg.EnableDatagramV1 = true
 	authorDB := filepath.Join(t.TempDir(), "author.db")
 
-	author, stopAuthor := startClientNodeAs(t, authorCfg, authorID, authorDB)
-	author.localNode.RegisterMessageStore(author.DesktopClient)
+	author, stopAuthor := startStoringClientNodeAs(t, authorCfg, authorID, authorDB)
 	importContact(t, author.DesktopClient, recipientID)
 	router, stopRouter := startOutboxRouter(t, author)
 	const text = "written while you were away"
@@ -89,17 +88,15 @@ func runHeldUntilOnline(t *testing.T, restart bool) {
 	if restart {
 		stopRouter()
 		stopAuthor()
-		author, _ = startClientNodeAs(t, authorCfg, authorID, authorDB)
-		author.localNode.RegisterMessageStore(author.DesktopClient)
+		author, _ = startStoringClientNodeAs(t, authorCfg, authorID, authorDB)
 		router, _ = startOutboxRouter(t, author)
 	}
 
 	recipientCfg := clientNodeConfig(t, recipientAddress, []string{author.address})
 	recipientCfg.Type = domain.NodeTypeFull
 	recipientCfg.EnableDatagramV1 = true
-	reader, _ := startClientNodeAs(t, recipientCfg, recipientID, filepath.Join(t.TempDir(), "recipient.db"))
+	reader, _ := startStoringClientNodeAs(t, recipientCfg, recipientID, filepath.Join(t.TempDir(), "recipient.db"))
 	importContact(t, reader.DesktopClient, authorID)
-	reader.localNode.RegisterMessageStore(reader.DesktopClient)
 
 	received := waitForConversationWithin(t, reader.DesktopClient, domain.PeerIdentityFromWire(authorID.Address), 3*time.Minute)
 	if received.Body != text || received.ID != held.ID {

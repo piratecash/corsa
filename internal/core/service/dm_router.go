@@ -346,6 +346,12 @@ type DMRouter struct {
 	// See dm_router_conversation_delete.go.
 	convDeleteRetry *conversationDeleteRetryState
 
+	// composerTurns keeps the order the composer sent in: a send to a
+	// recipient (SendMessageAsync, a file announce) takes its turn when it
+	// is called and runs only after every earlier one to that recipient,
+	// whatever each of them waits for. See dm_router_send_order.go.
+	composerTurns recipientTurns
+
 	// withdrawals are the delivery withdrawals a deletion could not
 	// complete. Until one succeeds the node still holds the payload of a
 	// deleted message, kept off the wire only by the freeze, and no later
@@ -958,6 +964,11 @@ func (r *DMRouter) selectPeerCore(peerAddress domain.PeerIdentity, userClicked b
 // and a first message to a reachable contact then leaves under the layer
 // at once instead of showing "awaiting key" for the moment the lookup
 // takes.
+//
+// The order of the calls is the order the messages are sent in: each takes
+// its turn among the composer's sends to the recipient here, before the
+// goroutine starts, and waits for it — outside the barrier too — before it
+// waits for the contact or seals (dm_router_send_order.go).
 func (r *DMRouter) SendMessageAsync(to domain.PeerIdentity, msg domain.OutgoingDM) error {
 	to = normalizePeer(to)
 
@@ -976,17 +987,19 @@ func (r *DMRouter) SendMessageAsync(to domain.PeerIdentity, msg domain.OutgoingD
 		r.convDeleteRetry.releaseSend(to)
 		return ErrRouterShuttingDown
 	}
+	turn := r.composerTurns.take(to)
 	go func() {
 		defer r.endSendOp()
 		defer recoverLog("SendMessageAsync")
+		defer turn.leave()
 		slot := sendSlot{router: r, peer: to, held: true}
 		defer slot.release()
 
 		var sent *DirectMessage
-		var err error
+		err := r.awaitComposerTurnOutsideBarrier(&slot, stampBeforeSend, turn)
 		// A message the author chose to send without the layer goes
 		// classic whatever the contact's resolution answers.
-		if !msg.WithoutLayer {
+		if err == nil && !msg.WithoutLayer {
 			_, err = r.awaitLayerKeyOutsideBarrier(&slot, stampBeforeSend)
 		}
 		if err == nil {
@@ -1243,11 +1256,21 @@ func (r *DMRouter) sendFileAnnounceWithBaseline(to domain.PeerIdentity, msg doma
 		r.convDeleteRetry.releaseSend(to)
 		return ErrRouterShuttingDown
 	}
+	turn := r.composerTurns.take(to)
 	go func() {
 		defer r.endSendOp()
 		defer recoverLog("SendFileAnnounce")
+		defer turn.leave()
 		slot := sendSlot{router: r, peer: to, held: true}
 		defer slot.release()
+
+		// An announce keeps its place among the composer's messages to the
+		// recipient, as a text does; the guards below then read the state
+		// the announce actually goes out into.
+		if err := r.awaitComposerTurnOutsideBarrier(&slot, stampBeforeSend, turn); err != nil {
+			r.abandonFileAnnounce(to, meta, err, onAsyncFailure)
+			return
+		}
 
 		// Guard BEFORE PrepareAndSend: it performs the actual DM send + chatlog
 		// write, which RollbackMapping cannot undo. If the peer was already
@@ -1275,13 +1298,7 @@ func (r *DMRouter) sendFileAnnounceWithBaseline(to domain.PeerIdentity, msg doma
 		}
 
 		if _, err := r.awaitLayerKeyOutsideBarrier(&slot, stampBeforeSend); err != nil {
-			// PrepareAndSend, which owns the blob's cleanup, does not run.
-			r.client.RemoveUnreferencedTransmitFile(meta.FileHash)
-			r.setSendStatusNotify("file announce failed: " + err.Error())
-			ebus.PublishFileSendFailed(r.eventBus, ebus.FileSendFailedResult{To: to, Err: err})
-			if onAsyncFailure != nil {
-				onAsyncFailure()
-			}
+			r.abandonFileAnnounce(to, meta, err, onAsyncFailure)
 			return
 		}
 
@@ -1386,6 +1403,18 @@ func (r *DMRouter) sendFileAnnounceWithBaseline(to domain.PeerIdentity, msg doma
 	}()
 
 	return nil
+}
+
+// abandonFileAnnounce ends an announce that stopped before PrepareAndSend
+// ran — that call owns the cleanup of the blob, so the blob is removed here
+// — and reports the failure as every other failed announce does.
+func (r *DMRouter) abandonFileAnnounce(to domain.PeerIdentity, meta domain.FileAnnouncePayload, err error, onAsyncFailure func()) {
+	r.client.RemoveUnreferencedTransmitFile(meta.FileHash)
+	r.setSendStatusNotify("file announce failed: " + err.Error())
+	ebus.PublishFileSendFailed(r.eventBus, ebus.FileSendFailedResult{To: to, Err: err})
+	if onAsyncFailure != nil {
+		onAsyncFailure()
+	}
 }
 
 // FileBridge returns the file transfer bridge for callers that need
