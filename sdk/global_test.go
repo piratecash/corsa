@@ -88,13 +88,18 @@ func TestGlobalPublicationRealSQLiteFailure(t *testing.T) {
 
 type blockingGlobalStore struct{ entered, release chan struct{} }
 
-func (s *blockingGlobalStore) StoreMessage(context.Context, protocol.Envelope, bool) node.StoreResult {
+func (s *blockingGlobalStore) StoreMessage(context.Context, protocol.Envelope, node.StoreMode) node.StoreResult {
 	close(s.entered)
 	<-s.release
 	return node.StoreInserted
 }
 func (*blockingGlobalStore) UpdateDeliveryStatus(context.Context, protocol.DeliveryReceipt) bool {
 	return true
+}
+
+// RecordUnsignedDelivered answers as a store without the message would.
+func (*blockingGlobalStore) RecordUnsignedDelivered(context.Context, domain.MessageRef, time.Time) (node.UnsignedDeliveredVerdict, error) {
+	return node.UnsignedDeliveredNotApplicable, nil
 }
 
 // ReceiptSignaturePolicy answers as a store without the message would.

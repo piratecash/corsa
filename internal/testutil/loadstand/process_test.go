@@ -132,6 +132,23 @@ func awaitChat(t *testing.T, ctx context.Context, child *Process, peer, body str
 		}
 	}
 }
+
+// markClassicUntilKeys sets the user's mark "classic until it has keys" on
+// one contact of child, the way an operator of a node without the datagram
+// plane would.
+func markClassicUntilKeys(t *testing.T, ctx context.Context, child *Process, peer string) {
+	t.Helper()
+	var reply struct {
+		Identity         domain.PeerIdentity `json:"identity"`
+		ClassicUntilKeys bool                `json:"classic_until_keys"`
+	}
+	if err := child.RPC().Call(ctx, "markContactClassicUntilKeys", map[string]string{"identity": peer}, &reply); err != nil {
+		t.Fatalf("mark contact classic until keys: %v", err)
+	}
+	if reply.Identity.String() != peer || !reply.ClassicUntilKeys {
+		t.Fatalf("contact mark not stored: %+v", reply)
+	}
+}
 func awaitConnected(t *testing.T, ctx context.Context, child *Process) {
 	t.Helper()
 	ticker := time.NewTicker(20 * time.Millisecond)
@@ -233,6 +250,13 @@ func TestSDKChildNormalDMGracefulRestartAndPrivateArtifacts(t *testing.T) {
 	}
 	leftBinding, leftPrior := bindActualChild(t, ctx, left, 1)
 	rightBinding, rightPrior := bindActualChild(t, ctx, right, 1)
+	// Both children run without the datagram plane, where neither can learn
+	// the other's post-quantum layer: unmarked, each message would be held
+	// for a key that never comes. The marks are stored in each child's
+	// state database, so the right child's mark also covers its reply after
+	// the restart below.
+	markClassicUntilKeys(t, ctx, left, rightStatus.Address)
+	markClassicUntilKeys(t, ctx, right, leftStatus.Address)
 	body := "sdk-process-sender-owned-normal-dm"
 	if err := left.RPC().Call(ctx, "sendDm", map[string]string{"to": rightStatus.Address, "body": body}, new(any)); err != nil {
 		t.Fatal(err)

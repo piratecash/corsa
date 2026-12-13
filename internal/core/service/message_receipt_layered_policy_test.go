@@ -67,12 +67,12 @@ func TestLayeredReceiptPolicyPersistsWithoutDecryption(t *testing.T) {
 		{unsignedRef, envelopeOf(unsignedRef, "legacy payload", domain.ReceiptSignatureUnsigned), domain.ReceiptSignatureUnsigned},
 	}
 	for _, tc := range []struct {
-		name     string
-		self     *identity.Identity
-		outgoing bool
+		name string
+		self *identity.Identity
+		mode node.StoreMode
 	}{
-		{"author", author, true},
-		{"recipient", reader, false},
+		{"author", author, node.StoreModeOwnOutgoing},
+		{"recipient", reader, node.StoreModeIncoming},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			owner := domain.PeerIdentityFromWire(tc.self.Address)
@@ -89,7 +89,7 @@ func TestLayeredReceiptPolicyPersistsWithoutDecryption(t *testing.T) {
 			}
 			db, adapter := open()
 			for _, row := range rows {
-				if got := adapter.StoreMessage(t.Context(), row.stored, tc.outgoing); got != node.StoreInserted {
+				if got := adapter.StoreMessage(t.Context(), row.stored, tc.mode); got != node.StoreInserted {
 					t.Fatalf("StoreMessage(%s) = %v", row.ref.ID, got)
 				}
 			}
@@ -112,7 +112,7 @@ func TestLayeredReceiptPolicyPersistsWithoutDecryption(t *testing.T) {
 					t.Fatalf("policy of %s after reopening = %v, %v; want %v", row.ref.ID, policy, err, row.want)
 				}
 			}
-			if !tc.outgoing {
+			if tc.mode != node.StoreModeOwnOutgoing {
 				return
 			}
 			outbox, err := adapter.UndeliveredOutgoing()

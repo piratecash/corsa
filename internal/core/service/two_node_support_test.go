@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -50,6 +51,8 @@ type runningClient struct {
 	*DesktopClient
 	address string
 	control chan protocol.LocalChangeEvent
+	// bus is the node's event bus, for a router that has to hear the node.
+	bus *ebus.Bus
 }
 
 // startClientNode builds a client whose node runs for real on the given
@@ -86,13 +89,22 @@ func clientNodeConfig(t *testing.T, address string, peers []string) config.Node 
 
 func startClientNodeWith(t *testing.T, cfg config.Node) *runningClient {
 	t.Helper()
-	address := cfg.ListenAddress
 	id, err := identity.Generate()
 	if err != nil {
 		t.Fatalf("generate identity: %v", err)
 	}
+	client, _ := startClientNodeAs(t, cfg, id, filepath.Join(t.TempDir(), "state.db"))
+	return client
+}
 
-	database := newTestStateDB(t, domain.PeerIdentityFromWire(id.Address))
+// startClientNodeAs starts a client of id over the state database at dbPath
+// and returns it with its stop: a test that restarts a node stops it and
+// starts it again over the same identity, configuration and database. The
+// stop runs once, at the latest at cleanup.
+func startClientNodeAs(t *testing.T, cfg config.Node, id *identity.Identity, dbPath string) (*runningClient, func()) {
+	t.Helper()
+	address := cfg.ListenAddress
+	database := newTestStateDBAt(t, domain.PeerIdentityFromWire(id.Address), dbPath)
 	store := testChatlogStore(database.Executor(), domain.PeerIdentityFromWire(id.Address))
 
 	// Control DMs reach the application through the event bus, not through
@@ -112,12 +124,17 @@ func startClientNodeWith(t *testing.T, cfg config.Node) *runningClient {
 		defer close(done)
 		_ = svc.Run(ctx)
 	}()
-	t.Cleanup(func() {
-		cancel()
-		<-done
-		bus.Shutdown()
-		svc.WaitBackground()
-	})
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			cancel()
+			<-done
+			bus.Shutdown()
+			svc.WaitBackground()
+			_ = database.Close()
+		})
+	}
+	t.Cleanup(stop)
 
 	c := &DesktopClient{
 		id:                id,
@@ -127,7 +144,7 @@ func startClientNodeWith(t *testing.T, cfg config.Node) *runningClient {
 		layerRequirements: layerrequirement.NewStore(database.Executor()),
 	}
 	c.wireSubServices()
-	return &runningClient{DesktopClient: c, address: address, control: control}
+	return &runningClient{DesktopClient: c, address: address, control: control, bus: bus}, stop
 }
 
 // trustEachOther imports both identities into both nodes. Without the keys

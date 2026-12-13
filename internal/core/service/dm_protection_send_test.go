@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/ebus"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/node"
+	"github.com/piratecash/corsa/internal/core/storage"
 )
 
 // dm_protection_send_test.go runs the gate through the send paths that use
@@ -30,11 +32,18 @@ type gatedClient struct {
 	self      *identity.Identity
 	recipient *identity.Identity
 	resolver  *MockLayerKeyResolver
+	db        storage.Executor
 }
 
 func newGatedClient(t *testing.T) gatedClient {
 	t.Helper()
-	client, self := newTestDesktopClientWithNode(t)
+	return newGatedClientAt(t, filepath.Join(t.TempDir(), "state.db"))
+}
+
+// newGatedClientAt is newGatedClient over the state database at dbPath.
+func newGatedClientAt(t *testing.T, dbPath string) gatedClient {
+	t.Helper()
+	client, self, db := newTestDesktopClientWithNodeAt(t, dbPath)
 	client.localNode.RegisterMessageStore(client)
 	recipient, err := identity.Generate()
 	if err != nil {
@@ -55,7 +64,7 @@ func newGatedClient(t *testing.T) gatedClient {
 		t.Fatal(err)
 	}
 	client.dm.protection = protection
-	return gatedClient{client: client, self: self, recipient: recipient, resolver: resolver}
+	return gatedClient{client: client, self: self, recipient: recipient, resolver: resolver, db: db}
 }
 
 func (g gatedClient) peer() domain.PeerIdentity {
@@ -173,12 +182,13 @@ func TestWipeDuringTheLayerWaitKeepsTheMessageOut(t *testing.T) {
 	}
 }
 
-// A contact that answers nothing: the send fails with ErrLayerKeyPending,
-// and nothing is stored or sent.
-func TestUnresolvedContactFailsTheSendAsPending(t *testing.T) {
+// A contact that answers nothing: the message is not failed back to the
+// composer but kept as a pending row, sealed locally, and the bubble says
+// it awaits the key.
+func TestUnresolvedContactHoldsTheMessageAsPending(t *testing.T) {
 	t.Parallel()
 	g := newGatedClient(t)
-	g.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).Return(domain.LayerKeyResult{}, node.ErrLayerKeyRecordUnknown).Once()
+	g.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).Return(domain.LayerKeyResult{}, node.ErrLayerKeyRecordUnknown).Maybe()
 	bus := ebus.New()
 	failed := make(chan error, 1)
 	bus.Subscribe(ebus.TopicMessageSendFailed, func(result ebus.MessageSendFailedResult) { failed <- result.Err })
@@ -187,19 +197,17 @@ func TestUnresolvedContactFailsTheSendAsPending(t *testing.T) {
 	if err := r.SendMessage(g.peer(), domain.OutgoingDM{Body: "to nobody yet", FromComposer: true}); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
+	row := awaitPendingRows(t, g, 1)[0]
+	if !strings.HasPrefix(row.Body, identity.PendingSealPrefix) {
+		t.Fatalf("pending row body is not sealed: %.12q", row.Body)
+	}
 	select {
 	case err := <-failed:
-		if !errors.Is(err, ErrLayerKeyPending) {
-			t.Fatalf("send failed with %v, want ErrLayerKeyPending", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the send did not fail")
+		t.Fatalf("a held message was failed back: %v", err)
+	default:
 	}
-	if restore := r.ConsumePendingActions().ComposerRestore; len(restore) != 1 || restore[0].Body != "to nobody yet" {
-		t.Fatalf("composer restore = %+v; want the text back for a retry", restore)
-	}
-	if row, err := g.client.chatLog.ReadLastEntry(context.Background(), "dm", g.peer()); err != nil || row != nil {
-		t.Fatalf("a held message was stored: %+v %v", row, err)
+	if restore := r.ConsumePendingActions().ComposerRestore; len(restore) != 0 {
+		t.Fatalf("composer restore = %+v; a held message stays in the conversation", restore)
 	}
 }
 

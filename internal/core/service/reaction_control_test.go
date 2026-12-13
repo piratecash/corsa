@@ -432,7 +432,7 @@ func TestAReofferAfterTheMessageLandsShowsAndWakesTheUI(t *testing.T) {
 		ID: "late", Topic: "dm", Sender: sender.String(), Recipient: self.String(),
 		Payload: []byte("hi"), Flag: protocol.MessageFlagSenderDelete, CreatedAt: time.Now().UTC(),
 		ReceiptSignature: domain.ReceiptSignatureUnsigned,
-	}, false)
+	}, node.StoreModeIncoming)
 	if result != node.StoreInserted {
 		t.Fatalf("the message was not inserted: %v", result)
 	}
@@ -479,7 +479,7 @@ func TestARedeliveredMessageReleasesWhatAnEarlierPassLeftPending(t *testing.T) {
 		Payload: []byte("hi"), Flag: protocol.MessageFlagSenderDelete, CreatedAt: time.Now().UTC(),
 		ReceiptSignature: domain.ReceiptSignatureUnsigned,
 	}
-	if got := messages.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
+	if got := messages.StoreMessage(t.Context(), envelope, node.StoreModeIncoming); got != node.StoreInserted {
 		t.Fatalf("first store: %v", got)
 	}
 	// The state a lost release leaves behind: a pending fact on a message that
@@ -491,7 +491,7 @@ func TestARedeliveredMessageReleasesWhatAnEarlierPassLeftPending(t *testing.T) {
 		t.Fatal("the fixture did not leave the fact pending")
 	}
 
-	if got := messages.StoreMessage(t.Context(), envelope, false); got != node.StoreDuplicate {
+	if got := messages.StoreMessage(t.Context(), envelope, node.StoreModeIncoming); got != node.StoreDuplicate {
 		t.Fatalf("the re-delivery was not classified as a duplicate: %v", got)
 	}
 	if shown := reactionsOn(t, store, "m1", self); len(shown) != 1 {

@@ -518,6 +518,7 @@ func storedReceipt(svc *Service, receipt protocol.DeliveryReceipt) bool {
 // receiptStatusStore is a MessageStore that answers the one question these
 // tests ask: did the delivery status reach the chatlog?
 type receiptStatusStore struct {
+	noUnsignedReceiptLimit
 	mu      sync.Mutex
 	accept  bool
 	updated int
@@ -547,7 +548,7 @@ func (r *receiptStatusStore) park() (entered <-chan struct{}, release func()) {
 	return arrived, func() { close(gate) }
 }
 
-func (r *receiptStatusStore) StoreMessage(context.Context, protocol.Envelope, bool) StoreResult {
+func (r *receiptStatusStore) StoreMessage(context.Context, protocol.Envelope, StoreMode) StoreResult {
 	return StoreInserted
 }
 
@@ -987,12 +988,13 @@ func TestFrozenDeliveryIsNotRetried(t *testing.T) {
 
 // deferringStore answers "cannot decide" for one id and stores the rest.
 type deferringStore struct {
+	noUnsignedReceiptLimit
 	mu     sync.Mutex
 	defer_ protocol.MessageID
 	stored []protocol.MessageID
 }
 
-func (d *deferringStore) StoreMessage(_ context.Context, envelope protocol.Envelope, _ bool) StoreResult {
+func (d *deferringStore) StoreMessage(_ context.Context, envelope protocol.Envelope, _ StoreMode) StoreResult {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if envelope.ID == d.defer_ {
@@ -1150,12 +1152,13 @@ func TestDeferredOutgoingMessageIsNotRouted(t *testing.T) {
 // failingStore is a message store whose write fails — the disk is full,
 // the database is locked, the file is gone.
 type failingStore struct {
+	noUnsignedReceiptLimit
 	mu     sync.Mutex
 	fail   protocol.MessageID
 	stored []protocol.MessageID
 }
 
-func (f *failingStore) StoreMessage(_ context.Context, envelope protocol.Envelope, _ bool) StoreResult {
+func (f *failingStore) StoreMessage(_ context.Context, envelope protocol.Envelope, _ StoreMode) StoreResult {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if envelope.ID == f.fail {

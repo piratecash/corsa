@@ -943,6 +943,13 @@ func newTestDesktopClientWithNode(t *testing.T) (*DesktopClient, *identity.Ident
 // what a blocked write does to the paths above it.
 func newTestDesktopClientWithNodeAndDB(t *testing.T) (*DesktopClient, *identity.Identity, storage.Executor) {
 	t.Helper()
+	return newTestDesktopClientWithNodeAt(t, filepath.Join(t.TempDir(), "state.db"))
+}
+
+// newTestDesktopClientWithNodeAt is newTestDesktopClientWithNodeAndDB over
+// the state database at dbPath.
+func newTestDesktopClientWithNodeAt(t *testing.T, dbPath string) (*DesktopClient, *identity.Identity, storage.Executor) {
+	t.Helper()
 	dir := t.TempDir()
 
 	id, err := identity.Generate()
@@ -957,7 +964,7 @@ func newTestDesktopClientWithNodeAndDB(t *testing.T) (*DesktopClient, *identity.
 	}
 
 	svc := node.NewService(cfg, id, ebus.New())
-	database := newTestStateDB(t, domain.PeerIdentityFromWire(id.Address))
+	database := newTestStateDBAt(t, domain.PeerIdentityFromWire(id.Address), dbPath)
 	store := testChatlogStore(database.Executor(), domain.PeerIdentityFromWire(id.Address))
 
 	// WaitBackground must run before TempDir cleanup to avoid

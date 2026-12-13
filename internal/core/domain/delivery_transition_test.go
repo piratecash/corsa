@@ -17,6 +17,7 @@ func everyDeliveryState() []DeliveryState {
 		UndeliverableDeliveryState(UndeliverableUnreadableByRecipient),
 		UndeliverableDeliveryState(UndeliverablePendingOpenFailed),
 		UndeliverableDeliveryState(UndeliverableNoSignedReceipt),
+		UndeliverableDeliveryState(UndeliverableRecipientRefusedDM),
 	}
 }
 
@@ -50,6 +51,7 @@ func TestDeliveryTransitionTable(t *testing.T) {
 	allowed := []deliveryStep{
 		{awaiting, sent, DeliveryOpReplaceAwaitingKey},
 		{awaiting, UndeliverableDeliveryState(UndeliverablePendingOpenFailed), DeliveryOpSettleUndeliverable},
+		{awaiting, UndeliverableDeliveryState(UndeliverableRecipientRefusedDM), DeliveryOpSettleUndeliverable},
 		{sent, delivered, DeliveryOpReceipt},
 		{sent, seen, DeliveryOpReceipt},
 		{delivered, seen, DeliveryOpReceipt},

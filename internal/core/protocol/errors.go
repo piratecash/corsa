@@ -46,6 +46,12 @@ const (
 	// only the delivery status was refused, so the client must not clear
 	// the unread mark. See docs/protocol/delivery.md.
 	ErrCodeStoreFailed = "store-failed"
+	// ErrCodeStoreDiscarded answers the local replacement of a pending
+	// message whose row is gone: the user deleted the message or its
+	// conversation while it waited for the recipient's layer key. Nothing
+	// was written or sent, and unlike store-deferred there is nothing to
+	// try again.
+	ErrCodeStoreDiscarded = "store-discarded"
 	// ErrCodeLayeredEnvelopeRefused answers a local import of a layered
 	// envelope addressed to this node that it refuses for good because of
 	// what its author signed: the envelope is authentic, and no attempt
@@ -115,6 +121,10 @@ var (
 	// ErrStoreDeferred it is not a "not now": the write itself failed, and
 	// the message is on no disk and on no wire.
 	ErrStoreFailed = errors.New(ErrCodeStoreFailed)
+	// ErrStoreDiscarded is the sentinel for ErrCodeStoreDiscarded: final,
+	// and not a failure — the message the caller wanted sent no longer
+	// exists.
+	ErrStoreDiscarded = errors.New(ErrCodeStoreDiscarded)
 	// ErrLayeredEnvelopeRefused is the sentinel for
 	// ErrCodeLayeredEnvelopeRefused.
 	ErrLayeredEnvelopeRefused    = errors.New(ErrCodeLayeredEnvelopeRefused)
@@ -202,6 +212,8 @@ func ErrorCode(err error) string {
 		return ErrCodeStoreDeferred
 	case errors.Is(err, ErrStoreFailed):
 		return ErrCodeStoreFailed
+	case errors.Is(err, ErrStoreDiscarded):
+		return ErrCodeStoreDiscarded
 	case errors.Is(err, ErrLayeredEnvelopeRefused):
 		return ErrCodeLayeredEnvelopeRefused
 	default:
@@ -273,6 +285,8 @@ func ErrorFromCode(code string) error {
 		return ErrStoreDeferred
 	case ErrCodeStoreFailed:
 		return ErrStoreFailed
+	case ErrCodeStoreDiscarded:
+		return ErrStoreDiscarded
 	case ErrCodeLayeredEnvelopeRefused:
 		return ErrLayeredEnvelopeRefused
 	default:

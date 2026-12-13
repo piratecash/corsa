@@ -99,7 +99,7 @@ func (s *chatlogBackedStore) close() {
 
 // StoreMessage writes through to the real chatlog and reports whether the row
 // was new.
-func (s *chatlogBackedStore) StoreMessage(_ context.Context, envelope protocol.Envelope, _ bool) StoreResult {
+func (s *chatlogBackedStore) StoreMessage(_ context.Context, envelope protocol.Envelope, _ StoreMode) StoreResult {
 	entry := chatlog.Entry{
 		ID:        string(envelope.ID),
 		Sender:    string(envelope.Sender),
@@ -133,6 +133,28 @@ func (s *chatlogBackedStore) StoreMessage(_ context.Context, envelope protocol.E
 // UpdateDeliveryStatus is not the subject here; receipts have their own tests.
 func (s *chatlogBackedStore) UpdateDeliveryStatus(context.Context, protocol.DeliveryReceipt) bool {
 	return true
+}
+
+// RecordUnsignedDelivered counts in the real chatlog and settles the row at
+// the limit, the mapping service.MessageStoreAdapter makes.
+func (s *chatlogBackedStore) RecordUnsignedDelivered(ctx context.Context, ref domain.MessageRef, at time.Time) (UnsignedDeliveredVerdict, error) {
+	outcome, err := s.store.RecordUnsignedDelivered(ctx, ref, at)
+	if err != nil {
+		return 0, err
+	}
+	verdicts := map[chatlog.UnsignedDeliveredOutcome]UnsignedDeliveredVerdict{
+		chatlog.UnsignedDeliveredNotApplicable: UnsignedDeliveredNotApplicable,
+		chatlog.UnsignedDeliveredNotCounted:    UnsignedDeliveredNotCounted,
+		chatlog.UnsignedDeliveredCounted:       UnsignedDeliveredCounted,
+	}
+	if verdict, ok := verdicts[outcome]; ok {
+		return verdict, nil
+	}
+	settled, err := s.store.MarkUndeliverable(ctx, ref, domain.DeliveryStatusSent, domain.UndeliverableNoSignedReceipt)
+	if err != nil || !settled {
+		return UnsignedDeliveredNotApplicable, err
+	}
+	return UnsignedDeliveredSettled, nil
 }
 
 // ReceiptSignaturePolicy reads the real chatlog, like the production store.

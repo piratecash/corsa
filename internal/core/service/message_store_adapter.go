@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"time"
 
@@ -205,7 +206,10 @@ func sharedDeletePolicy(topic string, flag protocol.MessageFlag) protocol.Messag
 // StoreMessage persists an inbound or outbound envelope and classifies the
 // outcome so the node can decide whether it saw a new message or a
 // duplicate. Matches the node.MessageStore contract.
-func (a *MessageStoreAdapter) StoreMessage(ctx context.Context, envelope protocol.Envelope, isOutgoing bool) node.StoreResult {
+//
+// node.StoreModeOwnReplacement never inserts: it puts the sealed envelope
+// into the pending row it was sealed for (replaceAwaitingKey).
+func (a *MessageStoreAdapter) StoreMessage(ctx context.Context, envelope protocol.Envelope, mode node.StoreMode) node.StoreResult {
 	if a == nil || a.chatlog == nil {
 		return node.StoreFailed
 	}
@@ -239,6 +243,21 @@ func (a *MessageStoreAdapter) StoreMessage(ctx context.Context, envelope protoco
 	}
 	defer releaseWrite()
 
+	switch mode {
+	case node.StoreModeIncoming, node.StoreModeOwnOutgoing:
+		return a.appendMessage(ctx, envelope, mode == node.StoreModeOwnOutgoing)
+	case node.StoreModeOwnReplacement:
+		return a.replaceAwaitingKey(ctx, envelope)
+	default:
+		log.Error().Str("id", logID(string(envelope.ID))).Str("mode", mode.String()).
+			Msg("chatlog store deferred a message: the store mode is not one")
+		return node.StoreDeferred
+	}
+}
+
+// appendMessage inserts a new row. The caller holds the conversation's
+// write lease.
+func (a *MessageStoreAdapter) appendMessage(ctx context.Context, envelope protocol.Envelope, isOutgoing bool) node.StoreResult {
 	refused, known, exact := a.refusesDeletedID(envelope)
 	switch {
 	case refused:
@@ -331,6 +350,58 @@ func (a *MessageStoreAdapter) StoreMessage(ctx context.Context, envelope protoco
 		return node.StoreDuplicate
 	}
 	return node.StoreInserted
+}
+
+// replaceAwaitingKey puts the sealed envelope of this identity's pending
+// message into the row that waited for it (chatlog.ReplaceAwaitingKey). The
+// caller holds the conversation's write lease.
+//
+// The deleted-id refusals are not consulted: the pending row itself is the
+// proof the message was not deleted, and without it nothing is written.
+// Only this identity's own dm-v1 envelope handed in locally qualifies; any
+// other envelope in this mode is a caller's mistake, deferred untouched
+// rather than guessed into an insert.
+func (a *MessageStoreAdapter) replaceAwaitingKey(ctx context.Context, envelope protocol.Envelope) node.StoreResult {
+	store := a.chatlog.Store()
+	if store == nil || a.id == nil {
+		return node.StoreFailed
+	}
+	if !a.isOwnReplacementEnvelope(envelope) {
+		log.Error().Str("id", logID(string(envelope.ID))).Str("topic", envelope.Topic).
+			Msg("chatlog store deferred a replacement: it is not this identity's own pending message")
+		return node.StoreDeferred
+	}
+	ref := domain.MessageRef{Topic: envelope.Topic, ID: string(envelope.ID), Sender: envelope.Sender, Recipient: envelope.Recipient}
+	outcome, err := store.ReplaceAwaitingKey(ctx, ref, string(envelope.Payload), storedReceiptSignature(envelope))
+	if err != nil {
+		log.Error().Str("id", logID(ref.ID)).Err(err).Msg("chatlog replacement of a pending message failed")
+		return node.StoreFailed
+	}
+	if outcome == chatlog.AwaitingKeyRowGone {
+		log.Info().Str("id", logID(ref.ID)).Msg("chatlog replacement discarded: the pending message is gone")
+		return node.StoreDiscarded
+	}
+	return node.StoreInserted
+}
+
+// isOwnReplacementEnvelope reports whether envelope can replace a pending
+// row: a data DM this identity authored to a contact, handed in locally (no
+// ingress peer), in the dm-v1 form a pending message is sealed into.
+func (a *MessageStoreAdapter) isOwnReplacementEnvelope(envelope protocol.Envelope) bool {
+	self := a.id.Address
+	refusals := []bool{
+		envelope.Topic != "dm",
+		envelope.Sender != self,
+		envelope.Recipient == "" || envelope.Recipient == self,
+		envelope.Via != "",
+		directmsg.HasV2EnvelopePrefix(envelope.Payload),
+	}
+	for _, refused := range refusals {
+		if refused {
+			return false
+		}
+	}
+	return true
 }
 
 // releaseReactionsWaitingFor makes visible any reaction that arrived before the
@@ -455,10 +526,22 @@ func (a *MessageStoreAdapter) UpdateDeliveryStatus(ctx context.Context, receipt 
 			Msg("receipt ignored: it confirms neither delivery nor reading")
 		return false
 	}
-	updated, err := a.chatlog.Store().UpdateStatusRef(ctx, domain.MessageRef{Topic: "dm", ID: string(receipt.MessageID), Sender: receipt.Recipient, Recipient: receipt.Sender}, domain.DeliveryStatus(receipt.Status))
+	ref := domain.MessageRef{Topic: "dm", ID: string(receipt.MessageID), Sender: receipt.Recipient, Recipient: receipt.Sender}
+	updated, err := a.chatlog.Store().UpdateStatusRef(ctx, ref, domain.DeliveryStatus(receipt.Status))
 	if err != nil {
 		log.Error().Str("message_id", string(receipt.MessageID)).Str("status", receipt.Status).Err(err).Msg("chatlog update status failed")
 		return false
+	}
+	if !updated && receipt.Signature != "" && receipt.Recipient == a.id.Address {
+		// A signed receipt is the one way out of no_signed_receipt, a status
+		// the ordinary update cannot leave. The node verified the signature
+		// before handing the receipt over.
+		updated, err = a.applyLateSignedReceipt(ctx, ref, domain.DeliveryStatus(receipt.Status))
+		if err != nil {
+			log.Error().Str("message_id", string(receipt.MessageID)).Str("status", receipt.Status).Err(err).
+				Msg("late signed receipt not recorded")
+			return false
+		}
 	}
 	if !updated {
 		// Either the row is already at or past this status — an ordinary
@@ -472,6 +555,73 @@ func (a *MessageStoreAdapter) UpdateDeliveryStatus(ctx context.Context, receipt 
 		}
 	}
 	return true
+}
+
+// applyLateSignedReceipt moves an own message settled no_signed_receipt to
+// delivered and, for a seen receipt, on to seen. Reports false when the row
+// is not settled so.
+//
+// The two writes are separate. If the second fails, the row stays delivered
+// and the error makes the node keep the receipt; the recipient's next copy
+// then finds a delivered row and the ordinary update takes it to seen.
+func (a *MessageStoreAdapter) applyLateSignedReceipt(ctx context.Context, ref domain.MessageRef, status domain.DeliveryStatus) (bool, error) {
+	store := a.chatlog.Store()
+	restored, err := store.RestoreDeliveredFromNoSignedReceipt(ctx, ref)
+	if err != nil || !restored {
+		return false, err
+	}
+	if status != domain.DeliveryStatusSeen {
+		return true, nil
+	}
+	if _, err := store.UpdateStatusRef(ctx, ref, status); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// RecordUnsignedDelivered implements node.MessageStore: it counts one
+// refused unsigned delivered receipt in the row (chatlog.
+// RecordUnsignedDelivered) and, at the limit, settles the row
+// undeliverable(no_signed_receipt) — the status change belongs to the
+// store, the stop of the delivery to the node.
+//
+// The count and the settlement are two writes. If the second fails the
+// count stands, the error goes back to the node, and the next unsigned
+// receipt finds the limit reached again and settles the row then.
+func (a *MessageStoreAdapter) RecordUnsignedDelivered(ctx context.Context, ref domain.MessageRef, at time.Time) (node.UnsignedDeliveredVerdict, error) {
+	if a == nil || a.chatlog == nil || a.chatlog.Store() == nil {
+		return 0, errors.New("unsigned receipt store unavailable")
+	}
+	ctx, err := beginStoreCall(ctx)
+	if err != nil {
+		return 0, err
+	}
+	store := a.chatlog.Store()
+	outcome, err := store.RecordUnsignedDelivered(ctx, ref, at)
+	if err != nil {
+		return 0, err
+	}
+	verdicts := map[chatlog.UnsignedDeliveredOutcome]node.UnsignedDeliveredVerdict{
+		chatlog.UnsignedDeliveredNotApplicable: node.UnsignedDeliveredNotApplicable,
+		chatlog.UnsignedDeliveredNotCounted:    node.UnsignedDeliveredNotCounted,
+		chatlog.UnsignedDeliveredCounted:       node.UnsignedDeliveredCounted,
+	}
+	if verdict, ok := verdicts[outcome]; ok {
+		return verdict, nil
+	}
+	if outcome != chatlog.UnsignedDeliveredLimitReached {
+		return 0, fmt.Errorf("unsigned receipt count of %s: unknown outcome %s", logID(ref.ID), outcome)
+	}
+	settled, err := store.MarkUndeliverable(ctx, ref, domain.DeliveryStatusSent, domain.UndeliverableNoSignedReceipt)
+	if err != nil {
+		return 0, err
+	}
+	if !settled {
+		// Another writer moved the row on between the two statements: a
+		// signed receipt confirmed it, or it was deleted. Nothing to stop.
+		return node.UnsignedDeliveredNotApplicable, nil
+	}
+	return node.UnsignedDeliveredSettled, nil
 }
 
 // knowsOutgoingMessage reports whether the chatlog holds the message this

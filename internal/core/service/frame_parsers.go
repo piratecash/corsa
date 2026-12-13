@@ -494,7 +494,6 @@ func decryptDirectMessagesWithOpener(id *identity.Identity, opener applicationDM
 	for _, item := range messages {
 		sender := item.Sender
 		recipient := item.Recipient
-		ciphertext := item.Body
 
 		// Resolve sender key. For outgoing messages (sender == self) use
 		// the identity key directly instead of relying on the contacts
@@ -513,7 +512,7 @@ func decryptDirectMessagesWithOpener(id *identity.Identity, opener applicationDM
 		}
 
 		ref := domain.MessageRef{Topic: "dm", ID: item.ID, Sender: sender, Recipient: recipient}
-		opened, err := opener.open(id, ref, senderPubKey, ciphertext, item.Timestamp, nil)
+		opened, err := opener.openRecord(id, ref, senderPubKey, item)
 		if err != nil {
 			if failure, unreadable := sealedUnreadableFailure(err, item.ID, sender, recipient); unreadable {
 				note(failure)

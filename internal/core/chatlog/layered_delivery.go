@@ -197,6 +197,25 @@ func (s *Store) AwaitingKeyOutgoing(ctx context.Context) ([]Entry, error) {
 	return scanEntriesWithRowID(rows)
 }
 
+// AwaitingKeyOutgoingTo is the queue of one recipient: this identity's
+// pending messages to it, in the order they were composed (rowid), each
+// with its RowID. The queue is drained head first and nothing overtakes a
+// message still in it, so the order is the store's and not a guess from
+// created_at.
+func (s *Store) AwaitingKeyOutgoingTo(ctx context.Context, recipient domain.PeerIdentity) ([]Entry, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, sender, recipient, body, created_at, flag, delivery_status, ttl_seconds, metadata, rowid
+		 FROM messages
+		 WHERE topic = 'dm' AND sender = ? AND recipient = ? AND delivery_status = ?
+		 ORDER BY rowid ASC`,
+		s.identityAddr.String(), recipient.String(), domain.DeliveryStatusAwaitingKey)
+	if err != nil {
+		return nil, fmt.Errorf("chatlog: pending outgoing to a recipient: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	return scanEntriesWithRowID(rows)
+}
+
 // MarkUndeliverable settles one message as undeliverable for reason, if its
 // current status is from. A change the transition table does not allow —
 // a confirmed message, a reason that does not belong to from — is refused

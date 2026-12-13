@@ -508,11 +508,20 @@ consists of, one per layer from the innermost out.
 An own message carries the mark of what its send actually sealed: both layers
 for a contact whose key is known and pinned, classic for a contact without the
 layer ([protocol/layered-encryption.md](protocol/layered-encryption.md) §19). A
-message the protection gate holds is not sent at all: the status line reads
+text message the protection gate holds stays in the conversation: its bubble's
+delivery line reads `chat.status.awaiting_key` (`awaiting key` / `ожидает ключ`),
+nothing goes back to the input field, and the header counts it among the
+messages still waiting for delivery. Once the key is known it is sent in place
+and its line moves on to queued or sent like any own message (§20). A message
+that ends without being delivered — its pending row did not open, the recipient
+turned direct messages off, or any other terminal verdict announced as
+`message.undeliverable` — reads `chat.status.undeliverable` (`not delivered` /
+`не доставлено`); the router puts that verdict on the bubble as soon as it is
+announced. A held file announce is still not sent: the status line reads
 `status.layer_key_pending` (`Not sent: the recipient's post-quantum key is not
-known yet…` / `Не отправлено: постквантовый ключ получателя ещё не известен…`)
-and the text goes back to the input field, the way every failed send restores
-it. The captions of failed sends are one table in `window.go`
+known yet. Try again when the contact is online.` / `Не отправлено:
+постквантовый ключ получателя ещё не известен. Повторите, когда контакт будет в
+сети.`). The captions of failed sends are one table in `window.go`
 (`sendFailureCaptions`): the first entry whose error the failure wraps picks
 the caption.
 
@@ -2328,11 +2337,21 @@ ref сообщения по ID, телом может быть карточка 
 Собственное сообщение несёт значок того, что его отправка действительно
 запечатала: два слоя — для контакта, чей ключ известен и запинен, классику — для
 контакта без слоя ([protocol/layered-encryption.md](protocol/layered-encryption.md)
-§19). Сообщение, которое шлюз защиты удержал, не отправляется вовсе: строка
-статуса показывает `status.layer_key_pending` (`Not sent: the recipient's
-post-quantum key is not known yet…` / `Не отправлено: постквантовый ключ
-получателя ещё не известен…`), а текст возвращается в поле ввода, как при любой
-неудачной отправке. Подписи неудачных отправок — одна таблица в `window.go`
+§19). Текстовое сообщение, которое шлюз защиты удержал, остаётся в переписке:
+строка доставки его пузыря показывает `chat.status.awaiting_key` (`awaiting key`
+/ `ожидает ключ`), в поле ввода ничего не возвращается, а заголовок считает его
+среди сообщений, ещё ждущих доставки. Когда ключ станет известен, оно
+отправляется на своём месте, и строка переходит к «в очереди» или «отправлено»,
+как у любого своего сообщения (§20). Сообщение, которое завершилось без
+доставки, — ожидающая строка не открылась, получатель выключил личные
+сообщения, или любой другой конечный вердикт, объявленный как
+`message.undeliverable`, — показывает `chat.status.undeliverable` (`not
+delivered` / `не доставлено`); роутер ставит этот вердикт на пузырь сразу после
+объявления. Удержанный анонс файла по-прежнему не отправляется: строка статуса
+показывает `status.layer_key_pending` (`Not sent: the recipient's post-quantum
+key is not known yet. Try again when the contact is online.` / `Не отправлено:
+постквантовый ключ получателя ещё не известен. Повторите, когда контакт будет в
+сети.`). Подписи неудачных отправок — одна таблица в `window.go`
 (`sendFailureCaptions`): подпись выбирает первая запись, чью ошибку оборачивает
 неудача.
 

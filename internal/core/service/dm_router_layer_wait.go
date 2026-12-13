@@ -46,24 +46,24 @@ var errConversationMovedDuringLayerWait = fmt.Errorf("%w: the conversation was w
 // message. An error means the send must not go on; the slot is not held
 // then. The wait is bounded by the resolution's budget and ends with the
 // router.
-func (r *DMRouter) awaitLayerKeyOutsideBarrier(slot *sendSlot, stamp peerStamp) error {
+func (r *DMRouter) awaitLayerKeyOutsideBarrier(slot *sendSlot, stamp peerStamp) (layerLookupAnswer, error) {
 	ctx := r.opContext()
 	if r.client == nil || !r.client.dm.layerLookupDue(ctx, slot.peer) {
-		return nil
+		return layerLookupNotRun, nil
 	}
 	slot.release()
 	waitCtx, cancel := context.WithTimeout(ctx, layerLookupBudget)
-	r.client.dm.awaitLayerLookup(waitCtx, slot.peer)
+	answer := r.client.dm.awaitLayerLookup(waitCtx, slot.peer)
 	cancel()
 	if !slot.reacquire() {
-		return ErrConversationDeleteInflight
+		return answer, ErrConversationDeleteInflight
 	}
 	r.mu.RLock()
 	current := r.stampIsCurrentLocked(slot.peer, stamp)
 	r.mu.RUnlock()
 	if !current {
 		slot.release()
-		return errConversationMovedDuringLayerWait
+		return answer, errConversationMovedDuringLayerWait
 	}
-	return nil
+	return answer, nil
 }

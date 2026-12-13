@@ -143,6 +143,15 @@ func (l *layerLookups) pausedLocked(peer domain.PeerIdentity, now time.Time) boo
 	return true
 }
 
+// liftPause ends the pause of peer: something new is known about the
+// contact — a route to it appeared, it was seen alive — so the stored state
+// the pause stands on is stale.
+func (l *layerLookups) liftPause(peer domain.PeerIdentity) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.pausedUntil, peer)
+}
+
 // waiters is how many senders wait for the resolution of peer in flight.
 func (l *layerLookups) waiters(peer domain.PeerIdentity) int {
 	l.mu.Lock()

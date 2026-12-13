@@ -58,12 +58,12 @@ func TestLayeredMessageReadsBackAfterRestart(t *testing.T) {
 		Payload: []byte(payload), ReceiptSignature: domain.ReceiptSignatureLayeredStrict}
 	authorKey := identity.PublicKeyBase64(author.PublicKey)
 	for _, tc := range []struct {
-		name     string
-		self     *identity.Identity
-		outgoing bool
+		name string
+		self *identity.Identity
+		mode node.StoreMode
 	}{
-		{"author", author, true},
-		{"recipient", recipient, false},
+		{"author", author, node.StoreModeOwnOutgoing},
+		{"recipient", recipient, node.StoreModeIncoming},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			owner := domain.PeerIdentityFromWire(tc.self.Address)
@@ -73,7 +73,7 @@ func TestLayeredMessageReadsBackAfterRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			gateway := NewChatlogGateway(testChatlogStore(db.Executor(), owner), owner)
-			if got := NewMessageStoreAdapter(gateway, tc.self, nil, nil).StoreMessage(t.Context(), envelope, tc.outgoing); got != node.StoreInserted {
+			if got := NewMessageStoreAdapter(gateway, tc.self, nil, nil).StoreMessage(t.Context(), envelope, tc.mode); got != node.StoreInserted {
 				t.Fatalf("StoreMessage = %v", got)
 			}
 			if err := db.Close(); err != nil {

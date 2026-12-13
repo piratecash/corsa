@@ -1159,6 +1159,36 @@ with `ErrConversationDeleteInflight`, and nothing is sealed or stored. The
 barrier is released exactly once whichever way the send ends (`sendSlot`).
 A send that needs no resolution does not release the barrier at all.
 
+### The queue of messages held for a key
+
+A text message the gate holds comes back from `SendMessage`'s send as an echo
+with `awaiting_key`: the router places it in the conversation like any own
+message and wakes the recipient's queue (`dm_router_outbox.go`; the scheduler
+is `dm_outbox.go`). A drain passes the same barriers as a send — it holds the
+conversation's send slot, waits for the contact's resolution outside it, and
+compares the conversation's stamp before every row — then takes the head of the
+queue out of it: sent in place through the node, discarded as deleted, or
+settled `undeliverable` (`pending_open_failed`, `recipient_refused_dm`). The
+first head that still waits stops the drain. Queues are woken by a held message,
+by `route.table.changed` (a direct peer added, an announcement, a fresh
+snapshot), by `identity.presence.observed` of this node, by an authoritative
+identity resolution that turns direct messages off, at startup and every 11
+minutes; a waiting head is retried after 30 s, doubling to 11 min. Every
+`message.undeliverable` — the queue's and the node's — reaches the bubble
+through `SettleUndeliverableRef`; the in-place replacement through
+`ReplacePendingRef`. A receipt moves neither.
+
+### A replaced pending message keeps one bubble
+
+When the sealed envelope of a pending message replaces its row
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §20), the
+node announces it as a new queued message under the same id the conversation
+already shows. `onNewMessage` finds that id in the cache (`HasMessageRef`) and
+returns before appending, and the cache append would refuse a second copy of
+the same reference anyway: the event never adds a second bubble
+(`TestQueuedReplacementEventKeepsOneBubble`). The router does not subscribe to
+`message.undeliverable` yet; a reload reads the settled status from the row.
+
 ---
 
 ## Русский
@@ -2332,3 +2362,33 @@ receipt отсутствует. Рендеринг switch также явно о
 `ErrConversationDeleteInflight`, и ничего не запечатывается и не сохраняется.
 Барьер отпускается ровно один раз, как бы отправка ни закончилась (`sendSlot`).
 Отправка, которой разрешение не нужно, барьер не отпускает вовсе.
+
+### Очередь сообщений, удержанных до ключа
+
+Текстовое сообщение, удержанное шлюзом, возвращается из отправки `SendMessage`
+эхом со статусом `awaiting_key`: роутер ставит его в переписку, как любое своё
+сообщение, и будит очередь получателя (`dm_router_outbox.go`; планировщик —
+`dm_outbox.go`). Разбор проходит те же барьеры, что и отправка: держит слот
+отправки переписки, ждёт разрешения контакта вне его и сверяет штамп переписки
+перед каждой строкой, — а затем выводит голову из очереди: отправляет на месте
+через узел, отбрасывает как удалённую или завершает `undeliverable`
+(`pending_open_failed`, `recipient_refused_dm`). Первая голова, которая всё ещё
+ждёт, останавливает разбор. Очереди будят удержанное сообщение,
+`route.table.changed` (добавлен прямой пир, анонс, свежий снимок),
+`identity.presence.observed` этого узла, авторитетное разрешение identity,
+выключающее личные сообщения, старт и проход раз в 11 минут; ждущая голова
+пробуется снова через 30 с, с удвоением до 11 мин. Каждое
+`message.undeliverable` — и очереди, и узла — доходит до пузыря через
+`SettleUndeliverableRef`, замена на месте — через `ReplacePendingRef`. Квитанция
+не двигает ни то, ни другое.
+
+### Замещённое ожидающее сообщение остаётся одним пузырём
+
+Когда запечатанный конверт ожидающего сообщения заменяет его строку
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §20), узел
+объявляет его как новое сообщение в очереди под тем же id, который диалог уже
+показывает. `onNewMessage` находит этот id в кэше (`HasMessageRef`) и
+возвращается до добавления, а добавление в кэш и так отвергло бы вторую копию
+той же ссылки: событие никогда не добавляет второй пузырь
+(`TestQueuedReplacementEventKeepsOneBubble`). Роутер пока не подписан на
+`message.undeliverable`; перезагрузка читает завершённый статус из строки.

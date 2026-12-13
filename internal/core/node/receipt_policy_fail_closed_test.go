@@ -259,7 +259,7 @@ func TestBroadcastStatesUnsignedPolicyWhenStoreFails(t *testing.T) {
 	t.Parallel()
 	svc := newTestService(t, config.NodeTypeClient)
 	var offered []domain.ReceiptSignaturePolicy
-	svc.RegisterMessageStore(newCustomStoreMock(t, func(envelope protocol.Envelope, _ bool) StoreResult {
+	svc.RegisterMessageStore(newCustomStoreMock(t, func(envelope protocol.Envelope, _ StoreMode) StoreResult {
 		offered = append(offered, envelope.ReceiptSignature)
 		return StoreFailed
 	}))

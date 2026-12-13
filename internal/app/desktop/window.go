@@ -3276,7 +3276,7 @@ func (w *Window) awaitingDeliveryCaption(peer domain.PeerIdentity) string {
 			continue
 		}
 		switch message.ReceiptStatus {
-		case "queued", "retrying":
+		case "queued", "retrying", string(domain.DeliveryStatusAwaitingKey):
 			awaiting++
 		case "sent":
 			if now.Sub(message.Timestamp) >= staleSendThreshold {
@@ -6828,6 +6828,10 @@ func messageStatusText(message service.DirectMessage, tr func(string, ...any) st
 		"failed":   "chat.status.failed",
 		"expired":  "chat.status.expired",
 		"sent":     "chat.status.sent",
+		// A message held for the recipient's layer key stays in the
+		// conversation under this mark instead of going back to the composer.
+		string(domain.DeliveryStatusAwaitingKey):   "chat.status.awaiting_key",
+		string(domain.DeliveryStatusUndeliverable): "chat.status.undeliverable",
 	}
 	key, ok := pending[message.ReceiptStatus]
 	if !ok {

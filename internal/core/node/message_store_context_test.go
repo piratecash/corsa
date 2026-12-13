@@ -37,7 +37,7 @@ func contextRecordingStore(t *testing.T) (*MockMessageStore, func() []context.Co
 	}
 	store := NewMockMessageStore(t)
 	store.EXPECT().StoreMessage(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-		func(ctx context.Context, _ protocol.Envelope, _ bool) StoreResult {
+		func(ctx context.Context, _ protocol.Envelope, _ StoreMode) StoreResult {
 			record(ctx)
 			return StoreInserted
 		},
@@ -179,11 +179,12 @@ func TestOwnDMPortStoresUnderTheCallersContext(t *testing.T) {
 // lifecycleHonouringStore answers as the real adapter does for a context that
 // had ended before the call: nothing written, deferred.
 type lifecycleHonouringStore struct {
+	noUnsignedReceiptLimit
 	mu     sync.Mutex
 	stored []protocol.MessageID
 }
 
-func (l *lifecycleHonouringStore) StoreMessage(ctx context.Context, envelope protocol.Envelope, _ bool) StoreResult {
+func (l *lifecycleHonouringStore) StoreMessage(ctx context.Context, envelope protocol.Envelope, _ StoreMode) StoreResult {
 	if ctx.Err() != nil {
 		return StoreDeferred
 	}
@@ -279,6 +280,7 @@ func ownDMEnvelopeForContextTest(t *testing.T, svc *Service) protocol.Envelope {
 // it: the dm-v2 insert fails, an outgoing write is a duplicate, every stored
 // message asks for a signed receipt.
 type dmv2ContextStore struct {
+	noUnsignedReceiptLimit
 	mu   sync.Mutex
 	seen []context.Context
 }
@@ -295,7 +297,7 @@ func (d *dmv2ContextStore) calls() []context.Context {
 	return append([]context.Context(nil), d.seen...)
 }
 
-func (d *dmv2ContextStore) StoreMessage(ctx context.Context, _ protocol.Envelope, _ bool) StoreResult {
+func (d *dmv2ContextStore) StoreMessage(ctx context.Context, _ protocol.Envelope, _ StoreMode) StoreResult {
 	d.record(ctx)
 	return StoreDuplicate
 }

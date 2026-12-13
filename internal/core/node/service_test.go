@@ -5180,7 +5180,7 @@ func TestAddPeerFrameDefersFlushViaDirtyMark(t *testing.T) {
 type storeRecorder struct {
 	mu       sync.Mutex
 	stored   []protocol.Envelope
-	outFlags []bool
+	modes    []StoreMode
 	receipts []protocol.DeliveryReceipt
 }
 
@@ -5191,10 +5191,10 @@ func newRecordingMockMessageStore(t *testing.T) (*MockMessageStore, *storeRecord
 	rec := &storeRecorder{}
 	m := NewMockMessageStore(t)
 	m.EXPECT().StoreMessage(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-		func(_ context.Context, e protocol.Envelope, isOutgoing bool) StoreResult {
+		func(_ context.Context, e protocol.Envelope, mode StoreMode) StoreResult {
 			rec.mu.Lock()
 			rec.stored = append(rec.stored, e)
-			rec.outFlags = append(rec.outFlags, isOutgoing)
+			rec.modes = append(rec.modes, mode)
 			rec.mu.Unlock()
 			return StoreInserted
 		},
@@ -5279,10 +5279,10 @@ func TestMessageStoreCalledForLocalDM(t *testing.T) {
 	rec.mu.Lock()
 	storedCount := len(rec.stored)
 	storedID := ""
-	outFlag := false
+	var mode StoreMode
 	if storedCount > 0 {
 		storedID = string(rec.stored[0].ID)
-		outFlag = rec.outFlags[0]
+		mode = rec.modes[0]
 	}
 	rec.mu.Unlock()
 	if storedCount != 1 {
@@ -5291,8 +5291,8 @@ func TestMessageStoreCalledForLocalDM(t *testing.T) {
 	if storedID != string(msgID) {
 		t.Fatalf("expected message ID %s, got %s", msgID, storedID)
 	}
-	if outFlag {
-		t.Fatal("expected isOutgoing=false for incoming message")
+	if mode != StoreModeIncoming {
+		t.Fatalf("an incoming message was stored in mode %s, want %s", mode, StoreModeIncoming)
 	}
 }
 
@@ -5313,7 +5313,7 @@ func TestMessageStoreDuplicateSuppressesEvent(t *testing.T) {
 
 	// A store that returns StoreDuplicate on the second call.
 	calls := 0
-	dupStore := newCustomStoreMock(t, func(envelope protocol.Envelope, isOutgoing bool) StoreResult {
+	dupStore := newCustomStoreMock(t, func(protocol.Envelope, StoreMode) StoreResult {
 		calls++
 		if calls == 1 {
 			return StoreInserted
@@ -5456,7 +5456,7 @@ func TestDuplicateMessageExcludedFromDMHeaders(t *testing.T) {
 	defer cleanup()
 
 	calls := 0
-	dupStore := newCustomStoreMock(t, func(envelope protocol.Envelope, isOutgoing bool) StoreResult {
+	dupStore := newCustomStoreMock(t, func(protocol.Envelope, StoreMode) StoreResult {
 		calls++
 		if calls == 1 {
 			return StoreInserted
@@ -5545,11 +5545,11 @@ func TestDuplicateMessageExcludedFromDMHeaders(t *testing.T) {
 // newCustomStoreMock creates a MockMessageStore with a caller-supplied
 // StoreMessage function. Used for tests that need to control the return
 // value (e.g. StoreDuplicate on second call).
-func newCustomStoreMock(t *testing.T, storeFunc func(protocol.Envelope, bool) StoreResult) *MockMessageStore {
+func newCustomStoreMock(t *testing.T, storeFunc func(protocol.Envelope, StoreMode) StoreResult) *MockMessageStore {
 	t.Helper()
 	m := NewMockMessageStore(t)
-	m.EXPECT().StoreMessage(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, envelope protocol.Envelope, isOutgoing bool) StoreResult {
-		return storeFunc(envelope, isOutgoing)
+	m.EXPECT().StoreMessage(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, envelope protocol.Envelope, mode StoreMode) StoreResult {
+		return storeFunc(envelope, mode)
 	}).Maybe()
 	m.EXPECT().UpdateDeliveryStatus(mock.Anything, mock.Anything).Return(true).Maybe()
 	// Every message these fixtures store is a legacy DM: the durable answer

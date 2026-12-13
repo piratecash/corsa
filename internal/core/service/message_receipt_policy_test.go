@@ -54,7 +54,7 @@ func TestSignedReceiptPolicySurvivesOutboxReopenAndDamagedBody(t *testing.T) {
 	}
 	envelope := protocol.Envelope{ID: protocol.MessageID(ref.ID), Topic: ref.Topic, Sender: ref.Sender,
 		Recipient: ref.Recipient, Flag: protocol.MessageFlagAnyDelete, CreatedAt: now, Payload: []byte(payload)}
-	if got := adapter.StoreMessage(t.Context(), envelope, true); got != node.StoreInserted {
+	if got := adapter.StoreMessage(t.Context(), envelope, node.StoreModeOwnOutgoing); got != node.StoreInserted {
 		t.Fatalf("StoreMessage = %v", got)
 	}
 	readMetadata := func(store *chatlog.Store) string {
@@ -90,7 +90,7 @@ func TestSignedReceiptPolicySurvivesOutboxReopenAndDamagedBody(t *testing.T) {
 	legacy.ID = protocol.MessageID(legacyRef.ID)
 	legacy.Payload = []byte("legacy")
 	legacy.ReceiptSignature = domain.ReceiptSignatureUnsigned
-	if got := adapter.StoreMessage(t.Context(), legacy, true); got != node.StoreInserted {
+	if got := adapter.StoreMessage(t.Context(), legacy, node.StoreModeOwnOutgoing); got != node.StoreInserted {
 		t.Fatalf("legacy StoreMessage = %v", got)
 	}
 	if required, err := receiptRequiresSignature(t.Context(), adapter, legacyRef); err != nil || required {

@@ -46,7 +46,7 @@ func (s *Service) storeLocalDirectDMV2(ctx context.Context, msg incomingMessage)
 		ReceiptSignature: domain.ReceiptSignatureStrict,
 	}
 	ref := envelopeRef(envelope)
-	switch store.StoreMessage(ctx, envelope, true) {
+	switch store.StoreMessage(ctx, envelope, StoreModeOwnOutgoing) {
 	case StoreDuplicate:
 		status, exact, err := store.StoredDirectDMV2Outgoing(ctx, ref, msg.Body)
 		if err != nil || !exact {

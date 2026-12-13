@@ -29,6 +29,11 @@ const (
 	// for a layered message was reached. It is not an authenticated signal,
 	// which is why a late signed receipt still moves the message on.
 	UndeliverableNoSignedReceipt
+	// UndeliverableRecipientRefusedDM — the recipient's authoritative
+	// identity record turned direct messages off while a pending message
+	// waited for its key: the message was never sealed or sent, and no key
+	// that may still arrive would make it welcome.
+	UndeliverableRecipientRefusedDM
 )
 
 var undeliverableReasonText = textEnum[UndeliverableReason]{
@@ -36,6 +41,7 @@ var undeliverableReasonText = textEnum[UndeliverableReason]{
 	UndeliverableUnreadableByRecipient: "unreadable_by_recipient",
 	UndeliverablePendingOpenFailed:     "pending_open_failed",
 	UndeliverableNoSignedReceipt:       "no_signed_receipt",
+	UndeliverableRecipientRefusedDM:    "recipient_refused_dm",
 }
 
 // Valid reports whether r is one of the reasons.

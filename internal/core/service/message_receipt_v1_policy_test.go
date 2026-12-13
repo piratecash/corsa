@@ -43,12 +43,12 @@ func TestDMV1SignedReceiptPolicyRestoredOnBothSides(t *testing.T) {
 	legacy.Payload = []byte("legacy payload")
 	legacy.ReceiptSignature = domain.ReceiptSignatureUnsigned
 	for _, tc := range []struct {
-		name     string
-		self     *identity.Identity
-		outgoing bool
+		name string
+		self *identity.Identity
+		mode node.StoreMode
 	}{
-		{"sender", author, true},
-		{"recipient", reader, false},
+		{"sender", author, node.StoreModeOwnOutgoing},
+		{"recipient", reader, node.StoreModeIncoming},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			owner := domain.PeerIdentityFromWire(tc.self.Address)
@@ -65,7 +65,7 @@ func TestDMV1SignedReceiptPolicyRestoredOnBothSides(t *testing.T) {
 			}
 			db, adapter := open()
 			for _, msg := range []protocol.Envelope{protected, legacy} {
-				if got := adapter.StoreMessage(t.Context(), msg, tc.outgoing); got != node.StoreInserted {
+				if got := adapter.StoreMessage(t.Context(), msg, tc.mode); got != node.StoreInserted {
 					t.Fatalf("StoreMessage(%s) = %v", msg.ID, got)
 				}
 			}
@@ -79,7 +79,7 @@ func TestDMV1SignedReceiptPolicyRestoredOnBothSides(t *testing.T) {
 			if required, err := receiptRequiresSignature(t.Context(), adapter, legacyRef); err != nil || required {
 				t.Fatalf("legacy receipt policy after reopening = %v, %v", required, err)
 			}
-			if tc.outgoing {
+			if tc.mode == node.StoreModeOwnOutgoing {
 				rows, err := adapter.UndeliveredOutgoing()
 				if err != nil || len(rows) != 2 {
 					t.Fatalf("reseeded outbox rows = %d, %v", len(rows), err)

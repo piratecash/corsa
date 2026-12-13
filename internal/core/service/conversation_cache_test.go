@@ -493,3 +493,43 @@ func TestLoadKeepsWhatTheReadCouldNotHaveSeen(t *testing.T) {
 		t.Error("a message the read covered and did not return was resurrected; the snapshot is authoritative about its own range")
 	}
 }
+
+// The two status changes a receipt may not make reach the cache by their own
+// methods: the in-place replacement takes a bubble out of awaiting_key, and
+// a local verdict settles it undeliverable. Neither moves a bubble the table
+// does not let it move.
+func TestCacheTakesPendingAndTerminalStatusesOnlyByTheirOwnMethods(t *testing.T) {
+	cache := NewConversationCache()
+	alice, bob := domaintest.ID("alice"), domaintest.ID("bob")
+	ref := func(id string) domain.MessageRef {
+		return domain.MessageRef{Topic: "dm", ID: id, Sender: alice.String(), Recipient: bob.String()}
+	}
+	awaiting := string(domain.DeliveryStatusAwaitingKey)
+	cache.Load(bob, []DirectMessage{
+		{ID: "pending", Sender: alice, Recipient: bob, ReceiptStatus: awaiting},
+		{ID: "doomed", Sender: alice, Recipient: bob, ReceiptStatus: awaiting},
+		{ID: "seen", Sender: alice, Recipient: bob, ReceiptStatus: "seen"},
+	}, 0)
+
+	if cache.UpdateStatusRef(ref("pending"), MessageStatusSent, domain.OptionalTime{}, false) {
+		t.Fatal("a receipt took a message out of awaiting_key")
+	}
+	if !cache.ReplacePendingRef(ref("pending"), MessageStatusQueued) {
+		t.Fatal("the replacement did not reach the bubble")
+	}
+	if cache.ReplacePendingRef(ref("seen"), MessageStatusSent) {
+		t.Fatal("the replacement moved a message that was not pending")
+	}
+	if !cache.SettleUndeliverableRef(ref("doomed"), domain.UndeliverablePendingOpenFailed) {
+		t.Fatal("the verdict did not reach the bubble")
+	}
+	if cache.SettleUndeliverableRef(ref("seen"), domain.UndeliverableLayerRejected) {
+		t.Fatal("a seen message was settled undeliverable")
+	}
+	want := map[string]string{"pending": MessageStatusQueued, "doomed": string(domain.DeliveryStatusUndeliverable), "seen": "seen"}
+	for _, msg := range cache.Messages() {
+		if msg.ReceiptStatus != want[msg.ID] {
+			t.Fatalf("%s shows %q, want %q", msg.ID, msg.ReceiptStatus, want[msg.ID])
+		}
+	}
+}

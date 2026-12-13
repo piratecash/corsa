@@ -877,3 +877,28 @@ func TestAdmissionKeepsFingerprintOnRefusal(t *testing.T) {
 		t.Fatalf("admission of a readable envelope = %+v, %v", admission, err)
 	}
 }
+
+// TestLayeredInnerSizeCheckMatchesTheSeal: the check a pending message is
+// held to at compose time, when the profile is not known yet, answers
+// exactly what the seal will answer under the strictest profile — fits at
+// MaxLayeredInnerJSONBytes, too large one byte past it.
+func TestLayeredInnerSizeCheckMatchesTheSeal(t *testing.T) {
+	t.Parallel()
+	alice, bob := newEnvelopeIdentity(t), newEnvelopeIdentity(t)
+	ref := domain.MessageRef{Topic: "dm", ID: string(layerTestID), Sender: alice.Address, Recipient: bob.Address}
+	for _, unit := range []string{"a", "ж", "😀"} {
+		t.Run(unit, func(t *testing.T) {
+			fits := innerSizeBody(t, alice, bob, MaxLayeredInnerJSONBytes, unit)
+			if err := CheckLayeredInnerSize(ref, fits); err != nil {
+				t.Fatalf("inner JSON of %d bytes refused: %v", MaxLayeredInnerJSONBytes, err)
+			}
+			if _, err := EncryptLayeredForMessage(alice, dmRecipientOf(bob), fits, layeredOpts(t, alice, bob)); err != nil {
+				t.Fatalf("the seal refused what the check let through: %v", err)
+			}
+			over := innerSizeBody(t, alice, bob, MaxLayeredInnerJSONBytes+1, unit)
+			if err := CheckLayeredInnerSize(ref, over); !errors.Is(err, ErrEnvelopeTooLarge) {
+				t.Fatalf("inner JSON of %d bytes = %v, want ErrEnvelopeTooLarge", MaxLayeredInnerJSONBytes+1, err)
+			}
+		})
+	}
+}

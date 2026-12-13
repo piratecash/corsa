@@ -19,7 +19,7 @@ func TestReceiptOnlyRecordsDeliveryAndSeen(t *testing.T) {
 	adapter, store, author := policyAdapterForTest(t)
 	for _, status := range []string{string(domain.DeliveryStatusAwaitingKey), string(domain.DeliveryStatusUndeliverable), string(domain.DeliveryStatusSent), "bogus"} {
 		envelope, recipient := outgoingDMForContextTest(t, author)
-		if got := adapter.StoreMessage(t.Context(), envelope, true); got != node.StoreInserted {
+		if got := adapter.StoreMessage(t.Context(), envelope, node.StoreModeOwnOutgoing); got != node.StoreInserted {
 			t.Fatalf("StoreMessage = %v, want StoreInserted", got)
 		}
 		receipt := protocol.DeliveryReceipt{MessageID: envelope.ID, Sender: recipient.Address, Recipient: author.Address,

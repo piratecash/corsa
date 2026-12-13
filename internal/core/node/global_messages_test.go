@@ -52,7 +52,7 @@ func TestGlobalPublicationRefusesStoreFailureAndUntrustedSelf(t *testing.T) {
 			if kind == "deferred" {
 				result = StoreDeferred
 			}
-			svc.RegisterMessageStore(newCustomStoreMock(t, func(protocol.Envelope, bool) StoreResult { return result }))
+			svc.RegisterMessageStore(newCustomStoreMock(t, func(protocol.Envelope, StoreMode) StoreResult { return result }))
 			target := domain.PeerAddress("192.0.2.121:64646")
 			svc.router = globalPublicationRouter{target: target}
 			if kind == "failed" || kind == "deferred" {

@@ -16,8 +16,8 @@ func ownDMRuntimeSourceErrors(sources map[string][]byte) []string {
 		"node/identity_record_admission_own_dm.go": "8037b80af62d390fef07e9601362c653c7c4bf1e3eed8bffaf801e10fd19805b",
 		"node/identity_pin_own_dm_runtime.go":      "39b178ddcdeb0ee8979a264484dd2f5eea37e3f9a869e9568a768a965a194abb",
 		"node/find_node_ready_construction.go":     "9f7896557fae01bc33e7c211e9c1811f0e4b9cbb9f7bf5240de9be9c7510338e",
-		"node/service.go":                          "e4dea74bf80d2b2c86a38b90c51f77cea3a1eaaf3a0359b09bc2abbc1f3a9cd5",
-		"service/desktop.go":                       "64a8e41b093a1384756c3d8f07a936a4415fa6ac846224641a93193eea9696e0",
+		"node/service.go":                          "b33bfd41986a694e646161f32cd033ca0a33e81defb3853300716aac9d418bf5",
+		"service/desktop.go":                       "659760324c12e918bd3cb0ae1b40f11fa664ad4d70c01a6aecabad19973241e0",
 		"sdk/runtime.go":                           "43ec6c3c70c292b813504d9798bb97a47adc28419a203ce4d977a92389db0aaa",
 	}
 	for p, want := range pins {

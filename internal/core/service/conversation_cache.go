@@ -351,6 +351,45 @@ func (c *ConversationCache) updateStatusLocked(idx int, status string, delivered
 	return true
 }
 
+// ReplacePendingRef shows the in-place replacement of a pending message:
+// the bubble that awaited its recipient's key takes the status the send
+// reported. It is the only way out of awaiting_key in the cache — a receipt
+// never moves a pending message (receiptViewStep) — and it moves nothing
+// else.
+func (c *ConversationCache) ReplacePendingRef(ref domain.MessageRef, shown string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	idx, exists := c.index[ref.Key()]
+	if !exists || c.messages[idx].ReceiptStatus != string(domain.DeliveryStatusAwaitingKey) {
+		return false
+	}
+	c.messages[idx].ReceiptStatus = shown
+	return true
+}
+
+// SettleUndeliverableRef shows a terminal verdict about one message, when
+// the transition table allows it from what the bubble shows: a pending or
+// sent message may be settled, a confirmed one never is. A status the view
+// shows before the wire (queued and the like) stands where sent stands.
+func (c *ConversationCache) SettleUndeliverableRef(ref domain.MessageRef, reason domain.UndeliverableReason) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	idx, exists := c.index[ref.Key()]
+	if !exists {
+		return false
+	}
+	shown := c.messages[idx].ReceiptStatus
+	if place, known := viewStatusPlaces[shown]; known && place == viewStatusBeforeWire {
+		shown = string(domain.DeliveryStatusSent)
+	}
+	if !domain.DeliveryTransitionAllowed(domain.DeliveryStateOf(domain.DeliveryStatus(shown)),
+		domain.UndeliverableDeliveryState(reason), domain.DeliveryOpSettleUndeliverable) {
+		return false
+	}
+	c.messages[idx].ReceiptStatus = string(domain.DeliveryStatusUndeliverable)
+	return true
+}
+
 // RemoveMessage drops the message with the given ID from the cache,
 // keeping the index for the remaining messages contiguous. Returns
 // true when the cache held the message and it was removed; false when

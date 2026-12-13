@@ -57,7 +57,7 @@ var errIncompatibleProtocol = errors.New("incompatible protocol version")
 var errPeerDialTransport = errors.New("peer dial failed")
 
 // StoreResult describes the outcome of MessageStore.StoreMessage.
-// Three distinct states prevent conflating "already seen" with "write error",
+// Distinct states prevent conflating "already seen" with "write error",
 // allowing the caller to make the right decision for each case.
 type StoreResult int
 
@@ -82,6 +82,12 @@ const (
 	// refusals cannot be read, storing on a guess is how a row the user
 	// deleted comes back for good.
 	StoreDeferred
+	// StoreDiscarded answers StoreModeOwnReplacement only: the pending row
+	// the envelope was sealed for is gone — the user deleted the message or
+	// its conversation meanwhile — so nothing was written and nothing may
+	// be sent. Unlike StoreDeferred it is final: there is nobody to ask
+	// again.
+	StoreDiscarded
 )
 
 // MessageStore allows the desktop layer to own message persistence, while
@@ -98,8 +104,12 @@ const (
 // during it, and its answer is what the database did: a cancellation in the
 // middle of a statement cannot undo a commit, only misreport it.
 type MessageStore interface {
-	StoreMessage(ctx context.Context, envelope protocol.Envelope, isOutgoing bool) StoreResult
+	StoreMessage(ctx context.Context, envelope protocol.Envelope, mode StoreMode) StoreResult
 	UpdateDeliveryStatus(ctx context.Context, receipt protocol.DeliveryReceipt) bool
+	// RecordUnsignedDelivered counts an unsigned delivered receipt refused
+	// for a layered message, at the delivery clock's at, and settles the
+	// message undeliverable(no_signed_receipt) once the limit is reached.
+	RecordUnsignedDelivered(ctx context.Context, ref domain.MessageRef, at time.Time) (UnsignedDeliveredVerdict, error)
 	// ReceiptSignaturePolicy is the durable receipt policy of one exact
 	// message, answered without decrypting it. A message the store does not
 	// hold is unsigned. A node with a store asks only the store: the policy
@@ -1033,7 +1043,7 @@ type Service struct {
 	withdrawalsShutDown      bool                                       // one-way, set by cancelAllPendingWithdrawalsForShutdown: from then on a withdrawal is dropped on BOTH paths — maybeScheduleDeferredWithdrawal arms no timer, and executeDeferredWithdrawal (inline path, late timer) does not run its body. Guarded by peerMu.
 	presenceClock            func() time.Time                           // source for identity presence transition timestamps; immutable after construction, overridden only by tests
 	secureSessions           *secureSessions                            // v2 session state (session_secure.go): set once in NewService, never replaced; its parts are immutable or own their sync, so no domain mutex guards it
-	deliveryClock            func() time.Time                           // source for the instant an emission claim is taken and read at; immutable after construction, overridden only by tests
+	deliveryClock            func() time.Time                           // source for the instant an emission claim is taken and read at, and for the moment a refused unsigned receipt is counted at (unsigned_receipt_limit.go); immutable after construction, overridden only by tests
 	// The four records below are keyed by penaltySubject, never by the
 	// identity a session names: an identity is a key only when a v2 session
 	// proved it, and a legacy session is charged by its dialled address,
@@ -7760,6 +7770,8 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 	//                     sender-side retry, no event, no receipt, and the
 	//                     frame is not acked. The store could not decide,
 	//                     so the message is left with the sender.
+	//   StoreDiscarded → an own replacement whose pending row is gone:
+	//                     the same early return, and it is final.
 	//
 	// When no store is registered (relay-only node) or for transit messages,
 	// the message always enters s.topics.
@@ -7780,7 +7792,7 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 		if r2a != nil {
 			storedEnvelope.Payload = append([]byte(nil), envelope.Payload...)
 		}
-		storeResult = s.messageStore.StoreMessage(ctx, storedEnvelope, ownAuthored)
+		storeResult = s.messageStore.StoreMessage(ctx, storedEnvelope, messageStoreModeFor(msg, ownAuthored))
 		s.lockMessageAdmission(msg.ID, admission)
 	}
 
@@ -7846,6 +7858,15 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 			Str("recipient", msg.Recipient).
 			Msg("store_own_outgoing_message_failed_send_abandoned")
 		return false, count, protocol.ErrCodeStoreFailed
+	}
+	if storeResult == StoreDiscarded {
+		// Out by the same door: the message was deleted while it waited, so
+		// the replacement has no row and must leave no trace — no seen mark,
+		// no backlog, no frame, no delivery, no event.
+		count := len(s.topics[msg.Topic])
+		s.unlockMessageAdmission(msg.ID, admission, "lock_released_store_discarded")
+		log.Info().Str("id", string(msg.ID)).Str("recipient", msg.Recipient).Msg("own_replacement_discarded_row_gone")
+		return false, count, protocol.ErrCodeStoreDiscarded
 	}
 	s.seen.Add(admissionRef(msg).Key())
 	if storeResult == StoreDuplicate {
@@ -8837,7 +8858,11 @@ func (s *Service) storeDeliveryReceiptFrom(ctx context.Context, receipt protocol
 	if unsignedLocal {
 		if id, confirms := confirmedMessageOf(receipt); confirms {
 			policy, err := s.localReceiptSignaturePolicy(ctx, deliveryMessageRef(id))
-			if err != nil || !policy.AcceptsUnsignedReceipt(receiptWriter != nil) {
+			if err != nil {
+				return receiptOutcome{}
+			}
+			if !policy.AcceptsUnsignedReceipt(receiptWriter != nil) {
+				s.countRefusedUnsignedReceipt(ctx, receipt, policy, receiptWriter != nil)
 				return receiptOutcome{}
 			}
 			requiredSignature = policy.RequiresSignature()

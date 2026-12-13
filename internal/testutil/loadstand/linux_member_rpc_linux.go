@@ -65,12 +65,40 @@ func (m *linuxMember) ImportContacts(ctx context.Context, contacts []PublicIdent
 	for i, c := range contacts {
 		rows[i] = protocol.ContactFrame{Address: c.Identity.String(), PubKey: c.PublicKey, BoxKey: c.BoxPublicKey, BoxSig: c.BoxSignature}
 	}
+	client := m.fixture.RPC()
 	var reply protocol.Frame
-	if err := m.fixture.RPC().Call(ctx, "importContacts", map[string][]protocol.ContactFrame{"contacts": rows}, &reply); err != nil {
+	if err := client.Call(ctx, "importContacts", map[string][]protocol.ContactFrame{"contacts": rows}, &reply); err != nil {
 		return err
 	}
 	if reply.Type != "contacts_imported" {
 		return ErrMemberState
+	}
+	if m.role != MemberSDK {
+		// A full member runs no direct-message router: it sends no direct
+		// messages and has no contact marks to set.
+		return nil
+	}
+	return markContactsClassicUntilKeys(ctx, client.Call, contacts)
+}
+
+// markContactsClassicUntilKeys sets the user's mark "classic until it has
+// keys" on every imported contact of an SDK member. SDK members run without
+// the datagram plane, where no contact's post-quantum layer can be resolved:
+// unmarked, every message would be held and none would ever be delivered.
+// The mark is stored in the member's state database, so it outlives a
+// restart of the member.
+func markContactsClassicUntilKeys(ctx context.Context, call func(context.Context, string, any, any) error, contacts []PublicIdentity) error {
+	for _, contact := range contacts {
+		var reply struct {
+			Identity         domain.PeerIdentity `json:"identity"`
+			ClassicUntilKeys bool                `json:"classic_until_keys"`
+		}
+		if err := call(ctx, "markContactClassicUntilKeys", map[string]string{"identity": contact.Identity.String()}, &reply); err != nil {
+			return err
+		}
+		if reply.Identity != contact.Identity || !reply.ClassicUntilKeys {
+			return ErrMemberState
+		}
 	}
 	return nil
 }

@@ -359,16 +359,6 @@ func (p *DMProtection) lookupDue(ctx context.Context, peer domain.PeerIdentity) 
 	return decided.decision.lookup == lookupBeforeSending && p.lookups.mayRun(key.Peer, p.clock)
 }
 
-// awaitLookup runs or joins the contact's resolution and waits for it
-// within ctx. What it stored is read by the send that follows.
-func (p *DMProtection) awaitLookup(ctx context.Context, peer domain.PeerIdentity) {
-	key, err := p.requirementKey(peer)
-	if err != nil {
-		return
-	}
-	p.lookups.await(ctx, key.Peer, p.clock, p.refreshFor(ctx, key))
-}
-
 // markClassicUntilKeys stores the user's mark "classic until it has keys"
 // for peer: while nothing is known about the contact's layer, its messages
 // are sealed classic instead of held. It is refused for a contact whose

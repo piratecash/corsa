@@ -123,7 +123,7 @@ func TestOutgoingRowIsBornNeverEmitted(t *testing.T) {
 		Payload: []byte("sealed"), CreatedAt: now,
 		ReceiptSignature: domain.ReceiptSignatureUnsigned,
 	}
-	if got := adapter.StoreMessage(t.Context(), outgoing, true); got != node.StoreInserted {
+	if got := adapter.StoreMessage(t.Context(), outgoing, node.StoreModeOwnOutgoing); got != node.StoreInserted {
 		t.Fatalf("StoreMessage = %v, want StoreInserted", got)
 	}
 

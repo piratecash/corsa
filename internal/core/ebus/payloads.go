@@ -123,6 +123,13 @@ type MessageSentResult struct {
 	ReplyTo domain.MessageID // quoted message, empty if not a reply
 }
 
+// MessageUndeliverable is the payload for TopicMessageUndeliverable: which
+// own message was settled, and why.
+type MessageUndeliverable struct {
+	Ref    domain.MessageRef
+	Reason domain.UndeliverableReason
+}
+
 // MessageSendFailedResult is the payload for TopicMessageSendFailed.
 type MessageSendFailedResult struct {
 	To  domain.PeerIdentity

@@ -200,6 +200,7 @@ func TestRunWaitsForAnOutboundSessionGoroutineInsideAFrame(t *testing.T) {
 // outbound CM session goroutine until released, and answers every other
 // caller at once.
 type sessionParkingStore struct {
+	noUnsignedReceiptLimit
 	parked      chan struct{}
 	parkOnce    sync.Once
 	release     chan struct{}
@@ -213,7 +214,7 @@ func newSessionParkingStore() *sessionParkingStore {
 	}
 }
 
-func (s *sessionParkingStore) StoreMessage(context.Context, protocol.Envelope, bool) StoreResult {
+func (s *sessionParkingStore) StoreMessage(context.Context, protocol.Envelope, StoreMode) StoreResult {
 	if calledFromOutboundSessionGoroutine() {
 		s.parkOnce.Do(func() { close(s.parked) })
 		<-s.release

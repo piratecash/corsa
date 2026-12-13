@@ -81,7 +81,7 @@ func TestR2aOwnedPayloadAndOrdinaryNoOrigin(t *testing.T) {
 		e.Payload[i] = 'z'
 	}
 	store := NewMockMessageStore(t)
-	store.EXPECT().StoreMessage(mock.Anything, mock.Anything, true).RunAndReturn(func(_ context.Context, stored protocol.Envelope, _ bool) StoreResult {
+	store.EXPECT().StoreMessage(mock.Anything, mock.Anything, StoreModeOwnOutgoing).RunAndReturn(func(_ context.Context, stored protocol.Envelope, _ StoreMode) StoreResult {
 		if !bytes.Equal(stored.Payload, original) {
 			t.Error("caller payload altered admitted signature/body")
 		}
@@ -172,7 +172,7 @@ func TestR2aCancellationAfterStorageRetainsHonestOrdinaryEffect(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	store := NewMockMessageStore(t)
-	store.EXPECT().StoreMessage(mock.Anything, mock.Anything, true).RunAndReturn(func(context.Context, protocol.Envelope, bool) StoreResult { cancel(); return StoreInserted }).Once()
+	store.EXPECT().StoreMessage(mock.Anything, mock.Anything, StoreModeOwnOutgoing).RunAndReturn(func(context.Context, protocol.Envelope, StoreMode) StoreResult { cancel(); return StoreInserted }).Once()
 	s.messageStore = store
 	result, err := s.submitR2aFixtureOwnDM(ctx, p, r2aHopPublication{})
 	if !result.stored || result.stamp != nil || !errors.Is(err, context.Canceled) {
@@ -225,7 +225,7 @@ func TestR2aCancellationDuringOriginalOwnerLockWait(t *testing.T) {
 	entered := make(chan struct{})
 	files := s.secureSessions.store
 	store := NewMockMessageStore(t)
-	store.EXPECT().StoreMessage(mock.Anything, mock.Anything, true).RunAndReturn(func(context.Context, protocol.Envelope, bool) StoreResult {
+	store.EXPECT().StoreMessage(mock.Anything, mock.Anything, StoreModeOwnOutgoing).RunAndReturn(func(context.Context, protocol.Envelope, StoreMode) StoreResult {
 		files.mu.Lock()
 		close(entered)
 		return StoreInserted

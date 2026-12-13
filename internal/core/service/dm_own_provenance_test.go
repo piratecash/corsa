@@ -28,8 +28,8 @@ type ownDMReceiveStore struct {
 }
 
 func (g *ownDMReceiveStore) unblock() { g.once.Do(func() { close(g.release) }) }
-func (g *ownDMReceiveStore) StoreMessage(ctx context.Context, e protocol.Envelope, outgoing bool) node.StoreResult {
-	if !outgoing && e.Topic == "dm" {
+func (g *ownDMReceiveStore) StoreMessage(ctx context.Context, e protocol.Envelope, mode node.StoreMode) node.StoreResult {
+	if mode == node.StoreModeIncoming && e.Topic == "dm" {
 		copy := e
 		copy.Payload = append([]byte(nil), e.Payload...)
 		select {
@@ -38,7 +38,10 @@ func (g *ownDMReceiveStore) StoreMessage(ctx context.Context, e protocol.Envelop
 		}
 		<-g.release
 	}
-	return g.client.StoreMessage(ctx, e, outgoing)
+	return g.client.StoreMessage(ctx, e, mode)
+}
+func (g *ownDMReceiveStore) RecordUnsignedDelivered(ctx context.Context, ref domain.MessageRef, at time.Time) (node.UnsignedDeliveredVerdict, error) {
+	return g.client.RecordUnsignedDelivered(ctx, ref, at)
 }
 func (g *ownDMReceiveStore) UpdateDeliveryStatus(ctx context.Context, r protocol.DeliveryReceipt) bool {
 	return g.client.UpdateDeliveryStatus(ctx, r)
@@ -52,12 +55,15 @@ type ownDMCancelStore struct {
 	cancel context.CancelFunc
 }
 
-func (g ownDMCancelStore) StoreMessage(ctx context.Context, e protocol.Envelope, outgoing bool) node.StoreResult {
-	result := g.client.StoreMessage(ctx, e, outgoing)
-	if outgoing {
+func (g ownDMCancelStore) StoreMessage(ctx context.Context, e protocol.Envelope, mode node.StoreMode) node.StoreResult {
+	result := g.client.StoreMessage(ctx, e, mode)
+	if mode == node.StoreModeOwnOutgoing {
 		g.cancel()
 	}
 	return result
+}
+func (g ownDMCancelStore) RecordUnsignedDelivered(ctx context.Context, ref domain.MessageRef, at time.Time) (node.UnsignedDeliveredVerdict, error) {
+	return g.client.RecordUnsignedDelivered(ctx, ref, at)
 }
 func (g ownDMCancelStore) UpdateDeliveryStatus(ctx context.Context, r protocol.DeliveryReceipt) bool {
 	return g.client.UpdateDeliveryStatus(ctx, r)

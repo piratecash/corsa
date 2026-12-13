@@ -151,7 +151,7 @@ func TestIncomingMessagesAreStoredUnderTheSharedDeletePolicy(t *testing.T) {
 				CreatedAt:        time.Now().UTC(),
 				Payload:          []byte("sealed"),
 				ReceiptSignature: domain.ReceiptSignatureUnsigned,
-			}, false); got != node.StoreInserted {
+			}, node.StoreModeIncoming); got != node.StoreInserted {
 				t.Fatalf("StoreMessage = %v, want inserted", got)
 			}
 			entry, found, err := store.EntryByID(ctx, domain.MessageID(tc.id))

@@ -480,12 +480,13 @@ func TestOwnDMAdmissionRequiredProfileAndClockValidation(t *testing.T) {
 }
 
 type ownDMStoreHold struct {
+	noUnsignedReceiptLimit
 	entered chan struct{}
 	release chan struct{}
 	once    sync.Once
 }
 
-func (g *ownDMStoreHold) StoreMessage(context.Context, protocol.Envelope, bool) StoreResult {
+func (g *ownDMStoreHold) StoreMessage(context.Context, protocol.Envelope, StoreMode) StoreResult {
 	g.once.Do(func() { close(g.entered) })
 	<-g.release
 	return StoreInserted

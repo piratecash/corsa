@@ -7109,7 +7109,7 @@ func TestAMessageArrivingWhileTheContactIsRemovedDoesNotSurviveIt(t *testing.T) 
 		Payload:          []byte("ciphertext"),
 		CreatedAt:        time.Now().UTC(),
 	}
-	if got := c.store.StoreMessage(t.Context(), envelope, false); got != node.StoreDeferred {
+	if got := c.store.StoreMessage(t.Context(), envelope, node.StoreModeIncoming); got != node.StoreDeferred {
 		t.Fatalf("StoreMessage during the removal = %v, want deferred", got)
 	}
 
@@ -7133,7 +7133,7 @@ func TestAMessageArrivingWhileTheContactIsRemovedDoesNotSurviveIt(t *testing.T) 
 	// The gate is a window, not a ban: once the removal is over the same
 	// message is accepted, and reopens the conversation as a stranger's
 	// message would.
-	if got := c.store.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
+	if got := c.store.StoreMessage(t.Context(), envelope, node.StoreModeIncoming); got != node.StoreInserted {
 		t.Fatalf("StoreMessage after the removal = %v, want inserted", got)
 	}
 }
@@ -7230,7 +7230,7 @@ func TestTheStoreHoldsItsLeaseUntilTheRowIsCommitted(t *testing.T) {
 		CreatedAt:        time.Now().UTC(),
 	}
 	stored := make(chan node.StoreResult, 1)
-	go func() { stored <- c.store.StoreMessage(t.Context(), envelope, false) }()
+	go func() { stored <- c.store.StoreMessage(t.Context(), envelope, node.StoreModeIncoming) }()
 
 	waitUntil(t, "the store to take its lease", func() bool { return c.removals.writesInFlight(peer) == 1 })
 	// And to keep it: the row is not in yet, so releasing now would be

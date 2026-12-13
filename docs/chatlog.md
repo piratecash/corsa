@@ -388,7 +388,7 @@ Incoming DM:       delivered → seen   (starts at delivered, skips sent)
 - **undeliverable** — the terminal status of an outgoing message. Its reason
   (`domain.UndeliverableReason`) is stored in metadata as
   `undeliverable_reason`: `layer_rejected`, `unreadable_by_recipient`,
-  `pending_open_failed` or `no_signed_receipt`.
+  `pending_open_failed`, `no_signed_receipt` or `recipient_refused_dm`.
 
 How a status may change is one table, `domain.DeliveryTransitionAllowed`
 (`internal/core/domain/delivery_transition.go`), not a rank. Each row names
@@ -397,7 +397,7 @@ the operation allowed to take it:
 | From | To | Operation | Chatlog method |
 |---|---|---|---|
 | `awaiting_key` | `sent` | replace the pending row | `ReplaceAwaitingKey` |
-| `awaiting_key` | `undeliverable(pending_open_failed)` | settle | `MarkUndeliverable` |
+| `awaiting_key` | `undeliverable(pending_open_failed \| recipient_refused_dm)` | settle | `MarkUndeliverable` |
 | `sent` | `delivered`, `seen` | receipt | `UpdateStatusRef` |
 | `delivered` | `seen` | receipt | `UpdateStatusRef` |
 | `sent` | `undeliverable(layer_rejected \| unreadable_by_recipient \| no_signed_receipt)` | settle | `MarkUndeliverable`, `MarkLayeredSentUndeliverable` |
@@ -414,7 +414,7 @@ stateDiagram-v2
     [*] --> sent : Append (outgoing)
     [*] --> delivered : Append (incoming)
     awaiting_key --> sent : ReplaceAwaitingKey
-    awaiting_key --> undeliverable : pending_open_failed
+    awaiting_key --> undeliverable : pending_open_failed / recipient_refused_dm
     sent --> delivered : receipt
     sent --> seen : receipt
     delivered --> seen : receipt
@@ -439,6 +439,8 @@ The layered methods of `chatlog.Store` (`internal/core/chatlog/layered_delivery.
   `AwaitingKeyRowGone`, and nothing may be sent for it.
 - `AwaitingKeyOutgoing(ctx) ([]Entry, error)` — this identity's pending rows in
   rowid order, for the startup wake-up.
+- `AwaitingKeyOutgoingTo(ctx, recipient) ([]Entry, error)` — one recipient's
+  queue: its pending rows in rowid order, drained head first.
 - `MarkUndeliverable(ctx, ref, from, reason) (bool, error)` — one message;
   a transition the table refuses returns `domain.ErrDeliveryTransitionRefused`
   before anything is written.
@@ -460,6 +462,24 @@ The layered methods of `chatlog.Store` (`internal/core/chatlog/layered_delivery.
 `SentMessageRefs` excludes `awaiting_key` and `undeliverable`, except
 `undeliverable(no_signed_receipt)`: a late signed receipt must still be
 accepted for it after a restart.
+
+How the node's store (`service.MessageStoreAdapter`) uses them:
+
+- `StoreMessage` with `node.StoreModeOwnReplacement` calls `ReplaceAwaitingKey`
+  and nothing else: `AwaitingKeyRowGone` is answered `node.StoreDiscarded`, and
+  the node then marks, keeps, sends and announces nothing. The other two modes
+  append as before.
+- `RecordUnsignedDelivered` (node.MessageStore) counts through the method of the
+  same name; at `UnsignedDeliveredLimitReached` it calls
+  `MarkUndeliverable(ref, sent, no_signed_receipt)` and answers "settled" only if
+  that write moved the row. The two writes are not one transaction: a count
+  whose settlement failed stands, and the next receipt settles it.
+- `UpdateDeliveryStatus` tries the ordinary `UpdateStatusRef` first; when it
+  changed nothing and the receipt is signed and confirms this identity's
+  message, it calls `RestoreDeliveredFromNoSignedReceipt`, then moves a signed
+  `seen` on to `seen`.
+
+See [protocol/layered-encryption.md](protocol/layered-encryption.md) §20.
 
 The desktop view applies the same table (`receiptViewStep`,
 `internal/core/service/delivery_view_status.go`): a status it does not know is
@@ -1734,7 +1754,7 @@ SQLite через общую state-базу, и отмена обязана ех
 - **undeliverable** — терминальный статус исходящего сообщения. Причина
   (`domain.UndeliverableReason`) хранится в metadata как
   `undeliverable_reason`: `layer_rejected`, `unreadable_by_recipient`,
-  `pending_open_failed` или `no_signed_receipt`.
+  `pending_open_failed`, `no_signed_receipt` или `recipient_refused_dm`.
 
 Как может меняться статус, задаёт одна таблица —
 `domain.DeliveryTransitionAllowed` (`internal/core/domain/delivery_transition.go`),
@@ -1743,7 +1763,7 @@ SQLite через общую state-базу, и отмена обязана ех
 | Из | В | Операция | Метод chatlog |
 |---|---|---|---|
 | `awaiting_key` | `sent` | замена ожидающей строки | `ReplaceAwaitingKey` |
-| `awaiting_key` | `undeliverable(pending_open_failed)` | вердикт | `MarkUndeliverable` |
+| `awaiting_key` | `undeliverable(pending_open_failed \| recipient_refused_dm)` | вердикт | `MarkUndeliverable` |
 | `sent` | `delivered`, `seen` | receipt | `UpdateStatusRef` |
 | `delivered` | `seen` | receipt | `UpdateStatusRef` |
 | `sent` | `undeliverable(layer_rejected \| unreadable_by_recipient \| no_signed_receipt)` | вердикт | `MarkUndeliverable`, `MarkLayeredSentUndeliverable` |
@@ -1761,7 +1781,7 @@ stateDiagram-v2
     [*] --> sent : Append (исходящее)
     [*] --> delivered : Append (входящее)
     awaiting_key --> sent : ReplaceAwaitingKey
-    awaiting_key --> undeliverable : pending_open_failed
+    awaiting_key --> undeliverable : pending_open_failed / recipient_refused_dm
     sent --> delivered : receipt
     sent --> seen : receipt
     delivered --> seen : receipt
@@ -1786,6 +1806,8 @@ stateDiagram-v2
   `AwaitingKeyRowGone`, и отправлять по ней ничего нельзя.
 - `AwaitingKeyOutgoing(ctx) ([]Entry, error)` — ожидающие строки этой
   identity в порядке rowid, для пробуждения при старте.
+- `AwaitingKeyOutgoingTo(ctx, recipient) ([]Entry, error)` — очередь одного
+  получателя: его ожидающие строки в порядке rowid, разбираемые с головы.
 - `MarkUndeliverable(ctx, ref, from, reason) (bool, error)` — одно сообщение;
   переход, который таблица запрещает, возвращает
   `domain.ErrDeliveryTransitionRefused` до любой записи.
@@ -1807,6 +1829,24 @@ stateDiagram-v2
 статусов не повторяется. `SentMessageRefs` исключает `awaiting_key` и
 `undeliverable`, кроме `undeliverable(no_signed_receipt)`: поздний подписанный
 receipt для него обязан приниматься и после рестарта.
+
+Как ими пользуется хранилище узла (`service.MessageStoreAdapter`):
+
+- `StoreMessage` с `node.StoreModeOwnReplacement` вызывает `ReplaceAwaitingKey`
+  и ничего больше: на `AwaitingKeyRowGone` отвечает `node.StoreDiscarded`, и
+  узел после этого ничего не помечает, не держит, не отправляет и не
+  объявляет. Два других режима дописывают строку, как раньше.
+- `RecordUnsignedDelivered` (node.MessageStore) считает через одноимённый
+  метод; на `UnsignedDeliveredLimitReached` вызывает
+  `MarkUndeliverable(ref, sent, no_signed_receipt)` и отвечает «завершено»,
+  только если эта запись сдвинула строку. Две записи — не одна транзакция:
+  подсчёт, чьё завершение не удалось, остаётся, и завершает следующая квитанция.
+- `UpdateDeliveryStatus` сначала пробует обычный `UpdateStatusRef`; если он
+  ничего не изменил, а квитанция подписана и подтверждает сообщение этой
+  идентичности, вызывает `RestoreDeliveredFromNoSignedReceipt`, а подписанную
+  `seen` затем доводит до `seen`.
+
+См. [protocol/layered-encryption.md](protocol/layered-encryption.md) §20.
 
 Desktop-представление применяет ту же таблицу (`receiptViewStep`,
 `internal/core/service/delivery_view_status.go`): неизвестный ему статус — не

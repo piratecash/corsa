@@ -31,6 +31,15 @@ func PublishContactAdded(bus *Bus, ev ContactAddedEvent) {
 	bus.Publish(TopicContactAdded, ev)
 }
 
+// PublishMessageUndeliverable emits TopicMessageUndeliverable with a typed
+// MessageUndeliverable.
+func PublishMessageUndeliverable(bus *Bus, event MessageUndeliverable) {
+	if bus == nil {
+		return
+	}
+	bus.Publish(TopicMessageUndeliverable, event)
+}
+
 // PublishContactRemoved emits TopicContactRemoved with a typed peer identity.
 func PublishContactRemoved(bus *Bus, identity domain.PeerIdentity) {
 	if bus == nil {

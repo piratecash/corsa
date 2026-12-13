@@ -125,6 +125,7 @@ type deliveryTransition struct {
 var deliveryTransitions = []deliveryTransition{
 	{DeliveryStateOf(DeliveryStatusAwaitingKey), DeliveryStateOf(DeliveryStatusSent), DeliveryOpReplaceAwaitingKey},
 	{DeliveryStateOf(DeliveryStatusAwaitingKey), UndeliverableDeliveryState(UndeliverablePendingOpenFailed), DeliveryOpSettleUndeliverable},
+	{DeliveryStateOf(DeliveryStatusAwaitingKey), UndeliverableDeliveryState(UndeliverableRecipientRefusedDM), DeliveryOpSettleUndeliverable},
 	{DeliveryStateOf(DeliveryStatusSent), DeliveryStateOf(DeliveryStatusDelivered), DeliveryOpReceipt},
 	{DeliveryStateOf(DeliveryStatusSent), DeliveryStateOf(DeliveryStatusSeen), DeliveryOpReceipt},
 	{DeliveryStateOf(DeliveryStatusDelivered), DeliveryStateOf(DeliveryStatusSeen), DeliveryOpReceipt},

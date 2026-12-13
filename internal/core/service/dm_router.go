@@ -112,6 +112,11 @@ type DMRouter struct {
 	eventBus      *ebus.Bus
 	statusMonitor NodeStatusProvider
 
+	// outbox schedules the queues of messages held for their recipients'
+	// layer keys. Built in NewDMRouter, run from Start; its own mutex guards
+	// its schedule (dm_outbox.go).
+	outbox *dmOutbox
+
 	// layerRejections counts the layer_rejected notices this author
 	// received. Atomics: every inbound control DM updates them from its own
 	// goroutine, and nothing else is kept with them.
@@ -522,6 +527,11 @@ func NewDMRouter(client *DesktopClient, opts DMRouterOpts) (*DMRouter, error) {
 	// jobs, and every DMCrypto decrypt path reports through the hook. Set
 	// before Start(), so no decrypt can race the wiring.
 	r.recovery = newRecoveryManager(r)
+	outbox, err := r.newRouterOutbox()
+	if err != nil {
+		return nil, err
+	}
+	r.outbox = outbox
 	if client.dm != nil {
 		client.dm.onDecryptFailure = r.recovery.Report
 		client.dm.onDecryptSuccess = r.recovery.noteDecryptedIncoming
@@ -957,7 +967,7 @@ func (r *DMRouter) SendMessage(to domain.PeerIdentity, msg domain.OutgoingDM) er
 		defer slot.release()
 
 		var sent *DirectMessage
-		err := r.awaitLayerKeyOutsideBarrier(&slot, stampBeforeSend)
+		_, err := r.awaitLayerKeyOutsideBarrier(&slot, stampBeforeSend)
 		if err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			sent, err = r.client.SendDirectMessage(ctx, to, msg)
@@ -1041,13 +1051,14 @@ func (r *DMRouter) SendMessage(to domain.PeerIdentity, msg domain.OutgoingDM) er
 			return
 		}
 
-		r.setSendStatusLocked("message sent")
+		r.setSendStatusLocked(sentStatusText(sent))
 
 		if sent != nil {
 			r.placeOwnSentLocked(to, *sent)
 		}
 
 		r.mu.Unlock()
+		r.noteHeldMessage(to, sent)
 
 		if sent != nil {
 			r.applyOwnSentMessage(to, *sent, stampBeforeSend)
@@ -1162,7 +1173,7 @@ func (r *DMRouter) sendFileAnnounceWithBaseline(to domain.PeerIdentity, msg doma
 			return
 		}
 
-		if err := r.awaitLayerKeyOutsideBarrier(&slot, stampBeforeSend); err != nil {
+		if _, err := r.awaitLayerKeyOutsideBarrier(&slot, stampBeforeSend); err != nil {
 			// PrepareAndSend, which owns the blob's cleanup, does not run.
 			r.client.RemoveUnreferencedTransmitFile(meta.FileHash)
 			r.setSendStatusNotify("file announce failed: " + err.Error())
@@ -1738,6 +1749,17 @@ func (r *DMRouter) Start() {
 		})
 	}
 
+	// 3c. The queues of messages held for their recipients' layer keys: the
+	// first pass reads the store for queues left by an earlier run.
+	if r.beginOp() {
+		r.loopOps.Add(1)
+		go func() {
+			defer r.loopOps.Done()
+			defer r.endOp()
+			r.outbox.run(r.loopCtx)
+		}()
+	}
+
 	// 4. Wipe-tombstone reaper: prunes expired entries from the
 	// in-memory tombstone set so a long-lived process does not
 	// accumulate tombstones for the rest of its lifetime.
@@ -1970,6 +1992,8 @@ func (r *DMRouter) subscribeEvents() {
 	r.eventBus.Subscribe(ebus.TopicPeerConnected, func(_ domain.PeerAddress, identity domain.PeerIdentity) {
 		r.reviveDeleteIntentsForPeer(identity)
 	})
+
+	r.subscribeOutboxEvents()
 }
 
 func (r *DMRouter) handleEvent(event protocol.LocalChangeEvent) {

@@ -58,7 +58,7 @@ func (a *MessageStoreAdapter) storeDirectDMV2ForReceipt(ctx context.Context, env
 	// successful insert here comes from the real adapter, never from the
 	// generic node path's default in-memory result.
 	envelope.Payload = []byte(encoded)
-	switch a.StoreMessage(ctx, envelope, false) {
+	switch a.StoreMessage(ctx, envelope, node.StoreModeIncoming) {
 	case node.StoreInserted:
 		return directDMV2Inserted, nil
 	case node.StoreDuplicate:

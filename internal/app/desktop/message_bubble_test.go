@@ -35,6 +35,8 @@ func TestMessageStatusLine(t *testing.T) {
 		{name: "failed", status: "failed", want: "<chat.status.failed>", wantShown: true},
 		{name: "expired", status: "expired", want: "<chat.status.expired>", wantShown: true},
 		{name: "sent", status: "sent", want: "<chat.status.sent>", wantShown: true},
+		{name: "awaiting the recipient's key", status: "awaiting_key", want: "<chat.status.awaiting_key>", wantShown: true},
+		{name: "undeliverable", status: "undeliverable", want: "<chat.status.undeliverable>", wantShown: true},
 		{name: "nothing known yet", want: "", wantShown: false},
 		{name: "a status the UI does not show", status: "pending", want: "", wantShown: false},
 	}

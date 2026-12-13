@@ -274,9 +274,12 @@ func TestBloomDupClearedFromBacklogStillResendsReceipt(t *testing.T) {
 
 // staticResultMessageStore is a MessageStore stub that always reports the
 // configured StoreResult and accepts every receipt update.
-type staticResultMessageStore struct{ result StoreResult }
+type staticResultMessageStore struct {
+	noUnsignedReceiptLimit
+	result StoreResult
+}
 
-func (s staticResultMessageStore) StoreMessage(context.Context, protocol.Envelope, bool) StoreResult {
+func (s staticResultMessageStore) StoreMessage(context.Context, protocol.Envelope, StoreMode) StoreResult {
 	return s.result
 }
 func (s staticResultMessageStore) UpdateDeliveryStatus(context.Context, protocol.DeliveryReceipt) bool {
@@ -292,12 +295,13 @@ func (staticResultMessageStore) ReceiptSignaturePolicy(context.Context, domain.M
 // StoreResult sequence (last result repeats once exhausted) and accepts
 // every receipt update.
 type sequenceMessageStore struct {
+	noUnsignedReceiptLimit
 	mu      sync.Mutex
 	results []StoreResult
 	calls   int
 }
 
-func (s *sequenceMessageStore) StoreMessage(context.Context, protocol.Envelope, bool) StoreResult {
+func (s *sequenceMessageStore) StoreMessage(context.Context, protocol.Envelope, StoreMode) StoreResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	idx := s.calls

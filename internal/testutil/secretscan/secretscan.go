@@ -215,3 +215,43 @@ func (s Secrets) AddHPKE(label string, sharedSecret []byte, schedule HPKESchedul
 	s.Add(label+"/hpke-base-nonce", schedule.BaseNonce)
 	s.Add(label+"/hpke-exporter-secret", schedule.ExporterSecret)
 }
+
+// PendingSealPRK recomputes the HKDF-Extract output of the pending-message
+// key (docs/protocol/layered-encryption.md §20). It depends only on the
+// Ed25519 seed, so it is as secret as the seed itself.
+func PendingSealPRK(ed25519Seed []byte) ([]byte, error) {
+	return hkdf.Extract(sha256.New, ed25519Seed, []byte("corsa-dm-pending-salt-v1"))
+}
+
+// PendingSealKey recomputes the AES-256-GCM key pending messages of one
+// network and author are sealed under, from the documented formula and
+// independently of the identity package. self is the author's 20 identity
+// bytes.
+func PendingSealKey(ed25519Seed []byte, network string, self []byte) ([]byte, error) {
+	prk, err := PendingSealPRK(ed25519Seed)
+	if err != nil {
+		return nil, err
+	}
+	info := append([]byte("corsa-dm-pending-v1"), 0x00)
+	info = binary.BigEndian.AppendUint16(info, uint16(len(network)))
+	info = append(info, network...)
+	info = append(info, self...)
+	return hkdf.Expand(sha256.New, prk, string(info), 32)
+}
+
+// AddPendingSeal adds both secrets of the pending-message key derivation —
+// the PRK and the key — and returns the key, so a test can prove it is the
+// key the code under test really uses.
+func (s Secrets) AddPendingSeal(label string, ed25519Seed []byte, network string, self []byte) ([]byte, error) {
+	prk, err := PendingSealPRK(ed25519Seed)
+	if err != nil {
+		return nil, err
+	}
+	key, err := PendingSealKey(ed25519Seed, network, self)
+	if err != nil {
+		return nil, err
+	}
+	s.Add(label+"/pending-prk", prk)
+	s.Add(label+"/pending-key", key)
+	return key, nil
+}

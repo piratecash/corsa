@@ -274,6 +274,36 @@ func TestAwaitingKeyOutgoingIsOwnPendingInArrivalOrder(t *testing.T) {
 	}
 }
 
+// TestAwaitingKeyOutgoingToIsOneRecipientsQueue: the queue of one recipient
+// is its own pending messages in arrival order; another recipient's and a
+// replaced one are not in it.
+func TestAwaitingKeyOutgoingToIsOneRecipientsQueue(t *testing.T) {
+	store := storeFor(t, layeredSelf)
+	ctx := context.Background()
+	for _, row := range []struct{ id, to string }{{"p-1", layeredPeer}, {"o-1", layeredOther}, {"p-2", layeredPeer}, {"p-3", layeredPeer}} {
+		if _, err := store.AppendAwaitingKey(ctx, Entry{ID: row.id, Sender: layeredSelf, Recipient: row.to, Body: "x", CreatedAt: "2026-12-02T10:00:00Z"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.ReplaceAwaitingKey(ctx, layeredRef("p-2"), "sealed", domain.ReceiptSignatureLayeredStrict); err != nil {
+		t.Fatal(err)
+	}
+	queue, err := store.AwaitingKeyOutgoingTo(ctx, domain.PeerIdentityFromWire(layeredPeer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, entry := range queue {
+		ids = append(ids, entry.ID)
+		if entry.RowID == 0 {
+			t.Fatalf("%s carries no rowid", entry.ID)
+		}
+	}
+	if !slices.Equal(ids, []string{"p-1", "p-3"}) {
+		t.Fatalf("AwaitingKeyOutgoingTo = %v, want [p-1 p-3]", ids)
+	}
+}
+
 func TestRetryAndReceiptSeedsExcludeLayeredStatuses(t *testing.T) {
 	store := storeFor(t, layeredSelf)
 	ctx := context.Background()

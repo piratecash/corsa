@@ -63,6 +63,7 @@ func deliveryVocabulary() []textCodec {
 				"unreadable_by_recipient": func() encoding.TextMarshaler { return UndeliverableUnreadableByRecipient },
 				"pending_open_failed":     func() encoding.TextMarshaler { return UndeliverablePendingOpenFailed },
 				"no_signed_receipt":       func() encoding.TextMarshaler { return UndeliverableNoSignedReceipt },
+				"recipient_refused_dm":    func() encoding.TextMarshaler { return UndeliverableRecipientRefusedDM },
 			},
 			decode: func(text []byte) (any, error) {
 				var r UndeliverableReason

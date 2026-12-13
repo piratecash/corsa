@@ -65,7 +65,7 @@ var knownSentinels = func() map[string]error {
 		ErrInvalidSendDeliveryReceipt, ErrInvalidFetchReceipts, ErrInvalidPublishNotice, ErrUnknownSenderKey,
 		ErrUnknownMessageID, ErrInvalidDirectMessageSig, ErrMessageTimestampOutOfRange, ErrIncompatibleProtocol,
 		ErrRead, ErrAuthRequired, ErrInvalidAuthSignature, ErrBlacklisted, ErrInvalidAckDelete, ErrInvalidCancelDelivery,
-		ErrStoreDeferred, ErrStoreFailed, ErrLayeredEnvelopeRefused, ErrFrameTooLarge, ErrDuplicateConnection,
+		ErrStoreDeferred, ErrStoreFailed, ErrStoreDiscarded, ErrLayeredEnvelopeRefused, ErrFrameTooLarge, ErrDuplicateConnection,
 		ErrRateLimited, ErrHelloAfterAuth, ErrSenderIdentityNotVerified, ErrPeerBanned, ErrSelfIdentity,
 	} {
 		out[sentinel.Error()] = sentinel

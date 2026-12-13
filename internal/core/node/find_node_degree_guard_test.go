@@ -288,7 +288,9 @@ func TestDegreeWitnessOriginGuardRejectsOmissionNilAndLateRewrite(t *testing.T) 
 // clocks and routing provenance. Expected rows are literal reviewed inputs.
 // Two exact terminal origin predicate reads are added; all prior97 rows remain pinned.
 // The local message origins add two writes (importMessageFrame,
-// storeMessageFrame) and one read (refuseLayeredEnvelope).
+// storeMessageFrame) and one read (refuseLayeredEnvelope); the own
+// replacement adds one write (SubmitOwnReplacement) and one read
+// (messageStoreModeFor).
 // This is not whole-program unsafe/reflection or dynamic alias analysis.
 func degreeOriginReferenceErrors(sources map[string][]byte) []string {
 	expected := map[string]int{
@@ -381,6 +383,10 @@ func degreeOriginReferenceErrors(sources map[string][]byte) []string {
 		"service.go:importMessageFrame|selector/assignment-lhs|msg.origin=messageOriginLocalImport":       1,
 		"service.go:storeMessageFrame|selector/assignment-lhs|msg.origin=messageOriginLocalSend":          1,
 		"layered_admission.go:refuseLayeredEnvelope|selector/read|ifmsg.origin.answersRefusalToCaller(){": 1,
+
+		"own_dm_replacement.go:SubmitOwnReplacement|selector/assignment-lhs|msg.origin=messageOriginLocalReplacement":   1,
+		"store_mode.go:messageStoreModeFor|selector/read|casemsg.origin==messageOriginLocalReplacement&&msg.Via==\"\":": 1,
+
 		"service.go:applyTrustedContactOrigin|field|func(s*Service)applyTrustedContactOrigin(ctxcontext.Context,address,pubKey,boxKey,boxSig,sourcestring,origincontactApplyOrigin)(bool,localContactRowStamp,error){": 1,
 		"service.go:applyTrustedContactOrigin|reference/read|},origin)": 1,
 		"service.go:learnIdentityFromWelcome|field|func(s*Service)learnIdentityFromWelcome(frameprotocol.Frame,dialAddressdomain.PeerAddress,origindomain.PeerIdentityOrigin){":                                      1,

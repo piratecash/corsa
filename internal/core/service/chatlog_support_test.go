@@ -19,9 +19,16 @@ import (
 // migrations create drift apart, and the drift only surfaces in production.
 func newTestStateDB(t *testing.T, owner domain.PeerIdentity) *storage.Database {
 	t.Helper()
+	return newTestStateDBAt(t, owner, filepath.Join(t.TempDir(), "state.db"))
+}
+
+// newTestStateDBAt opens the state database at path, for a test that reads
+// the files behind it.
+func newTestStateDBAt(t *testing.T, owner domain.PeerIdentity, path string) *storage.Database {
+	t.Helper()
 
 	database, err := storage.Open(context.Background(), storage.Config{
-		ExplicitPath: filepath.Join(t.TempDir(), "state.db"),
+		ExplicitPath: path,
 		Owner:        owner,
 		Catalog:      migrations.Catalog(),
 	})

@@ -96,8 +96,8 @@ func testDirectDMV2SeenRoute(t *testing.T, readerDials, offline bool) {
 		Topic: ref.Topic, ID: protocol.MessageID(ref.ID), Sender: ref.Sender, Recipient: ref.Recipient,
 		Flag: flag, Payload: []byte(sealed), CreatedAt: created, TTLSeconds: 3600,
 	}
-	if sender.client.store.StoreMessage(t.Context(), envelope, true) != node.StoreInserted ||
-		receiver.client.store.StoreMessage(t.Context(), envelope, false) != node.StoreInserted {
+	if sender.client.store.StoreMessage(t.Context(), envelope, node.StoreModeOwnOutgoing) != node.StoreInserted ||
+		receiver.client.store.StoreMessage(t.Context(), envelope, node.StoreModeIncoming) != node.StoreInserted {
 		t.Fatal("failed to seed sender and recipient rows")
 	}
 	if !sender.client.store.UpdateDeliveryStatus(t.Context(), protocol.DeliveryReceipt{

@@ -83,6 +83,20 @@ const (
 	//   func(event protocol.LocalChangeEvent)
 	TopicMessageEmitted = "message.emitted"
 
+	// TopicMessageUndeliverable is emitted after one of this node's own
+	// outgoing DMs was settled undeliverable by the node itself — today the
+	// limit on unsigned receipts for a layered message (no_signed_receipt).
+	// It is published once the row is settled AND the delivery stopped, so
+	// a subscriber that reads the row finds the terminal status, and
+	// nothing will put the message on the wire again.
+	//
+	// It is a notification, not the status: a lost event is recovered by
+	// reading the row.
+	//
+	// Handler signature:
+	//   func(event ebus.MessageUndeliverable)
+	TopicMessageUndeliverable = "message.undeliverable"
+
 	// TopicMessageControl is emitted when a control DM
 	// (message_delete, message_delete_ack, ...) arrives on the dedicated
 	// control wire topic (protocol.TopicControlDM). Unlike TopicMessageNew,

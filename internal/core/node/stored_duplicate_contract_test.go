@@ -24,7 +24,7 @@ func TestDurableDuplicateIsAcceptedWithoutAnotherArrival(t *testing.T) {
 		Body: sealDMBody(t, f.sender, f.svc.Address(), identity.BoxPublicKeyBase64(f.svc.identity.BoxPublicKey)),
 	}
 	envelope := protocol.Envelope{ID: msg.ID, Topic: msg.Topic, Sender: msg.Sender, Recipient: msg.Recipient, Flag: msg.Flag, Payload: []byte(msg.Body), CreatedAt: msg.CreatedAt}
-	if result := f.store.StoreMessage(t.Context(), envelope, false); result != StoreInserted {
+	if result := f.store.StoreMessage(t.Context(), envelope, StoreModeIncoming); result != StoreInserted {
 		t.Fatalf("seed durable row=%v", result)
 	}
 	ref := admissionRef(msg)

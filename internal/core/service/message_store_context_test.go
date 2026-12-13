@@ -59,7 +59,7 @@ func TestStoreMessageUnderEndedContextIsDeferred(t *testing.T) {
 			t.Parallel()
 			adapter, store, author := policyAdapterForTest(t)
 			envelope, _ := outgoingDMForContextTest(t, author)
-			if got := adapter.StoreMessage(ctx, envelope, true); got != node.StoreDeferred {
+			if got := adapter.StoreMessage(ctx, envelope, node.StoreModeOwnOutgoing); got != node.StoreDeferred {
 				t.Fatalf("StoreMessage = %v, want StoreDeferred", got)
 			}
 			_, found, err := store.EntryByRef(t.Context(), domain.MessageRef{Topic: "dm", ID: string(envelope.ID), Sender: envelope.Sender, Recipient: envelope.Recipient})
@@ -80,7 +80,7 @@ func TestDeliveryStatusUnderEndedContextIsNotRecorded(t *testing.T) {
 			t.Parallel()
 			adapter, store, author := policyAdapterForTest(t)
 			envelope, recipient := outgoingDMForContextTest(t, author)
-			if got := adapter.StoreMessage(t.Context(), envelope, true); got != node.StoreInserted {
+			if got := adapter.StoreMessage(t.Context(), envelope, node.StoreModeOwnOutgoing); got != node.StoreInserted {
 				t.Fatalf("StoreMessage = %v, want StoreInserted", got)
 			}
 			receipt := protocol.DeliveryReceipt{MessageID: envelope.ID, Sender: recipient.Address, Recipient: author.Address,
@@ -106,7 +106,7 @@ func TestReceiptPolicyUnderEndedContextIsAnError(t *testing.T) {
 			t.Parallel()
 			adapter, _, author := policyAdapterForTest(t)
 			envelope, _ := outgoingDMForContextTest(t, author)
-			if got := adapter.StoreMessage(t.Context(), envelope, true); got != node.StoreInserted {
+			if got := adapter.StoreMessage(t.Context(), envelope, node.StoreModeOwnOutgoing); got != node.StoreInserted {
 				t.Fatalf("StoreMessage = %v, want StoreInserted", got)
 			}
 			ref := domain.MessageRef{Topic: "dm", ID: string(envelope.ID), Sender: envelope.Sender, Recipient: envelope.Recipient}
@@ -142,7 +142,7 @@ func TestStoreMessageDeferredOnlyWhenNothingWasWritten(t *testing.T) {
 	for range 400 {
 		envelope, _ := outgoingDMForContextTest(t, author)
 		ctx, stop := cancelMidCall(t)
-		got := adapter.StoreMessage(ctx, envelope, true)
+		got := adapter.StoreMessage(ctx, envelope, node.StoreModeOwnOutgoing)
 		stop()
 		_, found, err := store.EntryByRef(t.Context(), domain.MessageRef{Topic: "dm", ID: string(envelope.ID), Sender: envelope.Sender, Recipient: envelope.Recipient})
 		if err != nil {
@@ -166,7 +166,7 @@ func TestDeliveryStatusUnrecordedOnlyWhenNothingWasWritten(t *testing.T) {
 	var lies int
 	for range 400 {
 		envelope, recipient := outgoingDMForContextTest(t, author)
-		if got := adapter.StoreMessage(t.Context(), envelope, true); got != node.StoreInserted {
+		if got := adapter.StoreMessage(t.Context(), envelope, node.StoreModeOwnOutgoing); got != node.StoreInserted {
 			t.Fatalf("StoreMessage = %v, want StoreInserted", got)
 		}
 		receipt := protocol.DeliveryReceipt{MessageID: envelope.ID, Sender: recipient.Address, Recipient: author.Address,
@@ -217,11 +217,11 @@ func TestStoreWorkPastTheDoorIsFinished(t *testing.T) {
 	t.Parallel()
 	adapter, _, author := policyAdapterForTest(t)
 	written, _ := outgoingDMForContextTest(t, author)
-	if got := adapter.StoreMessage(newCancelledAfterTheDoor(t), written, true); got != node.StoreInserted {
+	if got := adapter.StoreMessage(newCancelledAfterTheDoor(t), written, node.StoreModeOwnOutgoing); got != node.StoreInserted {
 		t.Errorf("StoreMessage past the door = %v, want StoreInserted", got)
 	}
 	stored, _ := outgoingDMForContextTest(t, author)
-	if got := adapter.StoreMessage(t.Context(), stored, true); got != node.StoreInserted {
+	if got := adapter.StoreMessage(t.Context(), stored, node.StoreModeOwnOutgoing); got != node.StoreInserted {
 		t.Fatalf("StoreMessage = %v, want StoreInserted", got)
 	}
 	ref := domain.MessageRef{Topic: "dm", ID: string(stored.ID), Sender: stored.Sender, Recipient: stored.Recipient}

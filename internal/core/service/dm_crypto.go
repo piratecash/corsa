@@ -57,6 +57,9 @@ type DMCrypto struct {
 	// protection decides and seals every outgoing dm-topic message. nil
 	// seals nothing: a send without it fails with ErrDMProtectionUnavailable.
 	protection *DMProtection
+	// removals is the client's removal gate: a pending row is written under
+	// its lease, as every other row is. nil admits every write.
+	removals *removalGate
 	// onDecryptFailure is the §4.10 single entry point: every decrypt path
 	// (live, previews, batch) reports through it. Optional — nil means no
 	// recovery subsystem is wired (SDK consumers). Set once at wiring time
@@ -247,21 +250,41 @@ type DMCryptoOpts struct {
 	// of falling back to a classic copy the contact's requirement may
 	// forbid.
 	Protection *DMProtection
+	// Removals is the client's removal gate, shared with the message
+	// store: a message held for its recipient's key is written under the
+	// same lease as any row of the conversation.
+	Removals *removalGate
 }
 
 // NewDMCrypto wires the dependencies that the DM crypto path needs: the
 // local node's RPC, the chat log and the local identity always, the rest
 // through opts.
 func NewDMCrypto(rpc *LocalRPCClient, chatlog *ChatlogGateway, id *identity.Identity, opts DMCryptoOpts) *DMCrypto {
-	return &DMCrypto{rpc: rpc, chatlog: chatlog, id: id, envelopes: opts.Envelopes, protection: opts.Protection}
+	return &DMCrypto{rpc: rpc, chatlog: chatlog, id: id, envelopes: opts.Envelopes, protection: opts.Protection, removals: opts.Removals}
 }
 
 // SendDirectMessage encrypts msg for recipient to and submits it through
 // the local node. Returns the decrypted echo so callers can render the
 // message in the active conversation without a round-trip through the
 // decrypt path.
+//
+// A plain text message the protection gate cannot seal yet — the
+// recipient's layer key is not known, or earlier messages to it still wait
+// for it — is not refused but kept as a pending row (holdPendingDM), and
+// the echo says it awaits the key.
 func (d *DMCrypto) SendDirectMessage(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (*DirectMessage, error) {
-	return d.sendDirectMessageWithResidence(ctx, ctx, to, msg)
+	waits := waitsForLayerKey(msg)
+	if waits {
+		var err error
+		if msg, err = composedNow(msg); err != nil {
+			return nil, err
+		}
+	}
+	sent, err := d.sendDirectMessageWithResidence(ctx, ctx, to, msg)
+	if waits && errors.Is(err, ErrLayerKeyPending) {
+		return d.holdPendingDM(ctx, to, msg)
+	}
+	return sent, err
 }
 
 func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (*DirectMessage, error) {
@@ -322,6 +345,13 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 		}
 	}
 
+	// Nothing overtakes a message composed earlier that still waits for the
+	// recipient's key; checked before the gate, which would otherwise seal
+	// this one the moment the key is known.
+	if err := d.refuseOvertakingPending(ctx, to); err != nil {
+		return nil, err
+	}
+
 	recipient := domain.DMRecipient{
 		Address:      to,
 		BoxKeyBase64: contact.BoxKey,
@@ -345,10 +375,14 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 	// the preview kept showing the message before it. Truncating here rather
 	// than formatting twice is what makes the two provably the same value.
 	//
-	// The same moment is the message's CreatedAt, sealed into both copies.
+	// The same moment is the message's CreatedAt, sealed into both copies. A
+	// caller that fixed it at compose time keeps it: a message the gate then
+	// holds is stored under the moment its author wrote it.
 	now := time.Now().UTC().Truncate(time.Second)
+	if msg.CreatedAt.Valid() {
+		now = msg.CreatedAt.Time().UTC().Truncate(time.Second)
+	}
 	msg.CreatedAt = domain.TimeOf(now)
-	createdAt := now.Format(time.RFC3339)
 
 	// The echo states what this send sealed, decided by the branch that
 	// seals it, so the mark under an own message never claims more than
@@ -357,38 +391,10 @@ func (d *DMCrypto) sendDirectMessageWithResidence(ctx, residence context.Context
 	if err != nil {
 		return nil, err
 	}
-	ciphertext, protection, ttlSeconds := sealed.ciphertext, sealed.protection, sealed.ttlSeconds
+	protection := sealed.protection
 
-	frame := protocol.Frame{
-		Type:      "send_message",
-		Topic:     "dm",
-		ID:        string(messageID),
-		Address:   d.id.Address,
-		Recipient: to.String(),
-		// defaultOutgoingMessageFlag: either participant may have this
-		// message removed
-		// from BOTH sides. The flag is the author's own answer to "may
-		// my counterpart erase this from their side too", and the
-		// product answer is yes: a conversation is shared, and a user
-		// deleting a message from it expects it gone, not gone from
-		// their own screen while the other copy stands.
-		//
-		// It is the per-message form of an authority that already
-		// exists one level up — the bulk wipe erases the whole
-		// thread on both sides regardless of authorship — so refusing
-		// it one message at a time meant the user could erase
-		// everything but not one line.
-		//
-		// The flag travels with the row and is read on receipt
-		// (authorizedToDelete), so this decides only messages sent from
-		// here on. A row an older build stamped sender-delete stays
-		// deletable by its author alone, and deleting our view of one
-		// remains a local act.
-		Flag:       string(defaultOutgoingMessageFlag),
-		CreatedAt:  createdAt,
-		TTLSeconds: ttlSeconds,
-		Body:       ciphertext,
-	}
+	ref := domain.MessageRef{Topic: "dm", ID: string(messageID), Sender: d.id.Address, Recipient: to.String()}
+	frame := ownDMFrame(ref, now, sealed)
 	reply, err := d.submitOwnDM(ctx, residence, frame, now)
 	if err != nil {
 		return nil, err
@@ -477,12 +483,13 @@ func (d *DMCrypto) layerLookupDue(ctx context.Context, to domain.PeerIdentity) b
 }
 
 // awaitLayerLookup waits within ctx for the contact's layer to be
-// resolved, so the send that follows reads what the resolution stored.
-func (d *DMCrypto) awaitLayerLookup(ctx context.Context, to domain.PeerIdentity) {
+// resolved, so the send that follows reads what the resolution stored, and
+// says how the resolution ended.
+func (d *DMCrypto) awaitLayerLookup(ctx context.Context, to domain.PeerIdentity) layerLookupAnswer {
 	if d == nil || d.protection == nil {
-		return
+		return layerLookupNotRun
 	}
-	d.protection.awaitLookup(ctx, to)
+	return d.protection.awaitLookupAnswer(ctx, to)
 }
 
 // storedMessageStatus reads the node's answer to "did this go anywhere?"
@@ -906,6 +913,7 @@ func (d *DMCrypto) FetchConversation(ctx context.Context, peerAddress domain.Pee
 			Body:            entry.Body,
 			PersistedStatus: string(entry.DeliveryStatus),
 			AwaitingWire:    awaitingWire(entry.Metadata),
+			Pending:         pendingRecordDecision(&entry),
 		})
 	}
 

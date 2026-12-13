@@ -1697,7 +1697,7 @@ func TestStoreRefusesAReDeliveryOfADeletedMessage(t *testing.T) {
 	}
 
 	// It stores while nothing refuses it.
-	if got := c.store.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
+	if got := c.store.StoreMessage(t.Context(), envelope, node.StoreModeIncoming); got != node.StoreInserted {
 		t.Fatalf("StoreMessage = %v, want inserted", got)
 	}
 
@@ -1707,7 +1707,7 @@ func TestStoreRefusesAReDeliveryOfADeletedMessage(t *testing.T) {
 	}
 
 	// A relay hands the same envelope over again.
-	if got := c.store.StoreMessage(t.Context(), envelope, false); got != node.StoreDuplicate {
+	if got := c.store.StoreMessage(t.Context(), envelope, node.StoreModeIncoming); got != node.StoreDuplicate {
 		t.Fatalf("StoreMessage after the delete = %v, want duplicate", got)
 	}
 	if _, found, err := c.chatlog.Store().EntryByID(ctx, target); err != nil || found {
@@ -1741,7 +1741,7 @@ func TestTheRequestItselfRefusesTheReplayAfterARestart(t *testing.T) {
 		Payload:          []byte("ciphertext"),
 		CreatedAt:        time.Now().UTC(),
 	}
-	if got := c.store.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
+	if got := c.store.StoreMessage(t.Context(), envelope, node.StoreModeIncoming); got != node.StoreInserted {
 		t.Fatalf("StoreMessage = %v, want inserted", got)
 	}
 	// The peer is unreachable, so the request stays owed — the state this test
@@ -1759,7 +1759,7 @@ func TestTheRequestItselfRefusesTheReplayAfterARestart(t *testing.T) {
 	afterRestart := NewMessageStoreAdapter(
 		NewChatlogGateway(store, myAddr), c.id, restarted, newRemovalGate())
 
-	if got := afterRestart.StoreMessage(t.Context(), envelope, false); got != node.StoreDuplicate {
+	if got := afterRestart.StoreMessage(t.Context(), envelope, node.StoreModeIncoming); got != node.StoreDuplicate {
 		t.Fatalf("StoreMessage after the restart = %v, want duplicate: the owed request should still refuse it", got)
 	}
 	if _, found, err := store.EntryByID(ctx, target); err != nil || found {
@@ -1793,7 +1793,7 @@ func TestTheRequestItselfRefusesTheReplayAfterARestart(t *testing.T) {
 	// deletions across restarts, and that is the thing to go looking at.
 	afterSettlement := NewMessageStoreAdapter(
 		NewChatlogGateway(store, myAddr), c.id, settled, newRemovalGate())
-	if got := afterSettlement.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
+	if got := afterSettlement.StoreMessage(t.Context(), envelope, node.StoreModeIncoming); got != node.StoreInserted {
 		t.Fatalf("StoreMessage = %v, want it accepted: the accepted gap is not what this test describes any more", got)
 	}
 }
@@ -2315,7 +2315,7 @@ func TestAnAckDoesNotReopenTheReplayWindow(t *testing.T) {
 		Payload:          []byte("ciphertext"),
 		CreatedAt:        time.Now().UTC(),
 	}
-	if got := c.store.StoreMessage(t.Context(), envelope, false); got != node.StoreInserted {
+	if got := c.store.StoreMessage(t.Context(), envelope, node.StoreModeIncoming); got != node.StoreInserted {
 		t.Fatalf("StoreMessage = %v, want inserted", got)
 	}
 	if _, err := r.SendMessageDelete(ctx, peer, target); err != nil {
@@ -2333,7 +2333,7 @@ func TestAnAckDoesNotReopenTheReplayWindow(t *testing.T) {
 	r.handleInboundMessageDeleteAck(peer, payload)
 
 	// A relay hands the old envelope over, in the same process, right after.
-	if got := c.store.StoreMessage(t.Context(), envelope, false); got != node.StoreDuplicate {
+	if got := c.store.StoreMessage(t.Context(), envelope, node.StoreModeIncoming); got != node.StoreDuplicate {
 		t.Fatalf("StoreMessage after the ack = %v, want duplicate: the ack is the peer's database, not the queues", got)
 	}
 	if _, found, err := c.chatlog.Store().EntryByID(ctx, target); err != nil || found {

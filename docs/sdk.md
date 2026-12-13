@@ -409,9 +409,13 @@ gate as the desktop: a contact whose post-quantum layer key is known and pinned
 gets the message under both layers, a contact without the layer gets it classic,
 and a contact nobody has resolved yet makes the send wait for one resolution of
 it (at most 15 seconds, within the caller's context). If the contact stays
-unresolved, the send fails with `sdk.ErrLayerKeyPending`, nothing is stored,
-and the caller decides whether to send again
-([protocol/layered-encryption.md](protocol/layered-encryption.md) §19). A runtime
+unresolved, `SendDirectMessage` fails with `sdk.ErrLayerKeyPending`, nothing is
+stored, and the caller decides whether to send again
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §19). `sendDm`
+goes through the runtime's router instead: the message is kept as an
+`awaiting_key` row and leaves by itself once the key is known (§20). While such
+messages wait for a contact, `SendDirectMessage` to it is refused with
+`sdk.ErrLayerKeyPending` as well, so it never overtakes them. A runtime
 always has the gate: it is built over the runtime's own node and state database.
 The resolution runs over the datagram plane, which the SDK leaves off by default
 (`Node.EnableDatagramV1`): a runtime without it cannot resolve any contact, so
@@ -771,9 +775,13 @@ desktop: контакт, чей постквантовый ключ слоя и�
 сообщение под двумя слоями, контакт без слоя — классикой, а контакт, которого
 ещё никто не разрешил, заставляет отправку подождать одно его разрешение (не
 дольше 15 секунд, в пределах контекста вызывающего). Если контакт так и не
-разрешён, отправка завершается `sdk.ErrLayerKeyPending`, ничего не
+разрешён, `SendDirectMessage` завершается `sdk.ErrLayerKeyPending`, ничего не
 сохраняется, и решение о повторе за вызывающим
-([protocol/layered-encryption.md](protocol/layered-encryption.md) §19). Шлюз у
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §19). `sendDm`
+же идёт через роутер runtime: сообщение сохраняется строкой `awaiting_key` и
+уходит само, когда ключ станет известен (§20). Пока такие сообщения ждут
+контакт, `SendDirectMessage` ему тоже отвергается с `sdk.ErrLayerKeyPending`,
+чтобы не обогнать их. Шлюз у
 runtime есть всегда: он собирается поверх собственных ноды и базы состояния
 runtime. Разрешение идёт по датаграммной плоскости, которую SDK по умолчанию
 оставляет выключенной (`Node.EnableDatagramV1`): runtime без неё не может

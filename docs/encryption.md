@@ -260,6 +260,16 @@ is known and pinned, classic to a contact without the layer, or not at all while
 the contact is unresolved (layered-encryption.md §19). Control DMs, receipts and
 envelopes a client hands the node ready-made over RPC stay classic.
 
+A message held for its recipient's layer key has its own storage seal
+(`pd1.`, layered-encryption.md §20): AES-256-GCM under a key derived with
+HKDF-SHA256 from the Ed25519 seed, with the whole pending row — network,
+author, recipient, id, composition time and the decision it was held under —
+as the AAD. It is symmetric on purpose: a seal to the public box or layer key
+would let anyone who can write the database plant a row the node later signs as
+the author's. The derived key never leaves the process and is in the leak
+scanner of the secret tests. The queue that would write such rows is not wired
+yet.
+
 ### Direct-message flow
 
 ```mermaid
@@ -727,6 +737,16 @@ identity-ключом получателя, так что третья стор�
 классикой — контакту без слоя, и не отправляют вовсе, пока контакт не разрешён
 (layered-encryption.md §19). Control-DM, квитанции и конверты, которые клиент
 передаёт узлу готовыми по RPC, остаются классикой.
+
+У сообщения, удержанного до ключа слоя получателя, своя печать хранения
+(`pd1.`, layered-encryption.md §20): AES-256-GCM на ключе, выведенном
+HKDF-SHA256 из сида Ed25519, с целой ожидающей строкой — сеть, автор,
+получатель, id, время составления и решение, под которым сообщение удержано, —
+в роли AAD. Симметричная она намеренно: печать на публичный box-ключ или ключ
+слоя позволила бы любому, кто может писать в базу, подложить строку, которую
+узел потом подпишет от имени автора. Выведенный ключ не покидает процесс и
+входит в сканер утечки тестов секретов. Очередь, которая писала бы такие
+строки, пока не подключена.
 
 ### Поток direct message
 

@@ -176,7 +176,7 @@ func TestOwnDMPortStorageCancellationAndOriginalAbsentX(t *testing.T) {
 			defer cancel()
 			store := NewMockMessageStore(t)
 			var owner *Service
-			store.EXPECT().StoreMessage(mock.Anything, mock.Anything, true).RunAndReturn(func(_ context.Context, e protocol.Envelope, _ bool) StoreResult {
+			store.EXPECT().StoreMessage(mock.Anything, mock.Anything, StoreModeOwnOutgoing).RunAndReturn(func(_ context.Context, e protocol.Envelope, _ StoreMode) StoreResult {
 				if cancelled {
 					cancel()
 				} else {

@@ -149,7 +149,7 @@ Topics (defined in `internal/core/ebus/topics.go`): `peer.connected`,
 `peer.disconnected`, `peer.health.changed`, `peer.pending.changed`,
 `peer.traffic.updated`, `slot.state.changed`, `route.table.changed`,
 `message.new`, `receipt.updated`, `message.sent`, `message.send.failed`,
-`message.control`, `message.delete.completed`,
+`message.control`, `message.delete.completed`, `message.undeliverable`,
 `file.sent`, `file.send.failed`, `file.received`,
 `contact.added`, `contact.removed`,
 `identity.added`, `aggregate.status.changed`, `version.policy.changed`.
@@ -430,7 +430,7 @@ flowchart LR
 `peer.disconnected`, `peer.health.changed`, `peer.pending.changed`,
 `peer.traffic.updated`, `slot.state.changed`, `route.table.changed`,
 `message.new`, `receipt.updated`, `message.sent`, `message.send.failed`,
-`message.control`, `message.delete.completed`,
+`message.control`, `message.delete.completed`, `message.undeliverable`,
 `file.sent`, `file.send.failed`, `file.received`,
 `contact.added`, `contact.removed`,
 `identity.added`, `aggregate.status.changed`, `version.policy.changed`.

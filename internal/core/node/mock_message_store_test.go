@@ -6,6 +6,7 @@ package node
 
 import (
 	"context"
+	"time"
 
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/protocol"
@@ -114,17 +115,89 @@ func (_c *MockMessageStore_ReceiptSignaturePolicy_Call) RunAndReturn(run func(ct
 	return _c
 }
 
+// RecordUnsignedDelivered provides a mock function for the type MockMessageStore
+func (_mock *MockMessageStore) RecordUnsignedDelivered(ctx context.Context, ref domain.MessageRef, at time.Time) (UnsignedDeliveredVerdict, error) {
+	ret := _mock.Called(ctx, ref, at)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RecordUnsignedDelivered")
+	}
+
+	var r0 UnsignedDeliveredVerdict
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.MessageRef, time.Time) (UnsignedDeliveredVerdict, error)); ok {
+		return returnFunc(ctx, ref, at)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.MessageRef, time.Time) UnsignedDeliveredVerdict); ok {
+		r0 = returnFunc(ctx, ref, at)
+	} else {
+		r0 = ret.Get(0).(UnsignedDeliveredVerdict)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.MessageRef, time.Time) error); ok {
+		r1 = returnFunc(ctx, ref, at)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockMessageStore_RecordUnsignedDelivered_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RecordUnsignedDelivered'
+type MockMessageStore_RecordUnsignedDelivered_Call struct {
+	*mock.Call
+}
+
+// RecordUnsignedDelivered is a helper method to define mock.On call
+//   - ctx context.Context
+//   - ref domain.MessageRef
+//   - at time.Time
+func (_e *MockMessageStore_Expecter) RecordUnsignedDelivered(ctx any, ref any, at any) *MockMessageStore_RecordUnsignedDelivered_Call {
+	return &MockMessageStore_RecordUnsignedDelivered_Call{Call: _e.mock.On("RecordUnsignedDelivered", ctx, ref, at)}
+}
+
+func (_c *MockMessageStore_RecordUnsignedDelivered_Call) Run(run func(ctx context.Context, ref domain.MessageRef, at time.Time)) *MockMessageStore_RecordUnsignedDelivered_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.MessageRef
+		if args[1] != nil {
+			arg1 = args[1].(domain.MessageRef)
+		}
+		var arg2 time.Time
+		if args[2] != nil {
+			arg2 = args[2].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockMessageStore_RecordUnsignedDelivered_Call) Return(unsignedDeliveredVerdict UnsignedDeliveredVerdict, err error) *MockMessageStore_RecordUnsignedDelivered_Call {
+	_c.Call.Return(unsignedDeliveredVerdict, err)
+	return _c
+}
+
+func (_c *MockMessageStore_RecordUnsignedDelivered_Call) RunAndReturn(run func(ctx context.Context, ref domain.MessageRef, at time.Time) (UnsignedDeliveredVerdict, error)) *MockMessageStore_RecordUnsignedDelivered_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // StoreMessage provides a mock function for the type MockMessageStore
-func (_mock *MockMessageStore) StoreMessage(ctx context.Context, envelope protocol.Envelope, isOutgoing bool) StoreResult {
-	ret := _mock.Called(ctx, envelope, isOutgoing)
+func (_mock *MockMessageStore) StoreMessage(ctx context.Context, envelope protocol.Envelope, mode StoreMode) StoreResult {
+	ret := _mock.Called(ctx, envelope, mode)
 
 	if len(ret) == 0 {
 		panic("no return value specified for StoreMessage")
 	}
 
 	var r0 StoreResult
-	if returnFunc, ok := ret.Get(0).(func(context.Context, protocol.Envelope, bool) StoreResult); ok {
-		r0 = returnFunc(ctx, envelope, isOutgoing)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, protocol.Envelope, StoreMode) StoreResult); ok {
+		r0 = returnFunc(ctx, envelope, mode)
 	} else {
 		r0 = ret.Get(0).(StoreResult)
 	}
@@ -139,12 +212,12 @@ type MockMessageStore_StoreMessage_Call struct {
 // StoreMessage is a helper method to define mock.On call
 //   - ctx context.Context
 //   - envelope protocol.Envelope
-//   - isOutgoing bool
-func (_e *MockMessageStore_Expecter) StoreMessage(ctx any, envelope any, isOutgoing any) *MockMessageStore_StoreMessage_Call {
-	return &MockMessageStore_StoreMessage_Call{Call: _e.mock.On("StoreMessage", ctx, envelope, isOutgoing)}
+//   - mode StoreMode
+func (_e *MockMessageStore_Expecter) StoreMessage(ctx any, envelope any, mode any) *MockMessageStore_StoreMessage_Call {
+	return &MockMessageStore_StoreMessage_Call{Call: _e.mock.On("StoreMessage", ctx, envelope, mode)}
 }
 
-func (_c *MockMessageStore_StoreMessage_Call) Run(run func(ctx context.Context, envelope protocol.Envelope, isOutgoing bool)) *MockMessageStore_StoreMessage_Call {
+func (_c *MockMessageStore_StoreMessage_Call) Run(run func(ctx context.Context, envelope protocol.Envelope, mode StoreMode)) *MockMessageStore_StoreMessage_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -154,9 +227,9 @@ func (_c *MockMessageStore_StoreMessage_Call) Run(run func(ctx context.Context, 
 		if args[1] != nil {
 			arg1 = args[1].(protocol.Envelope)
 		}
-		var arg2 bool
+		var arg2 StoreMode
 		if args[2] != nil {
-			arg2 = args[2].(bool)
+			arg2 = args[2].(StoreMode)
 		}
 		run(
 			arg0,
@@ -172,7 +245,7 @@ func (_c *MockMessageStore_StoreMessage_Call) Return(storeResult StoreResult) *M
 	return _c
 }
 
-func (_c *MockMessageStore_StoreMessage_Call) RunAndReturn(run func(ctx context.Context, envelope protocol.Envelope, isOutgoing bool) StoreResult) *MockMessageStore_StoreMessage_Call {
+func (_c *MockMessageStore_StoreMessage_Call) RunAndReturn(run func(ctx context.Context, envelope protocol.Envelope, mode StoreMode) StoreResult) *MockMessageStore_StoreMessage_Call {
 	_c.Call.Return(run)
 	return _c
 }

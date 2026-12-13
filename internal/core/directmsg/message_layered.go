@@ -131,6 +131,33 @@ func EncryptLayeredForMessage(sender *identity.Identity, recipient domain.DMReci
 	return encoded, nil
 }
 
+// MaxLayeredInnerJSONBytes is the largest inner dm-v1 plaintext that still
+// fits the relay limit under layer profile 1: the envelope length depends
+// on the length of the inner JSON alone (docs/protocol/layered-encryption.md,
+// envelope size), and this length gives exactly MaxRelayMessageBodyBytes.
+const MaxLayeredInnerJSONBytes = 17137
+
+// CheckLayeredInnerSize refuses, with ErrEnvelopeTooLarge, a message whose
+// inner plaintext would not fit under layer profile 1. A message held for
+// its recipient's key is checked by it when it is composed: its profile is
+// not known yet, and a message that cannot be sealed under the strictest
+// one must be refused while the author is still there to shorten it, not
+// discovered too large after the key arrives.
+func CheckLayeredInnerSize(ref domain.MessageRef, msg domain.OutgoingDM) error {
+	createdAt, err := messageTime(msg)
+	if err != nil {
+		return err
+	}
+	plain, err := marshalV1Plain(msg, &v1MessageRef{Topic: ref.Topic, ID: ref.ID, Sender: ref.Sender, Recipient: ref.Recipient}, true, createdAt)
+	if err != nil {
+		return err
+	}
+	if len(plain) > MaxLayeredInnerJSONBytes {
+		return fmt.Errorf("%w: inner message of %d bytes, limit %d", ErrEnvelopeTooLarge, len(plain), MaxLayeredInnerJSONBytes)
+	}
+	return nil
+}
+
 // sealLayeredEnvelope seals plain into both copies and signs the envelope.
 // It neither validates the request nor bounds the size: that is the
 // caller's, so a test can build what a broken author would sign.

@@ -66,7 +66,7 @@ func TestStoreRefusesADMWithoutAPolicy(t *testing.T) {
 			}
 			envelope := protocol.Envelope{ID: id, Topic: "dm", Sender: author.Address, Recipient: recipient.Address,
 				Flag: protocol.MessageFlagSenderDelete, CreatedAt: time.Now().UTC(), Payload: []byte(body), ReceiptSignature: tc.policy}
-			if got := adapter.StoreMessage(t.Context(), envelope, true); got != tc.want {
+			if got := adapter.StoreMessage(t.Context(), envelope, node.StoreModeOwnOutgoing); got != tc.want {
 				t.Fatalf("StoreMessage = %v, want %v", got, tc.want)
 			}
 			_, found, err := store.EntryByRef(context.Background(), domain.MessageRef{Topic: "dm", ID: string(id), Sender: author.Address, Recipient: recipient.Address})

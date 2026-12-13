@@ -21,6 +21,11 @@ const (
 	// caller reads message_known as success, so a final refusal is
 	// answered to it with the refusal's code, never to the author.
 	messageOriginLocalSend
+	// messageOriginLocalReplacement is the sealed envelope of one of this
+	// node's own pending messages, handed in by SubmitOwnReplacement. It is
+	// a local send in every respect but the store mode: it replaces the
+	// pending row instead of inserting one.
+	messageOriginLocalReplacement
 )
 
 // answersRefusalToCaller reports whether a final refusal of a message of
@@ -28,7 +33,7 @@ const (
 // to the envelope's author over the network.
 func (o messageOrigin) answersRefusalToCaller() bool {
 	switch o {
-	case messageOriginLocalImport, messageOriginLocalSend:
+	case messageOriginLocalImport, messageOriginLocalSend, messageOriginLocalReplacement:
 		return true
 	default:
 		return false

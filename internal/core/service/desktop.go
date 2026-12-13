@@ -137,6 +137,10 @@ type MessageRecord struct {
 	Recipient       string
 	Body            string
 	PersistedStatus string // delivery_status from SQLite chatlog (may be empty for legacy data)
+	// Pending is the decision snapshot of a row that waits for its
+	// recipient's layer key: such a row holds a locally sealed body, opened
+	// with the identity's pending-message key and not as an envelope.
+	Pending domain.Optional[domain.PendingDMDecision]
 	// AwaitingWire says the row is governed by the on-wire bit AND nothing
 	// has confirmed it, which is the one case the badge downgrades from
 	// "sent" to "queued". The chatlog keeps one status for both ("sent"),
@@ -536,7 +540,7 @@ func (c *DesktopClient) wireSubServicesWithOwnDM(port *node.OwnDMProvenancePort)
 	c.reconcileOrphanAttachments(context.Background())
 	c.removals = newRemovalGate()
 	c.store = NewMessageStoreAdapter(c.chatlog, c.id, c.wipeTombstones, c.removals)
-	dmOpts := DMCryptoOpts{Envelopes: c.localNode.EnvelopeReader(), Protection: c.newDMProtection()}
+	dmOpts := DMCryptoOpts{Envelopes: c.localNode.EnvelopeReader(), Protection: c.newDMProtection(), Removals: c.removals}
 	if port == nil {
 		c.dm = NewDMCrypto(c.rpc, c.chatlog, c.id, dmOpts)
 	} else {
@@ -711,14 +715,20 @@ func (c *DesktopClient) NodeProber() *NodeProber { return c.prober }
 
 // StoreMessage forwards to MessageStoreAdapter. See MessageStoreAdapter
 // for the classification contract.
-func (c *DesktopClient) StoreMessage(ctx context.Context, envelope protocol.Envelope, isOutgoing bool) node.StoreResult {
-	return c.store.StoreMessage(ctx, envelope, isOutgoing)
+func (c *DesktopClient) StoreMessage(ctx context.Context, envelope protocol.Envelope, mode node.StoreMode) node.StoreResult {
+	return c.store.StoreMessage(ctx, envelope, mode)
 }
 
 // UpdateDeliveryStatus forwards to MessageStoreAdapter. See
 // MessageStoreAdapter for the sender/recipient disambiguation.
 func (c *DesktopClient) UpdateDeliveryStatus(ctx context.Context, receipt protocol.DeliveryReceipt) bool {
 	return c.store.UpdateDeliveryStatus(ctx, receipt)
+}
+
+// RecordUnsignedDelivered forwards to MessageStoreAdapter. See
+// MessageStoreAdapter for the limit on unsigned receipts.
+func (c *DesktopClient) RecordUnsignedDelivered(ctx context.Context, ref domain.MessageRef, at time.Time) (node.UnsignedDeliveredVerdict, error) {
+	return c.store.RecordUnsignedDelivered(ctx, ref, at)
 }
 
 // ReceiptSignaturePolicy forwards to MessageStoreAdapter. See
