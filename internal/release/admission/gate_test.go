@@ -163,7 +163,7 @@ func TestCommittedManifestPendingV2874(t *testing.T) {
 		t.Fatalf("build = %+v, decision = %+v, conditions = %d", build, manifest.ReleaseDecision, len(manifest.Conditions))
 	}
 	pending := []ConditionID{
-		cryptoReviewCondition, "load_run_on_candidate",
+		"load_run_on_candidate",
 		"owner_release_shape", "network_observation_plan", finalCandidateCondition, "release_notes",
 	}
 	admission, err := Evaluate(t.Context(), Request{Build: build, Tag: &build.Release}, manifest, nil)
@@ -178,6 +178,19 @@ func TestCommittedManifestPendingV2874(t *testing.T) {
 		}
 		if slices.Contains(pending, c.ID) && c.Status != ConditionPartial {
 			t.Errorf("%s status = %s, want partial", c.ID, c.Status)
+		}
+		if c.ID == cryptoReviewCondition {
+			if c.Status != ConditionDone {
+				t.Fatalf("crypto review status = %s, want done", c.Status)
+			}
+			for _, digest := range []string{
+				"411377097a4295ce86aa2ecc3e7b6f6ab05c7c91e75666a90a60be6088f4bdb2",
+				"f86f98a722244ddf19f640b0289c1e95342d0d25890008ecd5b1b062acfe625a",
+			} {
+				if !strings.Contains(string(c.Evidence.Report), digest) {
+					t.Errorf("missing candidate review digest %s", digest)
+				}
+			}
 		}
 		if c.ID == "release_notes" {
 			checkPendingNotes(t, releaseNotesPath(build.Release), c.Evidence.Report)
