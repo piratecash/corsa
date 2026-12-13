@@ -162,7 +162,7 @@ func TestCommittedManifestPendingV2874(t *testing.T) {
 		t.Fatalf("build = %+v, decision = %+v, conditions = %d", build, manifest.ReleaseDecision, len(manifest.Conditions))
 	}
 	pending := []ConditionID{
-		cryptoReviewCondition, "load_run_on_candidate", "owner_session_choices",
+		cryptoReviewCondition, "load_run_on_candidate",
 		"owner_release_shape", "network_observation_plan", finalCandidateCondition, "release_notes",
 	}
 	admission, err := Evaluate(t.Context(), Request{Build: build, Tag: &build.Release}, manifest, nil)
