@@ -988,6 +988,7 @@ func (r *DMRouter) SendMessageAsync(to domain.PeerIdentity, msg domain.OutgoingD
 		return ErrRouterShuttingDown
 	}
 	turn := r.composerTurns.take(to)
+	msg = r.stampedWhenSent(msg)
 	go func() {
 		defer r.endSendOp()
 		defer recoverLog("SendMessageAsync")
@@ -1257,6 +1258,7 @@ func (r *DMRouter) sendFileAnnounceWithBaseline(to domain.PeerIdentity, msg doma
 		return ErrRouterShuttingDown
 	}
 	turn := r.composerTurns.take(to)
+	msg = r.stampedWhenSent(msg)
 	go func() {
 		defer r.endSendOp()
 		defer recoverLog("SendFileAnnounce")

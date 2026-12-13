@@ -2,6 +2,8 @@ package service
 
 import (
 	"fmt"
+
+	"github.com/piratecash/corsa/internal/core/domain"
 )
 
 // dm_router_send_order.go keeps the composer's order of the messages to one
@@ -33,4 +35,16 @@ func (r *DMRouter) awaitComposerTurnOutsideBarrier(slot *sendSlot, stamp peerSta
 		return fmt.Errorf("%w: %w", ErrRouterShuttingDown, err)
 	}
 	return r.retakeSlotAfterWait(slot, stamp, errConversationMovedDuringTurnWait)
+}
+
+// stampedWhenSent is msg carrying the moment the author sent it, read when
+// the send is called and its turn taken. The send may then wait for an
+// earlier message's turn and for the contact's key; the time the message is
+// stored and sealed under is still the one the author pressed send at. A
+// caller that fixed the moment already keeps it.
+func (r *DMRouter) stampedWhenSent(msg domain.OutgoingDM) domain.OutgoingDM {
+	if !msg.CreatedAt.Valid() {
+		msg.CreatedAt = domain.TimeOf(r.now())
+	}
+	return msg
 }

@@ -1189,7 +1189,11 @@ in the order they were taken.
   compares the stamp: a conversation wiped meanwhile fails the send with
   `ErrConversationDeleteInflight`, and nothing is sealed or stored. The wait
   ends with the router (`ErrRouterShuttingDown`). The turn is left when the
-  send has finished, its echo placed.
+  send has finished, its echo placed. The message's moment (`CreatedAt`) is
+  read from the router's clock when the turn is taken (`stampedWhenSent`), so
+  a message that waited for an earlier one or for the contact is stored and
+  sealed at the moment the author sent it, not at the moment its wait ended;
+  a caller that fixed the moment keeps it.
 - **The send point's turn** (`DMCrypto.sendTurns`). Every entry — the
   composer's sends, the RPC's `SendMessage`, the SDK,
   `DesktopClient.SendDirectMessage`, the file bridge, the recovery re-send —
@@ -2486,7 +2490,11 @@ receipt отсутствует. Рендеринг switch также явно о
   `ErrConversationDeleteInflight`, и ничего не запечатывается и не
   сохраняется. Ожидание заканчивается вместе с роутером
   (`ErrRouterShuttingDown`). Ход отпускается, когда отправка закончилась и её
-  эхо поставлено.
+  эхо поставлено. Момент сообщения (`CreatedAt`) читается из часов роутера,
+  когда ход взят (`stampedWhenSent`), поэтому сообщение, ждавшее более раннего
+  или контакта, хранится и запечатывается с моментом, когда автор его
+  отправил, а не когда кончилось ожидание; заданный вызывающим момент
+  сохраняется.
 - **Ход точки отправки** (`DMCrypto.sendTurns`). Каждый вход — отправки
   композера, `SendMessage` у RPC, SDK, `DesktopClient.SendDirectMessage`,
   файловый мост, переотправка восстановления — фиксирует сообщение (id и

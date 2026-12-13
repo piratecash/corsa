@@ -1099,8 +1099,9 @@ the queue, UTC whole seconds — and, within one second, by rowid
   message requires the layer by itself — then the snapshot includes the layer kind, and the drain
   never seals it classic. The echo carries `awaiting_key`, and the hold rings the recipient's queue.
 - **Order.** Every send to a recipient with pending rows is held before the gate is asked, so a
-  message composed later never overtakes one composed earlier. Its queue time is never below the
-  time of the queue's last row, so a clock that moved back does not put it ahead. A recovery re-send
+  message composed later never overtakes one composed earlier. A composer message carries the moment
+  the author sent it, read before it waits for an earlier message or for the contact. Its queue time
+  is never below the time of the queue's last row, so a clock that moved back does not put it ahead. A recovery re-send
   carries its original's time instead, and takes its original's place: ahead of the messages
   composed after the original. Reading the queue, fixing the queue time and writing the row (or
   handing the message to the node) are one step per recipient: the send point runs one send to a
@@ -2469,8 +2470,9 @@ RPC-команды: он принимает только кадр `send_message`
   — тогда снимок включает вид слоя, и разбор никогда не запечатывает его классикой. Эхо несёт
   `awaiting_key`, а удержание будит очередь получателя.
 - **Порядок.** Любая отправка получателю, у которого есть ожидающие строки, удерживается ещё до
-  шлюза, так что сообщение, составленное позже, никогда не обгоняет составленное раньше. Его время в
-  очереди не меньше времени последней строки очереди, поэтому часы, ушедшие назад, не ставят его
+  шлюза, так что сообщение, составленное позже, никогда не обгоняет составленное раньше. Сообщение
+  композера несёт момент, когда автор его отправил, прочитанный до ожидания более раннего сообщения или
+  контакта. Его время в очереди не меньше времени последней строки очереди, поэтому часы, ушедшие назад, не ставят его
   вперёд. Переотправка восстановления несёт вместо этого время своего оригинала и встаёт на его
   место: впереди сообщений, составленных после оригинала. Чтение очереди, фиксация времени в
   очереди и запись строки (или передача сообщения узлу) — один шаг на получателя: точка отправки

@@ -334,3 +334,44 @@ func TestSendThatStopsWaitingForItsTurnStoresNothing(t *testing.T) {
 		t.Fatalf("the send that gave up still waits in line: %d", got)
 	}
 }
+
+// A message carries the moment the author sent it, not the moment its send
+// got past the recipient's key lookup or the earlier message's turn: the
+// later message here waits behind the earlier one, and both are stored at
+// the times the composer read when each was sent.
+func TestComposerMessageKeepsTheMomentItWasSent(t *testing.T) {
+	t.Parallel()
+	g := newGatedClient(t)
+	entered, release := g.blockLookup(t, g.liveAnswer(t), nil)
+	releaseOnce := releaseOnFailure(t, release)
+	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
+	sentEarlier := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Minute)
+	sentLater := sentEarlier.Add(30 * time.Second)
+	var composerNow atomic.Pointer[time.Time]
+	composerNow.Store(&sentEarlier)
+	r.presenceClock = func() time.Time { return *composerNow.Load() }
+	earlier, later := newTestMessageID(t), newTestMessageID(t)
+
+	if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "earlier", PresetID: earlier}); err != nil {
+		t.Fatal(err)
+	}
+	waitEntered(t, entered)
+	composerNow.Store(&sentLater)
+	if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "later", PresetID: later, WithoutLayer: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	releaseOnce()
+	waitUntil(t, "both messages are stored", func() bool {
+		return rowStored(t, g, string(earlier)) && rowStored(t, g, string(later))
+	})
+	for _, want := range []struct {
+		id string
+		at time.Time
+	}{{string(earlier), sentEarlier}, {string(later), sentLater}} {
+		if got := storedRow(t, g, want.id).CreatedAt; got != want.at.Format(time.RFC3339) {
+			t.Fatalf("message %s is stored at %s, want the moment it was sent, %s", want.id, got, want.at.Format(time.RFC3339))
+		}
+	}
+	waitUntil(t, "the sends released their places", func() bool { return inflightSends(r, g.peer()) == 0 })
+}
