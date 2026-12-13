@@ -187,3 +187,21 @@ func (r *contactLayerRequirementRecorder) ClearClassicUntilKeys(ctx context.Cont
 	r.log.Info().Str("peer", key.Peer.String()).Str("kind", key.Kind.String()).Msg("layer_classic_until_keys_cleared")
 	return stored, nil
 }
+
+// MarkDowngradedByUnreadableNotice stores that the contact downgraded: its
+// authenticated decrypt_failed without an outer-layer outcome named one of
+// the author's layered messages, which only a build without the layer sends.
+// The log line names that source, so it reads apart from a downgrade a live
+// answer of the contact's node set.
+func (r *contactLayerRequirementRecorder) MarkDowngradedByUnreadableNotice(ctx context.Context, key domain.ContactLayerRequirementKey) (domain.ContactLayerRequirement, error) {
+	stored, err := r.store.Update(ctx, key, func(current domain.ContactLayerRequirement) (domain.ContactLayerRequirement, error) {
+		return downgradeOnUnreadableNotice(current), nil
+	})
+	if err != nil {
+		return domain.ContactLayerRequirement{}, fmt.Errorf("service: mark %s downgraded: %w", key.Peer, err)
+	}
+	downgradedAt, _ := stored.Downgraded.Get()
+	r.log.Info().Str("peer", key.Peer.String()).Str("kind", key.Kind.String()).
+		Uint64("downgraded_seq", uint64(downgradedAt)).Str("source", "decrypt_failed").Msg("layer_contact_downgraded")
+	return stored, nil
+}

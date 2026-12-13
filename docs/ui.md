@@ -514,8 +514,10 @@ nothing goes back to the input field, and the header counts it among the
 messages still waiting for delivery. Once the key is known it is sent in place
 and its line moves on to queued or sent like any own message (§20). A message
 that ends without being delivered — its pending row did not open, the recipient
-turned direct messages off, or any other terminal verdict announced as
-`message.undeliverable` — reads `chat.status.undeliverable` (`not delivered` /
+turned direct messages off, the recipient's node refused it (`layer_rejected`),
+the recipient's build can no longer read the layer (`unreadable_by_recipient`),
+it was never signed for (`no_signed_receipt`), or any other terminal verdict
+announced as `message.undeliverable` — reads `chat.status.undeliverable` (`not delivered` /
 `не доставлено`); the router puts that verdict on the bubble as soon as it is
 announced. A file announce is held the same way: its card stays in the
 conversation with the delivery line `chat.status.awaiting_key`, and the files
@@ -2347,7 +2349,10 @@ ref сообщения по ID, телом может быть карточка 
 отправляется на своём месте, и строка переходит к «в очереди» или «отправлено»,
 как у любого своего сообщения (§20). Сообщение, которое завершилось без
 доставки, — ожидающая строка не открылась, получатель выключил личные
-сообщения, или любой другой конечный вердикт, объявленный как
+сообщения, узел получателя его отверг (`layer_rejected`), сборка получателя
+больше не читает слой (`unreadable_by_recipient`), за него так и не
+расписались (`no_signed_receipt`), или любой другой конечный вердикт,
+объявленный как
 `message.undeliverable`, — показывает `chat.status.undeliverable` (`not
 delivered` / `не доставлено`); роутер ставит этот вердикт на пузырь сразу после
 объявления. Анонс файла удерживается так же: его карточка остаётся в

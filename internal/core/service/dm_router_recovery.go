@@ -1146,6 +1146,11 @@ func (r *DMRouter) handleInboundDecryptFailed(envelopeSender string, payloadJSON
 		r.settleNonClassicDecryptFailed(entry, form, payload.LayerOutcome)
 		return
 	}
+	if entry.DeliveryStatus == domain.DeliveryStatusUndeliverable {
+		// A settled message never leaves again, in any form.
+		log.Info().Str("peer", envelopeSender).Str("message_id", entry.ID).Msg("decrypt_failed_notice_about_settled_message")
+		return
+	}
 	marks, _, err := store.EntryRecoveryMarksRef(r.opContext(), domain.MessageRef{Topic: "dm", ID: entry.ID, Sender: entry.Sender, Recipient: entry.Recipient})
 	if err != nil {
 		log.Warn().Err(err).Str("message_id", entry.ID).Msg("decrypt_failed_notice_marks_read_failed")
@@ -1264,6 +1269,13 @@ func (m *recoveryManager) tryResend(root domain.MessageRef) {
 	// is spent on a send that will not happen.
 	entry, found, err := store.EntryByRef(m.opContext(), domain.MessageRef{Topic: "dm", ID: resend.originalID, Sender: root.Sender, Recipient: root.Recipient})
 	if err != nil || !found {
+		m.releaseResendOwned(store, root)
+		return
+	}
+	if entry.DeliveryStatus == domain.DeliveryStatusUndeliverable {
+		// Settled after the re-send was queued: a settled message never
+		// leaves again, so the re-send retires whole.
+		log.Info().Str("retry_root", root.ID).Str("message_id", entry.ID).Msg("decrypt_recovery_resend_of_settled_retired")
 		m.releaseResendOwned(store, root)
 		return
 	}

@@ -219,9 +219,10 @@ type LayerRejectedPayload struct {
 `layer_rejected` is sent by the recipient's NODE, not by its application:
 only the node sees an envelope it refuses before any row exists. The
 author's application accepts it only from the recipient of its own row with
-that id and with the fingerprint of that row's envelope; the effect of an
-accepted notice (an "undeliverable" status, stopping delivery) is not
-enabled yet. See [layered-encryption.md](protocol/layered-encryption.md) §16.
+that id and with the fingerprint of that row's envelope. An accepted notice
+settles the message `undeliverable(layer_rejected)` and stops its delivery;
+a notice that names another envelope changes nothing. See
+[layered-encryption.md](protocol/layered-encryption.md) §16 and §20.
 
 All these payloads are encoded as JSON in the encrypted plaintext's
 `command_data`. `Body` is empty for control DMs — control DMs travel on a
@@ -1799,9 +1800,10 @@ type LayerRejectedPayload struct {
 `layer_rejected` отправляет УЗЕЛ получателя, а не его приложение: только
 узел видит конверт, который отвергает до появления какой-либо строки.
 Приложение автора принимает его только от получателя собственной строки с
-этим ID и с отпечатком конверта этой строки; последствие принятого
-уведомления (статус «недоставляемо», остановка доставки) пока не включено.
-См. [layered-encryption.md](protocol/layered-encryption.md) §16.
+этим ID и с отпечатком конверта этой строки. Принятое уведомление
+переводит сообщение в `undeliverable(layer_rejected)` и останавливает его
+доставку; уведомление о другом конверте ничего не меняет. См.
+[layered-encryption.md](protocol/layered-encryption.md) §16 и §20.
 
 Все эти нагрузки кодируются JSON в `command_data` зашифрованного plaintext.
 `Body` для control DM пустой — control DM едут на отдельном wire-топике

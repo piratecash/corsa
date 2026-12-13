@@ -29,6 +29,8 @@ import (
 //     counts only while fresh and not older than the best known seq. It is
 //     kept with its seq and time, and above the seq of the requirement it
 //     is the contact downgrading — a state no time clears.
+//   - An authenticated decrypt_failed without an outer-layer outcome about a
+//     layered message is the contact downgrading too, at the best seq known.
 //   - Nothing but the user's explicit release removes the requirement.
 
 // negativeLayerAnswerFreshness is how long a live answer without the kind
@@ -266,5 +268,20 @@ func withClassicMark(current domain.ContactLayerRequirement) (domain.ContactLaye
 func withoutClassicMark(current domain.ContactLayerRequirement) domain.ContactLayerRequirement {
 	next := current
 	next.ClassicUntilKeys = false
+	return next
+}
+
+// downgradeOnUnreadableNotice is the contact's authenticated decrypt_failed
+// without an outer-layer outcome about a layered message: its build cannot
+// read the layer, which is the contact downgrading. The downgrade is kept at
+// the best seq known when the notice came — the notice names no record of
+// its own — so the record that required the layer, or an older copy of it,
+// does not clear it; a record with the kind and a higher seq does. With no
+// seq known at all it is kept at zero, the lowest seq a record can carry.
+// Nothing else changes, and a repeat changes nothing.
+func downgradeOnUnreadableNotice(current domain.ContactLayerRequirement) domain.ContactLayerRequirement {
+	atSeq, _ := bestKnownSeq(current).Get()
+	next := current
+	next.Downgraded = domain.Some(atSeq)
 	return next
 }

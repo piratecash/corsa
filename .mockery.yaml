@@ -87,6 +87,10 @@ packages:
           - dir: '{{.InterfaceDir}}/mocks'
             pkgname: 'mocks'
             filename: '{{ .InterfaceName | snakecase }}.go'
+      OutgoingDeliveryStopper:
+        configs:
+          - dir: '{{.InterfaceDir}}'
+            filename: 'mock_{{ .InterfaceName | snakecase }}_test.go'
   # --- stdlib: net.Conn for node/netcore tests ---
   net:
     config:

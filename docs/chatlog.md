@@ -390,7 +390,10 @@ Incoming DM:       delivered → seen   (starts at delivered, skips sent)
   `undeliverable_reason`: `layer_rejected`, `unreadable_by_recipient`,
   `pending_open_failed`, `no_signed_receipt`, `recipient_refused_dm` or
   `file_missing` (a held file announce whose file was gone when its key
-  arrived).
+  arrived). A `delivered` or `seen` outgoing row its recipient later reported
+  unreadable keeps its status and gets `unreadable_reported: true` in metadata
+  (`NoteUnreadableAfterConfirmation`): a terminal status is never set over a
+  confirmation.
 
 How a status may change is one table, `domain.DeliveryTransitionAllowed`
 (`internal/core/domain/delivery_transition.go`), not a rank. Each row names
@@ -456,6 +459,10 @@ The layered methods of `chatlog.Store` (`internal/core/chatlog/layered_delivery.
   and confirmed rows are left alone.
 - `RestoreDeliveredFromNoSignedReceipt(ctx, ref) (bool, error)` — the only way
   out of a terminal status; the reason leaves the metadata with the status.
+- `NoteUnreadableAfterConfirmation(ctx, ref) (bool, error)` — marks a
+  `delivered`/`seen` row `unreadable_reported`; the status does not change, and
+  true is returned only by the call that wrote the mark
+  (`UnreadableReportedFromMetadata` reads it).
 - `RecordUnsignedDelivered(ctx, ref, at) (UnsignedDeliveredOutcome, error)` —
   counts an unsigned delivered receipt for a `sent` layered row in metadata
   (`unsigned_delivered_count`, `unsigned_delivered_first_at`,
@@ -1762,7 +1769,10 @@ SQLite через общую state-базу, и отмена обязана ех
   `undeliverable_reason`: `layer_rejected`, `unreadable_by_recipient`,
   `pending_open_failed`, `no_signed_receipt`, `recipient_refused_dm` или
   `file_missing` (удержанный анонс файла, чьего файла к приходу ключа уже не
-  было).
+  было). Исходящая строка в `delivered` или `seen`, о которой получатель позже
+  сообщил, что не может её прочесть, сохраняет статус и получает
+  `unreadable_reported: true` в metadata (`NoteUnreadableAfterConfirmation`):
+  конечный статус поверх подтверждения не ставится никогда.
 
 Как может меняться статус, задаёт одна таблица —
 `domain.DeliveryTransitionAllowed` (`internal/core/domain/delivery_transition.go`),
@@ -1830,6 +1840,10 @@ stateDiagram-v2
   и подтверждённые строки не трогаются.
 - `RestoreDeliveredFromNoSignedReceipt(ctx, ref) (bool, error)` — единственный
   выход из терминального статуса; причина уходит из metadata вместе со статусом.
+- `NoteUnreadableAfterConfirmation(ctx, ref) (bool, error)` — отмечает строку в
+  `delivered`/`seen` как `unreadable_reported`; статус не меняется, и true
+  возвращает только вызов, записавший отметку (читает её
+  `UnreadableReportedFromMetadata`).
 - `RecordUnsignedDelivered(ctx, ref, at) (UnsignedDeliveredOutcome, error)` —
   считает неподписанный delivered receipt для `sent`-строки слоёного профиля в
   metadata (`unsigned_delivered_count`, `unsigned_delivered_first_at`,

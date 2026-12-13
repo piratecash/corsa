@@ -130,19 +130,6 @@ func (r *DMRouter) settleNonClassicDecryptFailed(entry chatlog.Entry, form ownOr
 	}
 }
 
-// settleLayeredDecryptFailed is where an authenticated decrypt_failed about
-// one of this node's layered messages lands when it admits no re-send: the
-// outcome is not outer_opened (which is answered under the layer), so the
-// recipient could not read a layered re-send either. No classic re-send is
-// made for it; the notice is recorded in the log.
-func (r *DMRouter) settleLayeredDecryptFailed(entry chatlog.Entry, outcome domain.LayerOpenOutcome) {
-	log.Info().
-		Str("message_id", entry.ID).
-		Str("peer", entry.Recipient).
-		Str("layer_open_outcome", outcome.String()).
-		Msg("decrypt_failed_layered_original_held")
-}
-
 // layerRejectionCounters are the layer_rejected notices an author received:
 // accepted names its own layered envelope exactly, refused does not. Their
 // running values ride the accepted and refused log lines, which are the
@@ -205,17 +192,4 @@ func (r *DMRouter) layerRejectedEnvelope(sender domain.PeerIdentity, payloadJSON
 		return chatlog.Entry{}, fmt.Errorf("%w: message %s is classic", errLayerRejectionMismatch, payload.MessageID)
 	}
 	return entry, nil
-}
-
-// settleLayerRejected is where an accepted layer_rejected lands. The
-// message will never be read by this recipient in this form, which ends in
-// an "undeliverable" status and in stopping its outgoing delivery; both
-// need the delivery statuses this release does not have yet, so until then
-// the refusal is recorded in the log and in the counters.
-func (r *DMRouter) settleLayerRejected(entry chatlog.Entry, accepted uint64) {
-	log.Info().
-		Str("message_id", entry.ID).
-		Str("peer", entry.Recipient).
-		Uint64("accepted", accepted).
-		Msg("layer_rejected_notice_accepted")
 }

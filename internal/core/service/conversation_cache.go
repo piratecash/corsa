@@ -390,6 +390,15 @@ func (c *ConversationCache) SettleUndeliverableRef(ref domain.MessageRef, reason
 	return true
 }
 
+// ShowsUndeliverableRef reports whether the bubble of ref shows a terminal
+// verdict.
+func (c *ConversationCache) ShowsUndeliverableRef(ref domain.MessageRef) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	idx, exists := c.index[ref.Key()]
+	return exists && c.messages[idx].ReceiptStatus == string(domain.DeliveryStatusUndeliverable)
+}
+
 // RemoveMessage drops the message with the given ID from the cache,
 // keeping the index for the remaining messages contiguous. Returns
 // true when the cache held the message and it was removed; false when

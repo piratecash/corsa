@@ -712,7 +712,11 @@ shutdown hook, the SDK inside `Runtime.Close`:
    would lose it, and recovered the same way, by the delivery retries and the
    durable journals on the next start;
 5. drain the event bus, then the router's remaining in-flight work;
-6. `Database.Close()` once.
+6. stop the client's own background work and wait for it
+   (`DesktopClient.Close`): a contact's layer resolution a send started runs
+   past that send and writes the answer to this database, and every send that
+   could start one has drained by now;
+7. `Database.Close()` once.
 
 The router keeps two contexts for this. `loopCtx` belongs to the long-lived
 retry loops and is cancelled at step 2; the context repository calls run under
@@ -1479,7 +1483,11 @@ root-а идут одним порядком — `desktop.Run` через сво
    восстанавливается так же — ретраями доставки и долговременными журналами
    при следующем старте;
 5. дренировать event bus, затем оставшуюся работу роутера;
-6. один раз вызвать `Database.Close()`.
+6. остановить собственную фоновую работу клиента и дождаться её
+   (`DesktopClient.Close`): разрешение слоя контакта, запущенное отправкой,
+   живёт дольше неё и пишет ответ в эту базу, а все отправки, способные его
+   запустить, к этому моменту дренированы;
+7. один раз вызвать `Database.Close()`.
 
 У роутера для этого два контекста. `loopCtx` принадлежит долгоживущим циклам и
 отменяется на шаге 2; контекст, под которым идут вызовы repository, — отдельный

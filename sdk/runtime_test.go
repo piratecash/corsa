@@ -739,6 +739,40 @@ func TestBackgroundWritersAreJoinedBeforeTheConsumers(t *testing.T) {
 	}
 }
 
+// TestClientBackgroundIsJoinedBeforeTheDatabaseCloses: the client's own
+// background work — a contact's layer resolution a send started — writes to
+// the state database, and nothing but the router can start it. So it is
+// stopped and joined after the router drained and before the database is
+// released.
+func TestClientBackgroundIsJoinedBeforeTheDatabaseCloses(t *testing.T) {
+	t.Parallel()
+
+	runtime, err := New(testRuntimeConfig(t))
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if err := runtime.Start(context.Background()); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	if err := runtime.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	order := runtime.progress.completed
+	position := func(stage string) int {
+		for i, name := range order {
+			if name == stage {
+				return i
+			}
+		}
+		t.Fatalf("stage %q never completed: %v", stage, order)
+		return -1
+	}
+	if router, client := position("router-drain"), position("client-background"); client <= router {
+		t.Fatalf("shutdown order %v: the client's background work must join after the router drained", order)
+	}
+}
+
 func TestWaitEndsForARuntimeClosedWithoutStart(t *testing.T) {
 	t.Parallel()
 

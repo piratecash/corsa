@@ -182,6 +182,16 @@ func Run() error {
 	runtime := NewNodeRuntime(nodeService)
 
 	client := service.NewDesktopClient(cfg.App, cfg.Node, id, nodeService, database)
+	// Registered after the database's own deferred close, so it runs before
+	// it on a path that never reaches the window.
+	defer func() {
+		if uiOwnsShutdown {
+			return
+		}
+		if !client.Close(5 * time.Second) {
+			log.Warn().Msg("client background work did not stop within 5s")
+		}
+	}()
 	if err := client.BackfillEstablished(ctx, time.Now().UTC()); err != nil {
 		log.Warn().Err(err).Msg("chatlog established backfill failed")
 	}
@@ -402,7 +412,8 @@ func Run() error {
 		//     the router gate, which is why the gate closes after the
 		//     bus. Bounded externally — bus handlers can wait up to 10s
 		//     per event and Bus.Shutdown itself has no timeout;
-		//  6. the router's full gate + remaining in-flight work;
+		//  6. the router's full gate + remaining in-flight work, then the
+		//     client's own background work, which only sends start;
 		//  7. the chatlog. Every wait is bounded; on timeout the DB is
 		//     deliberately LEFT OPEN — see the stage below — because
 		//     closing it under writers that are still running is what
@@ -455,6 +466,13 @@ func Run() error {
 		}
 		if clean && !router.ShutdownDrain(5*time.Second) {
 			log.Warn().Msg("router did not drain within 5s")
+			clean = false
+		}
+		// The client's own background work (a contact's layer resolution
+		// a send started) writes to the database; every send that can
+		// start one has drained by now, so it is stopped and joined here.
+		if clean && !client.Close(5*time.Second) {
+			log.Warn().Msg("client background work did not stop within 5s")
 			clean = false
 		}
 		// Either way the decision is made here; Run handed ownership over

@@ -799,7 +799,12 @@ To prevent data races (which cause Go runtime fatals that are uncatchable):
    - Receipt updates for the active peer update the cache in-place via
      `ConversationCache.UpdateStatus()`. If the cache hasn't loaded yet
      for the active peer, a `loadConversation()` is triggered. If the
-     message is missing from cache, a full reload is also triggered.
+     message is missing from cache, a full reload is also triggered. A
+     refused receipt about a message whose bubble shows `undeliverable`
+     reloads too: a receipt alone never moves a bubble out of a terminal
+     status, but the store does for a message settled `no_signed_receipt`
+     that a late signed receipt confirmed, and only the store knows the
+     reason.
 
    **Startup `pollHealth`**: runs `ProbeNode` + `repairUnreadFromHeaders`.
    `repairUnreadFromHeaders` scans DMHeaders for message IDs not yet seen in
@@ -2001,6 +2006,11 @@ DMRouter запускает две фоновые горутины:
      через `ConversationCache.UpdateStatus()`. Если cache ещё не загружен
      для активного peer'а — запускается `loadConversation()`. Если
      сообщение отсутствует в cache — также запускается полная перезагрузка.
+     Отвергнутая квитанция о сообщении, чей пузырь показывает
+     `undeliverable`, тоже перезагружает: квитанция сама по себе никогда не
+     выводит пузырь из конечного статуса, но хранилище выводит сообщение,
+     завершённое как `no_signed_receipt`, которое подтвердила поздняя
+     подписанная квитанция, а причину знает только хранилище.
 
    **Стартовый `pollHealth`**: `ProbeNode` + `repairUnreadFromHeaders`.
    `repairUnreadFromHeaders` сканирует DMHeaders на предмет ID сообщений,

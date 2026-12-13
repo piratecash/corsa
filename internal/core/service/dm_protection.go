@@ -178,7 +178,7 @@ func (p *DMProtection) sealDirectMessage(ctx context.Context, recipient domain.D
 		return sealedDM{}, err
 	}
 	if decided.decision.lookup == lookupBeforeSending {
-		p.lookups.startInBackground(key.Peer, p.clock, p.refreshFor(ctx, key))
+		p.lookups.startInBackground(key.Peer, p.clock, p.refreshFor(key))
 	}
 	return p.sealAsDecided(ctx, key, recipient, msg, id, decided)
 }
@@ -219,17 +219,24 @@ func (p *DMProtection) decideOn(requirement domain.ContactLayerRequirement, chan
 }
 
 // refreshFor is one resolution of the contact. It runs under its own
-// budget, detached from the cancellation of the sender that started it: a
-// sender that stops waiting leaves the resolution to finish and store its
-// answer for the next message, instead of throwing away a half-received
-// key.
-func (p *DMProtection) refreshFor(ctx context.Context, key domain.ContactLayerRequirementKey) func() (contactLayerRefresh, error) {
-	detached := context.WithoutCancel(ctx)
-	return func() (contactLayerRefresh, error) {
-		lookupCtx, cancel := context.WithTimeout(detached, layerLookupBudget)
+// budget on the gate's lifetime, not on the context of the sender that
+// started it: a sender that stops waiting leaves the resolution to finish
+// and store its answer for the next message, instead of throwing away a
+// half-received key, and only the gate's stop ends it early.
+func (p *DMProtection) refreshFor(key domain.ContactLayerRequirementKey) layerLookupRun {
+	return func(lifetime context.Context) (contactLayerRefresh, error) {
+		lookupCtx, cancel := context.WithTimeout(lifetime, layerLookupBudget)
 		defer cancel()
 		return p.resolution.refresh(lookupCtx, key)
 	}
+}
+
+// stop ends the gate's background work — the contacts' resolutions it
+// started — and waits for it, bounded by timeout. Reports whether it all
+// ended. After it the gate still decides and seals, but never resolves a
+// contact again: a message that needs a resolution is held.
+func (p *DMProtection) stop(timeout time.Duration) bool {
+	return p.lookups.stop(timeout)
 }
 
 // sealAsDecided carries the decision out.
@@ -238,7 +245,7 @@ func (p *DMProtection) sealAsDecided(ctx context.Context, key domain.ContactLaye
 	switch decision.action {
 	case protectionSendLayered:
 		if decision.lookup == lookupInBackground {
-			p.lookups.startInBackground(key.Peer, p.clock, p.refreshFor(ctx, key))
+			p.lookups.startInBackground(key.Peer, p.clock, p.refreshFor(key))
 		}
 		layerKey, known := decision.key.Get()
 		_, pinned, isPinned := decided.requirement.BestPinned()
@@ -360,5 +367,18 @@ func (p *DMProtection) clearClassicUntilKeys(ctx context.Context, peer domain.Pe
 		return err
 	}
 	_, err = p.resolution.recorder.ClearClassicUntilKeys(ctx, key)
+	return err
+}
+
+// noteContactDowngraded stores that peer's build no longer reads the layer:
+// its authenticated decrypt_failed without an outer-layer outcome named one
+// of the author's layered messages. Every later message to it is held as
+// downgraded until a newer record of the contact lists the layer again.
+func (p *DMProtection) noteContactDowngraded(ctx context.Context, peer domain.PeerIdentity) error {
+	key, err := p.requirementKey(peer)
+	if err != nil {
+		return err
+	}
+	_, err = p.resolution.recorder.MarkDowngradedByUnreadableNotice(ctx, key)
 	return err
 }

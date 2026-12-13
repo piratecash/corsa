@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -322,5 +323,64 @@ func TestPositiveRecordWithAnUnsupportedGenerationPinsIt(t *testing.T) {
 	}
 	if _, err := mergePositiveLayerRecord(merge.next, 6, []domain.LayerKeyAnnouncement{{Kind: domain.LayerKindClassic, Gen: 1, KID: key.KID}}, ruleTestNow); err == nil {
 		t.Fatal("an announcement of another kind was merged")
+	}
+}
+
+// TestUnreadableNoticeDowngradesAtTheBestKnownSeq: an authenticated
+// decrypt_failed without an outer-layer outcome about a layered message is
+// the contact downgrading. It is kept at the best seq known when it came, so
+// the record that required the layer — or any older copy — does not clear
+// it, and only a record with the kind and a higher seq does. Everything else
+// the state holds stays, and a repeat changes nothing.
+func TestUnreadableNoticeDowngradesAtTheBestKnownSeq(t *testing.T) {
+	key := ruleTestLayerKey(t, 1)
+	required, err := mergePositiveLayerRecord(domain.NewContactLayerRequirement(ruleTestKey(t)), 5, []domain.LayerKeyAnnouncement{announcementOfKey(key)}, ruleTestNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached, err := cacheVerifiedLayerKey(required.next, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	downgraded := downgradeOnUnreadableNotice(cached)
+	if seq, ok := downgraded.Downgraded.Get(); !ok || seq != 5 {
+		t.Fatalf("downgraded = %d, %v; want at the required seq 5", seq, ok)
+	}
+	requireStanding(t, downgraded.Standing, domain.LayerRequiredSince(5))
+	if !reflect.DeepEqual(downgraded.Pins, cached.Pins) || !downgraded.CachedKey.Present() || downgraded.CheckedAt != cached.CheckedAt {
+		t.Fatalf("the notice changed more than the downgrade: %+v", downgraded)
+	}
+	if again := downgradeOnUnreadableNotice(downgraded); again.Downgraded != downgraded.Downgraded {
+		t.Fatalf("a repeat moved the downgrade: %+v", again.Downgraded)
+	}
+
+	stale, err := mergePositiveLayerRecord(downgraded, 5, []domain.LayerKeyAnnouncement{announcementOfKey(key)}, ruleTestNow.Add(48*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stale.next.Downgraded.Present() {
+		t.Fatal("the record that required the layer cleared a downgrade it came before")
+	}
+	upgraded, err := mergePositiveLayerRecord(downgraded, 6, []domain.LayerKeyAnnouncement{announcementOfKey(key)}, ruleTestNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if upgraded.next.Downgraded.Present() {
+		t.Fatal("a record with the kind and a higher seq did not clear the downgrade")
+	}
+
+	// A later live answer already downgraded the contact at a higher seq:
+	// the notice keeps that one.
+	negative := mergeNegativeLayerAnswer(cached, domain.NegativeLayerSignal{Seq: 8, At: ruleTestNow}, ruleTestNow)
+	if seq, _ := downgradeOnUnreadableNotice(negative.next).Downgraded.Get(); seq != 8 {
+		t.Fatalf("downgraded = %d; want the higher seq 8 kept", seq)
+	}
+
+	// Nothing known of the contact's records: any record with the kind
+	// clears it.
+	unknown := downgradeOnUnreadableNotice(domain.NewContactLayerRequirement(ruleTestKey(t)))
+	if seq, ok := unknown.Downgraded.Get(); !ok || seq != 0 {
+		t.Fatalf("downgraded without a known seq = %d, %v; want 0", seq, ok)
 	}
 }

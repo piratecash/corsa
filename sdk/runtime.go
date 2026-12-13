@@ -158,6 +158,7 @@ type shutdownProgress struct {
 	node       bool
 	bus        bool
 	router     bool
+	client     bool
 	background bool
 }
 
@@ -791,6 +792,14 @@ func (r *Runtime) Close() error {
 			return r.router.ShutdownDrain(routerDrainTimeout)
 		})
 	}
+	// The client's own background work — a contact's layer resolution a
+	// send started — writes to the database; every send that can start one
+	// has drained by now, so it is stopped and joined here.
+	if clean && r.client != nil {
+		stage(&r.progress.client, "client-background", clientDrainTimeout, func() bool {
+			return r.client.Close(clientDrainTimeout)
+		})
+	}
 
 	// 5. Only now can nothing write any more.
 	if !clean {
@@ -900,6 +909,7 @@ const (
 	nodeStopTimeout        = 5 * time.Second
 	busDrainTimeout        = 10 * time.Second
 	backgroundDrainTimeout = 5 * time.Second
+	clientDrainTimeout     = 5 * time.Second
 )
 
 // waitClosed reports whether done was closed within timeout.

@@ -18,13 +18,14 @@ implementing it lives in `internal/core/domain/layer.go`, `internal/core/identit
   protection gate, which seals it under both layers to the contact's pinned key, classic where the
   contact has no layer, or holds it (§19). Control DMs, receipts and envelopes a client hands the
   node ready-made over RPC are not gated and stay classic ([encryption.md](../encryption.md)).
-- **The refusal notice is sent, not yet acted on.** A final refusal (§15) sends the author a
-  `layer_rejected` control DM (§16). The author verifies it and records it in its log and a counter;
-  the end status of the message on the author's side ("undeliverable") and stopping its delivery are
-  not enabled yet.
+- **A refusal settles the message.** A final refusal (§15) sends the author a `layer_rejected`
+  control DM (§16). The author verifies it, settles the message `undeliverable(layer_rejected)` and
+  stops its delivery (§20, "Terminal status on the author's side").
 - **Decrypt recovery knows the layer.** A `decrypt_failed` notice names what the recipient learned
   about the outer layer, and the author never answers a notice about a layered message with a
-  classic re-send (§16).
+  classic re-send (§16). A notice without the outcome — sent by a build that cannot read the layer —
+  settles every layered message still sent to that contact `undeliverable(unreadable_by_recipient)`
+  and marks the contact downgraded (§20).
 - **Layer keys are published and can be fetched.** A node that accepts direct messages announces
   its layer key of generation 1 in the `layer_keys` field of its own identity record, answers the
   `key_material` datagram with that key, and can fetch a contact's key by the kid of the contact's
@@ -36,13 +37,15 @@ implementing it lives in `internal/core/domain/layer.go`, `internal/core/identit
   write-once key pins ([storage.md](../storage.md), [chatlog.md](../chatlog.md)). Status changes
   follow one transition table instead of a rank. The send path writes the requirement tables (§19).
   A plain text message the gate holds is stored as an `awaiting_key` row (§20). `undeliverable` is
-  written with `no_signed_receipt` by the limit on unsigned receipts, and with `pending_open_failed`
-  and `recipient_refused_dm` by the queue of pending messages (§20). The migration is irreversible
+  written with `no_signed_receipt` by the limit on unsigned receipts, with `pending_open_failed`
+  and `recipient_refused_dm` by the queue of pending messages, and with `layer_rejected` and
+  `unreadable_by_recipient` by the author's settlement of its recipient's notices (§20). The migration is irreversible
   for an installation.
 - **The decision is called by the send path.** The merge rules of a contact's layer requirement,
   the choice between both layers, classic and holding a message, the requirement repository and the
   node's resolution of a contact's key are what the gate runs on (§18, §19). The stop of delivery at
-  a terminal status is called by the limit on unsigned receipts (§20).
+  a terminal status is called by the limit on unsigned receipts and by the author's settlement of a
+  notice (§20).
 - **Pending messages wait in a queue per recipient.** A plain text message sent through the router
   (the Desktop composer, the RPC `sendDm`) or `DesktopClient.SendDirectMessage` that the gate holds
   is sealed locally into an `awaiting_key` row instead of failing; the router drains each
@@ -53,11 +56,13 @@ implementing it lives in `internal/core/domain/layer.go`, `internal/core/identit
 - **A layered message that is never signed for ends.** An unsigned delivered receipt for a
   `layered_strict` message is refused (§15) and, over the recipient's proved session, counted; at
   the limit the message settles `undeliverable(no_signed_receipt)`, its delivery stops, and a late
-  signed receipt still moves it to delivered (§20). The application does not show the status yet.
+  signed receipt still moves it to delivered (§20). Desktop shows every terminal status as "not
+  delivered"; the texts naming each reason are not in the application yet.
 - Metadata keys new on disk: the receipt policy key of a stored message (§15),
   `layer_open_outcome` of a row flagged unreadable (§16), which recovery also back-fills on a row
-  an older build flagged without it, and the tally of unsigned receipts with the reason of a settled
-  row (§20) ([chatlog.md](../chatlog.md)). The identity file and the backup format are unchanged.
+  an older build flagged without it, the tally of unsigned receipts with the reason of a settled
+  row, and `unreadable_reported` on a confirmed row its recipient reported unreadable afterwards
+  (§20) ([chatlog.md](../chatlog.md)). The identity file and the backup format are unchanged.
 
 Every value on this page is nevertheless frozen from now on: the test vectors listed in §9 pin it,
 because once a node starts reading `lp1.` data, the history it stores is readable only with exactly
@@ -274,7 +279,8 @@ read as Absent (§16). How to run the release checks:
 - `internal/core/node/self_record.go` — the `layer_keys` policy of the build and the own record that
   states it; `internal/core/protocol/identity_record_layer_keys.go` also issues the field (§17).
 - `internal/core/service/dm_router_layer_recovery.go` — the author's side of `layer_rejected` and of
-  `decrypt_failed` about a layered message (§16).
+  `decrypt_failed` about a layered message (§16); `dm_router_terminal_status.go` — the terminal
+  statuses they set, the stop of delivery and the announcement (§20).
 - `internal/core/domain/contact_layer_requirement.go`, `layer_key_resolution.go` — the requirement,
   its pins, `LayerKeyRequest` and `LayerKeyResult` (§18).
 - `internal/core/layerrequirement` — the requirement repository (§18, [storage.md](../storage.md)).
@@ -552,8 +558,7 @@ its caller is answered with `layered-envelope-refused` instead of `message_known
   envelope is not classic. Anything else is logged as `layer_rejected_notice_refused` and counted
   as refused. An accepted notice is logged as `layer_rejected_notice_accepted` and counted as
   accepted; each line carries the running count of its kind, which is the only place the count is
-  shown. **Not enabled yet:** the end status "undeliverable" and stopping the message's outgoing
-  delivery; until then the notice changes nothing else.
+  shown. An accepted notice settles the message (§20, "Terminal status on the author's side").
 
 A build that predates the command drops it with the other unknown control commands.
 
@@ -581,13 +586,16 @@ only with the outcome `outer_opened` — the recipient's box key changed, its la
 that re-send goes under both layers: it requires the layer whatever the contact's state says, so
 it is never sealed classic, even after the contact's requirement was released; while the layer
 key is not known it waits in the recipient's queue (§20). Any other outcome names a recipient that
-could not read a layered re-send either: the notice is logged as
-`decrypt_failed_layered_original_held` with its outcome, and nothing is re-sent. A `dm-v2`
+could not read a layered re-send either, and nothing is re-sent: without the outcome the
+recipient's build cannot read the layer at all, which settles the contact (§20, "Terminal status on
+the author's side"); `not_layered` is logged as `decrypt_failed_layered_original_held`. A notice
+about a message already settled undeliverable admits no re-send, and a re-send queued before the
+settlement retires without a send (`decrypt_recovery_resend_of_settled_retired`). A `dm-v2`
 message is not a dm-v1 envelope at all and is recognised by its prefix: a notice about one is logged
 as `decrypt_failed_v2_original_held`, a queued re-send of one is retired as
 `decrypt_recovery_v2_resend_retired`, and neither is ever re-sent classic — this path never re-sent
 one. An own dm-v1 copy that does not classify is logged as `decrypt_recovery_original_unclassified`
-and is not re-sent either. The status for a recipient that cannot read layers is not enabled yet.
+and is not re-sent either.
 
 ### 17. Key exchange
 
@@ -927,7 +935,9 @@ through the node's envelope reader.
 once however many messages wait, and two answers never race into the stored requirement. A
 resolution runs under its own 15-second budget, detached from the cancellation of the sender that
 started it, so an impatient sender does not throw away a half-received key — the answer is stored
-for the next message. A resolution that ended without both the record and the key, or with a failed
+for the next message. It is bounded by the client's lifetime instead: `DesktopClient.Close` stops new
+resolutions, cancels the running ones and waits for them before the state database is closed, so no
+answer is written into a closed database. A resolution that ended without both the record and the key, or with a failed
 write, pauses the contact for 30 seconds: messages in that time decide on the stored state without
 asking again, and no path waits for a resolution that is not started.
 
@@ -1113,7 +1123,45 @@ the limit the message ends (`internal/core/node/unsigned_receipt_limit.go`).
   signed seen). The stop leaves the node's record of the sent id in place and the store keeps such
   rows among the sent ones after a restart, so the late receipt is not refused as unsolicited.
 
-The application does not subscribe to `message.undeliverable` yet; the status is on the row.
+The router subscribes to `message.undeliverable` and shows the bubble as "not delivered". A receipt
+alone never moves a bubble out of `undeliverable`, so a confirming receipt about a message the
+bubble shows settled reads the conversation again from the store, which knows whether the late
+receipt restored it.
+
+**Terminal status on the author's side.** Two authenticated signals of the recipient settle the
+author's own messages (`dm_router_terminal_status.go`):
+
+- **`layer_rejected`** (§16), accepted: the named message moves `sent →
+  undeliverable(layer_rejected)`. A message already settled, or confirmed after all, is left as it
+  is; the notice is repeated for every retry the recipient saw, and a repeat changes nothing more.
+- **`decrypt_failed` without an outcome** about a layered message: the recipient's build cannot
+  read the layer — the contact downgraded. In this order: the contact is marked downgraded at the
+  best seq known (`MarkDowngradedByUnreadableNotice`; only a record with the kind and a higher seq
+  clears it), so a message sealed from now on is held (`contact_downgraded`, §19); every
+  `layered_strict` message to the contact still `sent` moves to
+  `undeliverable(unreadable_by_recipient)` in one write; the named message, if the recipient had
+  confirmed it (`delivered`/`seen`), keeps its status and gets `unreadable_reported` in its
+  metadata. `not_layered` and `outer_opened` are stated only by a build with the layer and settle
+  nothing.
+- **Order.** The status is stored first; then, for each settled message, the node's delivery is
+  stopped (`StopOutgoingDelivery`, §18) and only after that `message.undeliverable` is published and
+  the bubble updated. The router holds no domain mutex of the node; the stop takes the node's own.
+  The stop is not bound by the router's shutdown: the status is already stored.
+- **Partial failures.** The downgrade fails: logged, and the messages are still settled — they are
+  unreadable whatever is stored about the contact. The settlement fails: the messages stay `sent`,
+  and the recipient's next notice, which the author's own delivery retry brings, repeats all of it.
+  A stop fails: logged, and the announcement still goes out; the stored row no longer feeds the
+  node's retries after a restart.
+- **A lost notice.** Until a notice arrives the message stays `sent` and its delivery is not
+  stopped, so the author's retries keep reaching the recipient, which answers each of them (§16,
+  rate-limited); the first notice that arrives settles it.
+- **After a terminal status** nothing puts the message on the wire again: the node's retry is
+  stopped by the settlement, the queue the node reseeds after a restart skips the row, and decrypt
+  recovery admits no re-send of it and retires one already queued.
+- **A foreign notice** — from a node that is not the message's recipient, or naming another
+  envelope under the id — is refused (§16) and changes nothing.
+- **Known race.** A message the queue of pending messages seals under the layer at the very moment
+  the contact is marked downgraded may stay `sent`; the recipient's notice about it settles it.
 
 **Executable checks.** `internal/core/identity/pending_test.go` (round trip, a row written without
 the identity, a body moved from another row, contexts that name no row, a bare Ed25519 import, the
@@ -1137,7 +1185,17 @@ a restart and is bounded), `TestAwaitingKeyOutgoingToOrdersByTheTimeEachJoined` 
 `TestLayeredDMToReleasedRecipientSettlesNoSignedReceipt` in
 `internal/core/node/layered_dm_interop_test.go`: the release's unsigned receipts, counted across a
 day of the author's clock, settle the message in the author's chatlog, stop its delivery and
-announce it.
+announce it. The author's settlement of its recipient's notices:
+`internal/core/service/dm_router_terminal_status_test.go` (an accepted `layer_rejected` settles,
+stops, then announces, and its repeat does nothing more; a foreign notice changes nothing; a lost
+notice leaves the message retried until the next one; after a terminal status neither the restart
+reseed nor decrypt recovery sends it; a notice without the outcome settles every layered message
+still sent, marks the contact downgraded, leaves a confirmed message confirmed with a mark, and the
+next message is held under either policy; the same over the wire between two running nodes; a late
+signed receipt reaches the bubble),
+`TestUnreadableNoticeDowngradesAtTheBestKnownSeq` and
+`TestUnreadableNoticeDowngradeIsStoredAndLogged` (the downgrade rule and its record),
+`TestUnreadableNoticeAfterConfirmationOnlyMarks` in `internal/core/chatlog`.
 
 ---
 
@@ -1160,13 +1218,16 @@ announce it.
   классикой, если у контакта слоя нет, или удерживает (§19). Control-DM, квитанции и конверты,
   которые клиент передаёт узлу готовыми по RPC, через шлюз не идут и остаются классикой
   ([encryption.md](../encryption.md)).
-- **Уведомление об отказе отправляется, но пока ни к чему не ведёт.** Окончательный отказ (§15)
-  отправляет автору control-DM `layer_rejected` (§16). Автор проверяет его и фиксирует в логе и
-  счётчике; конечный статус сообщения у автора («недоставляемо») и остановка его доставки пока не
-  включены.
+- **Отказ завершает сообщение.** Окончательный отказ (§15) отправляет автору control-DM
+  `layer_rejected` (§16). Автор проверяет его, переводит сообщение в
+  `undeliverable(layer_rejected)` и останавливает его доставку (§20, «Конечный статус на стороне
+  автора»).
 - **Восстановление после неудачной расшифровки знает о слое.** Уведомление `decrypt_failed`
   называет, что получатель узнал о внешнем слое, и автор никогда не отвечает на уведомление о
-  многослойном сообщении классической переотправкой (§16).
+  многослойном сообщении классической переотправкой (§16). Уведомление без исхода — его шлёт
+  сборка, не умеющая читать слой, — переводит все многослойные сообщения этому контакту, ещё
+  находящиеся в `sent`, в `undeliverable(unreadable_by_recipient)` и отмечает, что контакт понизил
+  версию (§20).
 - **Ключи слоя публикуются, и их можно запросить.** Узел, принимающий личные сообщения, объявляет
   свой ключ слоя поколения 1 в поле `layer_keys` собственной записи идентичности, отвечает этим
   ключом на датаграмму `key_material` и умеет получить ключ контакта по kid из записи контакта
@@ -1178,13 +1239,15 @@ announce it.
   записываемыми один раз ([storage.md](../storage.md), [chatlog.md](../chatlog.md)). Смена статуса
   идёт по одной таблице переходов вместо ранга. Таблицы требований пишет путь отправки (§19).
   Удержанное шлюзом текстовое сообщение сохраняется строкой `awaiting_key` (§20). `undeliverable`
-  пишется с причиной `no_signed_receipt` пределом неподписанных квитанций и с причинами
-  `pending_open_failed` и `recipient_refused_dm` очередью ожидающих сообщений (§20). Для установки
+  пишется с причиной `no_signed_receipt` пределом неподписанных квитанций, с причинами
+  `pending_open_failed` и `recipient_refused_dm` очередью ожидающих сообщений и с причинами
+  `layer_rejected` и `unreadable_by_recipient` при разборе автором уведомлений его получателя
+  (§20). Для установки
   миграция необратима.
 - **Решение вызывает путь отправки.** Правила слияния требования слоя к контакту, выбор между двумя
   слоями, классикой и удержанием сообщения, репозиторий требований и получение ключа контакта на
-  узле — то, на чём работает шлюз (§18, §19). Остановку доставки на конечном статусе вызывает
-  предел неподписанных квитанций (§20).
+  узле — то, на чём работает шлюз (§18, §19). Остановку доставки на конечном статусе вызывают
+  предел неподписанных квитанций и разбор автором уведомления (§20).
 - **Ожидающие сообщения ждут в очереди получателя.** Текстовое сообщение, отправленное через
   роутер (поле ввода Desktop, RPC `sendDm`) или `DesktopClient.SendDirectMessage` и удержанное
   шлюзом, запечатывается локально в строку `awaiting_key`, а не проваливает отправку; когда ключ
@@ -1196,11 +1259,13 @@ announce it.
   delivered для сообщения `layered_strict` отвергается (§15) и, если пришла по доказанной сессии
   получателя, засчитывается; на пределе сообщение получает `undeliverable(no_signed_receipt)`, его
   доставка останавливается, а поздняя подписанная квитанция всё равно переводит его в delivered
-  (§20). Приложение этот статус пока не показывает.
+  (§20). Desktop показывает любой конечный статус как «не доставлено»; тексты с причиной каждого
+  в приложении пока нет.
 - Новые ключи metadata на диске: ключ политики квитанций у сохранённого сообщения (§15),
   `layer_open_outcome` у строки, помеченной нечитаемой (§16), — recovery также дописывает его в
-  строку, которую старая сборка пометила без него, — и счёт неподписанных квитанций с причиной у
-  завершённой строки (§20) ([chatlog.md](../chatlog.md)). Файл идентичности и формат бэкапа не
+  строку, которую старая сборка пометила без него, — счёт неподписанных квитанций с причиной у
+  завершённой строки и `unreadable_reported` у подтверждённой строки, о которой получатель позже
+  сообщил, что не может её прочесть (§20) ([chatlog.md](../chatlog.md)). Файл идентичности и формат бэкапа не
   меняются.
 
 Тем не менее все значения на этой странице с этого момента заморожены: их закрепляют тестовые
@@ -1420,7 +1485,8 @@ base64url и четырёхбайтового префикса. Текстова
 - `internal/core/node/self_record.go` — политика `layer_keys` сборки и собственная запись, которая
   её выражает; `internal/core/protocol/identity_record_layer_keys.go` также выпускает поле (§17).
 - `internal/core/service/dm_router_layer_recovery.go` — сторона автора для `layer_rejected` и для
-  `decrypt_failed` о многослойном сообщении (§16).
+  `decrypt_failed` о многослойном сообщении (§16); `dm_router_terminal_status.go` — конечные
+  статусы, которые они ставят, остановка доставки и объявление (§20).
 - `internal/core/domain/contact_layer_requirement.go`, `layer_key_resolution.go` — требование, его
   пины, `LayerKeyRequest` и `LayerKeyResult` (§18).
 - `internal/core/layerrequirement` — репозиторий требований (§18, [storage.md](../storage.md)).
@@ -1701,8 +1767,7 @@ control-команду `layer_rejected` ([dm-commands.md](../dm-commands.md)) с
   классический. Всё остальное пишется в лог как `layer_rejected_notice_refused` и считается как
   отвергнутое. Принятое уведомление пишется как `layer_rejected_notice_accepted` и считается как
   принятое; каждая строка несёт текущий счёт своего вида, и это единственное место, где он виден.
-  **Пока не включено:** конечный статус «недоставляемо» и остановка исходящей доставки
-  сообщения; до тех пор уведомление больше ничего не меняет.
+  Принятое уведомление завершает сообщение (§20, «Конечный статус на стороне автора»).
 
 Сборка, появившаяся до этой команды, отбрасывает её вместе с другими неизвестными control-командами.
 
@@ -1731,13 +1796,17 @@ control-команду `layer_rejected` ([dm-commands.md](../dm-commands.md)) с
 а ключ слоя нет, — и такая переотправка идёт под двумя слоями: она требует слоя, что бы ни
 говорило состояние контакта, поэтому классикой не запечатывается никогда, даже после того как
 требование контакта снято; пока ключ слоя не известен, она ждёт в очереди получателя (§20). Любой
-другой исход называет получателя, который не прочёл бы и многослойную переотправку: уведомление
-пишется в лог как `decrypt_failed_layered_original_held` с исходом, и ничего не переотправляется. Сообщение `dm-v2` вообще не является конвертом dm-v1
+другой исход называет получателя, который не прочёл бы и многослойную переотправку, и ничего не
+переотправляется: без исхода сборка получателя вообще не читает слой, и это завершает контакт
+(§20, «Конечный статус на стороне автора»); `not_layered` пишется в лог как
+`decrypt_failed_layered_original_held`. Уведомление о сообщении, уже завершённом как
+недоставляемое, переотправки не допускает, а переотправка, поставленная в очередь до завершения,
+снимается без отправки (`decrypt_recovery_resend_of_settled_retired`). Сообщение `dm-v2` вообще не является конвертом dm-v1
 и распознаётся по префиксу: уведомление о нём пишется в лог как `decrypt_failed_v2_original_held`,
 поставленная в очередь переотправка снимается как `decrypt_recovery_v2_resend_retired`, и классически
 оно не переотправляется никогда — этот путь его и раньше не переотправлял. Собственная копия dm-v1,
 которая не классифицируется, пишется как `decrypt_recovery_original_unclassified` и тоже не
-переотправляется. Статус для получателя, не умеющего читать слои, пока не включён.
+переотправляется.
 
 ### 17. Обмен ключами
 
@@ -2081,7 +2150,9 @@ A, запись; B, ключ через `key_material` (§17) по закреп�
 спрашивают один раз, сколько бы сообщений ни ждало, и два ответа никогда не наперегонки пишут в
 сохранённое требование. Разрешение идёт под собственным бюджетом 15 секунд, отвязанным от отмены
 отправителя, который его запустил, — нетерпеливый отправитель не выбрасывает наполовину полученный
-ключ, ответ сохраняется для следующего сообщения. Разрешение, закончившееся без записи и ключа
+ключ, ответ сохраняется для следующего сообщения. Зато оно ограничено временем жизни клиента:
+`DesktopClient.Close` не даёт запускать новые разрешения, отменяет идущие и дожидается их до
+закрытия базы состояния, поэтому ни один ответ не пишется в закрытую базу. Разрешение, закончившееся без записи и ключа
 вместе или с неудачной записью, ставит контакт на паузу 30 секунд: сообщения в это время решаются по
 сохранённому состоянию без нового вопроса, и ни один путь не ждёт разрешения, которое не
 запущено.
@@ -2275,7 +2346,46 @@ RPC-команды: он принимает только кадр `send_message`
   а хранилище после рестарта держит такие строки среди отправленных, поэтому поздняя квитанция не
   отвергается как непрошеная.
 
-Приложение пока не подписано на `message.undeliverable`; статус лежит в строке.
+Роутер подписан на `message.undeliverable` и показывает пузырь как «не доставлено». Квитанция сама
+по себе никогда не выводит пузырь из `undeliverable`, поэтому подтверждающая квитанция о
+сообщении, которое пузырь показывает завершённым, перечитывает беседу из хранилища: только оно
+знает, вернула ли его поздняя квитанция.
+
+**Конечный статус на стороне автора.** Два аутентифицированных сигнала получателя завершают
+собственные сообщения автора (`dm_router_terminal_status.go`):
+
+- **`layer_rejected`** (§16), принятое: названное сообщение переходит `sent →
+  undeliverable(layer_rejected)`. Уже завершённое или всё-таки подтверждённое сообщение остаётся
+  как есть; уведомление повторяется на каждую попытку, которую видел получатель, и повтор больше
+  ничего не меняет.
+- **`decrypt_failed` без исхода** о многослойном сообщении: сборка получателя не читает слой —
+  контакт понизил версию. По порядку: контакт отмечается понизившим версию на лучшем известном seq
+  (`MarkDowngradedByUnreadableNotice`; снимает отметку только запись с этим видом и бо́льшим seq),
+  поэтому сообщение, запечатываемое с этого момента, удерживается (`contact_downgraded`, §19); все
+  сообщения `layered_strict` этому контакту, ещё находящиеся в `sent`, одной записью переходят в
+  `undeliverable(unreadable_by_recipient)`; названное сообщение, если получатель его уже подтвердил
+  (`delivered`/`seen`), сохраняет статус и получает `unreadable_reported` в metadata. `not_layered`
+  и `outer_opened` сообщает только сборка со слоем, и они ничего не завершают.
+- **Порядок.** Сначала сохраняется статус; затем для каждого завершённого сообщения
+  останавливается доставка узла (`StopOutgoingDelivery`, §18), и только после этого публикуется
+  `message.undeliverable` и обновляется пузырь. Роутер не держит ни одного доменного мьютекса узла;
+  остановка берёт собственные мьютексы узла. Остановка не ограничена завершением работы роутера:
+  статус уже сохранён.
+- **Частичные отказы.** Отметка понижения не удалась: в лог, а сообщения всё равно завершаются —
+  они нечитаемы, что бы ни было сохранено о контакте. Завершение не удалось: сообщения остаются в
+  `sent`, и следующее уведомление получателя, которое приносит собственный повтор доставки автора,
+  повторяет всё целиком. Остановка не удалась: в лог, а объявление всё равно уходит; сохранённая
+  строка после рестарта уже не питает повторы узла.
+- **Потерянное уведомление.** Пока уведомление не пришло, сообщение остаётся в `sent` и его доставка
+  не остановлена, поэтому повторы автора продолжают доходить до получателя, который отвечает на
+  каждый (§16, с ограничением частоты); первое дошедшее уведомление завершает его.
+- **После конечного статуса** ничто больше не выводит сообщение в сеть: повтор узла остановлен
+  завершением, очередь, которую узел засевает после рестарта, строку пропускает, а восстановление
+  после неудачной расшифровки не допускает её переотправку и снимает уже поставленную.
+- **Чужое уведомление** — от узла, который не получатель сообщения, или о другом конверте под этим
+  ID — отвергается (§16) и ничего не меняет.
+- **Известная гонка.** Сообщение, которое очередь ожидающих запечатывает под слоем ровно в момент
+  отметки понижения, может остаться в `sent`; его завершает уведомление получателя о нём.
 
 **Исполнимые проверки.** `internal/core/identity/pending_test.go` (круг туда-обратно, строка,
 записанная без идентичности, тело из другой строки, контексты, не называющие строку, голый импорт
@@ -2299,4 +2409,14 @@ Ed25519 открывает внешний слой и ожидающие стр�
 `internal/core/chatlog` и под тегом `interop` — `TestLayeredDMToReleasedRecipientSettlesNoSignedReceipt` в
 `internal/core/node/layered_dm_interop_test.go`: неподписанные квитанции релиза, засчитанные на
 протяжении суток по часам автора, завершают сообщение в chatlog автора, останавливают его доставку и
-объявляют об этом.
+объявляют об этом. Разбор автором уведомлений получателя:
+`internal/core/service/dm_router_terminal_status_test.go` (принятое `layer_rejected` завершает,
+останавливает, потом объявляет, а его повтор больше ничего не делает; чужое уведомление ничего не
+меняет; при потерянном уведомлении сообщение повторяется до следующего; после конечного статуса его
+не отправляют ни засев после рестарта, ни восстановление; уведомление без исхода завершает все
+многослойные сообщения в `sent`, отмечает понижение контакта, оставляет подтверждённое сообщение
+подтверждённым с отметкой, а следующее сообщение удерживается при любой политике; то же по сети
+между двумя запущенными узлами; поздняя подписанная квитанция доходит до пузыря),
+`TestUnreadableNoticeDowngradesAtTheBestKnownSeq` и
+`TestUnreadableNoticeDowngradeIsStoredAndLogged` (правило понижения и его запись),
+`TestUnreadableNoticeAfterConfirmationOnlyMarks` в `internal/core/chatlog`.

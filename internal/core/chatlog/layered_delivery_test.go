@@ -578,3 +578,53 @@ func TestRecordUnsignedDeliveredAppliesTheLimit(t *testing.T) {
 		}
 	}
 }
+
+// TestUnreadableNoticeAfterConfirmationOnlyMarks: a decrypt_failed about a
+// message the recipient already confirmed is too late to change its status:
+// the row keeps delivered or seen and gets only a mark in its metadata. A
+// row that is not confirmed gets no mark, and a mark is written once.
+func TestUnreadableNoticeAfterConfirmationOnlyMarks(t *testing.T) {
+	store := storeFor(t, layeredSelf)
+	ctx := context.Background()
+	appendSent(t, store, "delivered", layeredPeer, layeredMetadata(t))
+	appendSent(t, store, "seen", layeredPeer, layeredMetadata(t))
+	appendSent(t, store, "sent", layeredPeer, layeredMetadata(t))
+	appendSent(t, store, "settled", layeredPeer, layeredMetadata(t))
+	if _, err := store.UpdateStatusRef(ctx, layeredRef("delivered"), StatusDelivered); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpdateStatusRef(ctx, layeredRef("seen"), StatusSeen); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.MarkUndeliverable(ctx, layeredRef("settled"), StatusSent, domain.UndeliverableLayerRejected); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, status := range map[string]domain.DeliveryStatus{"delivered": StatusDelivered, "seen": StatusSeen} {
+		marked, err := store.NoteUnreadableAfterConfirmation(ctx, layeredRef(id))
+		if err != nil || !marked {
+			t.Fatalf("%s: marked = %v, %v", id, marked, err)
+		}
+		entry := entryOf(t, store, layeredRef(id))
+		if entry.DeliveryStatus != status {
+			t.Fatalf("%s: the late notice moved the status to %q", id, entry.DeliveryStatus)
+		}
+		if reported, err := UnreadableReportedFromMetadata(entry.Metadata); err != nil || !reported {
+			t.Fatalf("%s: reported = %v, %v in %s", id, reported, err, entry.Metadata)
+		}
+		if policy, err := ReceiptSignaturePolicyFromMetadata(entry.Metadata); err != nil || policy != domain.ReceiptSignatureLayeredStrict {
+			t.Fatalf("%s: the mark lost the receipt policy: %v, %v", id, policy, err)
+		}
+		if again, err := store.NoteUnreadableAfterConfirmation(ctx, layeredRef(id)); err != nil || again {
+			t.Fatalf("%s: a second mark = %v, %v", id, again, err)
+		}
+	}
+	for _, id := range []string{"sent", "settled", "missing"} {
+		if marked, err := store.NoteUnreadableAfterConfirmation(ctx, layeredRef(id)); err != nil || marked {
+			t.Fatalf("%s: marked = %v, %v; only a confirmed row is marked", id, marked, err)
+		}
+	}
+	if reported, err := UnreadableReportedFromMetadata(entryOf(t, store, layeredRef("sent")).Metadata); err != nil || reported {
+		t.Fatalf("an unconfirmed row reads as reported: %v, %v", reported, err)
+	}
+}

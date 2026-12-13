@@ -88,7 +88,7 @@ func (p *DMProtection) awaitLookupAnswer(ctx context.Context, peer domain.PeerId
 	if err != nil {
 		return layerLookupNotRun
 	}
-	outcome, finished := p.lookups.await(ctx, key.Peer, p.clock, p.refreshFor(ctx, key))
+	outcome, finished := p.lookups.await(ctx, key.Peer, p.clock, p.refreshFor(key))
 	switch {
 	case !finished:
 		return layerLookupNotRun

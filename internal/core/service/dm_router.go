@@ -122,6 +122,13 @@ type DMRouter struct {
 	// goroutine, and nothing else is kept with them.
 	layerRejections layerRejectionCounters
 
+	// deliveryStopper ends the node's delivery of an own message the router
+	// settled undeliverable (dm_router_terminal_status.go): the client's
+	// node, or nil for a client built without one, whose settlements stop
+	// nothing because nothing delivers. Set in NewDMRouter; replaced only by
+	// tests that observe what a settlement stops.
+	deliveryStopper OutgoingDeliveryStopper
+
 	// prepareAndSend performs the file_announce DM send inside
 	// SendFileAnnounceFromComposer's goroutine. nil in production — the call
 	// site falls back to fileBridge.PrepareAndSend. Overridable ONLY in tests,
@@ -527,6 +534,9 @@ func NewDMRouter(client *DesktopClient, opts DMRouterOpts) (*DMRouter, error) {
 	// jobs, and every DMCrypto decrypt path reports through the hook. Set
 	// before Start(), so no decrypt can race the wiring.
 	r.recovery = newRecoveryManager(r)
+	if client.localNode != nil {
+		r.deliveryStopper = client.localNode
+	}
 	outbox, err := r.newRouterOutbox()
 	if err != nil {
 		return nil, err
@@ -2414,12 +2424,17 @@ func (r *DMRouter) onReceiptUpdate(event protocol.LocalChangeEvent) {
 
 	deliveredAt := domain.TimeFromNonZero(event.DeliveredAt)
 
-	if r.cache.UpdateStatusRef(statusEventRef(event), event.Status, deliveredAt, true) {
+	ref := statusEventRef(event)
+	if r.cache.UpdateStatusRef(ref, event.Status, deliveredAt, true) {
 		r.mu.Lock()
 		r.refreshActiveMessagesLocked()
 		r.mu.Unlock()
 		r.notify(UIEventMessagesUpdated)
-	} else if !r.cache.HasMessageRef(statusEventRef(event)) {
+	} else if !r.cache.HasMessageRef(ref) || r.cache.ShowsUndeliverableRef(ref) {
+		// A receipt never moves a bubble out of undeliverable, but the store
+		// does for one settled no_signed_receipt that a late signed receipt
+		// confirmed; which reason it was only the store knows, so the
+		// conversation is read again from it.
 		if !r.beginOp() {
 			return
 		}

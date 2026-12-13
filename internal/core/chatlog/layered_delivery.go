@@ -31,6 +31,10 @@ import (
 // reason. It is present exactly while the row is undeliverable.
 const metadataUndeliverableReason = "undeliverable_reason"
 
+// metadataUnreadableReported marks a confirmed row its recipient reported
+// unreadable afterwards: too late to change the status, kept for the view.
+const metadataUnreadableReported = "unreadable_reported"
+
 // Metadata keys of the unsigned-receipt tally of a layered row.
 const (
 	metadataUnsignedDeliveredCount   = "unsigned_delivered_count"
@@ -465,4 +469,44 @@ func transitionSourcePredicate(to domain.DeliveryState, op domain.DeliveryOperat
 // the message, which is why it is read from the wall clock here.
 func statusChangeTime() string {
 	return time.Now().UTC().Format(time.RFC3339Nano)
+}
+
+// NoteUnreadableAfterConfirmation marks a message its recipient already
+// confirmed — delivered or seen — as reported unreadable by it later. The
+// confirmation stands: a terminal status is never set over it, so only the
+// metadata changes. Returns true when this call wrote the mark; false for a
+// row that is not confirmed, already marked, or gone.
+func (s *Store) NoteUnreadableAfterConfirmation(ctx context.Context, ref domain.MessageRef) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE messages SET metadata = json_set(`+metadataObjectSQL+`, '$.`+metadataUnreadableReported+`', json('true'))
+		 WHERE topic = ? AND id = ? AND sender = ? AND recipient = ? AND delivery_status IN (?, ?)
+		   AND json_extract(`+metadataObjectSQL+`, '$.`+metadataUnreadableReported+`') IS NOT 1`,
+		ref.Topic, ref.ID, ref.Sender, ref.Recipient, domain.DeliveryStatusDelivered, domain.DeliveryStatusSeen)
+	if err != nil {
+		return false, fmt.Errorf("chatlog: mark %s reported unreadable: %w", ref.ID, err)
+	}
+	changed, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return changed > 0, nil
+}
+
+// unreadableReportedMetadata is the late-notice mark as stored.
+type unreadableReportedMetadata struct {
+	Reported *bool `json:"unreadable_reported"`
+}
+
+// UnreadableReportedFromMetadata reads whether a confirmed row was reported
+// unreadable by its recipient afterwards (NoteUnreadableAfterConfirmation).
+// Empty metadata, or metadata without the mark, reports nothing.
+func UnreadableReportedFromMetadata(metadata string) (bool, error) {
+	if strings.TrimSpace(metadata) == "" {
+		return false, nil
+	}
+	var stored unreadableReportedMetadata
+	if err := json.Unmarshal([]byte(metadata), &stored); err != nil {
+		return false, err
+	}
+	return stored.Reported != nil && *stored.Reported, nil
 }

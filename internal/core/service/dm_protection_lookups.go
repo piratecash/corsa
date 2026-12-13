@@ -17,14 +17,28 @@ import (
 // each other into the stored requirement.
 
 // layerLookups owns the resolutions in flight and the pauses after
-// fruitless ones. mu guards both maps and every call's waiters; a call's
-// outcome is written once, before its done channel closes, and read only
-// after it.
+// fruitless ones. mu guards both maps, every call's waiters and stopped; a
+// call's outcome is written once, before its done channel closes, and read
+// only after it.
+//
+// A resolution outlives the send that started it, so it cannot run on that
+// send's context: it runs on lifetime, which stop cancels, and running is
+// what stop waits on before the owner releases the state database the
+// resolution writes to. running.Add happens under mu and only while not
+// stopped, so no Add races stop's Wait.
 type layerLookups struct {
 	mu          sync.Mutex
 	inflight    map[domain.PeerIdentity]*layerLookupCall
 	pausedUntil map[domain.PeerIdentity]time.Time
+	stopped     bool
+
+	lifetime context.Context
+	cancel   context.CancelFunc
+	running  sync.WaitGroup
 }
+
+// layerLookupRun is one resolution, run on the lookups' lifetime.
+type layerLookupRun func(lifetime context.Context) (contactLayerRefresh, error)
 
 // layerLookupCall is one resolution of a contact.
 type layerLookupCall struct {
@@ -41,17 +55,24 @@ type layerLookupOutcome struct {
 	err       error
 }
 
+// newLayerLookups builds the owner of the resolutions. Its lifetime is a
+// root of its own: no caller's context may bound a resolution, and stop is
+// the one thing that ends it.
 func newLayerLookups() *layerLookups {
+	lifetime, cancel := context.WithCancel(context.Background())
 	return &layerLookups{
 		inflight:    make(map[domain.PeerIdentity]*layerLookupCall),
 		pausedUntil: make(map[domain.PeerIdentity]time.Time),
+		lifetime:    lifetime,
+		cancel:      cancel,
 	}
 }
 
 // await joins the resolution of peer in flight, or starts one with run, and
 // waits for it within ctx. finished is false when no resolution ran — the
-// contact is paused — or ctx ended first; the resolution itself goes on.
-func (l *layerLookups) await(ctx context.Context, peer domain.PeerIdentity, clock func() time.Time, run func() (contactLayerRefresh, error)) (layerLookupOutcome, bool) {
+// contact is paused, or the lookups are stopped — or ctx ended first; the
+// resolution itself goes on.
+func (l *layerLookups) await(ctx context.Context, peer domain.PeerIdentity, clock func() time.Time, run layerLookupRun) (layerLookupOutcome, bool) {
 	l.mu.Lock()
 	call, running := l.joinOrStartLocked(peer, clock, run)
 	if !running {
@@ -74,8 +95,8 @@ func (l *layerLookups) await(ctx context.Context, peer domain.PeerIdentity, cloc
 }
 
 // startInBackground starts a resolution of peer nobody waits for, unless
-// one is in flight or the contact is paused.
-func (l *layerLookups) startInBackground(peer domain.PeerIdentity, clock func() time.Time, run func() (contactLayerRefresh, error)) {
+// one is in flight, the contact is paused, or the lookups are stopped.
+func (l *layerLookups) startInBackground(peer domain.PeerIdentity, clock func() time.Time, run layerLookupRun) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.joinOrStartLocked(peer, clock, run)
@@ -93,18 +114,21 @@ func (l *layerLookups) mayRun(peer domain.PeerIdentity, clock func() time.Time) 
 }
 
 // joinOrStartLocked returns the call of peer in flight, starting it with
-// run when none is and the contact is not paused. Caller holds l.mu.
-func (l *layerLookups) joinOrStartLocked(peer domain.PeerIdentity, clock func() time.Time, run func() (contactLayerRefresh, error)) (*layerLookupCall, bool) {
+// run when none is, the contact is not paused and the lookups are not
+// stopped. Caller holds l.mu.
+func (l *layerLookups) joinOrStartLocked(peer domain.PeerIdentity, clock func() time.Time, run layerLookupRun) (*layerLookupCall, bool) {
 	if call, inFlight := l.inflight[peer]; inFlight {
 		return call, true
 	}
-	if l.pausedLocked(peer, clock()) {
+	if l.stopped || l.pausedLocked(peer, clock()) {
 		return nil, false
 	}
 	call := &layerLookupCall{done: make(chan struct{})}
 	l.inflight[peer] = call
 	// The resolution outlives the sender that started it — its answer is
-	// stored for the next message — and is bounded by run's own budget.
+	// stored for the next message — and is bounded by run's own budget and
+	// by the lookups' lifetime, which stop ends and waits out.
+	l.running.Add(1)
 	go l.finish(peer, call, clock, run)
 	return call, true
 }
@@ -112,8 +136,9 @@ func (l *layerLookups) joinOrStartLocked(peer domain.PeerIdentity, clock func() 
 // finish runs the resolution and publishes its outcome: the pause is set
 // when the node did not resolve both the record and the key, and cleared
 // when it did.
-func (l *layerLookups) finish(peer domain.PeerIdentity, call *layerLookupCall, clock func() time.Time, run func() (contactLayerRefresh, error)) {
-	refreshed, err := run()
+func (l *layerLookups) finish(peer domain.PeerIdentity, call *layerLookupCall, clock func() time.Time, run layerLookupRun) {
+	defer l.running.Done()
+	refreshed, err := run(l.lifetime)
 	if err != nil {
 		log.Warn().Err(err).Str("peer", peer.String()).Msg("layer_lookup_store_failed")
 	}
@@ -168,4 +193,30 @@ func (l *layerLookups) inFlight(peer domain.PeerIdentity) bool {
 	defer l.mu.Unlock()
 	_, running := l.inflight[peer]
 	return running
+}
+
+// stop ends every resolution: none starts any more, the ones running are
+// cancelled, and stop waits — bounded by timeout — for them to return.
+// Reports whether they all did; a false answer means one may still be
+// writing, and the owner must not release what it writes to. Calling it
+// again waits again.
+func (l *layerLookups) stop(timeout time.Duration) bool {
+	l.mu.Lock()
+	l.stopped = true
+	l.mu.Unlock()
+	l.cancel()
+
+	done := make(chan struct{})
+	go func() {
+		l.running.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
+	}
 }

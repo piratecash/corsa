@@ -267,3 +267,36 @@ func TestReleaseThroughTheRecorder(t *testing.T) {
 	}
 	requireStanding(t, again.Standing, domain.LayerRequiredSince(6))
 }
+
+// TestUnreadableNoticeDowngradeIsStoredAndLogged: the recorder stores the
+// downgrade a decrypt_failed without an outer-layer outcome stands for, and
+// names its source in the log line, so a reader can tell it from the one a
+// live answer of the contact's node set.
+func TestUnreadableNoticeDowngradeIsStoredAndLogged(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.db")
+	store, _ := openRequirementStore(t, path)
+	sink := &syncBuffer{}
+	recorder := newTestRecorder(store, ruleTestNow, sink)
+	key := ruleTestKey(t)
+	ctx := context.Background()
+	if _, err := recorder.ApplyVerifiedRecord(ctx, key, recordListing(t, 5, ruleTestLayerKey(t, 1))); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := recorder.MarkDowngradedByUnreadableNotice(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seq, ok := stored.Downgraded.Get(); !ok || seq != 5 {
+		t.Fatalf("downgraded = %d, %v", seq, ok)
+	}
+	if reread, err := store.Load(ctx, key); err != nil || !reread.Downgraded.Present() {
+		t.Fatalf("the downgrade was not stored: %+v, %v", reread.Downgraded, err)
+	}
+	logged := sink.String()
+	for _, want := range []string{ruleTestPeer.String(), `"downgraded_seq":5`, `"source":"decrypt_failed"`, "layer_contact_downgraded"} {
+		if !strings.Contains(logged, want) {
+			t.Fatalf("the downgrade line lacks %s: %s", want, logged)
+		}
+	}
+}
