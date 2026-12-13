@@ -42,7 +42,7 @@ The overlay design guarantee applies to one verified identity. One operator can 
 
 Keep the identity, its pin-store marker and its matching secure-session store together. On a port or path change, move all three and configure the new paths. Unsafe ownership, write permissions or links cause startup to fail before the node listens. In Docker, mount a private directory owned by the daemon user (UID/GID `10001:10001` in the standard image), with mode `0700` for the directory and `0600` for the store and marker.
 
-Protocol 31 initiates TLS even with the legacy probe-first switch configured.
+Protocol 31 initiates TLS even with the legacy probe-first switch configured. Identity proof protects the authenticated session. It does not establish protection against relayed proofs across the entire network. Roll back only to a build that supports secure sessions, using the backup made before migration 0010.
 
 ## Русский
 
@@ -86,4 +86,4 @@ Protocol 31 initiates TLS even with the legacy probe-first switch configured.
 
 Файл идентичности, его маркер и соответствующее хранилище закреплённых идентификаторов пиров (pin store) переносятся вместе. При смене порта или каталога перенесите все три файла и укажите новые пути. Небезопасный владелец, права на запись или ссылки приводят к отказу запуска до открытия сетевого порта. В Docker подключите отдельный каталог, принадлежащий пользователю демона (UID/GID `10001:10001` в стандартном образе). Для каталога задайте права `0700`, для хранилища и маркера — `0600`.
 
-В протоколе 31 узел начинает соединение с TLS даже при включённой старой настройке предварительного опроса.
+В протоколе 31 узел начинает соединение с TLS даже при включённой старой настройке предварительного опроса. Подтверждение идентичности защищает конкретную сессию. Оно не гарантирует защиту всей сети от ретрансляции доказательств. Для отката используйте только сборку с поддержкой защищённых сессий и резервную копию, сделанную до миграции 0010.

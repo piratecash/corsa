@@ -3,6 +3,8 @@ package admission
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -27,7 +29,7 @@ const candidateNotes = "docs/release-notes/RELEASE-v2.5.71.md"
 
 const (
 	reviewedReleaseSource = "7b61f7d5cdb35e47def44f26ab7ee4293280b5d7"
-	finalReleaseCandidate = "60b501b1c575f9329efdca56ffcd3ee6dd78f4c7"
+	finalReleaseCandidate = "db7129b167e0ba74038ad3916f563a367275093a"
 )
 
 func committedManifestPath() string {
@@ -142,9 +144,9 @@ func openManifest(t *testing.T) Manifest {
 	return decodeDoc(t, validManifestDoc().markAllDone().withReleaseDecision())
 }
 
-// TestCommittedManifestAdmitsReviewedCandidate pins the reviewed release
-// decision and exercises the gate with that candidate's history.
-func TestCommittedManifestAdmitsReviewedCandidate(t *testing.T) {
+// Keep the evidence for the pending release distinct from the previous
+// release decision. A partial review must not open the publication gate.
+func TestCommittedManifestPendingV2874(t *testing.T) {
 	f, err := os.Open(committedManifestPath())
 	if err != nil {
 		t.Fatal(err)
@@ -154,50 +156,70 @@ func TestCommittedManifestAdmitsReviewedCandidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, condition := range manifest.Conditions {
-		switch condition.ID {
-		case "crypto_review", finalCandidateCondition:
-			if condition.Status != ConditionDone || condition.Evidence == nil || condition.Evidence.Commit == nil || *condition.Evidence.Commit != finalReleaseCandidate {
-				t.Fatalf("%s must cite final candidate %s", condition.ID, finalReleaseCandidate)
+	build := CurrentBuild()
+	want := BuildVersions{Protocol: 31, Minimum: 31, Activation: 31, Release: domain.ReleaseVersion{Major: 2, Minor: 8, Build: 74}}
+	if build != want || manifest.ReleaseDecision != nil || len(manifest.Conditions) != 17 {
+		t.Fatalf("build = %+v, decision = %+v, conditions = %d", build, manifest.ReleaseDecision, len(manifest.Conditions))
+	}
+	pending := []ConditionID{
+		cryptoReviewCondition, "load_run_on_candidate", "owner_session_choices",
+		"owner_release_shape", "network_observation_plan", finalCandidateCondition, "release_notes",
+	}
+	admission, err := Evaluate(t.Context(), Request{Build: build, Tag: &build.Release}, manifest, nil)
+	if !errors.Is(err, ErrAdmissionNotGranted) || !admission.SessionV2Active ||
+		!slices.Equal(admission.Outstanding, pending) ||
+		!slices.Equal(admission.Deferred, []ConditionID{"tor_phase_measurement"}) {
+		t.Fatalf("release admission = %+v, error = %v", admission, err)
+	}
+	for _, c := range manifest.Conditions {
+		if c.Evidence == nil {
+			t.Fatalf("%s lacks evidence", c.ID)
+		}
+		if slices.Contains(pending, c.ID) && c.Status != ConditionPartial {
+			t.Errorf("%s status = %s, want partial", c.ID, c.Status)
+		}
+		if c.ID == "release_notes" {
+			checkPendingNotes(t, releaseNotesPath(build.Release), c.Evidence.Report)
+		}
+		if c.Executor == ExecutorOwner || c.ID == "tor_phase_measurement" {
+			if c.Evidence.Commit != nil {
+				t.Errorf("%s must keep owner evidence separate from candidate checks", c.ID)
 			}
-		case "first_contact_latency":
-			if condition.Status != ConditionDone || condition.Evidence == nil || condition.Evidence.Commit == nil || *condition.Evidence.Commit != reviewedReleaseSource {
-				t.Fatalf("first-contact evidence must retain measured source %s", reviewedReleaseSource)
-			}
-		case "unsafe_pin_store_refusal":
-			if condition.Status != ConditionDone || condition.Evidence == nil || condition.Evidence.Commit == nil {
-				t.Fatal("POSIX refusal checks lost their candidate evidence", condition)
-			}
+			continue
+		}
+		source := CommitHash(finalReleaseCandidate)
+		if c.ID == "first_contact_latency" {
+			source = reviewedReleaseSource
+		}
+		if c.Evidence.Commit == nil || *c.Evidence.Commit != source {
+			t.Errorf("%s must cite source %s", c.ID, source)
 		}
 	}
-	wantDecision := OwnerDecision{Number: 72, Date: "2026-11-17", Version: "2.6.72"}
-	if manifest.ReleaseDecision == nil || *manifest.ReleaseDecision != wantDecision {
-		t.Fatalf("release decision = %+v, want %+v", manifest.ReleaseDecision, wantDecision)
+
+	// Exercise candidate custody even while Evaluate stops at pending work.
+	history := NewMockReleaseTree(t)
+	changed := []string{ManifestPath, releaseNotesPath(build.Release), "internal/release/admission/gate_test.go"}
+	history.EXPECT().FilesChangedSince(mock.Anything, CommitHash(finalReleaseCandidate)).Return(changed, nil).Once()
+	if err := verifyFinalCandidate(t.Context(), manifest.Conditions, build.Release, history); err != nil {
+		t.Fatal(err)
 	}
-	// Development has moved on from the release named by the signed decision.
-	// Exercise that decision using the protocol floor and version it reviewed.
-	build := BuildVersions{Protocol: 31, Minimum: 31, Activation: 31, Release: domain.ReleaseVersion{Major: 2, Minor: 6, Build: 72}}
-	notes := releaseNotesPath(build.Release)
-	info, err := os.Lstat(filepath.Join(repoRoot, filepath.FromSlash(notes)))
+}
+
+func checkPendingNotes(t *testing.T, notes string, report EvidenceRef) {
+	t.Helper()
+	path := filepath.Join(repoRoot, filepath.FromSlash(notes))
+	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("release notes %s must be a regular file: %v", notes, err)
 	}
-	history := NewMockReleaseTree(t)
-	history.EXPECT().FilesChangedSince(mock.Anything, CommitHash(finalReleaseCandidate)).Return(nil, nil).Once()
-	history.EXPECT().IsRegularFile(mock.Anything, notes).Return(true, nil).Once()
-	admission, err := Evaluate(context.Background(), Request{Build: build, Tag: &build.Release}, manifest, history)
-	if err != nil || !admission.SessionV2Active || len(admission.Outstanding) != 0 {
-		t.Fatalf("release admission = %+v, error = %v", admission, err)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !slices.Equal(admission.Deferred, []ConditionID{"tor_phase_measurement"}) {
-		t.Fatalf("deferred = %v, want only the recorded Tor deferral", admission.Deferred)
-	}
-	current := CurrentBuild()
-	if current.Release != build.Release {
-		_, err := Evaluate(context.Background(), Request{Build: current, Tag: &current.Release}, manifest, nil)
-		if !errors.Is(err, ErrReleaseVersionMismatch) {
-			t.Fatalf("release decision for %s applied to build %s: %v", build.Release, current.Release, err)
-		}
+	// Match the LF Git blob even on Windows checkouts with autocrlf.
+	digest := sha256.Sum256(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
+	if !strings.Contains(string(report), notes+" SHA-256 "+hex.EncodeToString(digest[:])) {
+		t.Fatalf("release_notes evidence must cite %s SHA-256 %x", notes, digest)
 	}
 }
 

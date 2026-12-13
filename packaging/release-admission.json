@@ -1,22 +1,18 @@
 {
   "schema": 2,
   "activation_protocol_version": 31,
-  "release_decision": {
-    "number": 72,
-    "date": "2026-11-17",
-    "version": "2.6.72"
-  },
+  "release_decision": null,
   "conditions": [
     {
       "id": "crypto_review",
-      "condition": "Cryptographic security review of the secure session and its active consumers by Codex and Claude Fable. Cover the TLS exporter identity proof, label and context, domain separation, role binding, published vectors, and the active message and persistent trust paths.",
+      "condition": "Cryptographic security review of the secure session and its active consumers by Codex and Claude Fable. Cover the TLS exporter identity proof, label and context, domain separation, role binding, published vectors, and the active message and persistent trust paths. Include the layered direct message construction, key distribution and pinning, downgrade and recovery, signed receipts and FIND_NODE answers in v2.8.74.",
       "executor": "developer",
       "check": "The developer coordinates two separately attributed reports by Codex and Claude Fable on the same full release candidate commit. Record scope, findings by severity, reproductions and limitations. Reconcile differences against source and tests, fix every Critical finding, record the disposition of each High finding, and have both models re-review affected paths after fixes. Evidence names the checked candidate commit and references both reports and the disposition record.",
       "evidence": {
-        "report": "Separate reports by Codex and Claude Fable on 7b61f7d, with scope carried from their 01b680b reports. Review evidence: docs/_internal/d1-artifacts/2026-11-15/v2.6.72-admission/7b61f7d/codex-affected-paths-review.ru.md; docs/refactoring/report/corsa-crypto-review-7b61f7d-2026-11-16.ru.md; disposition and test reconciliation in docs/_internal/d1-artifacts/2026-11-15/v2.6.72-admission/7b61f7d/crypto-review-reconciliation.ru.md. MSG-2 High closed. TRUST-1 reduced to Medium in standard builds; at 16,000 ordinary pins, new peers can still connect over verified TLS, and persistent capacity is reserved for locally approved identities. No Critical or new High was reported. The owner deferred the remaining Medium findings until after v2.6.72. Coverage carries from audited source 7b61f7d5cdb35e47def44f26ab7ee4293280b5d7 to its child 60b501b1c575f9329efdca56ffcd3ee6dd78f4c7. A Git tree comparison found changes only in release-admission deferral and CLI test fixtures, with the reviewed code and its build configuration byte-identical.",
-        "commit": "60b501b1c575f9329efdca56ffcd3ee6dd78f4c7"
+        "report": "Codex review, 2026-12-13, source db7129b167e0ba74038ad3916f563a367275093a, macOS arm64, Go 1.27.5. No Critical or High finding identified in the paths reviewed. No fixes or severity waivers attributed to this review.\nSession and trust. internal/core/sessionv2/{handshake,proof}.go binds the Ed25519 proof to the network, peer role and the current TLS exporter (EXPORTER-corsa-session-v2, 32 bytes, nil context). Checked the expected identity, positive and negative transcript vectors, replay and mandatory TLS. Checked store/marker ordering, restart, proxy refusal and the 16,000 ordinary / 20,000 total pin policy. A verified transient session cannot replace an endpoint owner or persist new authority.\nLayered DMs. internal/core/identity/layer.go derives the ML-KEM-768 seed from the Ed25519 seed with domain-separated HKDF-SHA256 including network, kind, KEM and generation. Checked signed record selection, matching pending label and subject, key ID and valid encapsulation key in node/layer_key_{resolver,exchange}.go, then the pinned key check at seal in service/dm_protection.go. internal/crypto/layered/seal.go uses fresh HPKE encapsulation, HKDF-SHA256 and AES-256-GCM. The context digest binds network, profile, position, identities, copy role, key generation and ID, inner ephemeral key and nonce. Checked canonical decoding, corruption, foreign contexts and golden vectors. Reviewed directmsg/message_layered.go signatures covering both copies, encrypted waiting rows and row binding, queue recovery, receipt policy, contact downgrade before cached-key use and explicit release/send without PQ. No implicit downgrade of a required contact observed.\nLookup. internal/core/protocol/find_node.go and node/d2_local_lookup.go check the requested identity, network, challenge and original session. TestFindNodeAnswerBindings, TestFindNodeRejectsSmallOrderAnswerKeys, invalid relay/answer tests and TestStockD2FourProcessLookup exercised rejection and A to R1 to R2 to T with a verified signed return.\nReproduction. go test -count=1 ./internal/crypto/layered ./internal/core/{identity,sessionv2,directmsg,layerrequirement,protocol,domain} passed 597 top-level tests. Only the opt-in TestWriteDatagramGoldenVector writer skipped. Targeted node and service tests covered key exchange, substitution, restart, rejection, receipt, downgrade and resend. Recheck TestProofPayloadAndSignaturesMatchTheVectors, TestProofRefusesTheNegativeVectors, TestGoldenOpenVector, TestOpenRefusesForeignContext and TestSessionPinReserveAndEphemeralAdmission on this source. TestProtectionRefusesClassicOnlySealForARequiredContact, TestDowngradeDoesNotExpireAndOldRecordsDoNotClearIt, TestWithoutLayerByUserReachesARequiredContact and TestLocalD2RejectsUnboundAnswer passed.\nLimitations. Static seed compromise exposes derived generations. No forward secrecy claim for that layer or post-quantum signatures. A receipt can acknowledge storage without successful decryption by an older client. Classic messages, controls and file content do not acquire this layer automatically. D1 exposes the target to the relay. No primitive implementation audit, side-channel testing, live network or native Windows run. Claude Fable report on this exact commit and reconciliation remain outstanding. Prior v2.6.72 reports and waivers do not cover the new code.",
+        "commit": "db7129b167e0ba74038ad3916f563a367275093a"
       },
-      "status": "done"
+      "status": "partial"
     },
     {
       "id": "tor_phase_measurement",
@@ -31,23 +27,23 @@
     },
     {
       "id": "first_contact_latency",
-      "condition": "Measure first-connection latency on real old releases over clearnet and choose the TLS probe timeout from those measurements; no value, including 30 s, counts as approved before it. The owner deferred real Tor measurements on 2026-10-23; clearnet results do not establish Tor bounds.",
+      "condition": "Base direct TLS and identity-proof timeouts on measured first contact with released nodes on clearnet. Reassess the measured paths and budgets when carrying a prior result forward.",
       "executor": "developer",
       "check": "Measurement report (method, real releases, clearnet paths, first-connection distribution); the timeout and its derivation are in the candidate and session documentation. Real Tor timing remains UNVERIFIED and is deferred, not passed.",
       "evidence": {
-        "report": "Secure session timing for v2.6.72 is documented in docs/release-notes/RELEASE-v2.6.72.md#secure-session-timeouts-on-clearnet. Raw series and phase distributions are recorded in docs/_internal/d1-artifacts/2026-11-15/v2.6.72-admission/7b61f7d/first-contact/clearnet-report.ru.md. The exact candidate probe published 120 of 120 protocol-31 sessions on four IPv4 clearnet paths, including 60 contacts to released v2.5.71 on two paths. The observed maxima were 207.3 ms for TLS and 254.3 ms for identity proof. The release retains the direct TLS and proof budgets already in the candidate, 5 s and 3 s. The current outbound path opens no plaintext probe. Tor remains deferred and unverified.",
+        "report": "Historical measurements in docs/release-notes/RELEASE-v2.6.72.md#secure-session-timeouts-on-clearnet and docs/_internal/d1-artifacts/2026-11-15/v2.6.72-admission/7b61f7d/first-contact/clearnet-report.ru.md. Four IPv4 paths, 120/120 protocol-31 sessions including 60 to v2.5.71. Observed maxima 207.3 ms TLS and 254.3 ms proof. git diff 7b61f7d db7129b -- internal/core/sessionv2 is empty. The direct budgets remain 5 s TLS and 3 s proof, with no plaintext probe at floor 31. This supports retaining the timeouts only. No new D1, D2 or Tor timing result.",
         "commit": "7b61f7d5cdb35e47def44f26ab7ee4293280b5d7"
       },
       "status": "done"
     },
     {
       "id": "compat_real_releases",
-      "condition": "Compatibility tests against real published releases with protocol 28, 29 and 30, in both directions.",
+      "condition": "Check real protocol 28, 29 and 30 releases in both directions against the mandatory floor of 31. Check delivery and capability negotiation with the released protocol 31 peer.",
       "executor": "developer",
-      "check": "Isolated run (own data directories and test identities, external network denied and verified): new to old and old to new, message delivery both ways, and legacy refused for identities and endpoints that already require the secure session. The report lists release tags, commits, binary origin and hashes, commands and results.",
+      "check": "Use isolated identities and data directories with external networking denied and checked. Below the floor both directions must refuse without creating pins or falling back. At the floor verify mixed-version delivery, signed records and receipts via an older relay. Record tags, source commits, binary provenance, hashes, commands and results.",
       "evidence": {
-        "commit": "b3adfd8dcc514276f4d40be954795c02479d1496",
-        "report": "internal/core/node/release_interop_test.go (tag interop) run on this commit: 45 of 45 scenarios green against v1.0.64 (e672820), v2.1.67 (dfbce4e), v2.2.68 (d7ddd8a), v2.3.69 (4944d6d) and v2.4.70 (5abb920), built offline from the tags; command and isolation in docs/protocol/session_v2.md. Old-to-new delivery is proven through an old relay and the old node's inbound session, not by a message the old node sends itself (the headless release has no sending command); the owner accepted this limit."
+        "report": "macOS arm64, Go 1.27.5. Built offline per tag from git archive <tag> go.mod go.sum cmd/corsa-node internal with go build -mod=readonly -o <dir>/node-<tag> ./cmd/corsa-node. Tag, source and binary SHA-256 in order:\nv1.0.64 e672820678941ad54fb7b5a363f3b8b8609633ee 7e9c2df739ac6742aca3c115fbf69761ef687c1b346f6d81988ced888cfdd6b4\nv2.1.67 dfbce4ea2d22d5fc20734f07a04cf3d292b24c41 3b6764e4e090b47b7c8e6e1d9df3873537e0ca07fc56255613282a51c434e2c8\nv2.2.68 d7ddd8ad458a41a52f784c1b4dbd3bfd62b467f5 90fe08687bd67315eefda946c891b6dd442cfa29a618eda8a447d3cd9e748b9c\nv2.3.69 4944d6d7e4dc3093d778601af1376fe9db3ae57d 3f784de4032b38012ac8d11236d5f58a158508ee13c1628d651c466555df72c5\nv2.4.70 5abb920d273632a10620795d30c41823dd7ce6c5 f5ef93caac8c2676a32cfbfa0e4f470eefd38eaf0351fcd3fa129347fc9dc0a7\nv2.6.72 4fcc2f7245095fc43d2225f0f0065f4ce3b26113 417b1536598fb0c3631b27176f3005debe92ebcaac2c7d0b55f983043e950b3c\nCORSA_INTEROP_BIN_V28=$DIR/node-v1.0.64:$DIR/node-v2.1.67 CORSA_INTEROP_BIN_V29=$DIR/node-v2.2.68 CORSA_INTEROP_BIN_V30=$DIR/node-v2.3.69:$DIR/node-v2.4.70 CORSA_INTEROP_BIN_V31=$DIR/node-v2.6.72 ./scripts/heavy-run.sh admission-2874 go test -tags=interop -count=1 -timeout=5m -v -run '^(TestReleasedBuildsBelowMinimumAreRefused|TestLayeredDMAcrossReleasedRelay|TestLayerKeysRecordAcrossReleasedRelay|TestGatedSendToReleasedRecipientIsClassic|TestGatedLayeredDMAcrossReleasedRelay)$' ./internal/core/node\nAll five tests passed with the interop network guard. Protocols 28/29/30 refused both ways without new pins. Protocol 31 v2.6.72 relayed signed layer records and layered DMs with receipts. The gated sender selected classic for the old recipient and layered for a capable recipient across the old relay. No claim that v2.6.72 can decrypt a layered DM.",
+        "commit": "db7129b167e0ba74038ad3916f563a367275093a"
       },
       "status": "done"
     },
@@ -55,32 +51,32 @@
       "id": "load_run_on_candidate",
       "condition": "Load run on the final candidate: handshake CPU under churn, pin store write cost and memory, compared with the same bench on the previous release.",
       "executor": "developer",
-      "check": "The run follows the agreed bench profile and is separately authorised. Baseline and candidate share the bench configuration. For v2.6.72, the owner's decision of 2026-11-17 retains the accepted historical comparison and schedules the repeat comparison after publication.",
+      "check": "Obtain separate authorization for load and use the same Common32 and pin-write profile for v2.6.72 and the final candidate. Record source, toolchain, flags, CPU, peak memory, writes and reloads. Any decision to accept a later measurement must explicitly cover v2.8.74.",
       "evidence": {
-        "report": "Accepted separately owner-authorized matched Common32 and pin-write pairs on 2026-11-02: docs/operations/s6-common32-baseline-dev-2026-11-02.ru.md and docs/operations/s6-pin-write-baseline-dev-2026-11-02.ru.md. Baseline is rebuilt v2.5.71 (f8139aa949df89e3f51f0a240eaf440b6f171255), not the published K11 baseline. Common32 executes actual corsad with 32-to-16-to-32-to-0 TLSv2 sessions, 48 identities and 224 completed sequences on each side; inclusive service-cgroup CPU is an upper envelope containing node-side handshake work under churn, not isolated per-handshake CPU. Pin-write executes the original writers with 8 API operations, 3 main writes and 1 marker write at 0, 48 and 19,999 starting pins, full-store refusal and reload. Reports give absolute CPU, kernel charged group peaks and write spans, exact inputs, owner grants and independent tester/reviewer acceptance. Both use the same agreed bench configuration per pair. One pair establishes neither a statistical regression verdict nor full standalone corsad 512 MB, observation-source, S6 or D1 acceptance. Evidence applies to the named source; final_candidate_checks must reassess any affected production/module/toolchain/flags/profile change before carrying it to a final candidate.",
-        "commit": "ac53899e47970217662f6e45fe199196ea184072"
+        "report": "The owner moved measurements to the release after network upgrade and ruled out a pre-release network pilot. No matched v2.8.74 result. docs/operations/s6-common32-baseline-dev-2026-11-02.ru.md and docs/operations/s6-pin-write-baseline-dev-2026-11-02.ru.md cover ac53899e47970217662f6e45fe199196ea184072 against rebuilt v2.5.71 only. The v2.6.72 exception does not transfer. Record the new timing decision for admission or supply the matched run. No standalone 512 MB verdict.",
+        "commit": "db7129b167e0ba74038ad3916f563a367275093a"
       },
-      "status": "done"
+      "status": "partial"
     },
     {
       "id": "probe_per_contract",
-      "condition": "TLS first by default. Only after a failed TLS attempt, and only where legacy is still allowed (including with the TLS-first switch off), an unknown peer is sent a separate identity-less hello probe; legacy follows only from a well-formed answer of the old protocol to that probe, never from a TLS error, a timeout or the first byte alone. A failed identity, signature or session-binding check ends the attempt without fallback. Identities and endpoints known before the dial to require the secure session (a dial intent naming the identity, or a bound endpoint) get neither a probe nor legacy; on a plain address dial a pinned identity is learnt only from the answer and is then refused without legacy. The probe answer is an unconfirmed hint and proves no identity. The remaining risk is stated in the session contract: an on-path attacker can still hold a pair that has never proved the secure session in legacy at first contact. Retry back-off is per endpoint and is reset only by a successful outbound secure session to that endpoint that proved the expected identity, when one is set; an inbound session does not reset it.",
+      "condition": "At floor 31 dial TLS immediately. A timeout, TLS error or failed identity, signature or channel binding must never open a plaintext probe or legacy session, even on first contact. Reset per-endpoint backoff only on successful outbound proof of the expected peer at that endpoint.",
       "executor": "developer",
-      "check": "Integration tests: probe after a failed TLS attempt, forged answers, dropped TLS handshake, reconnect after restart, no probe or legacy for pinned identities and endpoints in either switch position; back-off: an inbound session of X does not reset the delays of its addresses A and B, an outbound session to A proving the expected identity resets only A; the same scenarios repeated against real old releases.",
+      "check": "Test broken TLS, wrong identity, restart with pins and bound endpoints, unbound dials, inbound versus outbound resets and refusal against real below-floor releases. The transition-only legacy branch no longer applies.",
       "evidence": {
-        "report": "Run on this commit (clean tree): internal/core/node/session_dial_choice_test.go, session_probe_test.go and session_unproven_failure_test.go cover the probe after a failed TLS attempt, forged and cut answers and a dropped or broken TLS handshake; session_restart_v2_requirement_test.go covers a real Service restart with neither probe nor legacy for an identity known before the dial or a bound endpoint, in both switch positions; session_dial_choice_test.go TestOnlyAnOutboundV2SessionToTheEndpointResetsItsBackoff shows an inbound session of X resetting neither A nor B and an outbound session to A resetting only A; internal/core/node/release_interop_test.go (tag interop) repeats them against v1.0.64, v2.1.67, v2.2.68, v2.3.69 and v2.4.70, 95 of 95 scenarios green.",
-        "commit": "659c9806b22f94c5febdd2f48dde6f5aedf98f9d"
+        "report": "internal/core/node/session_dial_choice_test.go, session_unproven_failure_test.go, session_restart_v2_requirement_test.go and session_address_retry_reset_test.go passed. TestFloor31UnprovenTLSFailureNeverOpensAnotherSocket and TestOnlyAnOutboundV2SessionToTheEndpointResetsItsBackoff verify no second connection and scoped reset. Real below-floor releases refused in both directions under compat_real_releases.",
+        "commit": "db7129b167e0ba74038ad3916f563a367275093a"
       },
       "status": "done"
     },
     {
       "id": "tls_first_switch",
-      "condition": "Manual switch for TLS-first dialling of peers that have never proved the secure session: configuration field, SDK field, startup warning, metric and status field; peers that proved it keep the secure session.",
+      "condition": "The deprecated TLS-first switch cannot lower the mandatory protocol-31 transport requirement.",
       "executor": "developer",
-      "check": "Tests show that with the switch off unpinned peers are dialled with the legacy hello, recorded version hints (address marks) do not trigger an upgrade, while a live secure-session answer of the peer to the probe moves that same dial to TLS, and pinned peers and endpoints still use the secure session.",
+      "check": "Verify TLS-only status, bound and unbound dials and inert SDK compatibility settings. Document the behavior for operators migrating old configurations.",
       "evidence": {
-        "report": "Run on this commit (clean tree): internal/core/node/session_tls_first_switch_test.go shows an unpinned dial opening with the legacy hello when the switch is off, recorded address marks not bringing the ClientHello back, a live secure-session answer to the probe moving that dial to TLS, pinned identities and bound endpoints still dialled over TLS only, the startup warning and the status field; the configuration, SDK and RPC tests cover the field and metric; the interop run on the same commit repeats the switched-off cases against all five real releases.",
-        "commit": "659c9806b22f94c5febdd2f48dde6f5aedf98f9d"
+        "report": "internal/core/node/session_tls_first_switch_test.go passed TestTheAggregateStatusReportsTLSOnly and TestBoundAndUnboundEndpointsAreReachedOverTLS. The SDK test TestDeprecatedV2TLSFirstDoesNotChangeConfiguration passed. Protocol 31 has no operator path to restore probe-first transport.",
+        "commit": "db7129b167e0ba74038ad3916f563a367275093a"
       },
       "status": "done"
     },
@@ -90,8 +86,8 @@
       "executor": "developer",
       "check": "Tests: first start, restart, lost file, damaged file, changed port, changed override path, crash between the store and marker writes; existing pins survive; the session contract names the real file and the marker's role.",
       "evidence": {
-        "report": "internal/core/node/pin_store_marker_test.go covers first start, restart, lost and damaged store, changed port, changed override path, a crash between the store and marker writes, and pin survival; internal/core/node/service_pin_store_refusal_test.go shows Run refusing before the listener; docs/protocol/session_v2.md names secure-sessions-<port>.json and the marker's role.",
-        "commit": "b3adfd8dcc514276f4d40be954795c02479d1496"
+        "report": "internal/core/node/pin_store_marker_test.go, pin_store_marker_posix_test.go and service_pin_store_refusal_test.go passed. Covered first start, restart, path/port change, missing or corrupt state, interrupted writes and pin retention. TestOrdinaryPinAcknowledgementWaitsForStoreAndMarker and TestOrdinaryPinStartupConfirmsValidatedRawBeforeMarker passed. docs/protocol/session_v2.md describes secure-sessions-<port>.json and the identity marker.",
+        "commit": "db7129b167e0ba74038ad3916f563a367275093a"
       },
       "status": "done"
     },
@@ -101,8 +97,8 @@
       "executor": "developer",
       "check": "Integration tests on the release build: safe and unsafe directory, wrong owner, writable by others, substitution through links, restart with existing pins, damaged store; the criteria are stated explicitly (not only mode 0777); Docker documentation describes a protected subdirectory for the node's user; the owner deferred real Windows owner/DACL and reparse-point execution on 2026-10-23, with its behaviour UNVERIFIED and issues handled as they arise; all macOS/Linux startup, location, ownership and link checks remain required; the release notes carry the migration instructions.",
       "evidence": {
-        "report": "docs/operations/v2.6.72-pin-store-startup.md records the emitted daemon hashes, native macOS and Linux startup results, real foreign owner tests, marker tests and retained state. Native macOS ACL and startup-order tests also cover daemon, Desktop and SDK. Linux ran in Docker with external networking disabled. Native Windows owner/DACL and reparse-point startup remain UNVERIFIED under the owner decision of 2026-10-23.",
-        "commit": "5bffcb5f4fe9ebe41995d1281af43283820e12fc"
+        "report": "make build-node-macos-arm64 build-node-linux-amd64. SHA-256 darwin/arm64 fd5c8aa1dad41b545c81a5b85fa2e9a9c5f8aff0230c6714f0494eb28c237d88, linux/amd64 ff5ac58d7d0b1cd2f7a5563353d4a4f25dee5e7e8d0bdb9f85f2084dca8d853e. Each daemon established pins with an isolated loopback peer and restarted with store and marker. Each exited 1 for directory 0777, store or marker 0666, either symlink, corrupt store and missing store with marker. Linux Docker --network none UID 10001 also refused a UID 0 file. Native macOS foreign-owner evidence in docs/operations/v2.6.72-pin-store-startup.md on 5bffcb5f4fe9ebe41995d1281af43283820e12fc applies only to unchanged location, marker and secretfile checks. Rechecked changed pin admission, POSIX location modes, macOS ACLs and startup refusal in daemon, Desktop and SDK. See v2.8.74 Docker instructions. Native Windows owner/DACL and reparse points remain unverified under the documented decision.",
+        "commit": "db7129b167e0ba74038ad3916f563a367275093a"
       },
       "status": "done"
     },
@@ -112,19 +108,19 @@
       "executor": "developer",
       "check": "Tests: the proxy is used, no direct fallback, no local DNS lookup for Tor addresses, legacy refused for a pinned identity or endpoint, resources released on cancellation; the earlier report of notices bypassing the proxy is closed with these results attached.",
       "evidence": {
-        "report": "OpenSessionAt and its only, uncalled internal user are removed (internal package, no external consumers); internal/core/node/notice_dial_proxy_test.go covers the proxy used by name, no direct fallback, no local DNS for overlay names, legacy refused for a pinned identity and a bound endpoint, and the socket and budget released on cancellation.",
-        "commit": "b3adfd8dcc514276f4d40be954795c02479d1496"
+        "report": "No production OpenSessionAt remains. internal/core/node/notice_dial_proxy_test.go passed overlay-name forwarding through SOCKS, refusal without proxy or direct fallback, no direct overlay-name resolution, rejecting a below-floor peer and releasing the socket and budget on cancellation. D2 lookup uses established sessions. Tor timings remain unmeasured.",
+        "commit": "db7129b167e0ba74038ad3916f563a367275093a"
       },
       "status": "done"
     },
     {
       "id": "loopback_inbound_class",
-      "condition": "Loopback inbound connections (IPv4 and IPv6; classified by listener when Tor has a dedicated one) form a class of their own for both the secure session and legacy: outside the per-IP limit and IP bans, with explicit numeric budgets for active connections, new connections per interval and concurrent handshakes, under the node-wide limits. Loopback is not trusted: authentication, pins and the downgrade ban apply; before proof violations count against the connection, after proof against the proved identity, never against a claimed legacy identity.",
+      "condition": "Loopback inbound connections (IPv4 and IPv6; classified by listener when Tor has a dedicated one) form a class of their own for secure sessions and rejected below-floor traffic: outside the per-IP limit and IP bans, with explicit numeric budgets for active connections, new connections per interval and concurrent handshakes, under the node-wide limits. Loopback is not trusted: authentication, pins and the downgrade ban apply; before proof violations count against the connection, after proof against the proved identity, never against a claimed legacy identity.",
       "executor": "developer",
       "check": "Tests: one offender does not ban other localhost peers; reconnects do not bypass the class budgets; close and cancellation free the slots. The numeric budgets are stated and checked by measurement before the release.",
       "evidence": {
-        "report": "Accepted separately owner-authorized Linux arm64 loopback Node component run on2026-11-02, exact code ac53899e47970217662f6e45fe199196ea184072 and testELF8344d237. docs/operations/s6-loopback-cli-checks-2026-11-02.md publishes the retained Source/owner/RAW/closure joins and the exact prior source/CI coverage; its separate CLI section remains INCOMPLETE. Nine actual Service tests passed without FAIL/SKIP:64 held connections then65th refusal and slotreturn;100 reconnect admissions then101st refusal within10seconds;16 genuine TLSv2 ClientHello handshakes then17th refusal under the node64 handshake bound; IPv4/sharedIPv6 classification and genuine::1; legacy offender isolated without IP/claimed-identity penalty; proved-v2 offender charged by proved identity while honest localhost peer survives; close/shutdown/cancellation release. These measured finite production defaults join prior source/unit/compatibility and fullNode CI coverage for configured class-share/node-wide budget layering, normal authentication/pins/downgrade protection and IP-ban exemption. Recorded Tor phase deferral remains separate; there is no Tor transport, all-gates-combined, per-testCPU, standalone512MB or fullS6 claim. Group peak49569792B and inclusiveCPU256848us are component resource observations only. Main production/source changes affecting these paths require reassessment under final_candidate_checks.",
-        "commit": "ac53899e47970217662f6e45fe199196ea184072"
+        "report": "docs/operations/s6-loopback-cli-checks-2026-11-02.md on ac53899e47970217662f6e45fe199196ea184072 measured the component limits. Rechecked the boundaries in loopback_inbound_test.go, loopback_handshake_cancel_test.go and TestLoopbackHandshakesHoldOnlyTheirShareOfTheNodeBound. 64 held, 100 admissions per sliding 10 s and 16 concurrent handshakes within the node limit of 64. IPv4 and IPv6, below-floor refusal, penalties by proved identity, shutdown and cancellation passed. internal/app/node/find_node.go registers TransportLoopbackOnly. HTTP authenticated loopback and unauthenticated refusal tests and TestStockD2FourProcessLookup passed. No Tor timing or whole-node load inference.",
+        "commit": "db7129b167e0ba74038ad3916f563a367275093a"
       },
       "status": "done"
     },
@@ -134,65 +130,65 @@
       "executor": "developer",
       "check": "Unit test of the record gate and an integration test of the record exchange on the candidate.",
       "evidence": {
-        "report": "Run on this commit (clean tree): internal/core/protocol/identity_record_min_session_test.go and internal/core/node/self_record_min_session_test.go (TestSelfRecordMinSessionFollowsTheSessionMode, TestTheConfiguredBuildIssuesMinSession) test the record gate; TestSessionSetupDeliversTheSelfRecordWithMinSession shows two real nodes receiving each other's signed record with min_session in the push at session setup, over the secure session and legacy; a refused start does not re-issue the record.",
-        "commit": "659c9806b22f94c5febdd2f48dde6f5aedf98f9d"
+        "report": "internal/core/protocol/identity_record_min_session_test.go and internal/core/node/{self_record_min_session,self_record_layer_keys}_test.go passed. TestSessionSetupDeliversTheSelfRecordWithMinSession covers signed record exchange at setup with min_session=2. Checked the configured build and refusal before reissue. TestLayerKeysRecordAcrossReleasedRelay also passed via v2.6.72.",
+        "commit": "db7129b167e0ba74038ad3916f563a367275093a"
       },
       "status": "done"
     },
     {
       "id": "owner_session_choices",
-      "condition": "Recorded owner decisions on the session design choices, with the implementation conforming to them. The handshake scheme and signed transcript are confirmed, the pin store keeps its file and gains a marker, loopback gets its own class, an unsafe pin store refuses startup, and pin quotas keep existing pins without eviction. Single-identity pin removal requires explicit operator confirmation, durable completion, audit, restricted access and an externally enforced startup fence with confirmed offline recovery; without that mechanism removal is unavailable while ordinary node operation remains available. For this release the owner explicitly defers K2/R1b/R2/N-in activation to the next release: they remain OFF in ordinary shipped constructors, configuration and RPC. Internal source opt-in APIs do not constitute release activation. Conformance is checked against that scoped decision, not by implementing the deferred features.",
+      "condition": "Recorded owner decisions on the session design choices, with the implementation conforming to them. The handshake scheme and signed transcript are confirmed, the pin store keeps its file and gains a marker, loopback gets its own class, an unsafe pin store refuses startup, and pin quotas keep existing pins without eviction. Single-identity pin removal requires explicit operator confirmation, durable completion, audit, restricted access and an externally enforced startup fence with confirmed offline recovery; without that mechanism removal is unavailable while ordinary node operation remains available. Confirm the exact K2, R1b, R2 and N-in activation boundaries for default and explicitly selected roles in v2.8.74.",
       "executor": "owner",
-      "check": "Each choice has a recorded owner decision, and the code matches it (conformance of each decided choice is checked under its own condition). Record the latest four-feature OFF scope and verify the ordinary daemon/Desktop/SDK roots and public operator refusals; do not treat historical incomplete deferred-feature deployment as a requirement to activate it. All active pin, quota, durability, startup-refusal and downgrade constraints remain applicable.",
+      "check": "Compare each choice with shipped daemon, Desktop, SDK and RPC constructors. Retain the quota, durability, external recovery fence, startup refusal and downgrade safeguards. Require explicit approval of changes to the previously deferred scope.",
       "evidence": {
-        "report": "The earlier choices were decided on 2026-10-16, with the no-eviction refinement of 2026-10-03. On 2026-10-18 the owner approved single-identity pin removal and the RecoveryRequired refinement: retain the runtime pin, stop networking, block further removals and return no success after an uncertain rollback; require a concrete external mechanism preventing automatic network restart and confirmed recovery before enabling removal. A file on the same failed storage or an operator instruction alone is insufficient. The owner also fixed the C5 total at 20,000 unique identity pins including K and old unclassified records; K is exempt only from a class quota, existing proofs/classifications consume no new total place, and new identities at capacity are refused without eviction or automatic legacy fallback. The owner also approved the Linux stop/sealed-receipt/external-finalize/restart workflow: local persistence is pending finalization; confirmed protection restoration is distinct from successful removal. Crashes remain fenced and require offline recovery; the shutdown warning precedes mutation. Independent broker provisioning and admission of the environment and every startup path still precede public RPC activation, which is not authorized. Decisions are recorded in docs/design/identity-pin-removal-decision.md, docs/design/identity-pin-removal-persistence.md and docs/design/session-v2-pin-classes.md. The owner-approved release scope in docs/operations/urgent-full-product-release-scope.md defers K2, R1b, R2 and N-in and keeps public pin removal and endpoint mutation unavailable pending their separate safeguards. Verified the ordinary daemon, Desktop and SDK construction paths on c391b0873e382beaec97496e6c6aa3e15a1b1f79. The production-construction guards for record admission and OwnDM, inbound journal defaults, read-only pin preview and endpoint mutation refusal passed. The active tests also confirmed refusal at the 20,000-pin limit without eviction or fallback, durable proof and binding writes, retention of downgrade protection over restart, proxy refusal without direct fallback, and SDK RPC credential requirements. The approved deployment scope leaves the deferred mechanisms inactive. Release admission and applicable platform checks are recorded under their own conditions.",
+        "report": "docs/design/identity-pin-removal-decision.md, docs/design/identity-pin-removal-persistence.md and docs/design/session-v2-pin-classes.md record earlier constraints. Preserve runtime pins and stop networking on uncertain rollback. No public removal or endpoint mutation approval. C5 hard cap 20,000 without eviction, ordinary threshold 16,000. Verified TLS may remain transient without persistent authority. Pin quota, startup, refusal and transport guards passed. docs/operations/urgent-full-product-release-scope.md covered the prior release. In db7129b off remains the default. Explicit responder and xor in internal/app/node/app.go and internal/core/node/d2_local_construction.go use newFindNodeReadyFullResponderCandidateService in find_node_ready_construction.go with loadedInbound and ensureUnknownInbound enabled. This selects N-in for unknown inbound peers without enabling K2, R1b or R2 in that constructor. Owner confirmation of this exception for v2.8.74 is pending.",
         "commit": null
       },
-      "status": "done"
+      "status": "partial"
     },
     {
       "id": "owner_release_shape",
-      "condition": "Owner decision whether the secure session ships in a release of its own or together with the overlay role.",
+      "condition": "Approve the v2.8.74 release scope and the boundary between opt-in lookup and ordinary mesh operation.",
       "executor": "owner",
-      "check": "Recorded owner decision.",
+      "check": "Record the owner decision for this version including role defaults, session prerequisites, message protection and migration.",
       "evidence": {
-        "report": "Owner decision of 2026-10-16: the secure session ships in a release of its own after the admission conditions; the overlay role activates in the following release, after the network observation.",
+        "report": "Secure sessions shipped separately in v2.6.72. G2 approved v1, relay visibility of the target and P0 without a six-second response guarantee. Proposed v2.8.74 scope is protocol 31, D1 off by default, opt-in responder and XOR lookup over existing sessions on the headless node, Desktop changes, layered direct messages and migration 0010 with pre-upgrade backup. No pre-release network pilot. Final scope approval pending.",
         "commit": null
       },
-      "status": "done"
+      "status": "partial"
     },
     {
       "id": "network_observation_plan",
-      "condition": "The period and the success criteria of observing the release in the live network are fixed and approved before the release; the overlay role activates only in a following release, after that observation.",
+      "condition": "Approve the observation window, controls and thresholds for v2.8.74 before the tag. Any wider overlay activation requires its own decision.",
       "executor": "owner",
-      "check": "The owner approves the observation plan (period, metrics, thresholds, what stops the next activation) before the tag.",
+      "check": "Record the owner-approved period, metrics, stop conditions and decision on expansion. Separate the plan from results collected after nodes upgrade.",
       "evidence": {
-        "report": "Owner approval of 2026-11-16 for v2.6.72: observation-plan-for-approval.ru.md in the 7b61f7d admission evidence, SHA-256 d321d4c870c126a04208b6e6178e9a71814dcdfaf54a0282ad5a56fbccbafa2f. The plan sets the observation period, measures, thresholds, STOP and completion criteria. The owner will provide the seven-day measurement record separately and may submit it after v2.6.72. Completion and delivery of that record are no longer prerequisites for this tag. The hz1 and m1 pilot records cover short RPC and clock-source checks. Overlay activation remains a separate decision for a following release.",
+        "report": "The owner moved network checks to release. Proposed window is seven complete UTC days from the first UTC midnight after upgrade. Record build, role, clock skew, restarts, peer capabilities, signed success and failure counts, latency distribution, mesh delivery, CPU, peak memory and bytes/s. Compare matched off and responder nodes, retain v2.5.71 and Desktop behind NAT as compatibility controls where available. Record opt-in XOR separately. The two earlier O-1a periodic attempts failed final accounting (docs/refactoring/index.md). For O-1a compare periodic traffic at 10,000 routes only with valid counters and comparable windows, then compare reconnects separately. Stop expansion on any accepted invalid proof, lost pin, protection downgrade or reproducible mesh delivery regression. Require at least one verified target reply on each exercised lookup route, zero stop events and complete comparable windows before considering expansion. Missing evidence holds the decision. No six-second SLA. Window, controls and thresholds pending owner approval.",
         "commit": null
       },
-      "status": "done"
+      "status": "partial"
     },
     {
       "id": "final_candidate_checks",
-      "condition": "All applicable checks above and tests of the emitted daemon and Desktop products pass on the final release candidate; any change after a check re-runs the affected checks. By the explicit owner scope, only internal/overlaysim is DEFERRED to D1, not PASS; the generic make test-all result is not green.",
+      "condition": "All applicable checks above, integration tests and emitted product checks pass on the final candidate for v2.8.74. Recheck paths affected by any subsequent change. The release workflow includes the overlaysim regression.",
       "executor": "developer",
-      "check": "Builds, applicable unfiltered default/tagged tests and lint are green on the candidate commit for daemon and Desktop on Linux amd64, macOS arm64/amd64 and Windows amd64/arm64; Android APK/AAB are a separate later step. Preserve the recorded Windows runtime/DACL and real Tor DEFERRED/UNVERIFIED scope, without removing applicable build, proxy or authentication obligations. The integration tests for new to new and a mixed network pass on the candidate. The report lists the exact applicable package sets and the sole overlaysim deferral with its historical failure retained; no other package is excluded. All reports identify this candidate or explicitly justify unchanged-source carry and affected rechecks. The evidence names the full 40-character commit, which stays reachable from the tag; after it only the manifest, this version's release notes and the test pinning the manifest change (the gate checks this).",
+      "check": "Verify daemon and Desktop on Linux amd64, macOS arm64/amd64 and Windows amd64/arm64. Android APK/AAB remain separate. Require applicable unfiltered release tests, overlaysim, S6 tagged tests, cgo SQLite, artifact and scope checks, lint, new-to-new and mixed-version integration. Record exact package sets and affected rechecks. Preserve the documented Tor timing and Windows runtime limitations. The full candidate commit must remain reachable from the tag. Only this manifest, the versioned release notes and the manifest pin test may differ afterward.",
       "evidence": {
-        "report": "Verified evidence on 7b61f7d is indexed in docs/_internal/d1-artifacts/2026-11-15/v2.6.72-admission/7b61f7d/final-candidate-readiness.ru.md. GitHub Candidate build run 43837240721 built and inspected daemon and Desktop packages on all five platforms. Checks run 43837241011 passed the 74-package Linux release suite, applicable tagged tests, lint and other CI checks. The 73-package macOS arm64 release suite, new-node integration and six-release protocol interop passed. Native Windows filesystem and logging CI passed in the recorded scope. The supplemental Rosetta suite failed on a shared test counter, and instrumentation attributed the counted dial to a background ConnectionManager reconnect. Those diagnostic runs remain recorded as failed. Only internal/overlaysim is deferred from the standard release suite. The owner approved publication of v2.6.72 on 2026-11-17 and scheduled repeated Common32 and pin-write measurements after release. The earlier measured figures remain associated with their original source commit. The final candidate 60b501b1c575f9329efdca56ffcd3ee6dd78f4c7 differs from 7b61f7d only in two release-admission test files. Both affected Go packages passed against the updated manifest and the test commit passed lint. The tag workflow still runs the complete release test scope, lint and all builds before publishing.",
-        "commit": "60b501b1c575f9329efdca56ffcd3ee6dd78f4c7"
+        "report": "Candidate db7129b167e0ba74038ad3916f563a367275093a. See docs/operations/v2.8.74-release-admission.md for the initial build and migration checks. Local macOS arm64 Go 1.27.5 daemon, CLI and Desktop build evidence, Linux amd64 daemon build and isolated startup, targeted crypto, session, RPC, service and interoperability results above. TestStockD2FourProcessLookup passed with the emitted daemon. make test-s6-observation passed locally. All 32 tests in scripts/test-test-release.py, test-report-candidate-artifacts.py and test-report-linux-desktop-cgo.py passed with Python 3.12.2 (CI series) after a local Python 3.9 hashlib.file_digest error. The green dev run on 4fc7e96 predates this candidate. No candidate CI or full platform reports. Applicable unfiltered suites, overlaysim, Linux tagged observation and cgo, final CI lint and emitted product reports still require candidate-specific release evidence. No live pilot or claim of a green full matrix.",
+        "commit": "db7129b167e0ba74038ad3916f563a367275093a"
       },
-      "status": "done"
+      "status": "partial"
     },
     {
       "id": "release_notes",
       "condition": "Release notes at docs/release-notes/RELEASE-v<version>.md (a regular file, published as the release body) that do not claim the relayed-proof attack closed for the whole network; that state that a node with an unsafe pin store refuses to start and how to migrate (including Docker), that a rollback is possible only to a build that speaks the secure session, and how the TLS-first switch works.",
       "executor": "owner",
-      "check": "The owner approves the release notes file committed for the tag.",
+      "check": "The owner approves the exact bilingual file for v2.8.74. Verify its SHA-256 from the release tree before tagging.",
       "evidence": {
-        "report": "The owner approved docs/release-notes/RELEASE-v2.6.72.md for v2.6.72 on 2026-11-16. Approved file SHA-256: 95771ad4495301740b525b30d027b854a9c228f0e23e9031891dfa50eda607f5.",
+        "report": "docs/release-notes/RELEASE-v2.8.74.md SHA-256 c9a06bd1c540bc499418e16a0aa102a1715265b396286df361a862227f491d72. Updated English and Russian secure-session rollback and relay-proof scope after the initial preparation snapshot. Includes Docker ownership and modes, mandatory TLS, backup before migration 0010, PQ and receipt limitations, D1 privacy and opt-in XOR. Awaiting approval of these bytes.",
         "commit": null
       },
-      "status": "done"
+      "status": "partial"
     }
   ]
 }
