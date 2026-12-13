@@ -500,6 +500,16 @@ PGP-compatible or external-module based, not custom cryptography.
 public-key exchange is visible in UI, and messages can be wrapped in a second
 verified encryption layer.
 
+**Status: direct messages done; files open.** Direct messages are sealed under
+a post-quantum outer layer (HPKE with ML-KEM-768, `lp1.`) over the classic
+`dm-v1` envelope. The layer key is derived from the identity seed rather than
+held as a separate pair, published in the identity record (`layer_keys`) and
+fetched with the `key_material` datagram; the window shows how each message
+was protected, messages to an unresolved contact wait for its key, and sending
+without the layer is an explicit user choice. Not covered yet: the contents of
+files, control DMs, and a user setting for the `require_layered` policy. See
+[`protocol/layered-encryption.md`](protocol/layered-encryption.md).
+
 <a id="iter-9"></a>
 ### DPI bypass
 

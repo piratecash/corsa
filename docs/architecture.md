@@ -152,7 +152,8 @@ Topics (defined in `internal/core/ebus/topics.go`): `peer.connected`,
 `message.control`, `message.delete.completed`, `message.undeliverable`,
 `file.sent`, `file.send.failed`, `file.received`,
 `contact.added`, `contact.removed`, `contact.classic_mark_ended`,
-`identity.added`, `aggregate.status.changed`, `version.policy.changed`.
+`identity.added`, `identity.record.pushed`, `aggregate.status.changed`,
+`version.policy.changed`.
 
 The `message.delete.completed` topic carries a `MessageDeleteOutcome`
 payload (target ID, peer, status, abandoned-flag, attempts) so UI
@@ -433,7 +434,8 @@ flowchart LR
 `message.control`, `message.delete.completed`, `message.undeliverable`,
 `file.sent`, `file.send.failed`, `file.received`,
 `contact.added`, `contact.removed`, `contact.classic_mark_ended`,
-`identity.added`, `aggregate.status.changed`, `version.policy.changed`.
+`identity.added`, `identity.record.pushed`, `aggregate.status.changed`,
+`version.policy.changed`.
 
 Топик `message.delete.completed` несёт payload `MessageDeleteOutcome`
 (target ID, peer, status, abandoned-flag, attempts), чтобы UI-подписчики

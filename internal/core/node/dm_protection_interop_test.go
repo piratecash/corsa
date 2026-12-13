@@ -188,7 +188,7 @@ func TestGatedSendToReleasedRecipientIsClassic(t *testing.T) {
 			})
 
 			sent := author.send(oldID)
-			requireProtection(t, "the message as it left", sent.Protection, false)
+			classicNote(t, sent, domain.ClassicRecipientHasNoLayer)
 			ref := domain.MessageRef{Topic: "dm", ID: sent.ID, Sender: author.id.Address, Recipient: old.Identity().Address}
 			var body string
 			node.WaitForConditionForInterop(t, 20*time.Second, "the release did not store the message", func() bool {

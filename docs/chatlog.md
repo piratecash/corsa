@@ -433,7 +433,7 @@ The layered methods of `chatlog.Store` (`internal/core/chatlog/layered_delivery.
 
 - `AppendAwaitingKey(ctx, entry) (bool, error)` — inserts the pending row with
   `never_emitted` and `on_wire:false` in the same write, keeping the caller's
-  metadata (the decision snapshot). The ordinary `Append`/`AppendReportNew`
+  metadata (the decision snapshot, `pending_decision`). The ordinary `Append`/`AppendReportNew`
   refuse both new statuses: the legacy `Append` drops such an entry silently,
   as its `OR IGNORE` used to under the old CHECK; `AppendReportNew` returns
   `ErrInvalidEntry`.
@@ -1825,7 +1825,7 @@ stateDiagram-v2
 
 - `AppendAwaitingKey(ctx, entry) (bool, error)` — вставляет ожидающую строку
   с `never_emitted` и `on_wire:false` той же записью, сохраняя metadata
-  вызывающего (снимок решения). Обычные `Append`/`AppendReportNew` оба новых
+  вызывающего (снимок решения, `pending_decision`). Обычные `Append`/`AppendReportNew` оба новых
   статуса отвергают: legacy `Append` молча отбрасывает такую запись, как раньше
   это делал его `OR IGNORE` при старом CHECK; `AppendReportNew` возвращает
   `ErrInvalidEntry`.

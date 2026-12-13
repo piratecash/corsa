@@ -72,20 +72,26 @@ func (s *Service) OwnLayerKey() (domain.LayerPublicKey, error) {
 // network, with the moment it was stored. The bool is false when the trust
 // store holds none.
 //
-// The trust store does not keep where a record came from, so the view never
-// states a live answer: only the lookup that received one can
-// (EnsureLayerKey).
+// The view states a live answer only when the stored record is the one the
+// contact pushed itself over its own session (push_identity), at the moment
+// of that push (layer_record_push_origin.go). A record from any other
+// holder states none; the answer to a lookup is stated by the lookup that
+// received it (EnsureLayerKey).
 func (s *Service) VerifiedRecord(network domain.NetworkID, peer domain.PeerIdentity) (domain.VerifiedRecordView, bool) {
 	body, storedAt, found := s.trust.storedRecordFor(network, peer)
 	if !found {
 		return domain.VerifiedRecordView{}, false
 	}
-	return domain.VerifiedRecordView{
+	view := domain.VerifiedRecordView{
 		Peer:      body.Address,
 		Seq:       body.Seq,
 		LayerKeys: body.LayerKeys,
 		StoredAt:  storedAt,
-	}, true
+	}
+	if pushedAt, pushed := s.ownSessionPushes.answeredAt(network, body.Address, body.Seq); pushed {
+		view.LiveAnswer = domain.TimeOf(pushedAt)
+	}
+	return view, true
 }
 
 // storedRecordFor is recordFor with the moment the record was accepted. The

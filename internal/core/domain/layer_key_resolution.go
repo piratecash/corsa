@@ -26,10 +26,11 @@ type VerifiedRecordView struct {
 	// StoredAt is when this node accepted the record into its trust store.
 	StoredAt time.Time
 	// LiveAnswer is when the contact's own node answered with this record
-	// live, bound to one attempt (get_identity with a checked target_proof,
-	// or push_identity over the contact's own session). It is absent for a
-	// record from any other holder and for one read back from the store:
-	// only a live answer without a kind is a negative signal about it.
+	// live: get_identity with a checked target_proof, bound to one attempt,
+	// or push_identity over the contact's own session, as long as the stored
+	// record is still the pushed one. It is absent for a record from any
+	// other holder: only a live answer without a kind is a negative signal
+	// about it.
 	LiveAnswer OptionalTime
 }
 

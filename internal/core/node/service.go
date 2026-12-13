@@ -971,6 +971,14 @@ type Service struct {
 	// never replaced; it owns a leaf mutex, so no domain mutex guards it.
 	// nil in struct-literal test Services, which send no notice.
 	layerRejections *layerRejections
+	// ownSessionPushes remembers which stored record of a contact the
+	// contact pushed itself over its own session, and when, so
+	// VerifiedRecord states it as the contact's live answer
+	// (layer_record_push_origin.go). Assigned once by
+	// newServiceWithConstruction and never replaced; it owns a leaf mutex,
+	// so no domain mutex guards it. nil in struct-literal test Services,
+	// which then state no push as live.
+	ownSessionPushes *ownSessionPushes
 	// controlDMs is where the node's own control DMs (layer_rejected) are
 	// handed to its send path. Assigned once by newServiceWithConstruction
 	// (the node's own storeMessageFrame) and never replaced afterwards; a
@@ -2945,6 +2953,7 @@ func newServiceWithConstruction(cfg config.Node, id *identity.Identity, eventBus
 	svc.relayStates = newRelayStateStore()
 	svc.relayLimiter = newRelayRateLimiter(time.Now)
 	svc.layerRejections = newLayerRejections(time.Now)
+	svc.ownSessionPushes = newOwnSessionPushes()
 	svc.controlDMs = nodeControlDMSubmitter{svc: svc}
 	svc.announceLimiter = newAnnounceRateLimiter(time.Now)
 	svc.connLimiter = newConnRateLimiter(time.Now)

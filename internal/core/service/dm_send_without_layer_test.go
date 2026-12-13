@@ -140,7 +140,6 @@ func sentAndSettled(t *testing.T, g gatedClient, r *DMRouter, body string, reaso
 func TestResendWithoutLayerIsANewMessageNamingTheOriginal(t *testing.T) {
 	t.Parallel()
 	g := newGatedClient(t)
-	g.resolver.EXPECT().VerifiedRecord(mock.Anything, mock.Anything).Return(domain.VerifiedRecordView{}, false).Maybe()
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
 	original := sentAndSettled(t, g, r, "read me again", domain.UndeliverableNoSignedReceipt)
 
@@ -162,7 +161,6 @@ func TestResendWithoutLayerIsANewMessageNamingTheOriginal(t *testing.T) {
 func TestResendWithoutLayerIsOfferedOnlyForAnUnreadableLayer(t *testing.T) {
 	t.Parallel()
 	g := newGatedClient(t)
-	g.resolver.EXPECT().VerifiedRecord(mock.Anything, mock.Anything).Return(domain.VerifiedRecordView{}, false).Maybe()
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
 	rejected := sentAndSettled(t, g, r, "refused on its own grounds", domain.UndeliverableLayerRejected)
 	if err := r.ResendWithoutLayer(g.peer(), domain.MessageID(rejected.ID)); !errors.Is(err, domain.ErrResendWithoutLayerNotOffered) {
@@ -199,7 +197,6 @@ func TestRequireLayeredRefusesEveryChoiceWithoutTheLayer(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	g := newGatedClient(t)
-	g.resolver.EXPECT().VerifiedRecord(mock.Anything, mock.Anything).Return(domain.VerifiedRecordView{}, false).Maybe()
 	g.switchableRecipient(t)
 	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
 	original := sentAndSettled(t, g, r, "unreadable", domain.UndeliverableNoSignedReceipt)

@@ -5,8 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/stretchr/testify/mock"
-
 	"github.com/piratecash/corsa/internal/core/domain"
 )
 
@@ -19,7 +17,6 @@ import (
 func TestMarkedContactSealNotesTheMark(t *testing.T) {
 	t.Parallel()
 	h := newProtectionHarness(t, domain.DMProtectionPreferLayered)
-	h.noStoredRecordOfBob()
 	if err := h.protection.markClassicUntilKeys(t.Context(), h.bobPeer()); err != nil {
 		t.Fatalf("mark: %v", err)
 	}
@@ -71,7 +68,6 @@ func TestLayeredSealWithoutConflictNotesNothing(t *testing.T) {
 func TestWithoutLayerByUserSealsClassicUnderPrefer(t *testing.T) {
 	t.Parallel()
 	h := newProtectionHarness(t, domain.DMProtectionPreferLayered)
-	h.noStoredRecordOfBob()
 	msg := h.message("by my choice")
 	msg.WithoutLayer = true
 	sealed, err := h.protection.sealDirectMessage(t.Context(), h.recipient(), msg, protectionTestID)
@@ -144,7 +140,6 @@ func TestWithoutLayerByUserRespectsTheHeldSnapshot(t *testing.T) {
 func TestSendNoteSurvivesAReload(t *testing.T) {
 	t.Parallel()
 	g := newGatedClient(t)
-	g.resolver.EXPECT().VerifiedRecord(mock.Anything, mock.Anything).Return(domain.VerifiedRecordView{}, false).Maybe()
 	ctx := context.Background()
 	if err := g.client.MarkContactClassicUntilKeys(ctx, g.peer()); err != nil {
 		t.Fatalf("mark: %v", err)

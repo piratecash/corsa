@@ -37,6 +37,19 @@ func LayeredDMReleasesForInterop(t *testing.T) []ReleaseForInterop {
 	return out
 }
 
+// LayerStepThreeBuildsForInterop is every binary of
+// CORSA_INTEROP_BIN_LAYER_STEP3, the build that publishes layer_keys and
+// sends classic; it skips without one.
+func LayerStepThreeBuildsForInterop(t *testing.T) []ReleaseForInterop {
+	t.Helper()
+	fuse, builds := layerStepThreeBuilds(t)
+	out := make([]ReleaseForInterop, 0, len(builds))
+	for _, build := range builds {
+		out = append(out, ReleaseForInterop{fuse: fuse, release: build})
+	}
+	return out
+}
+
 // Version is the release version of the binary.
 func (r ReleaseForInterop) Version() string { return r.release.release }
 
@@ -46,9 +59,64 @@ func (r ReleaseForInterop) Start(t *testing.T, peer string) *ReleasedNodeForInte
 	return &ReleasedNodeForInterop{node: startReleasedNode(t, r.fuse, r.release, peer)}
 }
 
-// ReleasedNodeForInterop is a running release.
+// Prepare gives a node its identity, data directory and ports without
+// starting it, so a peer can be configured towards it before it runs.
+func (r ReleaseForInterop) Prepare(t *testing.T) *ReleasedNodeForInterop {
+	t.Helper()
+	return &ReleasedNodeForInterop{node: prepareReleasedNode(t)}
+}
+
+// ReleasedNodeForInterop is a node run by a released binary.
 type ReleasedNodeForInterop struct {
 	node *releasedNode
+}
+
+// Run starts the node as binary r with peer as its bootstrap peer. A node
+// already running is stopped first, and the logs of that run are scanned
+// and kept before the next run writes over them: the same identity, data
+// directory and ports then run under r — an upgrade or a rollback of one
+// installation.
+func (n *ReleasedNodeForInterop) Run(t *testing.T, r ReleaseForInterop, peer string) {
+	t.Helper()
+	n.Stop(t)
+	n.node.start(t, r.fuse, r.release, peer)
+}
+
+// Stop ends the node's current run, when it has one, and scans and keeps
+// the logs of that run before a later run writes over them. The identity,
+// data directory and ports stay for the next Run.
+func (n *ReleasedNodeForInterop) Stop(t *testing.T) {
+	t.Helper()
+	if n.node.process == nil {
+		return
+	}
+	if !n.node.process.stop(t) {
+		t.Fatal("the run of the node did not stop")
+	}
+	n.node.requireOnlyLoopbackInLogs(t)
+	n.node.keepLogs(t, n.node.runs)
+	n.node.process = nil
+}
+
+// SubmitOwnMessage hands the node a send_message frame of its own over
+// its RPC — what an application on top of it does after sealing — and
+// fails unless the node accepts it.
+func (n *ReleasedNodeForInterop) SubmitOwnMessage(t *testing.T, frame protocol.Frame) {
+	t.Helper()
+	raw, err := n.node.rpc("sendMessage", map[string]any{
+		"topic": frame.Topic, "id": frame.ID, "address": frame.Address, "recipient": frame.Recipient,
+		"flag": frame.Flag, "created_at": frame.CreatedAt, "body": frame.Body,
+	})
+	var reply protocol.Frame
+	if err != nil || json.Unmarshal(raw, &reply) != nil || reply.Type != "message_stored" {
+		t.Fatalf("the node did not take its own message: %s (%v)", raw, err)
+	}
+}
+
+// Logged reports whether a line of the node's output carries event.
+func (n *ReleasedNodeForInterop) Logged(t *testing.T, event string) bool {
+	t.Helper()
+	return releasedNodeLogged(t, n.node, event, "")
 }
 
 // Listen is the address the release listens on.

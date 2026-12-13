@@ -599,6 +599,13 @@ func (h *pushIdentityHandler) Handle(ctx context.Context, delivery datagram.Deli
 			Str("merge", outcome.String()).
 			Uint64("seq", uint64(body.Seq)).
 			Msg("push_identity_merged")
+		if outcome.Accepted() || outcome == domain.IdentityRecordMergeDuplicate {
+			// The record is the current one and the contact said it itself
+			// over its own session: its live answer. Told after the store
+			// took it, with no lock held.
+			h.svc.ownSessionPushes.note(h.network, signedSrc, body.Seq, h.clock())
+			ebus.PublishIdentityRecordPushed(h.svc.eventBus, signedSrc)
+		}
 		return datagram.AcceptDelivery()
 	}
 }

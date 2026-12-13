@@ -31,18 +31,18 @@ flowchart TB
     DB["storage.Database<br/>owns *sql.DB, path, version"]
     CAT["storage/migrations<br/>ordered catalog + embedded SQL"]
     CL["chatlog.Store<br/>messages, journals, recovery"]
-    LR["layerrequirement.Store<br/>contact layer requirements, key pins<br/>(not constructed by the root yet)"]
+    LR["layerrequirement.Store<br/>contact layer requirements, key pins"]
     NEXT["future repository<br/>its own tables"]
 
     ROOT -->|"storage.Open(ctx, Config)"| DB
     CAT -->|"Catalog()"| ROOT
     DB -->|"Executor()"| CL
-    DB -.->|"Executor()"| LR
+    DB -->|"Executor()"| LR
     DB -->|"Executor()"| NEXT
     ROOT -->|"Close() once, last"| DB
 ```
 
-*Diagram 1 — Ownership of the shared state database: chatlog wired, the layer requirement repository built but not yet wired*
+*Diagram 1 — Ownership of the shared state database: chatlog and the layer requirement repository wired*
 
 ### File location
 
@@ -353,7 +353,8 @@ fail with a stale snapshot under WAL instead of waiting. The repository refuses
 what the schema would refuse anyway, earlier and by type: a change that moves
 the key (`ErrKeyChanged`), a state that does not validate, and a change to or a
 removal of an existing pin (`ErrPinChanged`); any refusal rolls the whole
-change back. Nothing constructs the repository in production yet.
+change back. The desktop client (Desktop and the SDK) constructs it over the
+shared state database.
 
 There is no `Down` at runtime. Rolling a binary back is served by
 expand/contract releases: ship a backward-compatible extension first, let both
@@ -815,18 +816,18 @@ flowchart TB
     DB["storage.Database<br/>владеет *sql.DB, путём, версией"]
     CAT["storage/migrations<br/>упорядоченный каталог + встроенный SQL"]
     CL["chatlog.Store<br/>сообщения, журналы, recovery"]
-    LR["layerrequirement.Store<br/>требования слоя к контактам, пины ключей<br/>(корень композиции пока не создаёт)"]
+    LR["layerrequirement.Store<br/>требования слоя к контактам, пины ключей"]
     NEXT["будущий repository<br/>свои таблицы"]
 
     ROOT -->|"storage.Open(ctx, Config)"| DB
     CAT -->|"Catalog()"| ROOT
     DB -->|"Executor()"| CL
-    DB -.->|"Executor()"| LR
+    DB -->|"Executor()"| LR
     DB -->|"Executor()"| NEXT
     ROOT -->|"Close() один раз, последним"| DB
 ```
 
-*Диаграмма 1 — Владение общей базой состояния: chatlog подключён, репозиторий требований слоя готов, но ещё не подключён*
+*Диаграмма 1 — Владение общей базой состояния: chatlog и репозиторий требований слоя подключены*
 
 ### Расположение файла
 
@@ -1131,8 +1132,8 @@ SQLite-копии, сделанной до обновления, и всё за�
 Репозиторий отказывает в том, в чём отказала бы и схема, но раньше и по типу:
 изменению, сдвигающему ключ (`ErrKeyChanged`), состоянию, не прошедшему
 проверку, и изменению или удалению существующего пина (`ErrPinChanged`); любой
-отказ откатывает изменение целиком. В production репозиторий пока никто не
-создаёт.
+отказ откатывает изменение целиком. Его создаёт клиент Desktop (Desktop и SDK)
+над общей базой состояния.
 
 В runtime нет `Down`. Откат бинаря обслуживается релизами expand/contract:
 сначала выпускается обратно совместимое расширение, обе версии живут с одной

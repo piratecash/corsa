@@ -52,6 +52,11 @@ type protectionHarness struct {
 	clock      *protectionTestClock
 	protection *DMProtection
 	key        domain.ContactLayerRequirementKey
+	// noStoredRecord is the node holding no record of bob: the gate reads
+	// the node's record before every decision about a contact required or
+	// marked classic until it has keys, and most tests are about something
+	// else. nodeHoldsRecord replaces it.
+	noStoredRecord *MockLayerKeyResolver_VerifiedRecord_Call
 }
 
 func newProtectionHarness(t *testing.T, policy domain.DMProtectionPolicy) *protectionHarness {
@@ -70,6 +75,7 @@ func newProtectionHarnessOver(t *testing.T, store ContactLayerRequirements, poli
 		store:    store,
 		clock:    &protectionTestClock{now: ruleTestNow},
 	}
+	h.noStoredRecord = expectNoStoredRecord(h.resolver)
 	protection, err := NewDMProtection(DMProtectionOpts{
 		Resolver:       h.resolver,
 		Requirements:   store,
@@ -98,6 +104,24 @@ func newEnvelopeIdentityForTest(t *testing.T) *identity.Identity {
 		t.Fatalf("generate identity: %v", err)
 	}
 	return id
+}
+
+// expectNoStoredRecord makes resolver's node hold no record of anybody,
+// however often it is asked.
+func expectNoStoredRecord(resolver *MockLayerKeyResolver) *MockLayerKeyResolver_VerifiedRecord_Call {
+	call := resolver.EXPECT().VerifiedRecord(mock.Anything, mock.Anything).Return(domain.VerifiedRecordView{}, false)
+	call.Maybe()
+	return call
+}
+
+// nodeHoldsRecord makes the node hold view as bob's record. The returned
+// expectation may be limited further (Once); once it is spent the node
+// holds nothing again, since the default goes back behind it.
+func (h *protectionHarness) nodeHoldsRecord(view domain.VerifiedRecordView) *MockLayerKeyResolver_VerifiedRecord_Call {
+	h.noStoredRecord.Unset()
+	held := h.resolver.EXPECT().VerifiedRecord(layerNoticeNetwork, h.bobPeer()).Return(view, true)
+	h.noStoredRecord = expectNoStoredRecord(h.resolver)
+	return held
 }
 
 func (h *protectionHarness) bobPeer() domain.PeerIdentity {

@@ -25,20 +25,22 @@ implementing it lives in `internal/core/domain/layer.go`, `internal/core/identit
   about the outer layer, and the author never answers a notice about a layered message with a
   classic re-send (§16). A notice without the outcome — sent by a build that cannot read the layer —
   settles every layered message still sent to that contact `undeliverable(unreadable_by_recipient)`
-  and marks the contact downgraded (§20).
+  and marks the contact downgraded (§20). A live answer of the contact's own node without the layer,
+  above the seq the requirement was set at — a lookup's answer or its `push_identity` over its own
+  session — does the same (§18, §20).
 - **Layer keys are published and can be fetched.** A node that accepts direct messages announces
   its layer key of generation 1 in the `layer_keys` field of its own identity record, answers the
   `key_material` datagram with that key, and can fetch a contact's key by the kid of the contact's
   record (§17). The send path stores a contact's announced key as the cached key of its
   requirement (§18, §19).
-- **Sending has started: the schema is in place.** Migration `0010` adds the two delivery statuses
+- **The schema.** Migration `0010` adds the two delivery statuses
   of a layered send — `awaiting_key` (held until the recipient's layer key is known) and
   `undeliverable` (terminal, with its reason) — and the per-contact layer requirement with its
   write-once key pins ([storage.md](../storage.md), [chatlog.md](../chatlog.md)). Status changes
   follow one transition table instead of a rank. The send path writes the requirement tables (§19).
   A plain text message the gate holds is stored as an `awaiting_key` row (§20). `undeliverable` is
-  written with `no_signed_receipt` by the limit on unsigned receipts, with `pending_open_failed`
-  and `recipient_refused_dm` by the queue of pending messages, and with `layer_rejected` and
+  written with `no_signed_receipt` by the limit on unsigned receipts, with `pending_open_failed`,
+  `recipient_refused_dm` and `file_missing` by the queue of pending messages, and with `layer_rejected` and
   `unreadable_by_recipient` by the author's settlement of its recipient's notices (§20). The migration is irreversible
   for an installation.
 - **The decision is called by the send path.** The merge rules of a contact's layer requirement,
@@ -48,21 +50,23 @@ implementing it lives in `internal/core/domain/layer.go`, `internal/core/identit
   notice (§20).
 - **Pending messages wait in a queue per recipient.** A plain text message sent through the router
   (the Desktop composer, the RPC `sendDm`) or `DesktopClient.SendDirectMessage` that the gate holds
-  is sealed locally into an `awaiting_key` row instead of failing; the router drains each
-  recipient's queue head first once the key is known and puts every envelope into its row in place
-  through the node's replacement door (§20). The SDK's `SendDirectMessage`, file announces and the
-  recovery re-send still get `ErrLayerKeyPending`, and are refused while messages to the recipient
-  wait, so nothing overtakes them.
+  is sealed locally into an `awaiting_key` row instead of failing — from every send path: the router,
+  `DesktopClient.SendDirectMessage`, the SDK's `SendDirectMessage`, file announces and the recovery
+  re-send. The router drains each recipient's queue head first once the key is known and puts every
+  envelope into its row in place through the node's replacement door (§20). Only other commands
+  still get `ErrLayerKeyPending` while messages to the recipient wait, so nothing overtakes them.
 - **A layered message that is never signed for ends.** An unsigned delivered receipt for a
   `layered_strict` message is refused (§15) and, over the recipient's proved session, counted; at
   the limit the message settles `undeliverable(no_signed_receipt)`, its delivery stops, and a late
-  signed receipt still moves it to delivered (§20). Desktop shows every terminal status as "not
-  delivered"; the texts naming each reason are not in the application yet.
+  signed receipt still moves it to delivered (§20). Desktop shows a terminal status as "not
+  delivered" or "not sent" by whether the message reached the network, and names the reason in the
+  message menu (§21).
 - Metadata keys new on disk: the receipt policy key of a stored message (§15),
   `layer_open_outcome` of a row flagged unreadable (§16), which recovery also back-fills on a row
   an older build flagged without it, the tally of unsigned receipts with the reason of a settled
-  row, and `unreadable_reported` on a confirmed row its recipient reported unreadable afterwards
-  (§20) ([chatlog.md](../chatlog.md)). The identity file and the backup format are unchanged.
+  row, `unreadable_reported` on a confirmed row its recipient reported unreadable afterwards and
+  `pending_decision` of a pending row (§20), and `classic_reason`, `layer_key_conflict` and
+  `send_without_layer` of an own row (§21) ([chatlog.md](../chatlog.md)). The identity file and the backup format are unchanged.
 
 Every value on this page is nevertheless frozen from now on: the test vectors listed in §9 pin it,
 because once a node starts reading `lp1.` data, the history it stores is readable only with exactly
@@ -227,8 +231,10 @@ base64url and the four-byte prefix. The text form of a copy is
 The golden files were generated once and are never regenerated; the HKDF output and `H` in them
 were cross-checked against an independent implementation.
 
-**End to end and across versions.** The message is sealed by the tests, because no build sends
-under the layer yet; everything after the seal is the production path.
+**End to end and across versions.** In the tests named `TestLayered…` and `TestLayerKeys…` the
+message is sealed by a test helper, which fixes its key; everything after the seal is the production
+path. The tests named `TestGated…` send through the protection gate and the recipient's queue — the
+send path end to end (§19, §20).
 
 | Test | Pins |
 | --- | --- |
@@ -238,6 +244,11 @@ under the layer yet; everything after the seal is the production path.
 | `TestLayerKeysRecordThroughReleasedNode` (build tag `interop`) | v2.6.72 and a record with `layer_keys`: the release merges it from `push_identity` and keeps the session, writes body and signature to its trust store byte for byte, and a third node of this build that reaches the owner only through the release resolves the same bytes, with the same kid (§17) |
 | `TestLayerKeysRecordAcrossReleasedRelay` (build tag `interop`) | two nodes of this build behind v2.6.72: the author resolves the recipient's record through the release, fetches the key named by its `layer_keys` over `key_material`, and delivers an `lp1.` message with signed receipts |
 | `TestLayeredDMToReleasedRecipientOverItsInboundSessionSignsDelivered` (build tag `interop`) | v2.6.72 as the recipient, reached only over a session the author dialled: the release signs `delivered` for the `lp1.` message it cannot read, and the author ends the delivery as delivered |
+| `TestGatedClassicMarkSendsHeldMessageToReleasedRecipient` (build tag `interop`, `node_test`) | the protection gate and the recipient's queue against v2.6.72 that cannot be reached when the message is written: the message waits (`layer_unknown`, the one-off classic offered) and nothing is sent; the "classic until it has keys" mark sends it classic at once, noted `contact_marked_classic`, and once the release comes up it stores an envelope a classic-only reader opens |
+| `TestGatedLayeredDMToStepThreeRecipient` (build tag `interop`, `node_test`) | the build of rollout step 3 (`CORSA_INTEROP_BIN_LAYER_STEP3`: it reads `lp1.`, answers `key_material`, publishes `layer_keys` and sends classic) as the recipient: the gate resolves it and seals under both layers, the step-3 node admits the message — its admission opens both layers — and signs `delivered`, and the contact is required with a verified key |
+| `TestGatedClassicDMFromStepThreeSenderAndLayeredReply` (build tag `interop`, `node_test`) | the other direction: a classic message of the step-3 build, submitted to its node as its application does, is read by this build; the reply is held until the contact is resolved, its layer becomes required from its record, and the reply goes under both layers and opens with the step-3 identity |
+| `TestGatedSendAfterStepThreeContactRolledBackToRelease` (build tag `interop`, `node_test`) | a contact that ran step 3 confirms a layered message, goes down while a second one is sent, and comes back as v2.6.72 on the same identity and data directory: the release pushes its own record with a higher `seq` and no `layer_keys` over its own session, which the author states as a live answer; the second message is settled `unreadable_by_recipient`, the first keeps `delivered`, and the next one is held as "contact downgraded" with sending without the layer offered (see the note below) |
+| `TestLayeredDMArtifactsCarryNoSecret` (`internal/core/rpc`) | two running nodes with their databases, clients, routers and RPC tables: the answers of `sendDm`, the mark and release commands and the history commands, the `lp1.` envelopes inside them (decoded), both identity records, every table and file of both data directories (`pd1.` rows, metadata), the protection view and the send echo under every format verb, and every log line at trace level carry no signing key, seed, box key, layer key PRK or `seed_gen` (the ML-KEM decapsulation key in its 64-byte form) and no pending seal key, in any encoding, the decimal one included |
 
 **v2.6.72 signs `delivered` for a message it cannot read.** For every direct message addressed to it
 that it stores, a re-sent copy included, the release signs a `delivered` receipt without opening the
@@ -249,8 +260,14 @@ the author sees "delivered" on a message the recipient cannot read, and the limi
 receipts (`no_signed_receipt`, §20) never applies. That limit therefore fires only when the author
 is not a direct inbound peer of the recipient: the receipt then arrives unsigned. The window is narrow: the author seals under the layer only to a contact whose
 verified record listed a layer key, so this needs a contact that rolled back below the build that
-publishes `layer_keys` and whose new record, without the field, the author has not seen yet. The
-protocol does not change for it; the case is recorded so that "delivered" is not read as "read".
+publishes `layer_keys`. The window closes when the author sees the contact's new record: the
+release issues one without the field and with a higher `seq` and pushes it over its own session
+(`push_identity`). That push is the contact's live answer (§18), so the author marks the contact
+downgraded at once, settles the layered messages still sent to it
+`undeliverable(unreadable_by_recipient)` and holds the next one
+(`TestGatedSendAfterStepThreeContactRolledBackToRelease`). A message the release signed `delivered`
+before that keeps its status. The protocol does not change for it; the case is recorded so that
+"delivered" is not read as "read".
 
 A released `corsa-node` does not run the application's decrypt recovery, so it never sends
 `decrypt_failed`; a released application does, without `layer_open_outcome`, and that notice is
@@ -298,6 +315,13 @@ read as Absent (§16). How to run the release checks:
   `dm_router_layer_wait.go` — the router's wait outside the wipe barrier (§19).
 - `internal/core/domain/contact_classic_mark.go`, `internal/core/rpc/contact_layer_commands.go`,
   `sdk/contact_layer.go` — the "classic until it has keys" mark across the RPC and the SDK (§18).
+- `internal/core/domain/classic_send_reason.go`, `own_send_note.go`, `layer_wait_reason.go`,
+  `send_without_layer.go`, `layer_release.go`, `undeliverable_reason.go` — what the author is shown
+  and may choose; `internal/core/chatlog/own_send_note.go` — the note stored with an own row;
+  `internal/core/service/contact_protection_view.go`, `own_message_note.go`,
+  `contact_layer_release.go`, `dm_router_resend_without_layer.go`, `dm_router_classic_mark_end.go`,
+  `peer_doorbell.go`; `internal/core/rpc/contact_layer_release_commands.go`;
+  `internal/app/desktop/pq_*.go`, `upgrade_notice.go` — the interface (§21).
 
 Every failure is a sentinel error, distinguishable with `errors.Is`; the text is for humans.
 
@@ -320,6 +344,7 @@ Every failure is a sentinel error, distinguishable with `errors.Is`; the text is
 | `service.ErrLayerKeyPending`, `ErrDMProtectionUnavailable`, `ErrClassicRefusedForRequiredLayer` | the gate sealed nothing: the message is held, the client has no gate, or a classic-only seal was asked for a contact that requires the layer (§19) |
 | `domain.ErrContactLayerRequired`, `ErrContactLayerMarkUnavailable` | the "classic until it has keys" mark was refused: the contact's layer is required, or the client has no gate to keep it in (§18); the SDK re-exports them as `sdk.ErrContactLayerRequired`, `sdk.ErrContactLayerMarkUnavailable`, and `service.ErrLayerKeyPending` as `sdk.ErrLayerKeyPending` |
 | `identity.ErrPendingOpenFailed`, `ErrPendingContextInvalid`, `ErrPendingSigningKeyMissing`, `domain.ErrInvalidPendingDMDecision`, `protocol.ErrStoreDiscarded` | a pending message did not open for its row, names no row, has no key to derive from, or carries no decision; a replacement found its row gone (§20) |
+| `domain.ErrSendWithoutLayerRefused`, `ErrHeldMessageNotFound`, `ErrResendWithoutLayerNotOffered`, `ErrContactLayerNotRequired`, `ErrLayerReleasePreviewStale`, `ErrInvalidLayerReleaseToken`, `ErrInvalidClassicSendReason`, `ErrInvalidUndeliverableReason`, `ErrInvalidLayerWaitReason` | the author's choices of §21 were refused: sending without the layer is not allowed by the policy, the message no longer waits, the resend is not offered for its reason; the release names a contact that is not required, a state that changed since the preview, or no valid token; a stored or decoded reason is not one of its values |
 
 ### 11. Direct-message envelope of profile 1
 
@@ -601,7 +626,8 @@ and is not re-sent either.
 
 **Status.** A node publishes `layer_keys` in its own record, answers requests for its own layer
 keys and can fetch a contact's key; it reads the `layer_keys` field of identity records. Sending
-under two layers is **not enabled yet**, and a contact's announced keys are not written to disk.
+under two layers is on (§19); a contact's announced keys are pinned and cached in its layer
+requirement (§18).
 
 **Announcement in the record.** The owner's signed identity record names its keys in the optional
 `layer_keys` field ([identity-lookup.md](identity-lookup.md), §2): `{kind, gen, kid}` per key, where
@@ -700,9 +726,9 @@ about to write to it. This is accepted on purpose: the same transit already sees
 lookup that precedes a first message, and hiding the key exchange alone would hide nothing. Without the datagram plane (`CORSA_ENABLE_DATAGRAM_V1` off) nothing is asked or
 answered and `RequestLayerKey` fails with `ErrLayerKeyChannelUnavailable`.
 
-**Not yet.** Pinning a contact's `kid`, the conflict rule and the cached key now live in the
-contact's layer requirement (§18), but no received record feeds it yet: a contact's announced
-`layer_keys` are still not written to disk by the lookup paths.
+**Where the pins live.** Pinning a contact's `kid`, the conflict rule and the cached key live in the
+contact's layer requirement (§18). A record reaches it when the send path resolves the contact or
+reads the stored record (§18, §19); the lookup and push paths themselves write nothing there.
 
 ```mermaid
 sequenceDiagram
@@ -748,8 +774,9 @@ transaction over the stored state:
   conflict marks the messages sent under the pin instead of blocking them.
 - **The key** is cached only as the key of the best pinned generation and only when SHA-256(`ek`) is
   that generation's pin; the check is repeated before every use, not only when the key is stored.
-- **A negative answer** is only a live answer of the contact's own node whose record lists no key of
-  the kind; a holder's record without the kind says nothing. It is kept with its seq and time and
+- **A negative answer** is only a live answer of the contact's own node — its answer to a
+  `get_identity` with a checked `target_proof`, or its `push_identity` over its own session — whose
+  record lists no key of the kind; a holder's record without the kind says nothing. It is kept with its seq and time and
   counts for 24 hours; an answer older than that, or one whose seq is below the best seq known, is
   ignored. Above the seq of the requirement it marks the contact as downgraded, a state no time
   clears: only a positive record with a higher seq does.
@@ -795,8 +822,12 @@ hours and row 6 applies.
 
 **Resolving a contact's key (node).** `Service.VerifiedRecord(network, peer)` reads the contact's
 verified record from the trust store — seq, `layer_keys` and the time it was stored. The trust store
-does not keep where a record came from, so this view never states a live answer: only the lookup
-that receives one can. `Service.EnsureLayerKey(ctx, request)` runs two steps — A, the record; B, the
+does not keep where a record came from; the node keeps one origin next to it
+(`layer_record_push_origin.go`): the record the contact pushed itself over its own session, with the
+moment of the push. The view states that moment as a live answer while the stored record is still
+the pushed one; a record that reached the store by any other route states none, and the answer to a
+lookup is stated by the lookup that received it. Each accepted push (a new record or the same one
+again) is also announced on the bus as `identity.record.pushed`, naming the contact only. `Service.EnsureLayerKey(ctx, request)` runs two steps — A, the record; B, the
 key over `key_material` (§17) by the pinned kid when the request carries one, otherwise by the best
 generation the record announces — and returns what each found, every missing part stated as
 missing.
@@ -816,10 +847,9 @@ answer older than the stored record, or another record under the same seq, is no
 current statement and is not stated as live. A live answer without the kind is the negative signal
 the service counts. A contact that does not answer (no route, no datagram plane on either side, an
 old build without identity lookup) is no signal of any kind: step A then reads the stored record,
-which states no live answer. The live questions in flight are capped at 16, apart from the 16
-receipt-capability questions of the same registry, so neither can starve the other. Records that
-reach the node otherwise — a `push_identity` over the contact's own session, a presence probe's
-answer — are not stated as live answers yet.
+which states a live answer only when it is the contact's own push. The live questions in flight are
+capped at 16, apart from the 16 receipt-capability questions of the same registry, so neither can
+starve the other. A presence probe's answer is not stated as a live answer.
 
 | Record (A) | Key (B) | Result |
 | --- | --- | --- |
@@ -854,6 +884,12 @@ that write made. Each combination is its own outcome:
 
 If the requirement cannot be written, the key is not cached and the refresh fails: no message is
 ever sealed under a key the stored requirement does not pin, and the caller retries on its schedule.
+
+Before every decision about a contact whose kind is required, the gate also reads the record the
+node holds (`VerifiedRecord`): when it is the contact's own live answer without the kind, fresh, at
+a seq above the requirement's and above a downgrade already stored, it is merged as the negative
+signal it is, so the contact is stored downgraded before anything is sealed under a layer it can no
+longer read (`mergeLiveRollback`). Anything else is not written.
 
 **Where the dependencies live.** The resolver, the store of requirements and the clock belong to
 the protection gate, which the client builds (§19), not to the router:
@@ -976,8 +1012,8 @@ be stored and delivered later. The gate does not turn the hold into a classic se
 takes it back with `Runtime.MarkContactClassicUntilKeys` / `ClearContactClassicUntilKeys`
 ([sdk.md](../sdk.md)), and the RPC with `markContactClassicUntilKeys` /
 `clearContactClassicUntilKeys`, both `TransportLoopbackOnly` with authentication
-([rpc/message.md](../rpc/message.md)). The Desktop interface exposes neither the mark nor the offer
-of a one-off classic send yet.
+([rpc/message.md](../rpc/message.md)). Desktop offers both: the contact menu sets and takes back the
+mark, and a waiting message can be sent without the layer (§21, [ui.md](../ui.md)).
 
 **Executable checks.** `internal/core/service/dm_protection_test.go` (the decision, the pin check
 before every use, the order of write and seal, one resolution per contact, the pause),
@@ -1123,13 +1159,14 @@ the limit the message ends (`internal/core/node/unsigned_receipt_limit.go`).
   signed seen). The stop leaves the node's record of the sent id in place and the store keeps such
   rows among the sent ones after a restart, so the late receipt is not refused as unsolicited.
 
-The router subscribes to `message.undeliverable` and shows the bubble as "not delivered". A receipt
+The router subscribes to `message.undeliverable` and shows the bubble as "not delivered" or "not
+sent" (§21). A receipt
 alone never moves a bubble out of `undeliverable`, so a confirming receipt about a message the
 bubble shows settled reads the conversation again from the store, which knows whether the late
 receipt restored it.
 
-**Terminal status on the author's side.** Two authenticated signals of the recipient settle the
-author's own messages (`dm_router_terminal_status.go`):
+**Terminal status on the author's side.** Three authenticated signals of the recipient settle the
+author's own messages (`dm_router_terminal_status.go`, `dm_router_downgrade.go`):
 
 - **`layer_rejected`** (§16), accepted: the named message moves `sent →
   undeliverable(layer_rejected)`. A message already settled, or confirmed after all, is left as it
@@ -1143,6 +1180,17 @@ author's own messages (`dm_router_terminal_status.go`):
   confirmed it (`delivered`/`seen`), keeps its status and gets `unreadable_reported` in its
   metadata. `not_layered` and `outer_opened` are stated only by a build with the layer and settle
   nothing.
+- **A live answer without the layer**, above the seq the requirement was set at (§18): the answer to
+  the gate's lookup, or the contact's push over its own session read before a send. The recorder
+  stores the downgrade and only then rings the gate's doorbell; the node's announcement of a push
+  (`identity.record.pushed`) rings it too, so a push settles without the author writing again. The
+  router's loop asks the gate whether the contact stands downgraded — the stored state, after the
+  record the node holds was merged as before a send — and settles exactly as for the notice: every
+  `layered_strict` message to the contact still `sent` moves to
+  `undeliverable(unreadable_by_recipient)`, a confirmed one keeps its status. An older copy of the
+  record with the kind does not clear the downgrade, and neither does a day without an answer.
+- **One settlement.** Both downgrade paths go through `settleLayeredSentToDowngraded`: one store
+  write, then each stop and announcement; a repeat settles nothing more.
 - **Order.** The status is stored first; then, for each settled message, the node's delivery is
   stopped (`StopOutgoingDelivery`, §18) and only after that `message.undeliverable` is published and
   the bubble updated. The router holds no domain mutex of the node; the stop takes the node's own.
@@ -1161,7 +1209,7 @@ author's own messages (`dm_router_terminal_status.go`):
 - **A foreign notice** — from a node that is not the message's recipient, or naming another
   envelope under the id — is refused (§16) and changes nothing.
 - **Known race.** A message the queue of pending messages seals under the layer at the very moment
-  the contact is marked downgraded may stay `sent`; the recipient's notice about it settles it.
+  the contact is marked downgraded may stay `sent`; the recipient's next notice or push settles it.
 
 **Executable checks.** `internal/core/identity/pending_test.go` (round trip, a row written without
 the identity, a body moved from another row, contexts that name no row, a bare Ed25519 import, the
@@ -1195,6 +1243,13 @@ next message is held under either policy; the same over the wire between two run
 signed receipt reaches the bubble),
 `TestUnreadableNoticeDowngradesAtTheBestKnownSeq` and
 `TestUnreadableNoticeDowngradeIsStoredAndLogged` (the downgrade rule and its record),
+`internal/core/service/dm_contact_downgrade_live_test.go` (the contact's pushed record without the
+layer holds the next message; a holder's record, a push older than a day or below the requirement
+does not; a live answer settles every layered message still sent, stops and announces each, leaves
+a confirmed, a classic and another contact's message alone, admits no re-send, outlives an older
+record with the kind and a day; the contact's push settles without a send),
+`internal/core/node/layer_record_push_origin_test.go` (the pushed record is stated live while it is
+the stored one, and announced; a holder's record and a stale push are not),
 `TestUnreadableNoticeAfterConfirmationOnlyMarks` in `internal/core/chatlog`.
 
 ### 21. What the interface shows
@@ -1204,7 +1259,7 @@ signed receipt reaches the bubble),
 
 **What the author's own messages store.** Next to the status a row of the author stores in its
 metadata ([storage.md](../storage.md)) what only the send knew: `classic_reason` — why a message
-went without the layer (`recipient_has_no_layer`: the contact has none, row 1 of §18;
+went without the layer (`recipient_has_no_layer`: the contact has none, row 4 of §18;
 `sent_by_user`: the author chose it; `contact_marked_classic`: the "classic until it has keys"
 mark), `layer_key_conflict` — the message was sealed under the pin of a contact with a key
 conflict, and the reason of a terminal `undeliverable` (§20). They are written after the send,
@@ -1311,20 +1366,21 @@ confirm, authenticated loopback only); `internal/core/storage/migrations/layered
   многослойном сообщении классической переотправкой (§16). Уведомление без исхода — его шлёт
   сборка, не умеющая читать слой, — переводит все многослойные сообщения этому контакту, ещё
   находящиеся в `sent`, в `undeliverable(unreadable_by_recipient)` и отмечает, что контакт понизил
-  версию (§20).
+  версию (§20). То же делает живой ответ собственного узла контакта без слоя с seq выше seq
+  требования — ответ на поиск или его `push_identity` по собственной сессии (§18, §20).
 - **Ключи слоя публикуются, и их можно запросить.** Узел, принимающий личные сообщения, объявляет
   свой ключ слоя поколения 1 в поле `layer_keys` собственной записи идентичности, отвечает этим
   ключом на датаграмму `key_material` и умеет получить ключ контакта по kid из записи контакта
   (§17). Путь отправки сохраняет объявленный ключ контакта как закэшированный ключ его требования
   (§18, §19).
-- **Отправка начата: схема на месте.** Миграция `0010` добавляет два статуса доставки слоёной
+- **Схема.** Миграция `0010` добавляет два статуса доставки слоёной
   отправки — `awaiting_key` (удерживается, пока не известен ключ слоя получателя) и
   `undeliverable` (терминальный, с причиной) — и требование слоя к контакту с пинами ключей,
   записываемыми один раз ([storage.md](../storage.md), [chatlog.md](../chatlog.md)). Смена статуса
   идёт по одной таблице переходов вместо ранга. Таблицы требований пишет путь отправки (§19).
   Удержанное шлюзом текстовое сообщение сохраняется строкой `awaiting_key` (§20). `undeliverable`
   пишется с причиной `no_signed_receipt` пределом неподписанных квитанций, с причинами
-  `pending_open_failed` и `recipient_refused_dm` очередью ожидающих сообщений и с причинами
+  `pending_open_failed`, `recipient_refused_dm` и `file_missing` очередью ожидающих сообщений и с причинами
   `layer_rejected` и `unreadable_by_recipient` при разборе автором уведомлений его получателя
   (§20). Для установки
   миграция необратима.
@@ -1334,22 +1390,25 @@ confirm, authenticated loopback only); `internal/core/storage/migrations/layered
   предел неподписанных квитанций и разбор автором уведомления (§20).
 - **Ожидающие сообщения ждут в очереди получателя.** Текстовое сообщение, отправленное через
   роутер (поле ввода Desktop, RPC `sendDm`) или `DesktopClient.SendDirectMessage` и удержанное
-  шлюзом, запечатывается локально в строку `awaiting_key`, а не проваливает отправку; когда ключ
-  известен, роутер разбирает очередь получателя с головы и через дверь замены узла ставит каждый
-  конверт на место его строки (§20). `SendDirectMessage` из SDK, анонсы файлов и переотправка
-  восстановления пока получают `ErrLayerKeyPending` и отвергаются, пока получателю ждут сообщения, —
-  так их никто не обгоняет.
+  шлюзом, запечатывается локально в строку `awaiting_key`, а не проваливает отправку, — на каждом
+  пути отправки: роутер, `DesktopClient.SendDirectMessage`, `SendDirectMessage` из SDK, анонсы
+  файлов и переотправка восстановления. Когда ключ известен, роутер разбирает очередь получателя с
+  головы и через дверь замены узла ставит каждый конверт на место его строки (§20). Только прочие
+  команды по-прежнему получают `ErrLayerKeyPending`, пока получателю ждут сообщения, — так их
+  никто не обгоняет.
 - **Многослойное сообщение, за которое так и не расписались, завершается.** Неподписанная
   delivered для сообщения `layered_strict` отвергается (§15) и, если пришла по доказанной сессии
   получателя, засчитывается; на пределе сообщение получает `undeliverable(no_signed_receipt)`, его
   доставка останавливается, а поздняя подписанная квитанция всё равно переводит его в delivered
-  (§20). Desktop показывает любой конечный статус как «не доставлено»; тексты с причиной каждого
-  в приложении пока нет.
+  (§20). Desktop показывает конечный статус как «не доставлено» или «не отправлено» — по тому,
+  успело ли сообщение уйти в сеть, — и называет причину в меню сообщения (§21).
 - Новые ключи metadata на диске: ключ политики квитанций у сохранённого сообщения (§15),
   `layer_open_outcome` у строки, помеченной нечитаемой (§16), — recovery также дописывает его в
   строку, которую старая сборка пометила без него, — счёт неподписанных квитанций с причиной у
-  завершённой строки и `unreadable_reported` у подтверждённой строки, о которой получатель позже
-  сообщил, что не может её прочесть (§20) ([chatlog.md](../chatlog.md)). Файл идентичности и формат бэкапа не
+  завершённой строки, `unreadable_reported` у подтверждённой строки, о которой получатель позже
+  сообщил, что не может её прочесть, и `pending_decision` у ожидающей строки (§20), а также
+  `classic_reason`, `layer_key_conflict` и `send_without_layer` у собственной строки автора (§21)
+  ([chatlog.md](../chatlog.md)). Файл идентичности и формат бэкапа не
   меняются.
 
 Тем не менее все значения на этой странице с этого момента заморожены: их закрепляют тестовые
@@ -1515,8 +1574,10 @@ base64url и четырёхбайтового префикса. Текстова
 «Золотые» файлы сгенерированы один раз и никогда не перегенерируются; выход HKDF и `H` в них сверены
 с независимой реализацией.
 
-**Сквозные проверки и проверки между версиями.** Сообщение запечатывают тесты, потому что ни одна
-сборка пока не отправляет под слоем; всё, что после запечатывания, — production-путь.
+**Сквозные проверки и проверки между версиями.** В тестах `TestLayered…` и `TestLayerKeys…`
+сообщение запечатывает тестовый помощник, который фиксирует его ключ; всё, что после запечатывания, —
+production-путь. Тесты `TestGated…` отправляют через шлюз защиты и очередь получателя — путь
+отправки целиком (§19, §20).
 
 | Тест | Что закрепляет |
 | --- | --- |
@@ -1526,6 +1587,11 @@ base64url и четырёхбайтового префикса. Текстова
 | `TestLayerKeysRecordThroughReleasedNode` (build-тег `interop`) | v2.6.72 и запись с `layer_keys`: выпуск принимает её из `push_identity` и не закрывает сессию, записывает тело и подпись в своё хранилище доверия байт в байт, а третий узел этой сборки, который достаёт владельца только через выпуск, получает те же байты с тем же kid (§17) |
 | `TestLayerKeysRecordAcrossReleasedRelay` (build-тег `interop`) | два узла этой сборки за v2.6.72: автор получает запись получателя через выпуск, запрашивает через `key_material` ключ, названный в её `layer_keys`, и доставляет сообщение `lp1.` с подписанными квитанциями |
 | `TestLayeredDMToReleasedRecipientOverItsInboundSessionSignsDelivered` (build-тег `interop`) | v2.6.72 как получатель, достижимый только по сессии, которую набрал автор: выпуск подписывает `delivered` для сообщения `lp1.`, которое не может прочесть, и автор завершает доставку как доставленную |
+| `TestGatedClassicMarkSendsHeldMessageToReleasedRecipient` (build-тег `interop`, `node_test`) | шлюз защиты и очередь получателя против v2.6.72, недостижимого в момент набора: сообщение ждёт (`layer_unknown`, предложена разовая классика) и ничего не отправляется; пометка «классика, пока нет ключей» сразу отправляет его классикой с отметкой `contact_marked_classic`, а когда выпуск поднимается, он сохраняет конверт, который открывает читатель только классики |
+| `TestGatedLayeredDMToStepThreeRecipient` (build-тег `interop`, `node_test`) | сборка шага 3 (`CORSA_INTEROP_BIN_LAYER_STEP3`: читает `lp1.`, отвечает на `key_material`, публикует `layer_keys` и отправляет классикой) как получатель: шлюз разрешает её и запечатывает под двумя слоями, узел шага 3 принимает сообщение — его приём открывает оба слоя — и подписывает `delivered`, а контакт требуется с проверенным ключом |
+| `TestGatedClassicDMFromStepThreeSenderAndLayeredReply` (build-тег `interop`, `node_test`) | обратное направление: классическое сообщение сборки шага 3, переданное её узлу так же, как это делает её приложение, читается этой сборкой; ответ удерживается, пока контакт не разрешён, слой становится требуемым по его записи, и ответ уходит под двумя слоями и открывается идентичностью шага 3 |
+| `TestGatedSendAfterStepThreeContactRolledBackToRelease` (build-тег `interop`, `node_test`) | контакт, работавший на шаге 3, подтверждает многослойное сообщение, останавливается, пока уходит второе, и возвращается как v2.6.72 с той же идентичностью и папкой данных: выпуск проталкивает собственную запись с большим `seq` и без `layer_keys` по своей сессии, и автор считает её живым ответом; второе сообщение завершается `unreadable_by_recipient`, первое сохраняет `delivered`, а следующее удерживается как «контакт понизил версию» с предложением отправить без слоя (см. замечание ниже) |
+| `TestLayeredDMArtifactsCarryNoSecret` (`internal/core/rpc`) | два работающих узла с базами, клиентами, роутерами и таблицами RPC: ответы `sendDm`, команд пометки и снятия требования и команд истории, конверты `lp1.` в них (раскодированные), обе записи идентичности, все таблицы и файлы обеих папок данных (строки `pd1.`, metadata), представление защиты и эхо отправки под каждым глаголом формата и каждая строка лога на уровне trace не содержат ни ключа подписи, ни зерна, ни box-ключа, ни PRK вывода ключа слоя, ни `seed_gen` (ключа декапсуляции ML-KEM в его 64-байтовой форме), ни ключа печати отложенного сообщения — ни в одной кодировке, включая десятичную |
 
 **v2.6.72 подписывает `delivered` для сообщения, которое не может прочесть.** На каждое сохранённое
 личное сообщение, адресованное ему, включая переотправленную копию, выпуск подписывает квитанцию
@@ -1537,9 +1603,14 @@ base64url и четырёхбайтового префикса. Текстова
 (`no_signed_receipt`, §20) не срабатывает никогда. Поэтому этот предел срабатывает только тогда,
 когда автор — не прямой входящий пир получателя: квитанция тогда приходит неподписанной. Окно
 узкое: автор запечатывает под слоем только контакту, чья проверенная запись называла ключ слоя,
-поэтому нужен контакт, откатившийся ниже сборки, публикующей `layer_keys`, чью новую запись без
-этого поля автор ещё не видел. Протокол ради этого не меняется; случай записан, чтобы «доставлено»
-не читалось как «прочитано».
+поэтому нужен контакт, откатившийся ниже сборки, публикующей `layer_keys`. Окно закрывается, когда
+автор видит новую запись контакта: выпуск выпускает её без этого поля и с большим `seq` и
+проталкивает по собственной сессии (`push_identity`). Такой push — живой ответ контакта (§18),
+поэтому автор сразу отмечает, что контакт понизил версию, завершает многослойные сообщения ему, ещё
+находящиеся в `sent`, как `undeliverable(unreadable_by_recipient)` и удерживает следующее
+(`TestGatedSendAfterStepThreeContactRolledBackToRelease`). Сообщение, которое выпуск до этого
+подписал как `delivered`, свой статус сохраняет. Протокол ради этого не меняется; случай записан,
+чтобы «доставлено» не читалось как «прочитано».
 
 Выпущенный `corsa-node` не запускает восстановление после неудачной расшифровки — оно часть
 приложения, — поэтому `decrypt_failed` не шлёт никогда; выпущенное приложение шлёт его без
@@ -1587,6 +1658,13 @@ base64url и четырёхбайтового префикса. Текстова
   `dm_router_layer_wait.go` — ожидание роутера вне барьера стирания (§19).
 - `internal/core/domain/contact_classic_mark.go`, `internal/core/rpc/contact_layer_commands.go`,
   `sdk/contact_layer.go` — пометка «классика, пока нет ключей» в RPC и SDK (§18).
+- `internal/core/domain/classic_send_reason.go`, `own_send_note.go`, `layer_wait_reason.go`,
+  `send_without_layer.go`, `layer_release.go`, `undeliverable_reason.go` — что показывают автору и
+  что он может выбрать; `internal/core/chatlog/own_send_note.go` — отметка, сохраняемая с
+  собственной строкой; `internal/core/service/contact_protection_view.go`, `own_message_note.go`,
+  `contact_layer_release.go`, `dm_router_resend_without_layer.go`, `dm_router_classic_mark_end.go`,
+  `peer_doorbell.go`; `internal/core/rpc/contact_layer_release_commands.go`;
+  `internal/app/desktop/pq_*.go`, `upgrade_notice.go` — интерфейс (§21).
 
 Каждая неудача — sentinel-ошибка, различимая через `errors.Is`; текст — для человека.
 
@@ -1609,6 +1687,7 @@ base64url и четырёхбайтового префикса. Текстова
 | `service.ErrLayerKeyPending`, `ErrDMProtectionUnavailable`, `ErrClassicRefusedForRequiredLayer` | шлюз ничего не запечатал: сообщение удержано, у клиента нет шлюза, или печать только классикой запрошена для контакта, которому слой обязателен (§19) |
 | `domain.ErrContactLayerRequired`, `ErrContactLayerMarkUnavailable` | пометка «классика, пока нет ключей» отклонена: слой контакта обязателен или у клиента нет шлюза, где её хранить (§18); SDK переэкспортирует их как `sdk.ErrContactLayerRequired`, `sdk.ErrContactLayerMarkUnavailable`, а `service.ErrLayerKeyPending` — как `sdk.ErrLayerKeyPending` |
 | `identity.ErrPendingOpenFailed`, `ErrPendingContextInvalid`, `ErrPendingSigningKeyMissing`, `domain.ErrInvalidPendingDMDecision`, `protocol.ErrStoreDiscarded` | ожидающее сообщение не открылось для своей строки, не называет строку, ключ не из чего выводить или нет решения; замена не нашла свою строку (§20) |
+| `domain.ErrSendWithoutLayerRefused`, `ErrHeldMessageNotFound`, `ErrResendWithoutLayerNotOffered`, `ErrContactLayerNotRequired`, `ErrLayerReleasePreviewStale`, `ErrInvalidLayerReleaseToken`, `ErrInvalidClassicSendReason`, `ErrInvalidUndeliverableReason`, `ErrInvalidLayerWaitReason` | выбор автора из §21 отвергнут: политика не разрешает отправку без слоя, сообщение больше не ждёт, переотправка для его причины не предлагается; снятие требования называет контакт, к которому слой не требуется, состояние, изменившееся после предпросмотра, или неверный токен; сохранённая или разобранная причина — не одно из её значений |
 
 ### 11. Конверт личного сообщения профиля 1
 
@@ -1896,7 +1975,8 @@ control-команду `layer_rejected` ([dm-commands.md](../dm-commands.md)) с
 
 **Статус.** Узел публикует `layer_keys` в собственной записи, отвечает на запросы своих ключей слоя
 и умеет получить ключ контакта; поле `layer_keys` записей идентичности он читает. Отправка под двумя
-слоями **ещё не включена**, а объявленные ключи контактов на диск не пишутся.
+слоями включена (§19); объявленные ключи контакта закрепляются и кэшируются в его требовании слоя
+(§18).
 
 **Объявление в записи.** Подписанная запись идентичности владельца называет его ключи в
 необязательном поле `layer_keys` ([identity-lookup.md](identity-lookup.md), §2): `{kind, gen, kid}`
@@ -1997,9 +2077,9 @@ reverse-места. Поздний ответ, после конца вызов�
 (`CORSA_ENABLE_DATAGRAM_V1` выключен) никто не спрашивает и не отвечает, а `RequestLayerKey`
 завершается `ErrLayerKeyChannelUnavailable`.
 
-**Ещё нет.** Закрепление `kid` контакта, правило конфликта и сохранённый ключ теперь живут в
-требовании слоя к контакту (§18), но ни одна полученная запись его пока не питает: объявленные
-`layer_keys` контакта пути поиска на диск по-прежнему не пишут.
+**Где живут пины.** Закрепление `kid` контакта, правило конфликта и сохранённый ключ живут в
+требовании слоя к контакту (§18). Запись попадает туда, когда путь отправки разрешает контакт или
+читает сохранённую запись (§18, §19); сами пути поиска и проталкивания туда ничего не пишут.
 
 ```mermaid
 sequenceDiagram
@@ -2045,8 +2125,9 @@ key_material: спрашивающий получает ключ инкапсу�
 - **Ключ** сохраняется только как ключ лучшего закреплённого поколения и только если SHA-256(`ek`)
   равен пину этого поколения; проверка повторяется перед каждым использованием, а не только при
   сохранении.
-- **Отрицательный ответ** — только живой ответ собственного узла контакта, в записи которого нет
-  ключей kind; запись держателя без kind не говорит ничего. Он хранится с seq и временем и действует
+- **Отрицательный ответ** — только живой ответ собственного узла контакта — ответ на `get_identity`
+  с проверенным `target_proof` или его `push_identity` по собственной сессии, — в записи которого
+  нет ключей kind; запись держателя без kind не говорит ничего. Он хранится с seq и временем и действует
   24 часа; ответ старше этого или с seq ниже лучшего известного игнорируется. Выше seq требования он
   помечает контакт как понизивший версию, и это состояние временем не снимается: снимает только
   положительная запись с большим seq.
@@ -2093,8 +2174,12 @@ kind, сделала бы его обязательным и не называе
 
 **Получение ключа контакта (узел).** `Service.VerifiedRecord(network, peer)` читает проверенную
 запись контакта из хранилища доверия — seq, `layer_keys` и время сохранения. Хранилище доверия не
-помнит, откуда пришла запись, поэтому этот вид никогда не утверждает живой ответ: утверждать его
-может только поиск, который его получил. `Service.EnsureLayerKey(ctx, request)` выполняет два шага —
+помнит, откуда пришла запись; одно происхождение узел хранит рядом
+(`layer_record_push_origin.go`): запись, которую контакт сам протолкнул по собственной сессии, и
+момент этого push. Вид утверждает этот момент как живой ответ, пока сохранённая запись — всё ещё
+протолкнутая; запись, пришедшая в хранилище любым другим путём, живого ответа не утверждает, а ответ
+на поиск утверждает получивший его поиск. Каждый принятый push (новая запись или та же снова)
+дополнительно объявляется в шине как `identity.record.pushed` — только с именем контакта. `Service.EnsureLayerKey(ctx, request)` выполняет два шага —
 A, запись; B, ключ через `key_material` (§17) по закреплённому kid, если он есть в запросе, иначе по
 лучшему поколению, объявленному в записи, — и возвращает найденное на каждом, явно отмечая
 отсутствующее.
@@ -2114,10 +2199,10 @@ A, запись; B, ключ через `key_material` (§17) по закреп�
 заявлением контакта и живыми не отмечаются. Живой ответ без kind — тот отрицательный сигнал, который
 учитывает сервис. Контакт, который не ответил (нет маршрута, нет плоскости датаграмм у одной из
 сторон, старая сборка без поиска идентичности), не даёт сигнала никакого знака: тогда шаг A читает
-сохранённую запись, которая живого ответа не утверждает. Живых вопросов в полёте не больше 16,
-отдельно от 16 вопросов о подписанных квитанциях в том же реестре, поэтому одни не могут вытеснить
-другие. Записи, пришедшие к узлу иначе — `push_identity` по собственной сессии контакта, ответ пробы
-присутствия, — живыми ответами пока не отмечаются.
+сохранённую запись, которая утверждает живой ответ, только если это собственный push контакта.
+Живых вопросов в полёте не больше 16, отдельно от 16 вопросов о подписанных квитанциях в том же
+реестре, поэтому одни не могут вытеснить другие. Ответ пробы присутствия живым ответом не
+отмечается.
 
 | Запись (A) | Ключ (B) | Результат |
 | --- | --- | --- |
@@ -2152,6 +2237,12 @@ A, запись; B, ключ через `key_material` (§17) по закреп�
 Если требование записать не удалось, ключ не сохраняется и обновление завершается ошибкой: ни одно
 сообщение не запечатывается ключом, который не закреплён сохранённым требованием, а вызывающий
 повторяет по своему расписанию.
+
+Перед каждым решением о контакте, к которому kind обязателен, шлюз также читает запись, которую
+держит узел (`VerifiedRecord`): если это собственный живой ответ контакта без kind, свежий, с seq
+выше seq требования и выше уже сохранённого понижения, он сливается как отрицательный сигнал, и
+контакт сохраняется понизившим версию раньше, чем что-либо запечатывается под слоем, который он
+больше не читает (`mergeLiveRollback`). Всё остальное не записывается.
 
 **Где живут зависимости.** Резолвер, хранилище требований и часы принадлежат шлюзу защиты, который
 собирает клиент (§19), а не роутеру: `service.NewDMRouter(client, opts)` принимает клиента
@@ -2277,8 +2368,8 @@ A, запись; B, ключ через `key_material` (§17) по закреп�
 методами `Runtime.MarkContactClassicUntilKeys` / `ClearContactClassicUntilKeys`
 ([sdk.md](../sdk.md)), RPC — командами `markContactClassicUntilKeys` /
 `clearContactClassicUntilKeys`, обе `TransportLoopbackOnly` с аутентификацией
-([rpc/message.md](../rpc/message.md)). Интерфейс Desktop пока не выводит ни пометку, ни предложение
-разовой классической отправки.
+([rpc/message.md](../rpc/message.md)). Desktop предлагает и то и другое: меню контакта ставит и
+снимает пометку, а ожидающее сообщение можно отправить без слоя (§21, [ui.md](../ui.md)).
 
 **Исполнимые проверки.** `internal/core/service/dm_protection_test.go` (решение, сверка пина перед
 каждым использованием, порядок записи и печати, одно разрешение на контакт, пауза),
@@ -2430,13 +2521,14 @@ RPC-команды: он принимает только кадр `send_message`
   а хранилище после рестарта держит такие строки среди отправленных, поэтому поздняя квитанция не
   отвергается как непрошеная.
 
-Роутер подписан на `message.undeliverable` и показывает пузырь как «не доставлено». Квитанция сама
+Роутер подписан на `message.undeliverable` и показывает пузырь как «не доставлено» или «не
+отправлено» (§21). Квитанция сама
 по себе никогда не выводит пузырь из `undeliverable`, поэтому подтверждающая квитанция о
 сообщении, которое пузырь показывает завершённым, перечитывает беседу из хранилища: только оно
 знает, вернула ли его поздняя квитанция.
 
-**Конечный статус на стороне автора.** Два аутентифицированных сигнала получателя завершают
-собственные сообщения автора (`dm_router_terminal_status.go`):
+**Конечный статус на стороне автора.** Три аутентифицированных сигнала получателя завершают
+собственные сообщения автора (`dm_router_terminal_status.go`, `dm_router_downgrade.go`):
 
 - **`layer_rejected`** (§16), принятое: названное сообщение переходит `sent →
   undeliverable(layer_rejected)`. Уже завершённое или всё-таки подтверждённое сообщение остаётся
@@ -2450,6 +2542,17 @@ RPC-команды: он принимает только кадр `send_message`
   `undeliverable(unreadable_by_recipient)`; названное сообщение, если получатель его уже подтвердил
   (`delivered`/`seen`), сохраняет статус и получает `unreadable_reported` в metadata. `not_layered`
   и `outer_opened` сообщает только сборка со слоем, и они ничего не завершают.
+- **Живой ответ без слоя** с seq выше seq требования (§18): ответ на поиск шлюза или push контакта
+  по собственной сессии, прочитанный перед отправкой. Регистратор сохраняет понижение и только
+  потом звонит в звонок шлюза; объявление узла о push (`identity.record.pushed`) тоже звонит в него,
+  поэтому push завершает сообщения, не дожидаясь, пока автор напишет снова. Цикл роутера спрашивает
+  шлюз, стоит ли контакт понизившим версию — сохранённое состояние после слияния записи узла, как
+  перед отправкой, — и завершает так же, как по уведомлению: все сообщения `layered_strict` этому
+  контакту, ещё находящиеся в `sent`, переходят в `undeliverable(unreadable_by_recipient)`,
+  подтверждённое сохраняет статус. Старая копия записи с kind понижение не снимает, и сутки без
+  ответа тоже.
+- **Одно завершение.** Оба пути понижения идут через `settleLayeredSentToDowngraded`: одна запись в
+  хранилище, затем остановка и объявление каждого; повтор больше ничего не завершает.
 - **Порядок.** Сначала сохраняется статус; затем для каждого завершённого сообщения
   останавливается доставка узла (`StopOutgoingDelivery`, §18), и только после этого публикуется
   `message.undeliverable` и обновляется пузырь. Роутер не держит ни одного доменного мьютекса узла;
@@ -2469,7 +2572,8 @@ RPC-команды: он принимает только кадр `send_message`
 - **Чужое уведомление** — от узла, который не получатель сообщения, или о другом конверте под этим
   ID — отвергается (§16) и ничего не меняет.
 - **Известная гонка.** Сообщение, которое очередь ожидающих запечатывает под слоем ровно в момент
-  отметки понижения, может остаться в `sent`; его завершает уведомление получателя о нём.
+  отметки понижения, может остаться в `sent`; его завершает следующее уведомление или push
+  получателя.
 
 **Исполнимые проверки.** `internal/core/identity/pending_test.go` (круг туда-обратно, строка,
 записанная без идентичности, тело из другой строки, контексты, не называющие строку, голый импорт
@@ -2503,6 +2607,13 @@ Ed25519 открывает внешний слой и ожидающие стр�
 между двумя запущенными узлами; поздняя подписанная квитанция доходит до пузыря),
 `TestUnreadableNoticeDowngradesAtTheBestKnownSeq` и
 `TestUnreadableNoticeDowngradeIsStoredAndLogged` (правило понижения и его запись),
+`internal/core/service/dm_contact_downgrade_live_test.go` (протолкнутая запись контакта без слоя
+удерживает следующее сообщение; запись держателя, push старше суток или ниже требования — нет;
+живой ответ завершает все многослойные сообщения в `sent`, останавливает и объявляет каждое, не
+трогает подтверждённое, классическое и сообщение другому контакту, не допускает переотправку,
+переживает старую запись с kind и сутки; push контакта завершает без новой отправки),
+`internal/core/node/layer_record_push_origin_test.go` (протолкнутая запись утверждается живой, пока
+она сохранённая, и объявляется; запись держателя и устаревший push — нет),
 `TestUnreadableNoticeAfterConfirmationOnlyMarks` в `internal/core/chatlog`.
 
 ### 21. Что показывает интерфейс
@@ -2512,7 +2623,7 @@ Ed25519 открывает внешний слой и ожидающие стр�
 
 **Что хранят собственные сообщения автора.** Рядом со статусом строка автора хранит в метаданных
 ([storage.md](../storage.md)) то, что знала только отправка: `classic_reason` — почему сообщение
-ушло без слоя (`recipient_has_no_layer`: у контакта его нет, строка 1 из §18; `sent_by_user`: так
+ушло без слоя (`recipient_has_no_layer`: у контакта его нет, строка 4 из §18; `sent_by_user`: так
 решил автор; `contact_marked_classic`: пометка «классика, пока нет ключей»), `layer_key_conflict` —
 сообщение запечатано под пином контакта с конфликтом ключа, и причину конечного `undeliverable`
 (§20). Они пишутся после отправки, никогда до неё; неудачная запись логируется и оставляет

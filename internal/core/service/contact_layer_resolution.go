@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -118,4 +119,41 @@ func recordEndsClassicMark(current domain.ContactLayerRequirement, record domain
 	}
 	_, conflicts, err := pinAnnouncements(current, record.LayerKeys.ForKind(current.Key.Kind).Keys())
 	return err == nil && len(conflicts) == 0
+}
+
+// mergeLiveRollback merges the record the node holds of a contact whose
+// kind is required when that record is the contact's rollback: its own
+// live statement — the push over its own session the node keeps the origin
+// of — without the kind, fresh, and above the seq the requirement was set
+// at. The contact is then stored downgraded at once, instead of at its
+// next lookup a day later. Anything else, and a rollback already stored at
+// that seq, leaves current as it is, unwritten: this runs before every
+// decision about a required contact.
+func (c contactLayerResolution) mergeLiveRollback(ctx context.Context, key domain.ContactLayerRequirementKey, current domain.ContactLayerRequirement) (domain.ContactLayerRequirement, error) {
+	if _, required := current.Standing.Required(); !required {
+		return current, nil
+	}
+	record, found := c.resolver.VerifiedRecord(key.Network, key.Peer)
+	if !found || !recordIsNewLiveRollback(current, record, c.recorder.clock()) {
+		return current, nil
+	}
+	return c.recorder.ApplyVerifiedRecord(ctx, key, record)
+}
+
+// recordIsNewLiveRollback: the record is the contact's, a negative signal
+// (a live answer without the kind), fresh at now, not below the best seq
+// the state refers to, above the requirement's seq, and above the seq a
+// stored downgrade was concluded at.
+func recordIsNewLiveRollback(current domain.ContactLayerRequirement, record domain.VerifiedRecordView, now time.Time) bool {
+	requiredSeq, required := current.Standing.Required()
+	if !required || record.Peer != current.Key.Peer || classifyLayerRecord(record, current.Key.Kind) != layerRecordNegative {
+		return false
+	}
+	if best, known := bestKnownSeq(current).Get(); record.Seq <= requiredSeq || (known && record.Seq < best) {
+		return false
+	}
+	if downgradedAt, downgraded := current.Downgraded.Get(); downgraded && record.Seq <= downgradedAt {
+		return false
+	}
+	return negativeAnswerFresh(domain.NegativeLayerSignal{Seq: record.Seq, At: record.LiveAnswer.Time()}, now)
 }

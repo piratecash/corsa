@@ -413,7 +413,9 @@ runtime's queue sends the message by itself once the key is known
 ([protocol/layered-encryption.md](protocol/layered-encryption.md) §19, §20). The
 result says which of the two happened — `DirectMessage.Protection` is
 `sdk.SendProtectionQueued` (sealed and handed on for delivery) or
-`sdk.SendProtectionAwaitingKey` (stored, sent later); `sendDm` answers the same
+`sdk.SendProtectionAwaitingKey` (stored, sent later). It is a pointer
+(`*sdk.SendProtectionOutcome`), set on the result of `SendDirectMessage` only and
+nil on a received message; `sendDm` answers the same
 in its `protection` field next to the message's `id`
 ([rpc/message.md](rpc/message.md)). A message written while earlier ones still
 wait for the same contact is held behind them, even when the key is already
@@ -459,7 +461,10 @@ of the contact that lists its layer key — however that record reaches the node
 contact's layer becomes required, and from then on messages go under both layers
 once the key is fetched, or are held until it is (a runtime without the datagram
 plane cannot fetch it). A contact whose layer is already required is refused with
-`sdk.ErrContactLayerRequired`, since the mark would not act there. The same setting is reachable over RPC as
+`sdk.ErrContactLayerRequired`, since the mark would not act there; a runtime without
+a protection gate refuses both calls with `sdk.ErrContactLayerMarkUnavailable`.
+`sdk.PeerIdentity` is the type of `peer`, and `sdk.ParsePeerIdentity` reads its
+text form. The same setting is reachable over RPC as
 `markContactClassicUntilKeys` / `clearContactClassicUntilKeys`, loopback-only with
 authentication ([rpc/message.md](rpc/message.md)); see
 [protocol/layered-encryption.md](protocol/layered-encryption.md) §18.
@@ -786,7 +791,9 @@ desktop: контакт, чей постквантовый ключ слоя и�
 ([protocol/layered-encryption.md](protocol/layered-encryption.md) §19, §20).
 Результат говорит, что именно произошло: `DirectMessage.Protection` равно
 `sdk.SendProtectionQueued` (запечатано и передано в доставку) или
-`sdk.SendProtectionAwaitingKey` (сохранено, уйдёт позже); `sendDm` отвечает тем
+`sdk.SendProtectionAwaitingKey` (сохранено, уйдёт позже). Это указатель
+(`*sdk.SendProtectionOutcome`): он заполнен только в результате
+`SendDirectMessage` и равен nil у полученного сообщения; `sendDm` отвечает тем
 же в поле `protection` рядом с `id` сообщения ([rpc/message.md](rpc/message.md)).
 Сообщение, написанное, пока более ранние ещё ждут того же контакта, встаёт за
 ними, даже если ключ уже известен, — контакт получает их в порядке написания.
@@ -833,7 +840,9 @@ err = runtime.ClearContactClassicUntilKeys(ctx, peer) // снять пометк
 слоями, как только ключ получен, или удерживаются, пока он не получен (runtime без
 плоскости датаграмм получить его не может). Для контакта, у которого слой уже
 обязателен, пометка отклоняется с `sdk.ErrContactLayerRequired`: там она не
-действовала бы. Та же настройка
+действовала бы; runtime без шлюза защиты отклоняет оба вызова с
+`sdk.ErrContactLayerMarkUnavailable`. `sdk.PeerIdentity` — тип `peer`, а
+`sdk.ParsePeerIdentity` разбирает его текстовую форму. Та же настройка
 доступна по RPC командами `markContactClassicUntilKeys` /
 `clearContactClassicUntilKeys`, только loopback с аутентификацией
 ([rpc/message.md](rpc/message.md)); см.

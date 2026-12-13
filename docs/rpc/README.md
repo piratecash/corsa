@@ -11,7 +11,7 @@ Per-command-group documentation for the CORSA RPC layer. For architecture overvi
 | [System](system.md) | `help`, `ping`, `hello`, `version`, `getNodeStatus` | [system.md](system.md) |
 | [Network](network.md) | `getPeers`, `fetchPeerHealth`, `fetchNetworkStats`, `addPeer`, `connectOnly`, `fetchReachableIds`, `getActiveConnections` | [network.md](network.md) |
 | [Identity](identity.md) | `fetchIdentities`, `fetchContacts`, `fetchTrustedContacts`, `deleteTrustedContact`, `importContacts` | [identity.md](identity.md) |
-| [Message](message.md) | `fetchMessages`, `fetchMessageIds`, `fetchMessage`, `fetchInbox`, `fetchPendingMessages`, `fetchDeliveryReceipts`, `fetchDmHeaders`, `sendDm`, `sendMessage`, `importMessage`, `sendDeliveryReceipt` | [message.md](message.md) |
+| [Message](message.md) | `fetchMessages`, `fetchMessageIds`, `fetchMessage`, `fetchInbox`, `fetchPendingMessages`, `fetchDeliveryReceipts`, `fetchDmHeaders`, `sendDm`, `sendMessage`, `importMessage`, `sendDeliveryReceipt`, `markContactClassicUntilKeys`, `clearContactClassicUntilKeys`, `previewContactLayerRelease`, `confirmContactLayerRelease` (loopback only) | [message.md](message.md) |
 | [File Transfer](file.md) | `sendFileAnnounce`, `fetchFileTransfers`, `fetchAllFileTransfers`, `fetchFileMapping`, `retryFileChunk`, `startFileDownload`, `cancelFileDownload`, `explainFileRoute` | [file.md](file.md) |
 | [Chatlog](chatlog.md) | `fetchChatlog`, `fetchChatlogPreviews`, `fetchConversations` | [chatlog.md](chatlog.md) |
 | [Notice](notice.md) | `fetchNotices`, `publishNotice` | [notice.md](notice.md) |
@@ -65,7 +65,7 @@ This endpoint is only available when the server is created with a `NodeProvider`
 | [Системные](system.md) | `help`, `ping`, `hello`, `version`, `getNodeStatus` | [system.md](system.md) |
 | [Сеть](network.md) | `getPeers`, `fetchPeerHealth`, `fetchNetworkStats`, `addPeer`, `connectOnly`, `fetchReachableIds`, `getActiveConnections` | [network.md](network.md) |
 | [Идентификация](identity.md) | `fetchIdentities`, `fetchContacts`, `fetchTrustedContacts`, `deleteTrustedContact`, `importContacts` | [identity.md](identity.md) |
-| [Сообщения](message.md) | `fetchMessages`, `fetchMessageIds`, `fetchMessage`, `fetchInbox`, `fetchPendingMessages`, `fetchDeliveryReceipts`, `fetchDmHeaders`, `sendDm`, `sendMessage`, `importMessage`, `sendDeliveryReceipt` | [message.md](message.md) |
+| [Сообщения](message.md) | `fetchMessages`, `fetchMessageIds`, `fetchMessage`, `fetchInbox`, `fetchPendingMessages`, `fetchDeliveryReceipts`, `fetchDmHeaders`, `sendDm`, `sendMessage`, `importMessage`, `sendDeliveryReceipt`, `markContactClassicUntilKeys`, `clearContactClassicUntilKeys`, `previewContactLayerRelease`, `confirmContactLayerRelease` (только loopback) | [message.md](message.md) |
 | [Файловый трансфер](file.md) | `sendFileAnnounce`, `fetchFileTransfers`, `fetchAllFileTransfers`, `fetchFileMapping`, `retryFileChunk`, `startFileDownload`, `cancelFileDownload`, `explainFileRoute` | [file.md](file.md) |
 | [История чатов](chatlog.md) | `fetchChatlog`, `fetchChatlogPreviews`, `fetchConversations` | [chatlog.md](chatlog.md) |
 | [Уведомления](notice.md) | `fetchNotices`, `publishNotice` | [notice.md](notice.md) |

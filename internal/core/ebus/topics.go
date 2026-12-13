@@ -106,6 +106,17 @@ const (
 	//   func(peer domain.PeerIdentity)
 	TopicContactClassicMarkEnded = "contact.classic_mark_ended"
 
+	// TopicIdentityRecordPushed is emitted after a peer pushed its own
+	// identity record over its own session (push_identity) and the trust
+	// store took it as the current record. It names the peer only: what the
+	// record says, and that it is the peer's live statement, is read from
+	// the node (VerifiedRecord). The service checks the contact's layer
+	// requirement against it without waiting for the next send.
+	//
+	// Handler signature:
+	//   func(peer domain.PeerIdentity)
+	TopicIdentityRecordPushed = "identity.record.pushed"
+
 	// TopicMessageControl is emitted when a control DM
 	// (message_delete, message_delete_ack, ...) arrives on the dedicated
 	// control wire topic (protocol.TopicControlDM). Unlike TopicMessageNew,

@@ -55,14 +55,13 @@ func (r *DMRouter) settleLayeredDecryptFailed(entry chatlog.Entry, outcome domai
 	r.settleContactDowngrade(entry)
 }
 
-// settleContactDowngrade is the author's side of a contact that can no
-// longer read the layer:
+// settleContactDowngrade is the author's side of a decrypt_failed that
+// says the contact can no longer read the layer:
 //
 //  1. the contact is marked downgraded first, so a message sealed from now
 //     on is held instead of sealed under a layer it cannot read;
-//  2. every layered message to it still sent becomes
-//     undeliverable(unreadable_by_recipient), and each is stopped and
-//     announced;
+//  2. every layered message to it still sent is settled
+//     (settleLayeredSentToDowngraded);
 //  3. the message the notice named, when the recipient confirmed it before,
 //     keeps its status and gets only a mark.
 //
@@ -73,17 +72,47 @@ func (r *DMRouter) settleLayeredDecryptFailed(entry chatlog.Entry, outcome domai
 func (r *DMRouter) settleContactDowngrade(entry chatlog.Entry) {
 	ctx := r.opContext()
 	peer := domain.PeerIdentityFromWire(entry.Recipient)
+	// The notice's message id ties the settlement logged below to the
+	// notice that caused it.
+	log.Info().Str("message_id", entry.ID).Str("peer", entry.Recipient).Msg("decrypt_failed_unreadable_notice")
 	if err := r.markContactDowngraded(ctx, peer); err != nil {
 		log.Warn().Err(err).Str("message_id", entry.ID).Str("peer", entry.Recipient).Msg("decrypt_failed_downgrade_not_stored")
 	}
-	refs, err := r.client.chatLog.MarkLayeredSentUndeliverable(ctx, peer, domain.UndeliverableUnreadableByRecipient)
-	if err != nil {
-		log.Warn().Err(err).Str("message_id", entry.ID).Str("peer", entry.Recipient).Msg("decrypt_failed_layered_not_settled")
+	if !r.settleLayeredSentToDowngraded(ctx, peer, downgradeByUnreadableNotice) {
 		return
 	}
 	r.noteUnreadableAfterConfirmation(ctx, entry)
-	log.Info().Str("message_id", entry.ID).Str("peer", entry.Recipient).Int("settled", len(refs)).Msg("decrypt_failed_layered_settled")
+}
+
+// downgradeEvidence names, for the log, what a contact's downgrade was
+// concluded from.
+type downgradeEvidence string
+
+const (
+	// downgradeByUnreadableNotice — an authenticated decrypt_failed without
+	// an outer-layer outcome about a layered message.
+	downgradeByUnreadableNotice downgradeEvidence = "decrypt_failed"
+	// downgradeByLiveRecord — the contact's own live record without the
+	// layer, above the seq the requirement was set at.
+	downgradeByLiveRecord downgradeEvidence = "live_record"
+)
+
+// settleLayeredSentToDowngraded is the one settlement of a contact that can
+// no longer read the layer, whatever said so: every layered message to it
+// still sent becomes undeliverable(unreadable_by_recipient) in one write,
+// and only then is each one's delivery stopped and announced. Messages it
+// already confirmed, classic ones and messages to anybody else are left
+// alone, and a repeat settles nothing more. Reports whether the store took
+// the settlement; a failure leaves the messages sent for the next signal.
+func (r *DMRouter) settleLayeredSentToDowngraded(ctx context.Context, peer domain.PeerIdentity, evidence downgradeEvidence) bool {
+	refs, err := r.client.chatLog.MarkLayeredSentUndeliverable(ctx, peer, domain.UndeliverableUnreadableByRecipient)
+	if err != nil {
+		log.Warn().Err(err).Str("peer", peer.String()).Str("evidence", string(evidence)).Msg("layered_sent_to_downgraded_not_settled")
+		return false
+	}
+	log.Info().Str("peer", peer.String()).Str("evidence", string(evidence)).Int("settled", len(refs)).Msg("layered_sent_to_downgraded_settled")
 	r.announceOwnUndeliverable(ctx, refs, domain.UndeliverableUnreadableByRecipient)
+	return true
 }
 
 // markContactDowngraded stores the downgrade through the protection gate. A

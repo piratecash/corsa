@@ -51,6 +51,7 @@ func newGatedClientAt(t *testing.T, dbPath string) gatedClient {
 	}
 	importContact(t, client, recipient)
 	resolver := NewMockLayerKeyResolver(t)
+	expectNoStoredRecord(resolver)
 	authorKey, err := client.localNode.OwnLayerKey()
 	if err != nil {
 		t.Fatal(err)

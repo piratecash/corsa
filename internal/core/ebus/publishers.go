@@ -49,6 +49,15 @@ func PublishContactClassicMarkEnded(bus *Bus, peer domain.PeerIdentity) {
 	bus.Publish(TopicContactClassicMarkEnded, peer)
 }
 
+// PublishIdentityRecordPushed emits TopicIdentityRecordPushed with the peer
+// whose own pushed record the trust store took.
+func PublishIdentityRecordPushed(bus *Bus, peer domain.PeerIdentity) {
+	if bus == nil {
+		return
+	}
+	bus.Publish(TopicIdentityRecordPushed, peer)
+}
+
 // PublishContactRemoved emits TopicContactRemoved with a typed peer identity.
 func PublishContactRemoved(bus *Bus, identity domain.PeerIdentity) {
 	if bus == nil {

@@ -16,14 +16,15 @@ import (
 // store's transaction and logs what deserves it. It decides nothing about a
 // send; that is decideProtection's job, on the state this stores.
 type contactLayerRequirementRecorder struct {
-	store     ContactLayerRequirements
-	clock     func() time.Time
-	log       zerolog.Logger
-	markEnded *peerDoorbell
+	store      ContactLayerRequirements
+	clock      func() time.Time
+	log        zerolog.Logger
+	markEnded  *peerDoorbell
+	downgraded *peerDoorbell
 }
 
 // contactLayerRequirementRecorderOpts collects what the recorder is built
-// from; every field but MarkEnded is required.
+// from; every field but MarkEnded and Downgraded is required.
 type contactLayerRequirementRecorderOpts struct {
 	Store ContactLayerRequirements
 	// Clock is the time a merge is made at: the freshness of a negative
@@ -34,10 +35,14 @@ type contactLayerRequirementRecorderOpts struct {
 	// keys" a record listing its key ended, once that is stored, so the
 	// author is told. A recorder without it tells nobody.
 	MarkEnded *peerDoorbell
+	// Downgraded is rung for a contact a live answer without the layer
+	// marked downgraded, once that is stored, so the layered messages
+	// still sent to it are settled. A recorder without it tells nobody.
+	Downgraded *peerDoorbell
 }
 
 func newContactLayerRequirementRecorder(opts contactLayerRequirementRecorderOpts) *contactLayerRequirementRecorder {
-	return &contactLayerRequirementRecorder{store: opts.Store, clock: opts.Clock, log: opts.Log, markEnded: opts.MarkEnded}
+	return &contactLayerRequirementRecorder{store: opts.Store, clock: opts.Clock, log: opts.Log, markEnded: opts.MarkEnded, downgraded: opts.Downgraded}
 }
 
 // Load returns the stored requirement of key.
@@ -137,6 +142,7 @@ func (r *contactLayerRequirementRecorder) applyNegative(ctx context.Context, key
 	if downgradedAt, downgraded := stored.Downgraded.Get(); downgraded && merge.outcome == layerSignalApplied {
 		r.log.Info().Str("peer", key.Peer.String()).Str("kind", key.Kind.String()).
 			Uint64("record_seq", uint64(record.Seq)).Uint64("downgraded_seq", uint64(downgradedAt)).Msg("layer_contact_downgraded")
+		r.downgraded.ring(key.Peer)
 	}
 	return stored, nil
 }

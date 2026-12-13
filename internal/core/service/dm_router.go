@@ -1872,6 +1872,19 @@ func (r *DMRouter) Start() {
 		}()
 	}
 
+	// 3e. The layered messages still sent to a contact that downgraded by
+	// a live answer, settled once the gate stored the answer or the node
+	// announced the contact's push.
+	r.ringDowngradeCheckOnPush()
+	if r.beginOp() {
+		r.loopOps.Add(1)
+		go func() {
+			defer r.loopOps.Done()
+			defer r.endOp()
+			r.settleDowngradedContacts(r.loopCtx)
+		}()
+	}
+
 	// 4. Wipe-tombstone reaper: prunes expired entries from the
 	// in-memory tombstone set so a long-lived process does not
 	// accumulate tombstones for the rest of its lifetime.

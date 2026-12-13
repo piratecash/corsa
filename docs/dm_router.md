@@ -1169,7 +1169,7 @@ A send that needs no resolution does not release the barrier at all.
 A message the gate holds — a text, a file announce, a recovery re-send; any
 send path, the SDK's and `DesktopClient.SendDirectMessage` included — comes back
 from the send as an echo with `awaiting_key`. The hold rings the recipient's
-queue through an explicit bell (`pendingQueueBell`, shared by the client and
+queue through an explicit bell (`peerDoorbell`, shared by the client and
 the router's scheduler), and the router places the echo in the conversation
 like any own message (`dm_router_outbox.go`; the scheduler is
 `dm_outbox.go`). A drain passes the same barriers as a send — it holds the
@@ -1205,6 +1205,27 @@ mark a record ended: after the store change, it logs
 `dm_contact_classic_mark_ended` and publishes `contact.classic_mark_ended`
 (`relayClassicMarkEnded`).
 
+### A contact that downgraded by a live answer
+
+A contact's live answer without the layer, above the seq its requirement was
+set at — the answer to the gate's lookup, or its `push_identity` over its own
+session — marks it downgraded
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §18, §20).
+The gate's recorder stores that and then rings the gate's doorbell; the
+router's subscriber to `identity.record.pushed` rings the same doorbell when
+the node announces a contact's push, so the author need not write again. The
+router's loop (`settleDowngradedContacts`, `dm_router_downgrade.go`) asks the
+gate whether each rung contact stands downgraded — the stored state, after the
+node's record of the contact was merged as before a send — and settles the
+layered messages still sent to it with `settleLayeredSentToDowngraded`, the
+same helper the `decrypt_failed` path uses: one store write to
+`undeliverable(unreadable_by_recipient)`, then each stop and announcement.
+Confirmed, classic and other contacts' messages are left alone, and a repeat
+settles nothing more. The loop runs under the router's lifecycle like the
+others, holds no lock across the settlement, and logs
+`layered_sent_to_downgraded_settled` with the contact and the evidence
+(`live_record` or `decrypt_failed`).
+
 ### A replaced pending message keeps one bubble
 
 When the sealed envelope of a pending message replaces its row
@@ -1213,8 +1234,7 @@ node announces it as a new queued message under the same id the conversation
 already shows. `onNewMessage` finds that id in the cache (`HasMessageRef`) and
 returns before appending, and the cache append would refuse a second copy of
 the same reference anyway: the event never adds a second bubble
-(`TestQueuedReplacementEventKeepsOneBubble`). The router does not subscribe to
-`message.undeliverable` yet; a reload reads the settled status from the row.
+(`TestQueuedReplacementEventKeepsOneBubble`).
 
 ---
 
@@ -2401,7 +2421,7 @@ receipt отсутствует. Рендеринг switch также явно о
 восстановления; любой путь отправки, включая SDK и
 `DesktopClient.SendDirectMessage`, — возвращается из отправки эхом со статусом
 `awaiting_key`. Удержание будит очередь получателя через явный звонок
-(`pendingQueueBell`, общий у клиента и планировщика роутера), а роутер ставит
+(`peerDoorbell`, общий у клиента и планировщика роутера), а роутер ставит
 эхо в переписку, как любое своё сообщение (`dm_router_outbox.go`; планировщик —
 `dm_outbox.go`). Разбор проходит те же барьеры, что и отправка: держит слот
 отправки переписки, ждёт разрешения контакта вне его и сверяет штамп переписки
@@ -2435,6 +2455,27 @@ receipt отсутствует. Рендеринг switch также явно о
 `dm_contact_classic_mark_ended` и публикует `contact.classic_mark_ended`
 (`relayClassicMarkEnded`).
 
+### Контакт, понизивший версию по живому ответу
+
+Живой ответ контакта без слоя с seq выше seq его требования — ответ на поиск
+шлюза или его `push_identity` по собственной сессии — отмечает, что контакт
+понизил версию
+([protocol/layered-encryption.md](protocol/layered-encryption.md) §18, §20).
+Регистратор шлюза сохраняет это и затем звонит в звонок шлюза; подписчик
+роутера на `identity.record.pushed` звонит в тот же звонок, когда узел
+объявляет push контакта, поэтому автору не нужно писать снова. Цикл роутера
+(`settleDowngradedContacts`, `dm_router_downgrade.go`) спрашивает шлюз, стоит
+ли каждый названный контакт понизившим версию, — сохранённое состояние после
+слияния записи узла, как перед отправкой, — и завершает многослойные
+сообщения ему, ещё находящиеся в `sent`, через `settleLayeredSentToDowngraded`,
+тот же хелпер, что и путь `decrypt_failed`: одна запись в хранилище в
+`undeliverable(unreadable_by_recipient)`, затем остановка и объявление каждого.
+Подтверждённые, классические сообщения и сообщения другим контактам не
+трогаются, повтор больше ничего не завершает. Цикл живёт в жизненном цикле
+роутера, как остальные, не держит блокировок во время завершения и пишет в
+лог `layered_sent_to_downgraded_settled` с контактом и основанием
+(`live_record` или `decrypt_failed`).
+
 ### Замещённое ожидающее сообщение остаётся одним пузырём
 
 Когда запечатанный конверт ожидающего сообщения заменяет его строку
@@ -2443,5 +2484,4 @@ receipt отсутствует. Рендеринг switch также явно о
 показывает. `onNewMessage` находит этот id в кэше (`HasMessageRef`) и
 возвращается до добавления, а добавление в кэш и так отвергло бы вторую копию
 той же ссылки: событие никогда не добавляет второй пузырь
-(`TestQueuedReplacementEventKeepsOneBubble`). Роутер пока не подписан на
-`message.undeliverable`; перезагрузка читает завершённый статус из строки.
+(`TestQueuedReplacementEventKeepsOneBubble`).

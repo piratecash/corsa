@@ -18,15 +18,9 @@ import (
 // user's explicit action and nothing sets it by itself, and the first
 // record with the contact's keys ends it.
 
-// noStoredRecordOfBob makes the node hold no record of bob.
-func (h *protectionHarness) noStoredRecordOfBob() {
-	h.resolver.EXPECT().VerifiedRecord(layerNoticeNetwork, h.bobPeer()).Return(domain.VerifiedRecordView{}, false).Maybe()
-}
-
 func TestMarkedContactIsSentClassicWithoutALookup(t *testing.T) {
 	t.Parallel()
 	h := newProtectionHarness(t, domain.DMProtectionPreferLayered)
-	h.noStoredRecordOfBob()
 	if err := h.protection.markClassicUntilKeys(t.Context(), h.bobPeer()); err != nil {
 		t.Fatalf("mark: %v", err)
 	}
@@ -45,7 +39,6 @@ func TestMarkedContactIsSentClassicWithoutALookup(t *testing.T) {
 func TestMarkedContactUnderRequireLayeredIsHeld(t *testing.T) {
 	t.Parallel()
 	h := newProtectionHarness(t, domain.DMProtectionRequireLayered)
-	h.noStoredRecordOfBob()
 	if err := h.protection.markClassicUntilKeys(t.Context(), h.bobPeer()); err != nil {
 		t.Fatalf("mark: %v", err)
 	}
@@ -59,7 +52,6 @@ func TestMarkedContactUnderRequireLayeredIsHeld(t *testing.T) {
 func TestUnmarkedUnknownContactIsHeld(t *testing.T) {
 	t.Parallel()
 	h := newProtectionHarness(t, domain.DMProtectionPreferLayered)
-	h.noStoredRecordOfBob()
 	h.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).
 		Return(domain.LayerKeyResult{}, node.ErrLayerKeyRecordUnknown).Once()
 	if err := h.protection.markClassicUntilKeys(t.Context(), h.bobPeer()); err != nil {
@@ -86,7 +78,7 @@ func TestStoredRecordWithKeysEndsTheMark(t *testing.T) {
 	if err := h.protection.markClassicUntilKeys(t.Context(), h.bobPeer()); err != nil {
 		t.Fatalf("mark: %v", err)
 	}
-	h.resolver.EXPECT().VerifiedRecord(layerNoticeNetwork, h.bobPeer()).Return(h.bobsRecord(t, 7), true).Once()
+	h.nodeHoldsRecord(h.bobsRecord(t, 7)).Once()
 	h.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).
 		Return(recordAndKey(h.bobsRecord(t, 7), h.bobKey(t)), nil).Once()
 
@@ -116,7 +108,7 @@ func TestStoredRecordBelowTheReleaseKeepsTheMark(t *testing.T) {
 		t.Fatalf("mark after release: %v", err)
 	}
 	before := h.stored(t)
-	h.resolver.EXPECT().VerifiedRecord(layerNoticeNetwork, h.bobPeer()).Return(h.bobsRecord(t, 7), true)
+	h.nodeHoldsRecord(h.bobsRecord(t, 7))
 
 	sealed, err := h.seal(t.Context(), "released and marked")
 	if err != nil {

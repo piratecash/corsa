@@ -83,8 +83,9 @@ type DMProtectionOpts struct {
 }
 
 // DMProtection is the gate. It holds no state of a contact besides the
-// resolutions in flight: the stored requirement is the single source of
-// truth, read again for every message.
+// resolutions in flight and the contacts due a check for a downgrade: the
+// stored requirement is the single source of truth, read again for every
+// message.
 type DMProtection struct {
 	resolution     contactLayerResolution
 	identity       *identity.Identity
@@ -94,6 +95,11 @@ type DMProtection struct {
 	policy         domain.DMProtectionPolicy
 	clock          func() time.Time
 	lookups        *layerLookups
+	// downgrades is rung for a contact that may stand downgraded now: a
+	// live answer without the layer was stored for it, or it pushed its
+	// record. The router's loop checks each one and settles the layered
+	// messages still sent to a downgraded contact (dm_router_downgrade.go).
+	downgrades *peerDoorbell
 }
 
 // sealedDM is what the gate sealed, the protection it sealed under, and
@@ -111,16 +117,19 @@ func NewDMProtection(opts DMProtectionOpts) (*DMProtection, error) {
 	if err := opts.validate(); err != nil {
 		return nil, err
 	}
+	downgrades := newPeerDoorbell()
 	return &DMProtection{
 		resolution: contactLayerResolution{
 			resolver: opts.Resolver,
 			recorder: newContactLayerRequirementRecorder(contactLayerRequirementRecorderOpts{
-				Store:     opts.Requirements,
-				Clock:     opts.Clock,
-				Log:       log.Logger,
-				MarkEnded: opts.ClassicMarkEnded,
+				Store:      opts.Requirements,
+				Clock:      opts.Clock,
+				Log:        log.Logger,
+				MarkEnded:  opts.ClassicMarkEnded,
+				Downgraded: downgrades,
 			}),
 		},
+		downgrades:     downgrades,
 		identity:       opts.Identity,
 		self:           domain.PeerIdentityFromWire(opts.Identity.Address),
 		authorLayerKey: opts.AuthorLayerKey,
@@ -205,19 +214,47 @@ func (p *DMProtection) requirementKey(peer domain.PeerIdentity) (domain.ContactL
 	return domain.NewContactLayerRequirementKey(p.network, p.self, peer, domain.LayerKindMLKEM768)
 }
 
-// decide reads the stored requirement and decides from it. A contact the
-// user marked classic until it has keys is first checked against the record
-// the node holds, so the mark ends with the first record that lists the
-// kind rather than outliving it.
+// decide reads the stored requirement and decides from it. It is first
+// checked against the record the node holds: a contact the user marked
+// classic until it has keys ends the mark with the first record that lists
+// the kind rather than outliving it, and a required contact that pushed its
+// own record without the kind is stored downgraded before anything is
+// sealed under a layer it can no longer read.
 func (p *DMProtection) decide(ctx context.Context, key domain.ContactLayerRequirementKey) (decidedProtection, error) {
-	requirement, err := p.resolution.recorder.Load(ctx, key)
+	requirement, err := p.loadCheckedRequirement(ctx, key)
 	if err != nil {
 		return decidedProtection{}, err
 	}
-	if requirement, err = p.resolution.endClassicMarkOnStoredKeys(ctx, key, requirement); err != nil {
-		return decidedProtection{}, err
-	}
 	return p.decideOn(requirement, layerKeyChannelAvailable)
+}
+
+// loadCheckedRequirement is the stored requirement of key after the record
+// the node holds was merged into it where it matters (decide): a required
+// contact is checked for a rollback, any other for the end of its classic
+// mark. One record is read per decision.
+func (p *DMProtection) loadCheckedRequirement(ctx context.Context, key domain.ContactLayerRequirementKey) (domain.ContactLayerRequirement, error) {
+	requirement, err := p.resolution.recorder.Load(ctx, key)
+	if err != nil {
+		return domain.ContactLayerRequirement{}, err
+	}
+	if _, required := requirement.Standing.Required(); required {
+		return p.resolution.mergeLiveRollback(ctx, key, requirement)
+	}
+	return p.resolution.endClassicMarkOnStoredKeys(ctx, key, requirement)
+}
+
+// standsDowngraded reports whether peer is stored downgraded, after the
+// record the node holds of it was merged the way decide merges it.
+func (p *DMProtection) standsDowngraded(ctx context.Context, peer domain.PeerIdentity) (bool, error) {
+	key, err := p.requirementKey(peer)
+	if err != nil {
+		return false, err
+	}
+	requirement, err := p.loadCheckedRequirement(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	return requirement.Downgraded.Present(), nil
 }
 
 func (p *DMProtection) decideOn(requirement domain.ContactLayerRequirement, channel layerKeyChannel) (decidedProtection, error) {

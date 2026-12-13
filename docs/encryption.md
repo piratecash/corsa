@@ -256,9 +256,12 @@ key derivation and the profile-1 `dm-v1` envelope (sealing and reading in
 `directmsg`) are implemented. Nodes and the application read it (admission,
 storage, display, signed receipts only). Desktop and the SDK send every direct
 message through one protection gate: under both layers to a contact whose key
-is known and pinned, classic to a contact without the layer, or not at all while
-the contact is unresolved (layered-encryption.md §19). Control DMs, receipts and
-envelopes a client hands the node ready-made over RPC stay classic.
+is known and pinned, classic to a contact without the layer, or held in the
+recipient's queue until the contact is resolved (layered-encryption.md §19, §20).
+Control DMs, receipts and envelopes a client hands the node ready-made over RPC
+are not gated, except that an own classic envelope handed over RPC
+(`sendMessage`, `importMessage`) to a contact whose layer is required is refused
+(`ErrClassicRefusedForRequiredLayer`).
 
 A message held for its recipient's layer key has its own storage seal
 (`pd1.`, layered-encryption.md §20): AES-256-GCM under a key derived with
@@ -267,8 +270,8 @@ author, recipient, id, composition time and the decision it was held under —
 as the AAD. It is symmetric on purpose: a seal to the public box or layer key
 would let anyone who can write the database plant a row the node later signs as
 the author's. The derived key never leaves the process and is in the leak
-scanner of the secret tests. The queue that would write such rows is not wired
-yet.
+scanner of the secret tests. The queue of every send path writes such rows
+(layered-encryption.md §20).
 
 ### Direct-message flow
 
@@ -734,9 +737,12 @@ identity-ключом получателя, так что третья стор�
 `directmsg`). Узлы и приложение его читают (приём, хранение, показ, только
 подписанные квитанции). Desktop и SDK отправляют каждое личное сообщение через
 один шлюз защиты: под двумя слоями — контакту, чей ключ известен и запинен,
-классикой — контакту без слоя, и не отправляют вовсе, пока контакт не разрешён
-(layered-encryption.md §19). Control-DM, квитанции и конверты, которые клиент
-передаёт узлу готовыми по RPC, остаются классикой.
+классикой — контакту без слоя, или удерживают в очереди получателя, пока контакт
+не разрешён (layered-encryption.md §19, §20). Control-DM, квитанции и конверты,
+которые клиент передаёт узлу готовыми по RPC, через шлюз не идут, но
+собственный классический конверт, переданный по RPC (`sendMessage`,
+`importMessage`) контакту, к которому слой требуется, отвергается
+(`ErrClassicRefusedForRequiredLayer`).
 
 У сообщения, удержанного до ключа слоя получателя, своя печать хранения
 (`pd1.`, layered-encryption.md §20): AES-256-GCM на ключе, выведенном
@@ -745,8 +751,8 @@ HKDF-SHA256 из сида Ed25519, с целой ожидающей строко
 в роли AAD. Симметричная она намеренно: печать на публичный box-ключ или ключ
 слоя позволила бы любому, кто может писать в базу, подложить строку, которую
 узел потом подпишет от имени автора. Выведенный ключ не покидает процесс и
-входит в сканер утечки тестов секретов. Очередь, которая писала бы такие
-строки, пока не подключена.
+входит в сканер утечки тестов секретов. Такие строки пишет очередь каждого пути
+отправки (layered-encryption.md §20).
 
 ### Поток direct message
 
