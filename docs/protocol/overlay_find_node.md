@@ -2,8 +2,8 @@
 
 ## English
 
-The headless node defaults to `CORSA_D1_ROLE=off`. A full node in `responder` mode can answer
-FIND_NODE. In `xor` mode the local `findNode` RPC starts a lookup, and a relay can forward a request
+Desktop and the headless node default to `CORSA_D1_ROLE=off`. A full node in `responder` mode can answer
+FIND_NODE. In `xor` mode the headless `findNode` RPC starts a lookup, and a relay can forward a request
 over an authenticated session to a closer relay or directly to the target. An intermediate relay sees
 the target ID. A successful response proves possession of the target key at the time of signing.
 
@@ -40,8 +40,9 @@ and count against three starts per 30 seconds. At most two starts may be forward
 On full `xor` nodes, the sender's retry queue can submit an encrypted data DM when mesh has no
 usable path. A definitive relay refusal with no other live send also qualifies. One local fallback
 runs at a time. This does not route files, control DMs or direct-only v2 frames. Every participant
-must have negotiated `overlay_dm_v1` and the XOR relay capability. The receiving headless node
-must accept DMs. The target ID and traffic sizes are visible to relays.
+must have negotiated `overlay_dm_v1` and the XOR relay capability. Desktop accepts DMs by default. A receiving headless node
+requires `CORSA_ACCEPT_DM=1`. Desktop uses the same retry queue, contact protection policy and
+receipt verification. Key discovery still uses datagrams. Android remains a light client. The target ID and traffic sizes are visible to relays.
 
 * Delivery lookups use hop IDs with high 16 bits `0xd401` and random low 48 bits. Other local
   lookups avoid this prefix. The challenge is SHA-256 of `corsa-find-node-challenge-v1`, a zero
@@ -116,9 +117,9 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 
 ## Русский
 
-По умолчанию в `corsa-node` действует `CORSA_D1_ROLE=off`. Полный узел в роли `responder`
-может ответить на FIND_NODE. Роль `xor` также позволяет начать поиск через локальный RPC
-`findNode` и переслать запрос по аутентифицированной сессии более близкому узлу или самой цели.
+По умолчанию в Desktop и `corsa-node` действует `CORSA_D1_ROLE=off`. Полный узел в роли `responder`
+может ответить на FIND_NODE. В роли `xor` узел пересылает запрос по аутентифицированной сессии
+более близкому узлу или самой цели. В `corsa-node` начать поиск можно через локальный RPC `findNode`.
 Посредник видит идентификатор цели. Подпись ответа доказывает владение ключом цели в момент подписи.
 
 ### Подбор XOR-соседей
@@ -156,7 +157,10 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 пути mesh. При явном отказе ретранслятора это возможно и сразу, если другой отправки нет.
 Одновременно выполняется одна локальная попытка. Файлы, управляющие сообщения и кадры только для
 прямой доставки v2 сохраняют прежние пути. Все участники должны согласовать `overlay_dm_v1`
-и роль XOR. Получатель должен разрешить личные сообщения. Посредники видят цель поиска и размеры трафика.
+и роль XOR. Desktop принимает личные сообщения по умолчанию, на принимающем `corsa-node` требуется
+`CORSA_ACCEPT_DM=1`. Desktop использует обычную очередь повторов, правила защиты контакта и проверку
+квитанций. Для получения ключей по-прежнему нужны датаграммы. Android остаётся лёгким клиентом.
+Посредники видят цель поиска и размеры трафика.
 
 * Старшие 16 бит идентификатора на каждом переходе равны `0xd401`, младшие 48 случайны. Обычный
   поиск пропускает этот префикс. Вызов равен SHA-256 от строки `corsa-find-node-challenge-v1`,

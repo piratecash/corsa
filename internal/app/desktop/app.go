@@ -3,6 +3,8 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +23,30 @@ import (
 	"github.com/piratecash/corsa/internal/core/storage/migrations"
 )
 
+type desktopNodeFactory func(config.Node, *identity.Identity, *ebus.Bus) (*node.Service, error)
+
+// Select the role before opening any files. Android shares Run but is
+// always a light client and must never advertise an overlay relay.
+func desktopNodeFromEnvironment(kind config.NodeType, mobile bool) (desktopNodeFactory, error) {
+	role := strings.ToLower(strings.TrimSpace(os.Getenv("CORSA_D1_ROLE")))
+	if mobile || role == "" || role == "off" {
+		return func(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*node.Service, error) {
+			return node.NewService(cfg, id, bus), nil
+		}, nil
+	}
+	if kind != config.NodeTypeFull {
+		return nil, fmt.Errorf("CORSA_D1_ROLE requires CORSA_NODE_TYPE=full on Desktop")
+	}
+	switch role {
+	case "xor":
+		return node.NewXORLookupService, nil
+	case "responder":
+		return node.NewD1ResponderService, nil
+	default:
+		return nil, fmt.Errorf("CORSA_D1_ROLE must be off, responder or xor")
+	}
+}
+
 func Run() error {
 	cfg := config.Default()
 
@@ -34,6 +60,10 @@ func Run() error {
 	// happened yet — not even the staging sweep below, which deletes files.
 	if err := cfg.RPC.ValidateAuth(); err != nil {
 		return fmt.Errorf("rpc config invalid: %w", err)
+	}
+	newNode, err := desktopNodeFromEnvironment(cfg.Node.Type, isAndroid)
+	if err != nil {
+		return err
 	}
 
 	// cancelNode stops the node service (and every ctx-bound worker:
@@ -161,7 +191,11 @@ func Run() error {
 		}
 	}()
 
-	nodeService := node.NewService(cfg.Node, id, eventBus)
+	nodeService, err := newNode(cfg.Node, id, eventBus)
+	if err != nil {
+		eventBus.Shutdown()
+		return fmt.Errorf("create desktop node: %w", err)
+	}
 	// A node that must not start (an unsafe or lost pin store, an unusable
 	// connection budget) stops the app here, before any listener — pprof
 	// included — and before the window: corsa-desktop shows the error, which names the path and

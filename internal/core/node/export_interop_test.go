@@ -18,6 +18,27 @@ import (
 // over a node: the service imports the node, so those tests cannot live in
 // package node.
 
+// Keep real sessions and key-resolution datagrams. Only the message
+// router is unavailable, so a successful send must use the fallback.
+func DisableMessageMeshForInterop(s *Service) {
+	s.router = d4NoMesh{}
+	if s.cfg.ConnectOnly == "" {
+		s.connManager.config.MaxSlotsFn = func() int { return 0 }
+	}
+}
+
+// Require an actual single-use challenge at the destination, even if a
+// future transport starts delivering messages outside the message router.
+func RequireDHTDeliveryForInterop(t *testing.T, target *Service) {
+	t.Helper()
+	d := &target.localD2.delivery
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.issued) == 0 {
+		t.Fatal("recipient issued no DHT delivery challenge")
+	}
+}
+
 // ReleaseForInterop is one binary of the last release before the layer,
 // with the network fuse it runs under.
 type ReleaseForInterop struct {

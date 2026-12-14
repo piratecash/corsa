@@ -34,11 +34,12 @@ const gatedInteropBody = "sent through the protection gate"
 // whose queue sends what the gate holds. Its files outlive a
 // restart, the way an application keeps its history across one.
 type gatedNode struct {
-	t      *testing.T
-	id     *identity.Identity
-	cfg    config.Node
-	svc    *node.Service
-	client *service.DesktopClient
+	t       *testing.T
+	id      *identity.Identity
+	cfg     config.Node
+	svc     *node.Service
+	client  *service.DesktopClient
+	dhtOnly bool
 	// router sends what the gate holds: the first message to a contact
 	// nothing is known about waits in the recipient's queue while the
 	// contact is resolved, and leaves from there.
@@ -68,7 +69,15 @@ func (n *gatedNode) start() {
 		n.t.Fatalf("open the state database: %v", err)
 	}
 	bus := ebus.New()
-	n.svc = node.NewService(n.cfg, n.id, bus)
+	if n.dhtOnly {
+		n.svc, err = node.NewXORLookupService(n.cfg, n.id, bus)
+		if err != nil {
+			n.t.Fatal(err)
+		}
+		node.DisableMessageMeshForInterop(n.svc)
+	} else {
+		n.svc = node.NewService(n.cfg, n.id, bus)
+	}
 	n.client = service.NewDesktopClient(config.App{Version: "interop"}, n.cfg, n.id, n.svc, database)
 	n.router, err = service.NewDMRouter(n.client, service.DMRouterOpts{EventBus: bus})
 	if err != nil {
@@ -170,6 +179,52 @@ func requireProtection(t *testing.T, who string, got domain.MessageProtection, l
 	if isLayered != layered || (layered && profile != domain.LayerProfile1) || (!layered && !got.IsClassic()) {
 		t.Fatalf("%s: protection %s, want layered=%v", who, got, layered)
 	}
+}
+
+func TestDesktopDHTFallback(t *testing.T) {
+	start := func(relay string) *gatedNode {
+		t.Helper()
+		cfg := node.RestartableNodeConfigForInterop(t.TempDir(), node.FreeAddressForInterop(t))
+		cfg.EnableDatagramV1, cfg.HoldDMUntilReachable, cfg.AllowPrivatePeers = true, true, true
+		if relay != "" {
+			cfg.ConnectOnly, cfg.BootstrapPeers = relay, []string{relay}
+		}
+		id, err := identity.Generate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := &gatedNode{t: t, id: id, cfg: cfg, dhtOnly: true}
+		n.start()
+		return n
+	}
+	relay := start("")
+	author, recipient := start(relay.cfg.ListenAddress), start(relay.cfg.ListenAddress)
+	author.importContact(recipient.id)
+	recipient.importContact(author.id)
+	node.WaitForConditionForInterop(t, 30*time.Second, "no route for key resolution", func() bool {
+		return node.DatagramReachableForInterop(t, author.svc, recipient.address(), domain.DTypeGetIdentity) &&
+			node.DatagramReachableForInterop(t, author.svc, recipient.address(), domain.DTypeKeyMaterial)
+	})
+	sent := author.send(recipient.address())
+	requireProtection(t, "outgoing DM", sent.Protection, true)
+	received := recipient.conversationWith(author.address(), "recipient")
+	if received.ID != sent.ID || received.Body != gatedInteropBody {
+		t.Fatal("DHT delivery changed the message ID or plaintext")
+	}
+	requireProtection(t, "incoming DM", received.Protection, true)
+	ref := domain.MessageRef{Topic: "dm", ID: sent.ID, Sender: author.id.Address, Recipient: recipient.id.Address}
+	node.WaitForSignedReceiptForInterop(t, author.svc, recipient.svc, ref, protocol.ReceiptStatusDelivered)
+	node.WaitForConditionForInterop(t, 10*time.Second, "Desktop did not persist delivered", func() bool {
+		rows, err := author.client.FetchConversation(t.Context(), recipient.address())
+		return err == nil && len(rows) == 1 && rows[0].ID == sent.ID && rows[0].ReceiptStatus == service.MessageStatusDelivered
+	})
+	node.RequireDHTDeliveryForInterop(t, recipient.svc)
+	author.restart()
+	own := author.conversationWith(recipient.address(), "author after restart")
+	if own.ID != sent.ID || own.Body != gatedInteropBody || own.ReceiptStatus != service.MessageStatusDelivered {
+		t.Fatal("Desktop lost the delivered message after restart")
+	}
+	requireProtection(t, "stored DM", own.Protection, true)
 }
 
 // TestGatedSendToReleasedRecipientIsClassic: the release answers the live
