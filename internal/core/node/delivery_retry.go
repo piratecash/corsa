@@ -1445,6 +1445,7 @@ type dueCandidate struct {
 // sink, and must come back from the thaw due exactly when it was, not a
 // poll interval later for a decision its recipient had no part in.
 type dueDispatch struct {
+	overlay       bool
 	directWakeSeq uint64
 	env           protocol.Envelope
 	parkedAt      time.Time
@@ -2420,6 +2421,9 @@ func (s *Service) armDueDeliveries(candidates []dueCandidate, reachable recipien
 			due = append(due, dueDispatch{env: entry.Envelope, parkedAt: parkedAt, wokenBefore: wokenBefore, claimedAt: entry.ClaimedAt, directWakeSeq: entry.directWakeSeq})
 			continue
 		}
+		if s.d4Eligible(c.env) {
+			due = append(due, dueDispatch{env: c.env, claimedAt: c.claimedAt, overlay: true})
+		}
 		entry.Hold = holdUnreachable
 		entry.NextAttemptAt = now.Add(deliveryHoldPollInterval)
 		if (isDirect && entry.directWakeSeq > reachable.directWakeSeq) ||
@@ -2489,6 +2493,10 @@ func (s *Service) resetBackoffOnReturn(entry *deliveryRetryEntry, id messageIden
 // at all.
 func (s *Service) emitDueDelivery(due dueDispatch, now time.Time) {
 	envelope := due.env
+	if due.overlay {
+		s.startD4(envelope, due.claimedAt, time.Time{})
+		return
+	}
 	log.Info().Str("message_id", string(envelope.ID)).Str("recipient", envelope.Recipient).Msg("delivery_retry_resend")
 	cleared, superseded, wroteClaim := s.claimEnvelopeForDispatch(envelope, due.claimedAt, now)
 	if superseded {
@@ -2522,6 +2530,7 @@ func (s *Service) emitDueDelivery(due dueDispatch, now time.Time) {
 		s.holdDeliveryRetry(messageIdentityOf(envelope), now, holdUnreachable, due.wokenBefore,
 			emissionClaimRollback{wrote: wroteClaim, restore: due.claimedAt,
 				checkDirectWake: directmsg.HasV2EnvelopePrefix(envelope.Payload), directWakeSeq: due.directWakeSeq})
+		s.startD4(envelope, due.claimedAt, time.Time{})
 		return
 	}
 	// Nothing is charged, cleared or announced here. The sinks answer on
@@ -3510,6 +3519,7 @@ func (s *Service) dispatchEnvelopeRetry(envelope protocol.Envelope, dispatchedAt
 		// to record — and cannot get it wrong.
 		log.Debug().Str("message_id", string(envelope.ID)).Str("recipient", envelope.Recipient).
 			Str("outcome", "unconfirmed").Msg("delivery_dispatch_unconfirmed")
+		s.d4AfterRefusal(envelope, dispatchedAt, relayed, len(gossipTargets))
 	}
 	return true
 }

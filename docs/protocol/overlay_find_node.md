@@ -30,6 +30,36 @@ answering samples but prevents new outbound connections outside the pin.
   authenticated session. Hints never import trust or evict a live session. A full outbound budget
   can leave ranges unfilled.
 
+### DM fallback
+
+After startup an idle discovery queue revisits one range every two minutes, rotating through 0–7.
+Repairs and refreshes share the sampling allowance. An initiator with another eligible first hop
+may retry a failed lookup once with a fresh challenge. Both attempts share the original deadline
+and count against three starts per 30 seconds. At most two starts may be forwarded requests.
+
+On full `xor` nodes, the sender's retry queue can submit an encrypted data DM when mesh has no
+usable path. A definitive relay refusal with no other live send also qualifies. One local fallback
+runs at a time. This does not route files, control DMs or direct-only v2 frames. Every participant
+must have negotiated `overlay_dm_v1` and the XOR relay capability. The receiving headless node
+must accept DMs. The target ID and traffic sizes are visible to relays.
+
+* Delivery lookups use hop IDs with high 16 bits `0xd401` and random low 48 bits. Other local
+  lookups avoid this prefix. The challenge is SHA-256 of `corsa-find-node-challenge-v1`, a zero
+  byte, the big-endian uint16 network name length, the network name and a fresh 32-byte secret.
+  Relays keep the original two connections after verifying the target answer. The destination
+  remembers up to 16 challenges for one minute and refuses duplicates and overflow.
+* A path expires after 20 seconds. At most eight paths per role, two per upstream connection.
+  `overlay_dm_data` uses the hex challenge as `id` and standard base64 TLS bytes as `ciphertext`.
+  Per direction allow up to 48 chunks, 24 KiB each, 192 KiB total. Frames from another connection
+  cannot use that path. The path never enters the mesh routing table.
+* The endpoints run session v2 with the network field scoped to
+  `<network>/overlay_dm_v1/<hex challenge>`. The initiator pins the requested identity. Inside TLS
+  a single JSON line carries the secret, signed answer and original DM. The recipient checks
+  the ticket and the authenticated author before ordinary message admission. The signed delivered
+  receipt returns inside TLS and passes the usual verification, including the envelope digest
+  for layered messages. A broken path leaves retries to the existing outbox with the same message ID.
+  The debug event `dht_dm_fallback` reports the last stage reached without message or peer IDs.
+
 ### Frame encoding
 
 Frames are UTF-8 JSON objects, at most 1024 bytes. Every listed field is required and non-null;
@@ -114,6 +144,35 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
   подпись и диапазон перед обычным отбором кандидатов. Для маршрутизации требуется новая
   аутентифицированная сессия. Подсказка не добавляет доверия и не вытесняет действующие соединения.
   При занятом лимите исходящих соединений часть диапазонов может остаться пустой.
+
+### Резервная доставка
+
+После старта при свободной очереди узел раз в две минуты проверяет один диапазон по кругу от 0 до 7.
+Обновление и восстановление используют общий лимит обмена контактами. При сбое поиска инициатор
+может один раз попробовать другого первого соседа с новым вызовом. Обе попытки укладываются в
+исходный срок и расходуют общий лимит трёх запусков за 30 секунд. Пересылка занимает до двух мест.
+
+На полном узле `xor` очередь повторов может отправить личное сообщение через DHT, если нет пригодного
+пути mesh. При явном отказе ретранслятора это возможно и сразу, если другой отправки нет.
+Одновременно выполняется одна локальная попытка. Файлы, управляющие сообщения и кадры только для
+прямой доставки v2 сохраняют прежние пути. Все участники должны согласовать `overlay_dm_v1`
+и роль XOR. Получатель должен разрешить личные сообщения. Посредники видят цель поиска и размеры трафика.
+
+* Старшие 16 бит идентификатора на каждом переходе равны `0xd401`, младшие 48 случайны. Обычный
+  поиск пропускает этот префикс. Вызов равен SHA-256 от строки `corsa-find-node-challenge-v1`,
+  нулевого байта, длины имени сети (uint16 в прямом порядке), самого имени и 32 случайных байт.
+  После проверки подписи цели посредник сохраняет пару исходных соединений. Цель запоминает до
+  16 вызовов на минуту, отклоняет повторные запросы и отказывает при заполнении.
+* Путь действует 20 секунд. На каждую роль допускается до восьми путей, на входное соединение
+  до двух. В `overlay_dm_data` поле `id` содержит вызов в hex, `ciphertext` содержит байты TLS в base64.
+  В каждом направлении разрешено до 48 частей по 24 КиБ и до 192 КиБ суммарно. Другие соединения
+  не могут использовать этот путь. В таблицу mesh он не попадает.
+* Конечные узлы запускают сессию v2 с областью `<сеть>/overlay_dm_v1/<вызов в hex>` и проверкой
+  ожидаемой идентичности цели. Внутри TLS одна строка JSON содержит секрет, подписанный ответ и
+  исходное сообщение. Получатель проверяет ответ и автора сессии, затем применяет обычные правила приёма.
+  Подписанная квитанция возвращается внутри TLS. Отправитель проверяет её штатным способом, включая
+  отпечаток многослойного конверта. При обрыве повтором управляет прежняя очередь с исходным ID.
+  Отладочное событие `dht_dm_fallback` показывает последний этап без ID сообщения и участников.
 
 ### Кодирование кадров
 

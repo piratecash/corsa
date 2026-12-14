@@ -26,6 +26,7 @@ type localD2Lookup struct {
 	loopbackDiscovery bool
 	publicDiscovery   bool
 	discovery         d2Discovery
+	delivery          d4Delivery
 	allowlist         []domain.PeerIdentity
 	mu                sync.Mutex
 	pending           map[domain.FindNodeRequestID]*localD2Request
@@ -37,10 +38,11 @@ type localD2Link struct {
 	core *netcore.NetCore
 }
 type localD2Request struct {
-	relayed bool
-	next    localD2Link
-	request protocol.FindNodeRequest
-	reply   chan protocol.FindNodeAnswer
+	relayed  bool
+	neighbor domain.PeerIdentity
+	next     localD2Link
+	request  protocol.FindNodeRequest
+	reply    chan protocol.FindNodeAnswer
 }
 
 func d2Loopback(address string) bool {
@@ -135,6 +137,10 @@ func (s *Service) d2Neighbor(info connInfo, now time.Time, required domain.Capab
 // Build the occupied buckets from current links on demand. Losing a connection
 // frees its slot on the next lookup without a second registry or a repair timer.
 func (s *Service) d2NextHop(from, target domain.PeerIdentity) d2Peer {
+	return s.d2Select(from, target, domain.PeerIdentity{}, false)
+}
+
+func (s *Service) d2Select(from, target, exclude domain.PeerIdentity, delivery bool) d2Peer {
 	self := domain.PeerIdentityFromWire(s.identity.Address)
 	buckets := make(map[int]d2BucketPeers)
 	var exact d2Peer
@@ -143,12 +149,15 @@ func (s *Service) d2NextHop(from, target domain.PeerIdentity) d2Peer {
 	now := time.Now()
 	s.forEachConnLocked(func(info connInfo) bool {
 		index := d2Bucket(self, info.identity)
-		if index < 0 {
+		if index < 0 || info.identity == exclude {
 			return true
 		}
 		required := domain.CapOverlayResponderV1
 		if s.localD2.xorRelay && info.identity != target {
 			required = domain.CapOverlayXORRelayV1
+		}
+		if delivery {
+			required = domain.CapOverlayDMV1
 		}
 		link, ok := s.d2Neighbor(info, now, required)
 		if !ok {
@@ -220,7 +229,11 @@ func (s *Service) startLocalD2(ctx context.Context, from domain.PeerIdentity, re
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	neighbor := s.d2NextHop(from, request.Target)
+	return s.startD2Via(ctx, from, request, domain.PeerIdentity{}, false)
+}
+
+func (s *Service) startD2Via(ctx context.Context, from domain.PeerIdentity, request protocol.FindNodeRequest, exclude domain.PeerIdentity, delivery bool) (*localD2Request, error) {
+	neighbor := s.d2Select(from, request.Target, exclude, delivery)
 	if neighbor.id.IsZero() {
 		return nil, errD2NoNeighbor
 	}
@@ -231,6 +244,11 @@ func (s *Service) startLocalD2(ctx context.Context, from domain.PeerIdentity, re
 		return nil, err
 	}
 	request.ID = domain.FindNodeRequestID(binary.BigEndian.Uint64(alias[:]))
+	if delivery {
+		request.ID = request.ID&^d4Mask | d4Prefix
+	} else if request.ID&d4Mask == d4Prefix {
+		request.ID ^= 1 << 63
+	}
 	frame, err := protocol.MarshalFindNodeRequest(request)
 	if err != nil {
 		return nil, err
@@ -246,7 +264,7 @@ func (s *Service) startLocalD2(ctx context.Context, from domain.PeerIdentity, re
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	q := &localD2Request{relayed: relay, next: next, request: request, reply: make(chan protocol.FindNodeAnswer, 1)}
+	q := &localD2Request{neighbor: neighbor.id, relayed: relay, next: next, request: request, reply: make(chan protocol.FindNodeAnswer, 1)}
 	if status := next.core.SendRaw(append(frame, '\n')); status != netcore.SendOK {
 		return nil, netcore.SendStatusToError(status)
 	}
@@ -313,29 +331,59 @@ func (s *Service) LookupLocalD2(ctx context.Context, target domain.PeerIdentity)
 	if s.localD2 == nil || target.IsZero() || s.isSelfIdentity(target) {
 		return LocalD2Result{}, errD2NoNeighbor
 	}
-	ctx, cancel := context.WithTimeout(ctx, peerRequestTimeout)
-	defer cancel()
-	request := protocol.FindNodeRequest{Target: target}
-	if _, err := rand.Read(request.Challenge[:]); err != nil {
-		return LocalD2Result{}, err
-	}
-	q, err := s.startLocalD2(ctx, domain.PeerIdentity{}, request)
-	if err != nil {
-		return LocalD2Result{}, err
-	}
-	answer, err := s.awaitLocalD2(ctx, q, nil)
-	if err != nil {
-		return LocalD2Result{}, err
-	}
-	return LocalD2Result{Request: q.request, Answer: answer}, nil
+	result, _, _, err := s.lookupD2(ctx, target, false)
+	return result, err
 }
 
-func (s *Service) relayLocalD2(from domain.PeerIdentity, upstream *netcore.NetCore, request protocol.FindNodeRequest) error {
+// Only the origin retries. Each attempt pays for its own start and uses
+// independent challenge material within the original caller's deadline.
+func (s *Service) lookupD2(ctx context.Context, target domain.PeerIdentity, delivery bool) (LocalD2Result, localD2Link, [32]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, peerRequestTimeout)
+	defer cancel()
+	var exclude domain.PeerIdentity
+	var last error
+	for attempt := 0; attempt < 2; attempt++ {
+		var secret [32]byte
+		rand.Read(secret[:])
+		request := protocol.FindNodeRequest{Target: target, Challenge: secret}
+		if delivery {
+			request.Challenge = d4Challenge(secret)
+		}
+		q, err := s.startD2Via(ctx, domain.PeerIdentity{}, request, exclude, delivery)
+		if err != nil {
+			if last == nil || !errors.Is(err, errD2NoNeighbor) {
+				last = err
+			}
+			break
+		}
+		// Let a lone neighbor use the full deadline. Only split it
+		// when there is another eligible first hop to try.
+		window := peerRequestTimeout
+		if attempt == 0 && !s.d2Select(domain.PeerIdentity{}, target, q.neighbor, delivery).id.IsZero() {
+			window /= 2
+		}
+		wait, stop := context.WithTimeout(ctx, window)
+		answer, err := s.awaitLocalD2(wait, q, nil)
+		stop()
+		if err == nil {
+			return LocalD2Result{Request: q.request, Answer: answer}, q.next, secret, nil
+		}
+		last = err
+		if ctx.Err() != nil {
+			last = ctx.Err()
+			break
+		}
+		exclude = q.neighbor
+	}
+	return LocalD2Result{}, localD2Link{}, [32]byte{}, last
+}
+
+func (s *Service) relayLocalD2(from domain.PeerIdentity, upstream *netcore.NetCore, request protocol.FindNodeRequest, delivery bool) error {
 	if from == request.Target {
 		return errD2NoNeighbor
 	}
 	ctx, cancel := context.WithTimeout(s.runCtx, peerRequestTimeout)
-	q, err := s.startLocalD2(ctx, from, request)
+	q, err := s.startD2Via(ctx, from, request, domain.PeerIdentity{}, delivery)
 	if err != nil {
 		cancel()
 		return err
@@ -344,6 +392,9 @@ func (s *Service) relayLocalD2(from domain.PeerIdentity, upstream *netcore.NetCo
 		defer cancel()
 		answer, err := s.awaitLocalD2(ctx, q, upstream.WriterDone())
 		if err != nil {
+			return
+		}
+		if delivery && s.d4Reserve(request, upstream, q.next.core) == nil {
 			return
 		}
 		answer.ID = request.ID

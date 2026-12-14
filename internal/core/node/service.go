@@ -1989,6 +1989,8 @@ const (
 )
 
 type incomingMessage struct {
+	// A verified one-message DHT session returns the receipt on its own path.
+	d4Receipt  chan<- protocol.DeliveryReceipt
 	origin     messageOrigin
 	ID         protocol.MessageID
 	Topic      string
@@ -4378,6 +4380,10 @@ func (s *Service) dispatchNetworkFrameOwned(connID domain.ConnID, wire string, o
 		return false
 	}
 
+	if frame.Type == d4Data && s.localD2 != nil && s.localD2.xorRelay {
+		s.d4Receive(connID, frame)
+		return true
+	}
 	if s.d2DiscoveryEnabled() && frame.Type == s.d2RequestType() {
 		s.answerLocalD2Sample(connID, frame)
 		return true
@@ -8160,6 +8166,7 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 				// so a deletion still asks the peer.
 				log.Debug().Str("message_id", string(envelope.ID)).Str("recipient", envelope.Recipient).
 					Str("outcome", "unconfirmed").Msg("delivery_dispatch_unconfirmed")
+				s.d4AfterRefusal(envelope, dispatchedAt, relayed, len(gossipTargets))
 			}
 		}
 	}

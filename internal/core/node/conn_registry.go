@@ -363,7 +363,7 @@ func (s *Service) localD2ResponderLinkLocked(info connInfo, required domain.Capa
 		return localD2Link{}
 	}
 	// A sampling opt-in never substitutes for the signed relay role.
-	if (required == domain.CapOverlayXORSampleV1 || required == domain.CapLocalD2SampleV1) && !slices.Contains(signedCaps, string(domain.CapOverlayXORRelayV1)) {
+	if (required == domain.CapOverlayDMV1 || required == domain.CapOverlayXORSampleV1 || required == domain.CapLocalD2SampleV1) && !slices.Contains(signedCaps, string(domain.CapOverlayXORRelayV1)) {
 		return localD2Link{}
 	}
 	return localD2Link{entry.common, entry.core}

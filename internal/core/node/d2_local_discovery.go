@@ -67,6 +67,8 @@ type d2Discovery struct {
 	requested, answered time.Time
 	nextRequest         time.Time
 	startupAfter        time.Time
+	refreshAfter        time.Time
+	refreshRange        int
 	active              *d2Repair
 	pending             []*d2Repair
 	changed             chan struct{}
@@ -89,9 +91,29 @@ func (s *Service) startD2Discovery() {
 		return
 	}
 	d.startupAfter = time.Now().Add(d2SampleInterval)
+	d.refreshAfter = d.startupAfter.Add(d2RefreshInterval)
 	for bucket := range d2StartupRanges {
 		s.queueD2RangeLocked(bucket, domain.PeerIdentity{})
 	}
+}
+
+// Revisit a single underfilled startup range per tick of this slow rotation.
+// No catch-up bursts after suspend and no additional timer or query allowance.
+const d2RefreshInterval = 2 * time.Minute
+
+func (s *Service) refreshD2(now time.Time) {
+	if !s.d2DiscoveryEnabled() || !s.localD2.xorRelay || s.runCtx.Err() != nil {
+		return
+	}
+	d := &s.localD2.discovery
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.refreshAfter.IsZero() || now.Before(d.refreshAfter) || len(d.pending) != 0 {
+		return
+	}
+	d.refreshAfter = now.Add(d2RefreshInterval)
+	s.queueD2RangeLocked(d.refreshRange, domain.PeerIdentity{})
+	d.refreshRange = (d.refreshRange + 1) % d2StartupRanges
 }
 
 // Called after the peer lock is released. Egress pins and explicit identity

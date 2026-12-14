@@ -2628,6 +2628,10 @@ func (s *Service) clearRelayRetryForOutbound(frame protocol.Frame) {
 // request is already answered by the time the receipt is recorded.
 func (s *Service) emitDeliveryReceipt(ctx context.Context, msg incomingMessage) {
 	defer crashlog.DeferRecover()
+	if msg.d4Receipt != nil {
+		s.d4Reply(ctx, msg)
+		return
+	}
 	receipt, ok := s.prepareOwnDeliveryReceipt(ctx, deliveredReceiptFor(s.identity.Address, msg), msg.receiptPolicy.RequiresSignature() || directmsg.HasV2EnvelopePrefix([]byte(msg.Body)))
 	if ok {
 		outcome := s.storeDeliveryReceipt(ctx, receipt)
@@ -2647,6 +2651,10 @@ func (s *Service) emitDeliveryReceipt(ctx context.Context, msg incomingMessage) 
 // Service lifecycle.
 func (s *Service) resendDeliveryReceipt(ctx context.Context, msg incomingMessage) {
 	defer crashlog.DeferRecover()
+	if msg.d4Receipt != nil {
+		s.d4Reply(ctx, msg)
+		return
+	}
 	receipt, ok := s.prepareOwnDeliveryReceipt(ctx, deliveredReceiptFor(s.identity.Address, msg), msg.receiptPolicy.RequiresSignature() || directmsg.HasV2EnvelopePrefix([]byte(msg.Body)))
 	if !ok {
 		return

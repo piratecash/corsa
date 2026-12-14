@@ -160,6 +160,16 @@ func (s *Service) dispatchOwnedFindNodeReceive(receipt ownedFindNodeReceive) err
 	if observation.owner != ingress.capture {
 		return findnode.ErrUnauthenticated
 	}
+	// A delivery request needs its exact return path, including the last
+	// relay. Only a signed opt-in can change the ordinary D1 dispatch.
+	if ingress.request.ID&d4Mask == d4Prefix && s.d4Source(localSource) {
+		if !selfTarget {
+			return s.relayLocalD2(ingress.source.Identity(), localSource.core, ingress.request, true)
+		}
+		if s.cfg.DisableDirectMessages || s.d4Reserve(ingress.request, localSource.core, nil) == nil {
+			return errD2Busy
+		}
+	}
 	if selfTarget {
 		return s.dispatchOwnedFindNodeLocalTarget(ingress, observation)
 	}
@@ -175,7 +185,7 @@ func (s *Service) dispatchOwnedFindNodeReceive(receipt ownedFindNodeReceive) err
 	// a closer authenticated neighbor when no original matches the target.
 	if target == (findnode.Session{}) {
 		if s.localD2 != nil {
-			return s.relayLocalD2(ingress.source.Identity(), localSource.core, ingress.request)
+			return s.relayLocalD2(ingress.source.Identity(), localSource.core, ingress.request, false)
 		}
 		return findnode.ErrNotReady
 	}

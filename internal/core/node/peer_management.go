@@ -126,6 +126,7 @@ func (s *Service) bootstrapLoop(ctx context.Context) {
 			// tick is the resolution; the per-entry exponential schedule
 			// provides the actual pacing.
 			s.retryDueDeliveries(time.Now().UTC())
+			s.refreshD2(time.Now())
 			s.sweepIdleRateLimiters()
 			s.unprovenRouting.cleanup(time.Now())
 			s.maybeSavePeerState()
@@ -3087,7 +3088,7 @@ func (s *Service) peerSessionRequestAt(session *peerSession, frame protocol.Fram
 			// recovery trigger is asynchronous — nothing here reads
 			// this session's inboxCh. (file_command never reaches this
 			// loop — readPeerSession diverts it before inboxCh.)
-			if isUnsolicitedSessionFrame(incoming.Type) || (s.d2DiscoveryEnabled() && incoming.Type == s.d2ReplyType()) {
+			if isUnsolicitedSessionFrame(incoming.Type) || incoming.Type == d4Data || (s.d2DiscoveryEnabled() && incoming.Type == s.d2ReplyType()) {
 				s.dispatchPeerSessionFrame(session.address, session, incoming)
 				continue
 			}
@@ -3876,6 +3877,12 @@ func (s *Service) dispatchPeerSessionFrame(address domain.PeerAddress, session *
 		return
 	}
 
+	if frame.Type == d4Data {
+		if session != nil && s.outboundControlFrameAllowed(session) {
+			s.d4Receive(session.connID, frame)
+		}
+		return
+	}
 	if s.d2DiscoveryEnabled() && frame.Type == s.d2ReplyType() {
 		s.acceptLocalD2Sample(session, frame)
 		return
