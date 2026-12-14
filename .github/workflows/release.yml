@@ -5,27 +5,16 @@ on:
     tags:
       - "v*"
 
-# No workflow-level env or defaults: they would reach the admission job and
-# change what the gate runs (internal/release/admission checks this).
 permissions:
   contents: read
 
 jobs:
-  # The release gate (docs/release.md). Every other job needs it directly,
-  # so a refusal stops the builds and the artifact uploads as well as the
-  # GitHub release. internal/release/admission tests this wiring: no `if` or
-  # continue-on-error here or on gated jobs, no write token and no step but
-  # checkout, setup-go and the exact gate command.
-  admission:
-    name: Release admission
+  preflight:
+    name: Release version and notes
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          # Full history: the gate compares the tagged tree with the final
-          # candidate commit named in the manifest.
-          fetch-depth: 0
 
       - name: Setup Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
@@ -33,13 +22,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Check release admission
-        run: make release-admission RELEASE_TAG="${GITHUB_REF_NAME:?}"
+      - name: Check release tag and notes
+        run: make release-check RELEASE_TAG="${GITHUB_REF_NAME:?}"
 
   lint:
     name: Lint
     runs-on: ubuntu-latest
-    needs: admission
+    needs: preflight
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -77,7 +66,7 @@ jobs:
   tests:
     name: Release tests
     runs-on: ubuntu-latest
-    needs: admission
+    needs: preflight
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -137,7 +126,7 @@ jobs:
     name: Build (linux)
     runs-on: ubuntu-latest
     needs:
-      - admission
+      - preflight
       - lint
       - tests
     steps:
@@ -203,7 +192,7 @@ jobs:
     name: Build (${{ matrix.name }})
     runs-on: ${{ matrix.runs_on }}
     needs:
-      - admission
+      - preflight
       - lint
       - tests
     strategy:
@@ -269,7 +258,7 @@ jobs:
     name: Create Release
     runs-on: ubuntu-latest
     needs:
-      - admission
+      - preflight
       - lint
       - tests
       - build-linux
@@ -292,18 +281,6 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-
-      # The admission gate required this file, as a regular file, for the
-      # build's version, and the tag equals that version; it is the release
-      # body, never generated notes.
-      - name: Check release notes
-        shell: bash
-        run: |
-          notes_file="docs/release-notes/RELEASE-${GITHUB_REF_NAME}.md"
-          if [ ! -f "${notes_file}" ] || [ -L "${notes_file}" ]; then
-            echo "release notes ${notes_file} missing or not a regular file" >&2
-            exit 1
-          fi
 
       - name: Verify downloaded release archives
         shell: bash

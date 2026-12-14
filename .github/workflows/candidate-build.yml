@@ -6,7 +6,7 @@ on:
     branches: [dev, master]
 
 # Build evidence only. No upload-artifact, release, tag or registry publication.
-# release.yml remains the only publisher and retains its admission gate.
+# Only release.yml publishes artifacts.
 permissions:
   contents: read
 

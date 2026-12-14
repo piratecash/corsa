@@ -388,7 +388,8 @@ func TestOwnedRelayedRuntimeOriginalEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	intake, sink, err := NewExecutingIntake(d.Consumer(), d.Observer(), ownedBridgeProfile(), 8)
+	profile := runtimeObservationProfile()
+	intake, sink, err := NewExecutingIntake(d.Consumer(), d.Observer(), profile, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +439,7 @@ func TestOwnedRelayedRuntimeOriginalEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Existing Round wait only; no injected Runtime clock or latency SLA.
-	timer := time.NewTimer(ownedBridgeProfile().Round)
+	timer := time.NewTimer(profile.Round)
 	defer timer.Stop()
 	select {
 	case <-timer.C:

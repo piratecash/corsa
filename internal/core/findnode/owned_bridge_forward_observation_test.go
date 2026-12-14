@@ -228,7 +228,8 @@ func TestOwnedForwardOriginalEndpointObservation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		intake, sink, err := NewExecutingIntake(d.Consumer(), d.Observer(), ownedBridgeProfile(), 8)
+		profile := runtimeObservationProfile()
+		intake, sink, err := NewExecutingIntake(d.Consumer(), d.Observer(), profile, 8)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -278,7 +279,7 @@ func TestOwnedForwardOriginalEndpointObservation(t *testing.T) {
 		}
 		// Existing fixture profile Round only; this does not assert a latency SLA
 		// or inject/control the Runtime clock. CloseOwnedRound samples genuinely.
-		timer := time.NewTimer(ownedBridgeProfile().Round)
+		timer := time.NewTimer(profile.Round)
 		defer timer.Stop()
 		select {
 		case <-timer.C:

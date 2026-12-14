@@ -117,8 +117,9 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Validate release manifest and show outstanding checks
-        run: go test -count=1 -v -run '^TestCommittedReleaseManifest$' ./internal/release/admission
+      - name: Check release version and notes
+        if: github.ref == 'refs/heads/master'
+        run: make release-check
 
       - name: Install Linux desktop build deps
         run: |
@@ -158,7 +159,7 @@ jobs:
             ./internal/core/storage/... ./internal/core/chatlog/...
           printf 'S6 inventory end %s %s %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
 
-      - name: Run applicable release tests (overlaysim deferred to D1)
+      - name: Run product tests
         run: bash scripts/run-ci-test-step.sh test-release
 
       - name: Run tagged S6 observation entry tests

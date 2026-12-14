@@ -101,9 +101,7 @@ separation does not establish Sybil resistance.
 | O-3 | Check D1 release notes before publication: the guarantee concerns one verified identity, not an operator; Q separation gives no Sybil resistance; no anonymity claim. Attach the check to release admission. | D1 release owner, mandatory for the first release containing PR-6 |
 | O-4 | On actual paths, target exclusion must not feed guard replenishment (`topUpLocked`), and a substitute for the target must not enter through `NoteUsed`; separate the hot `primaryLocked` list from selection of an eligible guard; prove key possession bound to the connection and all three guard admission conditions (live, transit-capable, proven identity). Require green S24b and S27 for those paths. | Stage 2 implementation (21b), verification (21c); guard developer and responder developer for proof |
 
-G2, secure-session admission, network observation, D1 activation and release remain separate
-decisions and checks under [Releases](../release.md) and the
-[release admission manifest](../../packaging/release-admission.json). This design approval changes
+See [Releases](../release.md) for publication. This design approval changes
 no production code, connection-budget defaults or `ProtocolVersion`. `B = 32` here bounds the model
 graph; it does not set the production connection budget.
 
@@ -207,8 +205,6 @@ graph; it does not set the production connection budget.
 | О-3 | До публикации проверить release notes D1: гарантия для одной проверенной identity, а не оператора; разделение Q не даёт Sybil-стойкости; заявлений об анонимности нет. Сверку приложить к допуску выпуска. | Выпускающий D1, обязательно для первого выпуска с PR-6 |
 | О-4 | На фактических путях исключение цели не питает пополнение guard-набора (`topUpLocked`), запасной вместо цели не принимается через `NoteUsed`; горячий список `primaryLocked` отделён от поиска пригодного guard; доказано владение ключом с привязкой к соединению и все три условия допуска (живость, транзитность, доказанная identity). Требуются зелёные S24б и S27 на этих путях. | Реализация ступени 2 (21b), проверка (21c); разработчик guard и разработчик ответчика для доказательства |
 
-G2, допуск защищённой сессии, наблюдение сети, активация D1 и выпуск остаются отдельными решениями и
-проверками по [порядку выпуска](../release.md) и
-[манифесту допуска](../../packaging/release-admission.json). Это принятие дизайна не меняет боевой
+См. [порядок выпуска](../release.md). Это решение не меняет боевой
 код, дефолты бюджета соединений или `ProtocolVersion`. `B = 32` здесь — потолок степени графа модели,
 а не установка боевого бюджета соединений.

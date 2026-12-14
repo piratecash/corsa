@@ -98,6 +98,11 @@ func TestOwnedFindNodeMixedV2KeepsEncryptedDirectMessages(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("mixed-peer lookup did not reach the original target")
 	}
+	// Reading the frame can precede the relay writer's Finish, which
+	// publishes Taken. Keep T's reply withheld while waiting for that sample.
+	waitFor(t, time.Second, "relay did not publish the completed forward", func() bool {
+		return relay.bridgeCapture.intake.ResourceSnapshot().Intake.Taken == 1
+	})
 	// The target retains its original request until both ordinary DMs arrive.
 	for _, peer := range []struct {
 		sender, recipient *identity.Identity

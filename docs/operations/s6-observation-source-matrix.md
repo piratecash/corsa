@@ -1,13 +1,6 @@
 # S6 observation sources / Источники наблюдения S6
 
-> **Archive · 2026-12-13.** The [release policy](../release.md) retires all pilots, observation windows and rollout thresholds for every release.
-> **Архив.** По [решению владельца](../release.md) ни для одного выпуска не применяются пилоты, сроки наблюдения и пороги распространения.
-
-## Current verification scope / Текущая область проверки — 2026-10-23
-
-The [later owner decision](../operations/d1-release-decision-proposal.md#measurement-scope-2026-10-23) defers real Windows/DACL and Tor measurements while work proceeds on macOS/Linux. Earlier unconditional Windows/Tor release prerequisites below are superseded only in that scope; the historical results are retained. Windows and Tor remain UNVERIFIED/UNKNOWN, never PASS. Schema 2 retains all 17 conditions: 7 done, 2 partial, 7 not_done and 1 deferred (`tor_phase_measurement`). The unsafe-store composite remains partial; clearnet/real-old-release first-contact timing and timeout derivation remain required. Proxy/no-direct-fallback, authentication, independent crypto review, other tests, G2 and separate release decisions remain required. The gate is closed. Any Tor observation role remains deferred; macOS/Linux data establishes no Tor threshold or guarantee.
-
-[Последнее решение владельца](../operations/d1-release-decision-proposal.md#measurement-scope-2026-10-23) переносит реальные Windows/DACL и Tor замеры; работа идёт на macOS/Linux. Прежние безусловные требования Windows/Tor ниже заменены только в этой области, исторические результаты сохранены. Фактический статус — UNVERIFIED/UNKNOWN, не PASS. Schema 2 сохраняет 17 условий: 7 done, 2 partial, 7 not_done и 1 deferred (`tor_phase_measurement`). Условие небезопасного хранилища остаётся partial; clearnet/настоящие старые выпуски, замеры первого контакта и вывод timeout остаются обязательными. Proxy/no-direct-fallback, аутентификация, независимая криптоэкспертиза, остальные проверки, G2 и отдельные решения о выпуске сохраняются. Gate закрыт. Tor-роль наблюдения отложена; данные macOS/Linux не доказывают пороги или гарантии Tor.
+> Archived engineering notes / Архив инженерных материалов. [Releases / Порядок выпуска](../release.md).
 
 ## Current implementation delta / Изменение реализации — 2026-11-02
 
@@ -39,13 +32,13 @@ No thresholds, gate statuses, fleet permissions, resource admission or release
 choices change here. / Пороги, статусы17условий, разрешения и решение выпуска
 не меняются; пропуски остаются UNKNOWN.
 
-**Separate measurement acceptance, 2026-11-02:** the agreed [Common32](s6-common32-baseline-dev-2026-11-02.ru.md) and [pin-write](s6-pin-write-baseline-dev-2026-11-02.ru.md) pairs close only the finite `load_run_on_candidate` condition. The manifest now records 8 done, 2 partial, 6 not_done and 1 deferred; the release decision is still null. Enabled-source cost, first-contact, loopback and other S6 obligations remain separate. This does not establish full standalone 512 MB suitability or statistical regression bounds.
+The [Common32](s6-common32-baseline-dev-2026-11-02.ru.md) and [pin-write](s6-pin-write-baseline-dev-2026-11-02.ru.md) measurements of 2026-11-02 cover two specific workloads. They establish no general 512 MB memory bound.
 
-**Отдельное принятие измерений, 2026-11-02:** Common32 и pin-write закрывают только выбранное конечное условие `load_run_on_candidate`. Теперь в манифесте 8 done, 2 partial, 6 not_done и 1 deferred; решение о выпуске — null. Стоимость включённых источников, first-contact, loopback и остальные обязательства S6 остаются отдельными. Полная пригодность standalone corsad в 512 МБ и статистические границы регрессии не доказаны.
+Замеры Common32 и pin-write от 2 ноября 2026 года охватывают два сценария. По ним нельзя гарантировать работу под полной нагрузкой в пределах 512 МБ.
 
-**Subsequent loopback acceptance, 2026-11-02:** the [component report](s6-loopback-cli-checks-2026-11-02.md) joins nine measured default-bound/offender checks with the earlier policy and compatibility evidence, closing only `loopback_inbound_class`. The manifest now records 9 done, 2 partial, 5 not_done and 1 deferred; `release_decision` remains null. The same report preserves the actual CLI matrix as INCOMPLETE and the diagnostic S6 ELF as BUILT_NOT_EXECUTED. Enabled-source OFF/ON cost and full A observation remain unverified.
+The [loopback report](s6-loopback-cli-checks-2026-11-02.md) covers nine component checks. The CLI matrix remained incomplete and the diagnostic S6 ELF was built only.
 
-**Последующее принятие loopback, 2026-11-02:** [компонентный отчёт](s6-loopback-cli-checks-2026-11-02.md) связывает девять измеренных проверок границ/нарушителей с прежними свидетельствами политики и совместимости, закрывая только `loopback_inbound_class`. В манифесте теперь 9 done, 2 partial, 5 not_done и 1 deferred; `release_decision=null`. В том же отчёте actual CLI остаётся INCOMPLETE, diagnostic S6 ELF — BUILT_NOT_EXECUTED. Стоимость OFF/ON и полное наблюдение A не подтверждены.
+[Отчёт по loopback](s6-loopback-cli-checks-2026-11-02.md) описывает девять компонентных проверок. Матрица CLI осталась неполной, диагностический S6 ELF собран без запуска.
 
 Source audit / Сверка исходников: **2026-10-23**. Status / Статус: **draft source matrix; full observation plan incomplete / проект матрицы источников; полный план наблюдения не завершён**.
 
@@ -116,18 +109,6 @@ delivery part remains tied to K11.
 может следовать за неудачным dial и не даёт полного потока с учётом потерь.
 Для K16 остаётся проверка внешнего источника на том же бинарнике. Доставка
 остаётся связана с K11.
-
-## English
-
-The owner approved only the calendar and spread threshold in the [recorded decision](d1-release-decision-proposal.md): seven baseline days before the tag, 72 acute hours, all three spread tests together for three consecutive days, then 14 stability days; verdict no earlier than day 28 after the tag. The spread tests remain ≥40% of distinct connected identities advertising protocol ≥31, ≥30 distinct identities with v2 proof across anchors, and ≥30 pins on every public anchor. Day 45 without spread requires a separate decision; day 60 is not automatic success. The recorded reset rules apply to affecting changes.
-
-This matrix checks what current code actually exposes. It does not select the other K1–K17 numerical thresholds, resources, hosts, sampling rates or permissions for polling, deployment or release. Those remain **UNSELECTED**. It does not close `network_observation_plan` in the [17-condition admission manifest](../../packaging/release-admission.json). Windows/DACL is **UNVERIFIED**; independent cryptographic review is **OPEN**, as described in the [external-review package](s6-external-review-package.md).
-
-## Русский
-
-Владелец утвердил только календарь и порог распространения в [записанном решении](d1-release-decision-proposal.md): семь суток baseline до тега, 72 часа острой фазы, все три порога одновременно три дня подряд, затем 14 суток устойчивости; итог не раньше 28-х суток после тега. Пороги сохраняются: ≥40% различных соединённых identity объявляют протокол ≥31; ≥30 различных identity доказали v2 в объединении опорных узлов; ≥30 pin на каждом публичном опорном узле. На 45-е сутки без распространения нужно отдельное решение; 60 суток не дают автоматического успеха. Действуют записанные правила повторного наблюдения после затрагивающих изменений.
-
-Матрица сверяет доступные источники с текущим кодом. Другие численные пороги K1–K17, ресурсы, hosts, частота сбора и разрешения опроса, развёртывания и выпуска остаются **НЕ ВЫБРАНЫ**. Матрица не закрывает `network_observation_plan` в [манифесте 17 условий](../../packaging/release-admission.json). Windows/DACL **НЕ ПРОВЕРЕНЫ**, независимая криптоэкспертиза **ОТКРЫТА**; см. [внешний пакет](s6-external-review-package.md).
 
 ## K1–K17: code and limitations / Код и ограничения
 

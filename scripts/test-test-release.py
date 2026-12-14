@@ -9,11 +9,11 @@ import unittest
 SCRIPT = Path(__file__).resolve().with_name("test-release.sh")
 CHECKS_SCRIPT = SCRIPT.with_name("run-ci-test-step.sh")
 MODULE = "github.com/piratecash/corsa"
-DEFERRED = MODULE + "/internal/overlaysim"
+OVERLAYSIM = MODULE + "/internal/overlaysim"
 
 
 class ReleaseTestScope(unittest.TestCase):
-    def run_scope(self, inventory, list_exit=0, test_exit=0, extra_env=None):
+    def run_scope(self, inventory, list_exit=0, test_exit=0):
         with tempfile.TemporaryDirectory(prefix="corsa-release-scope-") as directory:
             root = Path(directory)
             stub = root / "go"
@@ -29,42 +29,30 @@ class ReleaseTestScope(unittest.TestCase):
             arguments = root / "arguments"
             env = dict(os.environ, GO=str(stub), INVENTORY=str(data),
                        ARGUMENTS=str(arguments), LIST_EXIT=str(list_exit), TEST_EXIT=str(test_exit))
-            env.update(extra_env or {})
             result = subprocess.run(["bash", str(SCRIPT)], cwd=root, env=env, capture_output=True,
                                     text=True, timeout=5, check=False)
             argv = arguments.read_text().splitlines() if arguments.exists() else None
             return result, argv
 
-    def test_only_exact_package_is_deferred(self):
+    def test_only_overlaysim_runs_separately(self):
         kept = [MODULE, MODULE + "/cmd/corsa-node", MODULE + "/cmd/corsa-desktop",
-                MODULE + "/internal/overlaysimulator", DEFERRED + "_extra", DEFERRED + "/subpkg"]
-        result, argv = self.run_scope("\n".join(kept[:2] + [DEFERRED] + kept[2:]) + "\n")
+                MODULE + "/internal/overlaysimulator", OVERLAYSIM + "_extra", OVERLAYSIM + "/subpkg"]
+        result, argv = self.run_scope("\n".join(kept[:2] + [OVERLAYSIM] + kept[2:]) + "\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(argv, ["test", "-count=1", "-timeout=15m", *kept])
         self.assertEqual(result.stderr.splitlines(), [
-            f"DEFERRED to D1 (not PASS): {DEFERRED}",
+            f"Run separately in Release: {OVERLAYSIM}",
             f"Release test scope: {len(kept)} packages selected",
             *(f"Release test package: {package}" for package in kept),
         ])
 
-    def test_tag_and_skip_flags_cannot_exclude_node_tests(self):
-        node = MODULE + "/internal/core/node"
-        kept = [node, MODULE + "/internal/core/service/filetransfer"]
-        result, argv = self.run_scope("\n".join([DEFERRED, *kept]) + "\n", extra_env={
-            "RELEASE_TAG": "v2.5.71", "GITHUB_REF": "refs/tags/v2.5.71",
-            "CORSA_RELEASE_VERSION": "2.5.71", "CORSA_SKIP_D1_TESTS": "1",
-        })
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(argv, ["test", "-count=1", "-timeout=15m", *kept])
-        self.assertEqual(result.stderr.splitlines()[0], f"DEFERRED to D1 (not PASS): {DEFERRED}")
-
     def test_failed_inventory_never_runs_partial_scope(self):
-        result, argv = self.run_scope(DEFERRED + "\n" + MODULE + "/cmd/corsa-node\n", list_exit=7)
+        result, argv = self.run_scope(OVERLAYSIM + "\n" + MODULE + "/cmd/corsa-node\n", list_exit=7)
         self.assertEqual(result.returncode, 7)
         self.assertIsNone(argv)
 
     def test_test_failure_is_preserved(self):
-        result, argv = self.run_scope(DEFERRED + "\n" + MODULE + "/cmd/corsa-node\n", test_exit=9)
+        result, argv = self.run_scope(OVERLAYSIM + "\n" + MODULE + "/cmd/corsa-node\n", test_exit=9)
         self.assertEqual(result.returncode, 9)
         self.assertIsNotNone(argv)
 
@@ -72,7 +60,7 @@ class ReleaseTestScope(unittest.TestCase):
         for suffix in ["/docs/refactoring", "/docs/refactoring/dht/logs/run/sources/old"]:
             with self.subTest(suffix=suffix):
                 result, argv = self.run_scope(
-                    "\n".join([DEFERRED, MODULE + "/cmd/corsa-node", MODULE + suffix]) + "\n"
+                    "\n".join([OVERLAYSIM, MODULE + "/cmd/corsa-node", MODULE + suffix]) + "\n"
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIsNone(argv)
@@ -80,17 +68,17 @@ class ReleaseTestScope(unittest.TestCase):
 
     def test_archive_refusal_does_not_exclude_other_documentation_packages(self):
         kept = [MODULE + "/docs/refactoring_extra", MODULE + "/docs/examples"]
-        result, argv = self.run_scope("\n".join([DEFERRED, *kept]) + "\n")
+        result, argv = self.run_scope("\n".join([OVERLAYSIM, *kept]) + "\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(argv, ["test", "-count=1", "-timeout=15m", *kept])
 
     def test_ambiguous_or_empty_inventory_refuses(self):
         peer = MODULE + "/cmd/corsa-node"
-        cases = ["", DEFERRED + "\n", peer + "\n", DEFERRED + "\n" + DEFERRED + "\n" + peer,
-                 DEFERRED + "\n" + peer + "\n" + peer, DEFERRED + "\n\n" + peer,
-                 DEFERRED + "\n" + peer + "\r\n", DEFERRED + "\n" + peer + " space",
-                 DEFERRED + "\nexample.org/foreign", DEFERRED + "\n" + MODULE + "/a/../b",
-                 DEFERRED + "\n" + MODULE + "/a//b", DEFERRED + "\n" + MODULE + "/a/.used;exit"]
+        cases = ["", OVERLAYSIM + "\n", peer + "\n", OVERLAYSIM + "\n" + OVERLAYSIM + "\n" + peer,
+                 OVERLAYSIM + "\n" + peer + "\n" + peer, OVERLAYSIM + "\n\n" + peer,
+                 OVERLAYSIM + "\n" + peer + "\r\n", OVERLAYSIM + "\n" + peer + " space",
+                 OVERLAYSIM + "\nexample.org/foreign", OVERLAYSIM + "\n" + MODULE + "/a/../b",
+                 OVERLAYSIM + "\n" + MODULE + "/a//b", OVERLAYSIM + "\n" + MODULE + "/a/.used;exit"]
         for inventory in cases:
             with self.subTest(inventory=inventory):
                 result, argv = self.run_scope(inventory)

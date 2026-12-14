@@ -19,8 +19,7 @@ profile is 16 nodes, including eight SDK-edge processes.
 Heavy runs, their number, resource configurations and limits, acceptance thresholds, the final D1
 budget and final-candidate measurements require separate approval. The implementation decision does
 not authorise E0–E4, T7 baseline runs or 13b-D1 merely because a script is ready. Tor measurements are
-a separate task with different network access. Release admission remains governed by
-[Releases](../release.md) and the [manifest](../../packaging/release-admission.json).
+a separate task with different network access. See [Releases](../release.md).
 
 ### Accepted execution model
 
@@ -123,8 +122,7 @@ serve as resource acceptance evidence.
 Тяжёлые прогоны, их число, ресурсные конфигурации и лимиты, пороги приёмки, итоговый бюджет D1 и
 измерения финального кандидата требуют отдельного утверждения. Решение о реализации не разрешает
 E0–E4, базовые прогоны T7 или 13b-D1 только потому, что скрипт готов. Замеры Tor — отдельная задача с
-другим доступом к сети. Допуск выпуска определяется [порядком выпуска](../release.md) и
-[манифестом](../../packaging/release-admission.json).
+другим доступом к сети. См. [порядок выпуска](../release.md).
 
 ### Принятая модель исполнения
 

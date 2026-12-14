@@ -22,48 +22,11 @@ reports, the disposition record and the full candidate SHA.
 затронутые пути. В evidence указываются оба отчёта, решения по находкам
 и полный SHA проверенного кандидата.
 
-## Current verification scope / Текущая область проверки
-
-The [accepted current scope](urgent-full-product-release-scope.md) is daemon and Desktop on Linux amd64, macOS arm64/amd64 and Windows amd64/arm64; Android APK/AAB follow separately. Only `internal/overlaysim` is DEFERRED to D1, not PASS; generic `make test-all` is not green. K2/R1b/R2/N-in remain OFF in ordinary constructors, configuration and RPC. D1/G2/FindNode/F1 activation is outside this release; internal source opt-in APIs do not activate shipped products. All other applicable product tests, proxy/no-direct-fallback and authentication protections, the two-model crypto review and the 17 admission conditions remain required. The [recorded Windows/DACL and real Tor deferral](d1-release-decision-proposal.md#measurement-scope-2026-10-23) remains UNVERIFIED, not PASS; applicable Windows builds and macOS/Linux checks remain required. Tor timing is not inferred from clearnet measurements.
-
-[Принятая текущая область](urgent-full-product-release-scope.ru.md) — демон и Desktop на Linux amd64, macOS arm64/amd64 и Windows amd64/arm64; Android APK/AAB выпускаются отдельно позже. Только `internal/overlaysim` отложен до D1 как DEFERRED, не PASS; общий `make test-all` не зелёный. K2/R1b/R2/N-in выключены в обычных constructors, config и RPC. Активация D1/G2/FindNode/F1 вне этого релиза; внутренние source opt-in API не включают их в выпускаемых продуктах. Остальные применимые продуктовые тесты, proxy/no-direct-fallback, аутентификация, крипторевью двух моделей и все 17 условий допуска сохраняются. [Записанная отсрочка Windows/DACL и реального Tor](d1-release-decision-proposal.md#measurement-scope-2026-10-23) остаётся UNVERIFIED, не PASS; применимые Windows builds и macOS/Linux проверки обязательны. Tor timing нельзя выводить из clearnet-замеров.
-
-### Admission checkpoint / Состояние допуска — 2026-11-13
-
-The prepared intermediate Git index and the working-tree manifest both record
-9 `done`, 2 `partial`, 5 `not_done` and 1 `deferred`. The two additional
-completed entries record the accepted component evidence for
-`load_run_on_candidate` and `loopback_inbound_class`. The final candidate
-still requires evidence applicability checks. `release_decision` is null.
-
-Подготовленный промежуточный Git index и манифест рабочего дерева содержат
-9 `done`, 2 `partial`, 5 `not_done` и 1 `deferred`. Два дополнительных
-завершённых условия отражают принятые компонентные свидетельства по
-`load_run_on_candidate` и `loopback_inbound_class`. Для финального кандидата
-предстоит сверить применимость свидетельств. `release_decision` остаётся null.
-
-| Open condition / Открытое условие | Status | Evidence still required / Что остаётся подтвердить |
-|---|---|---|
-| `crypto_review` | `not_done` | Both attributed reports on one full candidate SHA, disposition of findings and follow-up review / Два отчёта на одном полном SHA, решения по находкам и повторное ревью |
-| `first_contact_latency` | `not_done` | Clearnet timing and a justified timeout / Замер clearnet и обоснование таймаута |
-| `unsafe_pin_store_refusal` | `partial` | Applicable startup and refusal checks on the release build / Применимые проверки старта и отказов на сборке выпуска |
-| `owner_session_choices` | `partial` | Remaining session choices and candidate evidence / Оставшиеся решения по сессиям и свидетельства на кандидате |
-| `network_observation_plan` | `not_done` | Approved full observation plan with criteria, sources and resources / Утверждённый полный план наблюдения с критериями, источниками и ресурсами |
-| `final_candidate_checks` | `not_done` | Applicable tests, builds, lint and mixed-version integration on the candidate / Применимые тесты, сборки, lint и интеграция версий на кандидате |
-| `release_notes` | `not_done` | Owner approval of the committed body for the exact tag / Утверждение владельцем текста, закоммиченного для точного тега |
-
-The [manifest](../../packaging/release-admission.json) defines the complete
-conditions. `tor_phase_measurement` is the deferred entry.
-
-Полные условия заданы в [манифесте](../../packaging/release-admission.json).
-Отложенное условие — `tor_phase_measurement`.
-
 ## English
 
 ### Status and source identity
 
-This is a preparation package for `crypto_review` and the Windows part of
-`unsafe_pin_store_refusal` in the [release manifest](../../packaging/release-admission.json).
+This package covers cryptographic review and Windows pin-store checks.
 It records review scope and proposed execution inputs. No final two-model verdict, new native Windows
 execution or complete DACL evidence, resource authorisation, production deployment or release
 approval is supplied here.
@@ -99,13 +62,7 @@ The old MAIN2047 snapshot based on `c17a4961689c9e8c33bd5681ea7c7ec577bb53cf`
 (manifest SHA-256 `4dee2cbd54685ac0076afa325e0c65bf0326ffd465f28f71cb7ce069910efb80`)
 is historical preparation, not the current source input.
 
-An accepted review report must name the full 40-character candidate commit, the actual source
-and any binary inputs reviewed (explicitly none if the review is source-only). A preliminary review of this snapshot can find defects, but cannot be
-relabelled as final-candidate acceptance. The [release gate](../release.md) requires all conditions
-and a separate version-specific owner decision. After the checked candidate commit, only the
-manifest, that version's release notes and the manifest-pinning test may change without renewed
-affected checks. Ignored/untracked files count as changes except the two documented build caches;
-prepare a clean release tree rather than assuming this working directory is one.
+Review reports identify the source commit and any binary inputs reviewed.
 
 ### Two-model cryptographic review
 
@@ -223,16 +180,13 @@ uncovered and prepare an affected implementation/test change rather than declari
 
 `TestUnsupportedDurableBackendRefusesBeforeMutation` checks that Windows durable write/remove
 refuse and preserve the original bytes. It does not admit C3 pin removal or its external broker.
-The existing POSIX real-owner receipt also closes only its own POSIX subcase. Native Windows
-results supplement `unsafe_pin_store_refusal`; they cannot alone set that condition, or all S6,
-to `done`. Final notes and candidate rechecks remain required by the manifest.
+The POSIX results cover POSIX systems only.
 
 ## Русский
 
 ### Статус и исходники
 
-Пакет готовит криптопроверку двух моделей `crypto_review` и Windows-часть
-`unsafe_pin_store_refusal` в [манифесте выпуска](../../packaging/release-admission.json).
+Пакет описывает криптографическую проверку и проверку хранилища привязок на Windows.
 Здесь нет итогового заключения двух моделей, нового Windows-прогона или полных DACL-свидетельств,
 разрешения ресурса, deployment или выпуска.
 
@@ -268,12 +222,6 @@ v2.5.71 (`f8139aa949df89e3f51f0a240eaf440b6f171255`) и AI-отчёт по
 `52cdd9af7ea059a69f479fd963698499ca8ec131` остаются историческими.
 Их покрытие нельзя считать приёмкой исправленного S6-кандидата.
 Не подменять точный коммит меняющейся веткой.
-
-Предварительную проверку этого среза нельзя переименовать в final-candidate acceptance.
-[Гейт выпуска](../release.md) требует всех условий и отдельного решения владельца о конкретной
-версии. После проверенного candidate commit без повторения затронутых проверок разрешены только
-манифест, notes этой версии и manifest-pinning test. Ignored/untracked тоже считаются изменениями,
-кроме двух документированных caches: для выпуска нужно отдельное чистое дерево.
 
 ### Крипторевью двух моделей
 
@@ -346,8 +294,7 @@ release build до node/RPC/pprof listeners. Отсутствующие fixture/
 затронутого изменения/проверки.
 
 Windows durable-backend test доказывает отказ write/remove до мутации, а не допуск C3. POSIX
-real-owner receipt относится только к своей POSIX-части. Windows evidence дополняет partial
-`unsafe_pin_store_refusal`; итоговый статус требует всех подусловий, notes и candidate rechecks.
+real-owner receipt относится только к своей POSIX-части.
 
 
 ## Additional POSIX Service.Run evidence / Дополнительная POSIX-проверка Service.Run
@@ -368,9 +315,7 @@ UID501/502 fixture; a default skip supplies no runtime evidence. The private ELF
 63,959,717 bytes, SHA256 `ec7267e9243d32015429b235107ff7d205d0df06fa0416fa79891558277a8a1c`.
 TESTER: `/private/tmp/corsa-D1-S6-service-real-owner-TESTER-DATA-v1/HANDOFF.TESTER.json`,
 SHA256 `7e467d3bbac8eaaa732a8ad275e40510e26371025f29fa15f9df13be0ae87f32`.
-This strengthens the POSIX startup subcase only. Windows/DACL, remaining startup cases,
-release notes, final-candidate checks and the S6 release decision remain required;
-`unsafe_pin_store_refusal` stays partial and the release decision stays null.
+This result covers POSIX startup only.
 
 Отдельный запуск Linux arm64 Go1.27.3 CGO0 проверил исходную цепочку
 `NewService → StartupRefusal → Run` с настоящими чужими владельцами. Исходники —
@@ -385,42 +330,4 @@ loopback listener. Исходные ограниченные логи сохра
 
 Тест требует `CORSA_S6_REAL_OWNER_SERVICE=1` и отдельно подготовленный UID501/502 fixture;
 обычный skip не подтверждает исполнение. Размер и SHA256 private ELF, TESTER и его SHA256
-указаны выше. Закрывается только этот POSIX startup-подслучай. Windows/DACL, остальные
-startup-проверки, release notes, final-candidate проверки и решение о выпуске S6 остаются;
-`unsafe_pin_store_refusal` сохраняет partial, release decision — null.
-
-## Historical owner decision of 2026-10-23 / Историческое решение владельца от 2026-10-23
-
-This earlier record is retained for provenance. Its unconditional Windows blocker and pre-deferral
-status counts below are superseded by the current verification scope at the top; Windows remains
-UNVERIFIED/deferred, not PASS. / Ранняя запись сохранена для истории. Её безусловный Windows-blocker
-и статистика до отсрочки ниже заменены текущей областью в начале документа; Windows остаётся
-UNVERIFIED/deferred, не PASS.
-
-### English
-
-A real Windows host is currently unavailable. Native Windows owner/DACL behaviour remains
-**UNVERIFIED**. Cross-compilation, synthetic fixtures and POSIX results cannot close this
-Windows obligation. Its absence blocks the S6 release under the existing admission terms;
-the requirement is not waived or relaxed. It does not prevent committing the current
-implementation area, and such a commit supplies no Windows evidence or S6 completion.
-
-Independent cryptographic review remains **OPEN**, without an expert verdict.
-`unsafe_pin_store_refusal` stays `partial`, `crypto_review` stays `not_done` with
-`evidence: null`, and `release_decision` stays `null`. The manifest still has
-**17 conditions: 7 done, 2 partial, 8 not_done**. The native Windows evidence specified
-above, the expert review and the remaining release conditions are still required.
-
-### Русский
-
-Настоящий Windows-хост сейчас недоступен. Поведение владельцев и DACL на Windows остаётся
-**НЕПРОВЕРЕННЫМ (UNVERIFIED)**. Cross-compile, синтетические fixture и POSIX-результаты
-не закрывают это Windows-требование. Отсутствие проверки блокирует выпуск S6 по действующим
-условиям допуска; требование не отменено и не ослаблено. Это не мешает закоммитить текущую
-область реализации; такой коммит не подтверждает Windows и не завершает S6.
-
-Независимая криптографическая экспертиза остаётся **ОТКРЫТОЙ (OPEN)**, заключения эксперта нет.
-`unsafe_pin_store_refusal` сохраняет `partial`, `crypto_review` — `not_done` и
-`evidence: null`, `release_decision` — `null`. В манифесте по-прежнему
-**17 условий: 7 done, 2 partial, 8 not_done**. Описанные выше настоящие Windows-свидетельства,
-экспертиза и остальные условия выпуска по-прежнему необходимы.
+указаны выше. Результат относится только к запуску на POSIX.

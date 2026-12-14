@@ -1,7 +1,6 @@
 # What's New in v2.5.71
 
-This is an interim release before completion of S6, under the version-specific
-publication policy described in [Releases](../release.md#interim-2571-publication--2026-10-30).
+This is an interim release before completion of S6.
 Independent cryptographic review and final candidate latency, load, resource and
 observation acceptance remain incomplete. TLSv2/protocol 31 and storage schema 8
 are active; this release does not claim completed S6, D1/G2 or a full-load 512 MB

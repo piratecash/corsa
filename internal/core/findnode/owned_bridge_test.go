@@ -14,6 +14,14 @@ func ownedBridgeProfile() DormantIntakeProfile {
 	return DormantIntakeProfile{Timing: TimingProfile{Target: time.Second, Network: time.Second, Runtime: time.Second}, Round: time.Millisecond, Slack: time.Millisecond, InitialTokens: 4}
 }
 
+// Real timers can wake later than the 1 ms slack used with a controlled
+// clock. Exercise the original endpoints with the P0 round and slack.
+func runtimeObservationProfile() DormantIntakeProfile {
+	profile := ownedBridgeProfile()
+	profile.Round, profile.Slack = 100*time.Millisecond, 100*time.Millisecond
+	return profile
+}
+
 func TestOwnedBridgeConstructorsKindsAndOneOwner(t *testing.T) {
 	done := make(chan struct{})
 	t.Cleanup(func() { close(done) })

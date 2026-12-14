@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# The owner's urgent-release scope defers exactly overlaysim to D1.
-# Ordinary make test/test-all continue to include it. Never call this full-suite PASS.
+# Release runs overlaysim in a separate step with its own timeout.
 set -euo pipefail
 
 readonly module=github.com/piratecash/corsa
-readonly deferred="$module/internal/overlaysim"
+readonly overlaysim="$module/internal/overlaysim"
 go_command=${GO:-go}
 
 # A failed inventory must not turn partial stdout into a successful test run.
@@ -16,7 +15,7 @@ fi
 
 packages=()
 seen=()
-deferred_count=0
+overlaysim_count=0
 while IFS= read -r package; do
     if [[ ! "$package" =~ ^github\.com/piratecash/corsa(/[A-Za-z0-9_.-]+)*$ ]] ||
        [[ "$package" == */. || "$package" == */.. || "$package" == */./* || "$package" == */../* ]]; then
@@ -34,18 +33,18 @@ while IFS= read -r package; do
         fi
     done
     seen+=("$package")
-    if [[ "$package" == "$deferred" ]]; then
-        deferred_count=$((deferred_count + 1))
+    if [[ "$package" == "$overlaysim" ]]; then
+        overlaysim_count=$((overlaysim_count + 1))
     else
         packages+=("$package")
     fi
 done <<< "$inventory"
 
-if [[ "$deferred_count" -ne 1 || "${#packages[@]}" -eq 0 ]]; then
-    echo 'release tests: expected one explicit D1 deferral and nonempty remaining scope' >&2
+if [[ "$overlaysim_count" -ne 1 || "${#packages[@]}" -eq 0 ]]; then
+    echo 'release tests: expected one overlaysim package and nonempty remaining scope' >&2
     exit 1
 fi
-printf 'DEFERRED to D1 (not PASS): %s\n' "$deferred" >&2
+printf 'Run separately in Release: %s\n' "$overlaysim" >&2
 printf 'Release test scope: %d packages selected\n' "${#packages[@]}" >&2
 printf 'Release test package: %s\n' "${packages[@]}" >&2
 exec "$go_command" test -count=1 -timeout=15m "${packages[@]}"

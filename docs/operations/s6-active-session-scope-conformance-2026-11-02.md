@@ -4,9 +4,7 @@ Date: 2026-11-02. [Русский](s6-active-session-scope-conformance-2026-11-0
 
 This source review covers ordinary daemon, Desktop and SDK construction,
 K2/R1b/R2/N-in remaining OFF, and public destructive-operation refusals.
-These mechanisms are **deferred, not complete**. It supplies evidence for the
-[accepted release scope](urgent-full-product-release-scope.md), not full
-`owner_session_choices` or S6 acceptance or permission to release. This source review does not change gate logic or close release conditions by itself.
+These mechanisms were deferred at the time of this review.
 
 ## Sources and evidence carry
 

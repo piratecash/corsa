@@ -148,7 +148,10 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 	var cut atomic.Bool
 	order := []int{r2, target, r3, seed, r1, a}
 	if twoWitnesses {
-		order = append([]int{unreachable, backup}, order...)
+		// The backup dials R3 on startup. Start it after R3 is listening
+		// so building the initial graph doesn't depend on a failed dial
+		// and a reconnect concurrent with the first lookup.
+		order = []int{unreachable, r2, target, r3, seed, backup, r1, a}
 		dest[backup] = r3
 	}
 	if scenario == d2OutOfRange {
@@ -304,11 +307,13 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 	}
 	waitFor(t, 15*time.Second, "initial topology without R1–R3", topology)
 	r3addr := domain.PeerAddress(addresses[r3])
-	verify := func() LocalD2Result {
+	verify := func(via int) LocalD2Result {
 		t.Helper()
 		res, err := nodes[a].LookupLocalD2(t.Context(), ids[target])
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("lookup via R%d: %v (relay %+v, T signatures %d, topology intact %t)",
+				via, err, nodes[via].bridgeCapture.intake.ResourceSnapshot().Intake,
+				nodes[target].bridgeCapture.intake.ResourceSnapshot().Local.Local.Completed, topology())
 		}
 		if res.Request.Target != ids[target] || res.Answer.PublicKey.Fingerprint() != keys[target].Address {
 			t.Fatal("wrong target or signer")
@@ -319,7 +324,7 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 		return res
 	}
 	countAnswers := func(i int) uint64 { return nodes[i].bridgeCapture.intake.ResourceSnapshot().Intake.Answered }
-	before := verify()
+	before := verify(r2)
 	if countAnswers(r2) != 1 || countAnswers(r3) != 0 {
 		t.Fatal("first lookup did not use R2")
 	}
@@ -393,7 +398,7 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 	if scenario == d2FirstDialFails && !failedDirect.Load() {
 		t.Fatal("R1 reached the replacement without attempting the unavailable candidate")
 	}
-	after := verify()
+	after := verify(r3)
 	replay := before.Answer
 	replay.ID = after.Request.ID
 	if before.Request.Challenge == after.Request.Challenge || protocol.VerifyFindNodeAnswer(replay, after.Request, domain.NetworkID(networkName)) == nil {

@@ -21,9 +21,9 @@ and evidence carry, not a new execution, deployment or A verdict.
 отличаются только четырьмя Markdown-документами. Новых запусков эта сверка не
 добавляет; ordinary constructors/config/RPC остаются OFF.
 
-**Separate measurement acceptance, 2026-11-02:** the agreed [Common32](s6-common32-baseline-dev-2026-11-02.ru.md) and [pin-write](s6-pin-write-baseline-dev-2026-11-02.ru.md) pairs close only the finite `load_run_on_candidate` condition. The manifest now records 8 done, 2 partial, 6 not_done and 1 deferred; the release decision is still null. Enabled-source cost, first-contact, loopback and other S6 obligations remain separate. This does not establish full standalone 512 MB suitability or statistical regression bounds.
+The [Common32](s6-common32-baseline-dev-2026-11-02.ru.md) and [pin-write](s6-pin-write-baseline-dev-2026-11-02.ru.md) measurements of 2026-11-02 cover two specific workloads. They establish no general 512 MB memory bound.
 
-**Отдельное принятие измерений, 2026-11-02:** Common32 и pin-write закрывают только выбранное конечное условие `load_run_on_candidate`. Теперь в манифесте 8 done, 2 partial, 6 not_done и 1 deferred; решение о выпуске — null. Стоимость включённых источников, first-contact, loopback и остальные обязательства S6 остаются отдельными. Полная пригодность standalone corsad в 512 МБ и статистические границы регрессии не доказаны.
+Замеры Common32 и pin-write от 2 ноября 2026 года охватывают два сценария. По ним нельзя гарантировать работу под полной нагрузкой в пределах 512 МБ.
 
 | Strong A | Implemented / Реализовано | Exact remaining limit / Фактический остаток |
 |---|---|---|

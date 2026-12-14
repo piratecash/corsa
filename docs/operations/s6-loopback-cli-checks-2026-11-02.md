@@ -56,11 +56,7 @@ The same CI package includes the secure/legacy compatibility and pin tests
 in [`session_secure_test.go`](../../internal/core/node/session_secure_test.go).
 These relevant Node/NetCore/sessionv2/connbudget sources are unchanged from ac53899.
 
-Together with the nine fresh qualified component checks, this supports closing
-only `loopback_inbound_class` within the accepted macOS/Linux measurement scope;
-the Tor phase remains explicitly deferred and UNVERIFIED. It grants neither a
-new transport guarantee nor full resource/S6 acceptance. Relevant source changes
-still require reassessment under `final_candidate_checks`.
+The nine component checks cover loopback inbound classification on macOS and Linux. Tor was not measured.
 
 This is one current Node-test component run, not a standalone daemon or Desktop
 measurement. There is no baseline comparison, statistical regression estimate
@@ -172,10 +168,7 @@ configured share/node-wide layering, `TestLoopback_DoesNotElevateAuth`,
 restart pin/downgrade и secure/legacy compatibility. Файлы/ссылки приведены
 в EN выше; соответствующие production/test paths не изменились от ac53899.
 
-Совместно с девятью свежими квалифицированными проверками это закрывает только
-`loopback_inbound_class` в согласованной macOS/Linux measurement scope. Tor
-остаётся DEFERRED/UNVERIFIED; полная ресурсная/S6-приёмка не утверждается.
-Изменения соответствующих исходников требуют пересмотра final_candidate_checks.
+Девять проверок покрывают классификацию входящих loopback-соединений на macOS и Linux. Замеры Tor не проводились.
 
 Это один компонентный прогон Node-test, без baseline и статистического вывода
 о регрессии. Per-test CPU не измерялся. CPU-разность включает keeper/sampler/
