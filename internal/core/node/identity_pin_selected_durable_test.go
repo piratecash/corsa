@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -191,9 +190,7 @@ func TestSelectedCancellationWhileWaitingForRemovalGateDoesNotStage(t *testing.T
 	// Observe the real call parked at the production RLock; elapsed sleeps
 	// would permit cancellation before the tested race was reached.
 	waitForConditionMsg(t, 5*time.Second, "promotion did not wait for removal gate", func() bool {
-		raw := make([]byte, 1<<20)
-		n := runtime.Stack(raw, true)
-		for _, stack := range strings.Split(string(raw[:n]), "\n\n") {
+		for _, stack := range n1CompleteStacks(t) {
 			if strings.Contains(stack, "(*secureSessionStore).stageSelectedPin") && strings.Contains(stack, "sync.runtime_SemacquireRWMutexR") {
 				return true
 			}

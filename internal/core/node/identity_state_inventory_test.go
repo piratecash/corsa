@@ -106,6 +106,7 @@ var explicitMapInventoryFields = map[string]bool{
 // identityStateInventory is the classification, by Type.field (a field of an
 // anonymous struct inside a type is Type.outer.inner).
 var identityStateInventory = map[string]identityStateEntry{
+	"d2Repair.expected":                         {identitySelfAuthenticated, "the verified signed record binds the identity and keys only; the suggested address remains untrusted until a new v2 session proves that same identity"},
 	"localD2Lookup.pending":                     {identityUnprovenClaim, "per-hop request ID tracks a locally chosen or relayed target until completion or cancellation; only a target-signed answer on the original next-hop session can satisfy it"},
 	"LoadstandRouteWireObservation.connections": {identityFromV2Proof, "diagnostic rows are allocated by ConnID and bind the remote identity only after a v2 proof"},
 	"routeWireFullReceive.claims":               {identityUnprovenClaim, "diagnostic census of destinations asserted by the transport peer, cleared when receipts are taken; never identity proof or admission input"},

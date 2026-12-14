@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -143,9 +142,7 @@ func pinPublicationPutWorker(s *secureSessionStore, id domain.PeerIdentity, entr
 func pinPublicationWaitStack(t *testing.T, needle string) {
 	t.Helper()
 	waitForConditionMsg(t, 2*time.Second, "publication writer did not reach exact awaited lock", func() bool {
-		raw := make([]byte, 1<<20)
-		n := runtime.Stack(raw, true)
-		for _, stack := range strings.Split(string(raw[:n]), "\n\n") {
+		for _, stack := range n1CompleteStacks(t) {
 			if strings.Contains(stack, "pinPublicationPutWorker") && strings.Contains(stack, needle) {
 				return true
 			}

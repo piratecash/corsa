@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -422,9 +421,7 @@ func trustPublicationConfirmWorker(s *trustStore, fact localContactStamp, finish
 func trustPublicationWaitStack(t *testing.T, owner, needle string) {
 	t.Helper()
 	waitForConditionMsg(t, 2*time.Second, "trust writer did not reach final awaited lock", func() bool {
-		raw := make([]byte, 1<<20)
-		n := runtime.Stack(raw, true)
-		for _, stack := range strings.Split(string(raw[:n]), "\n\n") {
+		for _, stack := range n1CompleteStacks(t) {
 			if strings.Contains(stack, owner) && strings.Contains(stack, needle) {
 				return true
 			}
