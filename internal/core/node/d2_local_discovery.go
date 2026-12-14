@@ -67,7 +67,7 @@ type d2Discovery struct {
 // lists describe closed topologies; discovery is for the automatic mode.
 func (s *Service) discoverLocalD2(lost domain.PeerIdentity) {
 	d := &s.localD2.discovery
-	if lost.IsZero() || !s.cfg.AllowPrivatePeers || len(s.localD2.allowlist) != 0 || s.runCtx.Err() != nil {
+	if lost.IsZero() || (!s.localD2.xorRelay && !s.cfg.AllowPrivatePeers) || len(s.localD2.allowlist) != 0 || s.runCtx.Err() != nil {
 		return
 	}
 	if _, pinned := s.connectOnlyTarget(); pinned {
@@ -166,6 +166,22 @@ func (d *d2Discovery) dialOutcome(addr domain.PeerAddress, peerBucket int) {
 	}
 }
 
+// The original fixture uses responder sessions. A stock node repairs
+// relay slots only, and exchanges samples only with upgraded relays.
+func (s *Service) d2DiscoveryNeighbor(info connInfo, now time.Time, sampling bool) (localD2Link, bool) {
+	if !d2Loopback(info.remoteAddr) {
+		return localD2Link{}, false
+	}
+	required := domain.CapOverlayResponderV1
+	if s.localD2.xorRelay {
+		required = domain.CapOverlayXORRelayV1
+		if sampling && !info.HasCapability(domain.CapLocalD2SampleV1) {
+			return localD2Link{}, false
+		}
+	}
+	return s.d2Neighbor(info, now, required)
+}
+
 // Connections and egress policy may have changed while this range waited.
 func (s *Service) localD2SampleWitness(repair *d2Repair) d2Peer {
 	self := domain.PeerIdentityFromWire(s.identity.Address)
@@ -175,7 +191,7 @@ func (s *Service) localD2SampleWitness(repair *d2Repair) d2Peer {
 	var residents d2BucketPeers
 	s.forEachConnLocked(func(info connInfo) bool {
 		if d2Bucket(self, info.identity) == repair.bucket {
-			if link, ok := s.d2Neighbor(info, now, domain.CapOverlayResponderV1); ok {
+			if link, ok := s.d2DiscoveryNeighbor(info, now, false); ok {
 				residents.offer(d2Peer{info.identity, link}, self)
 			}
 		}
@@ -193,7 +209,7 @@ func (s *Service) localD2SampleWitness(repair *d2Repair) d2Peer {
 		if !ok {
 			continue
 		}
-		if link, eligible := s.d2Neighbor(info, now, domain.CapOverlayResponderV1); eligible {
+		if link, eligible := s.d2DiscoveryNeighbor(info, now, true); eligible {
 			return d2Peer{info.identity, link}
 		}
 	}
@@ -202,7 +218,7 @@ func (s *Service) localD2SampleWitness(repair *d2Repair) d2Peer {
 	var closest d2BucketPeers
 	s.forEachConnLocked(func(info connInfo) bool {
 		if info.dir == netcore.Outbound && info.identity != repair.lost && info.identity != repair.previous && info.identity != self {
-			if link, ok := s.d2Neighbor(info, now, domain.CapOverlayResponderV1); ok {
+			if link, ok := s.d2DiscoveryNeighbor(info, now, true); ok {
 				closest.offer(d2Peer{info.identity, link}, repair.lost)
 			}
 		}
@@ -285,7 +301,7 @@ func (s *Service) answerLocalD2Sample(source domain.ConnID, frame protocol.Frame
 	if !ok {
 		return
 	}
-	in, ok := s.d2Neighbor(info, now, domain.CapOverlayResponderV1)
+	in, ok := s.d2DiscoveryNeighbor(info, now, true)
 	if !ok {
 		return
 	}
@@ -308,7 +324,7 @@ func (s *Service) answerLocalD2Sample(source domain.ConnID, frame protocol.Frame
 		if other.dir != netcore.Outbound || d2Bucket(info.identity, other.identity) != bucket || !d2Loopback(string(other.address)) {
 			return true
 		}
-		if _, eligible := s.d2Neighbor(other, now, domain.CapOverlayResponderV1); !eligible {
+		if _, eligible := s.d2DiscoveryNeighbor(other, now, false); !eligible {
 			return true
 		}
 		for i, current := range best[:limit] {
@@ -387,7 +403,7 @@ func (s *Service) acceptLocalD2Sample(session *peerSession, frame protocol.Frame
 	info, found := s.connInfoByIDLocked(session.connID)
 	var live bool
 	if found {
-		link, ok := s.d2Neighbor(info, time.Now(), domain.CapOverlayResponderV1)
+		link, ok := s.d2DiscoveryNeighbor(info, time.Now(), true)
 		live = ok && link.core == session.netCore
 	}
 	s.peerMu.RUnlock()
@@ -407,6 +423,9 @@ func (s *Service) acceptLocalD2Sample(session *peerSession, frame protocol.Frame
 	admitted := 0
 	for _, endpoint := range hints {
 		if s.addPeerAddress(endpoint, "", domain.PeerIdentity{}) {
+			if s.localD2.xorRelay {
+				s.peerProvider.allowD2LoopbackCandidate(endpoint)
+			}
 			admitted++
 		} else if result.watch != nil {
 			d.mu.Lock()

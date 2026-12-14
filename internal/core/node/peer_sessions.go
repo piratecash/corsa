@@ -1528,7 +1528,11 @@ func (s *Service) publishAndServeCMSession(session *peerSession, slotAddress dom
 	if s.localD2DiscoveryEnabled() {
 		peer, _ := proof.Identity()
 		self := domain.PeerIdentityFromWire(s.identity.Address)
-		s.localD2.discovery.dialOutcome(slotAddress, d2Bucket(self, peer))
+		bucket := d2Bucket(self, peer)
+		if s.localD2.xorRelay && !capsContain(session.capabilities, domain.CapOverlayXORRelayV1) {
+			bucket = d2NoBucket
+		}
+		s.localD2.discovery.dialOutcome(slotAddress, bucket)
 	}
 	session.firstContact.recordPublication(session.connID, "published", session.version, proven)
 	if s.selectedPins != nil {

@@ -549,7 +549,7 @@ func degreeStatisticConstructionPins() map[string]string {
 		"internal/core/node/dm_control.go":                          "3470289331b561253bf32ce0b4d9f31be14589ca39e07f6e753e6707a986b89f",
 		"internal/core/node/dm_control_send.go":                     "753ba1612511586cb4d66a3dd4ab60d799596e3fbd615286e1747c72ce194144",
 		"internal/core/node/datagram_resolver.go":                   "ffa15909b4e84a29783f2ef30a29a46feaf97d32101010a3efc652dc6b5d87b0",
-		"internal/core/node/peer_provider.go":                       "9268c592b85b2ad3796f1bc491b9757103ae9a9d5d5104926268e0b15cb74454",
+		"internal/core/node/peer_provider.go":                       "5ce333b1c349af496ce148c7003f5227507f07fbd61842944924095816e307bd",
 		"internal/core/node/connection_manager.go":                  "dcfe1d31155c5322cb82815e7fe4493529780678a935061db6737457aa07b13b",
 		"internal/core/node/dial_pacer.go":                          "3125f36eeb159fbc7c576e86b893ebe6ea5e2cb65a5d41bcfbbb43bb156290f3",
 		"internal/core/node/table_router.go":                        "69b0f71a7a6d9aa616c8b78f79c2d3f472ed2898f8a24a3b3161f4ce05877fe7",

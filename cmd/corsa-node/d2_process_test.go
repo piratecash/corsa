@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,8 +23,17 @@ import (
 )
 
 // Build ./cmd/corsa-node and set CORSA_TEST_NODE_BINARY to its path. Every
-// daemon has its own data directory and can dial only its next loopback hop.
+// daemon has its own data directory. Only R1 in the repair case is unpinned.
 func TestStockD2FourProcessLookup(t *testing.T) {
+	testStockD2Lookup(t, false)
+}
+
+func TestStockD2RepairAfterRelayLoss(t *testing.T) {
+	testStockD2Lookup(t, true)
+}
+
+func testStockD2Lookup(t *testing.T, repair bool) {
+	t.Helper()
 	binary := os.Getenv("CORSA_TEST_NODE_BINARY")
 	if binary == "" {
 		t.Skip("set CORSA_TEST_NODE_BINARY to a stock corsa-node build")
@@ -32,47 +42,70 @@ func TestStockD2FourProcessLookup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := [...]string{"A", "R1", "R2", "T"}
-	var keys [4]*identity.Identity
-	var ids [4]domain.PeerIdentity
-	var peer, control [4]net.Listener
-	listen := func() net.Listener {
-		ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	const (
+		a = iota
+		r1
+		r2
+		target
+		r3
+		witness
+	)
+	names := []string{"A", "R1", "R2", "T"}
+	// T pins itself to listen without making any outbound connection.
+	dest := []int{r1, r2, target, target}
+	order := []int{target, r2, r1, a}
+	if repair {
+		names = append(names, "R3", "W")
+		dest = []int{r1, witness, r1, r2, target, r3}
+		order = []int{r2, target, r3, witness, r1, a}
+	}
+	keys := make([]*identity.Identity, len(names))
+	ids := make([]domain.PeerIdentity, len(names))
+	peer, control := make([]net.Listener, len(names)), make([]net.Listener, len(names))
+	stop := make([]func(), len(names))
+	listen := func(address string) net.Listener {
+		ln, err := net.Listen("tcp", address)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = ln.Close() })
 		return ln
 	}
-	for i := range keys {
-		keys[i], err = identity.Generate()
-		if err != nil {
-			t.Fatal(err)
+	// From R1, both R2 and R3 occupy the target bucket. W is farther
+	// from T than R1 and cannot serve as a forwarding shortcut.
+	prefix := [...]byte{a: 0x80, r1: 0x80, r2: 0, target: 0, r3: 0x40, witness: 0xc0}
+	for _, i := range []int{target, a, r1, r2, r3, witness}[:len(names)] {
+		for {
+			keys[i], err = identity.Generate()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids[i] = domain.PeerIdentityFromWire(keys[i].Address)
+			if (ids[i][0]^ids[target][0])&0xc0 == prefix[i] {
+				break
+			}
 		}
-		ids[i] = domain.PeerIdentityFromWire(keys[i].Address)
-		peer[i], control[i] = listen(), listen()
-	}
-	distance := func(id domain.PeerIdentity) domain.PeerIdentity {
-		for i := range id {
-			id[i] ^= ids[3][i]
+		address := "127.0.0.1:0"
+		if i == r3 {
+			// The connection manager admits one automatic candidate per IP.
+			address = "[::1]:0"
 		}
-		return id
-	}
-	if distance(ids[1]).Compare(distance(ids[2])) < 0 {
-		keys[1], keys[2] = keys[2], keys[1]
-		ids[1], ids[2] = ids[2], ids[1]
+		peer[i], control[i] = listen(address), listen("127.0.0.1:0")
 	}
 	password := rand.Text()
-	for i := 3; i >= 0; i-- {
+	for _, i := range order {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "identity.json")
 		if err := identity.Save(path, keys[i]); err != nil {
 			t.Fatal(err)
 		}
-		// Pin T to its own address to leave it listening without an uplink.
-		next := peer[min(i+1, 3)].Addr().String()
+		next := peer[dest[i]].Addr().String()
+		pin := next
+		if repair && i == r1 {
+			pin = ""
+		}
 		role := "xor"
-		if i == 3 {
+		if i == target {
 			role = "responder"
 		}
 		_, peerPort, _ := net.SplitHostPort(peer[i].Addr().String())
@@ -83,7 +116,7 @@ func TestStockD2FourProcessLookup(t *testing.T) {
 			"CORSA_DATA_DIR=" + dir, "CORSA_IDENTITY_PATH=" + path,
 			"CORSA_LISTENER=1", "CORSA_NODE_TYPE=full", "CORSA_D1_ROLE=" + role,
 			"CORSA_LISTEN_ADDRESS=" + peer[i].Addr().String(), "CORSA_ADVERTISE_PORT=" + peerPort,
-			"CORSA_BOOTSTRAP_PEERS=" + next, "CORSA_CONNECT_ONLY=" + next,
+			"CORSA_BOOTSTRAP_PEERS=" + next, "CORSA_CONNECT_ONLY=" + pin,
 			"CORSA_RPC_HOST=127.0.0.1", "CORSA_RPC_PORT=" + rpcPort,
 			"CORSA_RPC_USERNAME=test", "CORSA_RPC_PASSWORD=" + password,
 		}
@@ -94,9 +127,12 @@ func TestStockD2FourProcessLookup(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatalf("%s: %v", names[i], err)
 		}
-		t.Cleanup(func() {
+		stop[i] = sync.OnceFunc(func() {
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
+		})
+		t.Cleanup(func() {
+			stop[i]()
 			if t.Failed() {
 				log := diagnostic.Bytes()
 				t.Logf("%s process: %s", names[i], log[max(0, len(log)-1800):])
@@ -132,22 +168,40 @@ func TestStockD2FourProcessLookup(t *testing.T) {
 		}
 		return json.NewDecoder(resp.Body).Decode(out)
 	}
+	var lost bool
 	checkChain := func(ctx context.Context) error {
 		for i := range names {
+			if lost && i == r2 {
+				continue
+			}
 			var live struct {
-				Connections []struct{ Identity string }
+				Connections []struct{ Identity, Direction string }
 			}
 			if err := call(ctx, i, "getActiveConnections", nil, http.StatusOK, &live); err != nil {
 				return err
 			}
 			var want, got []string
-			if i > 0 {
-				want = append(want, keys[i-1].Address)
+			for from, to := range dest {
+				if from == to || (lost && (from == r2 || to == r2)) {
+					continue
+				}
+				if from == i {
+					want = append(want, keys[to].Address)
+				}
+				if to == i {
+					want = append(want, keys[from].Address)
+				}
 			}
-			if i+1 < len(keys) {
-				want = append(want, keys[i+1].Address)
+			if lost && i == r1 {
+				want = append(want, keys[r3].Address)
+			}
+			if lost && i == r3 {
+				want = append(want, keys[r1].Address)
 			}
 			for _, conn := range live.Connections {
+				if lost && i == r1 && conn.Identity == keys[r3].Address && conn.Direction != "outbound" {
+					return fmt.Errorf("R1 did not dial R3: %s", conn.Direction)
+				}
 				got = append(got, conn.Identity)
 			}
 			slices.Sort(want)
@@ -158,42 +212,78 @@ func TestStockD2FourProcessLookup(t *testing.T) {
 		}
 		return nil
 	}
-	startup, cancel := context.WithTimeout(t.Context(), 25*time.Second)
-	defer cancel()
-	for {
-		err := checkChain(startup)
-		if err == nil {
-			break
-		}
-		select {
-		case <-startup.Done():
-			t.Fatalf("chain not ready: %v", err)
-		case <-time.After(100 * time.Millisecond):
+	waitForChain := func() {
+		t.Helper()
+		startup, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+		defer cancel()
+		for {
+			err := checkChain(startup)
+			if err == nil {
+				break
+			}
+			select {
+			case <-startup.Done():
+				t.Fatalf("chain not ready: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
 		}
 	}
-	var result struct{ Request, Answer json.RawMessage }
-	if err := call(t.Context(), 0, "findNode", map[string]string{"target": keys[0].Address}, http.StatusBadRequest, nil); err != nil {
+	waitForChain()
+	if err := call(t.Context(), a, "findNode", map[string]string{"target": keys[a].Address}, http.StatusBadRequest, nil); err != nil {
 		t.Fatalf("initiator accepted its own identity or returned the wrong error: %v", err)
 	}
-	if err := call(t.Context(), 3, "findNode", map[string]string{"target": keys[0].Address}, http.StatusNotFound, nil); err != nil {
+	if err := call(t.Context(), target, "findNode", map[string]string{"target": keys[a].Address}, http.StatusNotFound, nil); err != nil {
 		t.Fatalf("ordinary responder lookup RPC: %v", err)
 	}
-	if err := call(t.Context(), 0, "findNode", map[string]string{"target": keys[3].Address}, http.StatusOK, &result); err != nil {
+	lookup := func() protocol.FindNodeRequest {
+		t.Helper()
+		var result struct{ Request, Answer json.RawMessage }
+		if err := call(t.Context(), a, "findNode", map[string]string{"target": keys[target].Address}, http.StatusOK, &result); err != nil {
+			t.Fatal(err)
+		}
+		request, err := protocol.ParseFindNodeRequest(result.Request)
+		if err != nil || request.Target != ids[target] {
+			t.Fatalf("wrong A request target %s: %v", request.Target, err)
+		}
+		answer, err := protocol.ParseFindNodeAnswer(result.Answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := protocol.VerifyFindNodeAnswer(answer, request, "gazeta-devnet"); err != nil {
+			t.Fatalf("T signature for A's challenge: %v", err)
+		}
+		if err := checkChain(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return request
+	}
+	first := lookup()
+	t.Log("verified T signature for A over A → R1 → R2 → T")
+	if !repair {
+		return
+	}
+	var known struct{ Peers []struct{ Address string } }
+	if err := call(t.Context(), r1, "listPeers", nil, http.StatusOK, &known); err != nil {
 		t.Fatal(err)
 	}
-	request, err := protocol.ParseFindNodeRequest(result.Request)
-	if err != nil || request.Target != ids[3] {
-		t.Fatalf("wrong A request target %s: %v", request.Target, err)
+	var hasSeed bool
+	for _, entry := range known.Peers {
+		switch entry.Address {
+		case peer[r3].Addr().String():
+			t.Fatal("R1 already knew R3 before R2 stopped")
+		case peer[witness].Addr().String():
+			hasSeed = true
+		}
 	}
-	answer, err := protocol.ParseFindNodeAnswer(result.Answer)
-	if err != nil {
-		t.Fatal(err)
+	if !hasSeed {
+		t.Fatal("R1 has no bootstrap witness in listPeers")
 	}
-	if err := protocol.VerifyFindNodeAnswer(answer, request, "gazeta-devnet"); err != nil {
-		t.Fatalf("T signature for A's challenge: %v", err)
+	stop[r2]()
+	lost = true
+	waitForChain()
+	second := lookup()
+	if first.ID == second.ID || first.Challenge == second.Challenge {
+		t.Fatal("lookup after relay loss reused the first request")
 	}
-	if err := checkChain(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	t.Log("verified T signature for A's challenge over A → R1 → R2 → T; neighbor identities matched before and after")
+	t.Log("verified fresh T signature for A over A → R1 → R3 → T after R2 stopped")
 }

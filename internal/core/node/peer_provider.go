@@ -35,6 +35,8 @@ type knownPeer struct {
 	Network    domain.NetGroup
 	AddedAt    time.Time
 	FreshUntil *time.Time
+
+	localD2Candidate bool
 }
 
 // PeerHealthView is the subset of peerHealth that PeerProvider needs
@@ -293,6 +295,16 @@ func (pp *PeerProvider) Promote(address domain.PeerAddress, source domain.PeerSo
 		Port:    port,
 		Network: classifyAddress(address),
 		AddedAt: pp.config.NowFn(),
+	}
+}
+
+// Only explicit local seeds and validated D2 hints may bypass the private
+// candidate filter. This permission belongs to this in-memory entry only.
+func (pp *PeerProvider) allowD2LoopbackCandidate(address domain.PeerAddress) {
+	pp.mu.Lock()
+	defer pp.mu.Unlock()
+	if kp := pp.known[address]; kp != nil && d2Loopback(string(address)) {
+		kp.localD2Candidate = true
 	}
 }
 
@@ -1238,7 +1250,7 @@ func shouldSkipPersistedPrivatePeer(kp *knownPeer) bool {
 	if kp == nil {
 		return false
 	}
-	return isManualLocalDialIP(net.ParseIP(kp.IP))
+	return !kp.localD2Candidate && isManualLocalDialIP(net.ParseIP(kp.IP))
 }
 
 // BuildDialAddresses generates the ordered dial address list for an

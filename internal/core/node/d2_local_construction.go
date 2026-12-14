@@ -13,13 +13,8 @@ import (
 // NewLocalD2Service selects structural neighbors from authenticated loopback
 // sessions. Supplying identities restricts selection and ingress to that set.
 func NewLocalD2Service(cfg config.Node, id *identity.Identity, bus *ebus.Bus, neighbors ...domain.PeerIdentity) (*Service, error) {
-	if id == nil || !d2Loopback(cfg.ListenAddress) || cfg.ProxyAddress != "" || len(neighbors) > 2 || (cfg.ConnectOnly != "" && !d2Loopback(cfg.ConnectOnly)) {
+	if id == nil || !d2LoopbackConfig(cfg) || len(neighbors) > 2 {
 		return nil, errors.New("D2 lookup: invalid local node configuration")
-	}
-	for _, address := range cfg.BootstrapPeers {
-		if !d2Loopback(address) {
-			return nil, errors.New("D2 lookup: bootstrap must be loopback")
-		}
 	}
 	for i, n := range neighbors {
 		if n.IsZero() || n.String() == id.Address || slices.Contains(neighbors[:i], n) {
@@ -40,11 +35,33 @@ func newD2LookupService(cfg config.Node, id *identity.Identity, bus *ebus.Bus, x
 	if err != nil {
 		return nil, err
 	}
-	s.localD2 = &localD2Lookup{xorRelay: xorRelay, allowlist: neighbors, pending: make(map[domain.FindNodeRequestID]*localD2Request)}
+	s.localD2 = &localD2Lookup{
+		xorRelay: xorRelay, allowlist: neighbors,
+		loopbackDiscovery: d2LoopbackConfig(cfg),
+		pending:           make(map[domain.FindNodeRequestID]*localD2Request),
+	}
+	if xorRelay && s.localD2DiscoveryEnabled() {
+		for _, seed := range cfg.BootstrapPeers {
+			s.peerProvider.allowD2LoopbackCandidate(domain.PeerAddress(seed))
+		}
+	}
 	return s, nil
 }
 
-// The experimental address-sampling frames are confined to the loopback fixture.
+// Sampling is experimental. A wildcard listener, proxy or non-local seed
+// must never opt into address exchange just by selecting the XOR role.
+func d2LoopbackConfig(cfg config.Node) bool {
+	if !d2Loopback(cfg.ListenAddress) || cfg.ProxyAddress != "" || (cfg.ConnectOnly != "" && !d2Loopback(cfg.ConnectOnly)) {
+		return false
+	}
+	for _, seed := range cfg.BootstrapPeers {
+		if !d2Loopback(seed) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Service) localD2DiscoveryEnabled() bool {
-	return s.localD2 != nil && !s.localD2.xorRelay
+	return s.localD2 != nil && s.localD2.loopbackDiscovery
 }

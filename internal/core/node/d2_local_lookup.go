@@ -22,13 +22,14 @@ var (
 )
 
 type localD2Lookup struct {
-	xorRelay    bool
-	discovery   d2Discovery
-	allowlist   []domain.PeerIdentity
-	mu          sync.Mutex
-	pending     map[domain.FindNodeRequestID]*localD2Request
-	starts      [3]time.Time
-	relayStarts [2]time.Time
+	xorRelay          bool
+	loopbackDiscovery bool
+	discovery         d2Discovery
+	allowlist         []domain.PeerIdentity
+	mu                sync.Mutex
+	pending           map[domain.FindNodeRequestID]*localD2Request
+	starts            [3]time.Time
+	relayStarts       [2]time.Time
 }
 type localD2Link struct {
 	life *proofTransportLifetime
@@ -43,7 +44,7 @@ type localD2Request struct {
 
 func d2Loopback(address string) bool {
 	addr, err := netip.ParseAddrPort(address)
-	return err == nil && addr.Addr().IsLoopback()
+	return err == nil && addr.Addr().IsLoopback() && addr.Addr().Zone() == ""
 }
 
 // XOR distances are unsigned big-endian 160-bit integers.

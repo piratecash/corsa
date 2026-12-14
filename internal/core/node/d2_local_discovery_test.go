@@ -660,3 +660,53 @@ func TestLocalD2DiscoveryCoalescesRangesUntilShutdown(t *testing.T) {
 		t.Fatalf("queued %d ranges, retained %d after shutdown, last request %v", queued, len(d.pending), d.requested)
 	}
 }
+
+func TestXORLookupSamplingScope(t *testing.T) {
+	for _, tc := range []struct {
+		name, listen, seed, pin, proxy string
+		enabled                        bool
+	}{
+		{"local", "127.0.0.1:0", "[::1]:4000", "", "", true},
+		{"pinned witness", "[::1]:0", "127.0.0.1:4000", "127.0.0.1:4000", "", true},
+		{"wildcard", ":64646", "127.0.0.1:4000", "", "", false},
+		{"remote seed", "127.0.0.1:0", "192.0.2.1:4000", "", "", false},
+		{"remote pin", "127.0.0.1:0", "127.0.0.1:4000", "192.0.2.1:4000", "", false},
+		{"proxy", "127.0.0.1:0", "127.0.0.1:4000", "", "127.0.0.1:9050", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, key := readyTestInputs(t)
+			cfg.AllowPrivatePeers = false
+			cfg.ListenAddress, cfg.BootstrapPeers = tc.listen, []string{tc.seed}
+			cfg.ConnectOnly, cfg.ProxyAddress = tc.pin, tc.proxy
+			s, err := NewXORLookupService(cfg, key, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			caps := s.localHandshakeCapabilities()
+			if !slices.Contains(caps, domain.CapOverlayXORRelayV1) || slices.Contains(caps, domain.CapLocalD2SampleV1) != tc.enabled || s.localD2DiscoveryEnabled() != tc.enabled {
+				t.Fatalf("unexpected XOR negotiation: %v", caps)
+			}
+		})
+	}
+}
+
+func TestXORLookupLocalCandidateScope(t *testing.T) {
+	cfg := testProviderConfig()
+	cfg.AllowPrivateCandidates = false
+	pp := NewPeerProvider(cfg)
+	const hint domain.PeerAddress = "[::1]:64646"
+	const lan domain.PeerAddress = "192.168.1.1:64646"
+	pp.Add(hint, domain.PeerSourcePeerExchange)
+	pp.Add(lan, domain.PeerSourcePeerExchange)
+	pp.Add("127.0.0.1:64647", domain.PeerSourceAnnounce)
+	pp.allowD2LoopbackCandidate(lan)
+	pp.allowD2LoopbackCandidate(hint)
+	if got := pp.Candidates(); len(got) != 1 || got[0].Address != hint {
+		t.Fatalf("expected only the selected loopback hint, got %v", got)
+	}
+	pp.Remove(hint)
+	pp.Add(hint, domain.PeerSourcePersisted)
+	if got := pp.Candidates(); len(got) != 0 {
+		t.Fatalf("local permission survived removal: %v", got)
+	}
+}
