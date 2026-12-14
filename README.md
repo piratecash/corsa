@@ -28,7 +28,7 @@ Main docs:
 - encryption: [docs/encryption.md](docs/encryption.md)
 - **privacy: [docs/privacy.md](docs/privacy.md)** — keeping your keys and history off an unencrypted disk: `CORSA_DATA_DIR` and encrypted containers, swap, hibernation
 - donate: [docs/donate.md](docs/donate.md)
-- [release process](docs/release.md)
+- [release process](docs/release.md) · [release notes](docs/release-notes/) · [archive for 0.x and 1.x](docs/release-notes/archive/)
 
 Desktop localization:
 
@@ -275,7 +275,7 @@ Source: [pirate.cash/en/donate](https://pirate.cash/en/donate/)
 - шифрование: [docs/encryption.md](docs/encryption.md)
 - **приватность: [docs/privacy.md](docs/privacy.md)** — как не держать ключи и историю на незашифрованном диске: `CORSA_DATA_DIR` и зашифрованные контейнеры, подкачка, гибернация
 - донаты: [docs/donate.md](docs/donate.md)
-- [порядок выпуска](docs/release.md)
+- [порядок выпуска](docs/release.md) · [история изменений](docs/release-notes/) · [архив версий 0.x и 1.x](docs/release-notes/archive/)
 
 Локализация desktop-клиента:
 
