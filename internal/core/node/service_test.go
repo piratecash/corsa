@@ -2009,6 +2009,21 @@ func TestV2AckDeleteClearsReceiptBacklog(t *testing.T) {
 	})
 }
 
+// The full node learns the sender's identity during the handshake. Gossip
+// also needs the sender to have published its session and marked it connected.
+func waitForClientUplink(t *testing.T, sender, full *Service, timeout time.Duration) {
+	t.Helper()
+
+	peer := domain.PeerAddress(normalizeAddress(full.ListenAddress()))
+	waitForConditionMsg(t, timeout, "sender uplink to full node not ready", func() bool {
+		if _, connected := sender.activePeerSession(peer); !connected {
+			return false
+		}
+		reply := full.HandleLocalFrame(protocol.Frame{Type: "fetch_identities"})
+		return slices.Contains(reply.Identities, sender.Address())
+	})
+}
+
 func TestClientSenderDeliversStoredDirectMessageThroughFullNodeWhenRecipientAppears(t *testing.T) {
 	t.Parallel()
 
@@ -2035,23 +2050,7 @@ func TestClientSenderDeliversStoredDirectMessageThroughFullNodeWhenRecipientAppe
 	})
 	defer stopSender()
 
-	// Generous timeouts protect this three-node test against CI scheduling
-	// jitter. ConnectionManager.periodicFillInterval is 30 s; when the
-	// BootstrapReady → fill() cycle misses its first tick the next dial
-	// attempt can arrive much later than the 6 s that used to be wired in
-	// here, which surfaced as intermittent "peer health not connected"
-	// failures under load. 15 s is long enough to ride out those stalls
-	// without masking a genuine regression (a real bug would wait out the
-	// whole window regardless).
-	waitForCondition(t, 15*time.Second, func() bool {
-		reply := fullNode.HandleLocalFrame(protocol.Frame{Type: "fetch_identities"})
-		for _, address := range reply.Identities {
-			if address == senderNode.Address() {
-				return true
-			}
-		}
-		return false
-	})
+	waitForClientUplink(t, senderNode, fullNode, 15*time.Second)
 
 	ciphertext, err := directmsg.EncryptForParticipants(
 		senderNode.identity,
@@ -2085,20 +2084,6 @@ func TestClientSenderDeliversStoredDirectMessageThroughFullNodeWhenRecipientAppe
 		// party is the full node), so the fetch surfaces exclude it by
 		// contract — inspect the in-flight topic buffer directly.
 		return topicHasMessage(fullNode, "dm", "client-offline-dm-1")
-	})
-
-	// Verify sender has an active, healthy connection to the full node.
-	// fetch_identities alone is insufficient — the peer session must be
-	// fully established so that gossip and relay delivery paths are active.
-	// 15 s for the same reason as the fetch_identities wait above.
-	waitForConditionMsg(t, 15*time.Second, "sender peer health not connected to full node", func() bool {
-		reply := senderNode.HandleLocalFrame(protocol.Frame{Type: "fetch_peer_health"})
-		for _, ph := range reply.PeerHealth {
-			if ph.Connected {
-				return true
-			}
-		}
-		return false
 	})
 
 	recipientNode, stopRecipient := startTestNodeWithIdentity(t, config.Node{
@@ -2166,16 +2151,7 @@ func TestRelayMessageDoesNotStallGossipDelivery(t *testing.T) {
 	})
 	defer stopSender()
 
-	// Wait for sender to connect and be recognized by full node.
-	waitForCondition(t, 6*time.Second, func() bool {
-		reply := fullNode.HandleLocalFrame(protocol.Frame{Type: "fetch_identities"})
-		for _, address := range reply.Identities {
-			if address == senderNode.Address() {
-				return true
-			}
-		}
-		return false
-	})
+	waitForClientUplink(t, senderNode, fullNode, 6*time.Second)
 
 	ciphertext, err := directmsg.EncryptForParticipants(
 		senderNode.identity,
