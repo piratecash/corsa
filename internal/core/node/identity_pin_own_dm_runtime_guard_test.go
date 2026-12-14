@@ -16,7 +16,7 @@ func ownDMRuntimeSourceErrors(sources map[string][]byte) []string {
 		"node/identity_record_admission_own_dm.go": "8037b80af62d390fef07e9601362c653c7c4bf1e3eed8bffaf801e10fd19805b",
 		"node/identity_pin_own_dm_runtime.go":      "39b178ddcdeb0ee8979a264484dd2f5eea37e3f9a869e9568a768a965a194abb",
 		"node/find_node_ready_construction.go":     "9f7896557fae01bc33e7c211e9c1811f0e4b9cbb9f7bf5240de9be9c7510338e",
-		"node/service.go":                          "c980087bba41a4891b45c8fc831a5be946e7edb8163aa0ca916ad15dccc5c425",
+		"node/service.go":                          "d8b18e7581d4fabbb4ccab041840d8f504669b5a726e9c1d3fcdeaf3dc0f409a",
 		"service/desktop.go":                       "0c7542798ac55a81e88b550f1aebffd30ac06554d95f26e0ad41b9bf58fc116e",
 		"sdk/runtime.go":                           "7f0303d03a44ffec26f92de22882d6db0613a4f90ee9ce290fa1e745347fd4c2",
 	}

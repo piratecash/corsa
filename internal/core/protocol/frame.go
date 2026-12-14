@@ -53,6 +53,7 @@ type Frame struct {
 	BoxKey        string          `json:"boxkey,omitempty"`
 	BoxSig        string          `json:"boxsig,omitempty"`
 	Peers         []string        `json:"peers,omitempty"`
+	XORContacts   json.RawMessage `json:"xor_contacts,omitempty"`
 	Identities    []string        `json:"identities,omitempty"`
 	Presence      []PresenceFrame `json:"presence,omitempty"`
 	// PresenceGeneration numbers the projection above within the answering

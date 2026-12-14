@@ -18,6 +18,8 @@ const (
 	CapOverlayXORRelayV1 Capability = "overlay_xor_relay_v1"
 	// CapLocalD2SampleV1 negotiates bounded loopback-only XOR repair.
 	CapLocalD2SampleV1 Capability = "local_d2_sample_v1"
+	// CapOverlayXORSampleV1 opts a public relay into verified contact exchange.
+	CapOverlayXORSampleV1 Capability = "overlay_xor_sample_v1"
 	// CapSignedReceiptAckV1 is reserved for acknowledging an exact signed receipt.
 	CapSignedReceiptAckV1 Capability = "signed_receipt_ack_v1"
 	CapDirectDMV2         Capability = "direct_dm_v2" // inactive overlay proposal
@@ -276,7 +278,7 @@ func (c Capability) String() string { return string(c) }
 func ParseCapability(s string) (Capability, bool) {
 	c := Capability(strings.ToLower(s))
 	switch c {
-	case CapOverlayFindNodeV1, CapOverlayResponderV1, CapOverlayXORRelayV1, CapLocalD2SampleV1, CapSignedReceiptAckV1, CapSignedDirectDeliveryV1, CapSignedDirectReceiptsV1, CapDirectDMV2, CapMeshRelayV1, CapMeshRoutingV1, CapMeshRoutingV2, CapFileTransferV1, CapMeshRouteProbeV1, CapMeshRouteQueryV1, CapMeshRouteSyncV1, CapMeshRoutingV3, CapMeshAttestedLinksV1, CapMeshPoisonReverseV1, CapMeshPoisonReverseV2, CapMeshDatagramV1, CapMeshDatagramTransitV1:
+	case CapOverlayFindNodeV1, CapOverlayResponderV1, CapOverlayXORRelayV1, CapLocalD2SampleV1, CapOverlayXORSampleV1, CapSignedReceiptAckV1, CapSignedDirectDeliveryV1, CapSignedDirectReceiptsV1, CapDirectDMV2, CapMeshRelayV1, CapMeshRoutingV1, CapMeshRoutingV2, CapFileTransferV1, CapMeshRouteProbeV1, CapMeshRouteQueryV1, CapMeshRouteSyncV1, CapMeshRoutingV3, CapMeshAttestedLinksV1, CapMeshPoisonReverseV1, CapMeshPoisonReverseV2, CapMeshDatagramV1, CapMeshDatagramTransitV1:
 		return c, true
 	default:
 		return "", false

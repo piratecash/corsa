@@ -4378,7 +4378,7 @@ func (s *Service) dispatchNetworkFrameOwned(connID domain.ConnID, wire string, o
 		return false
 	}
 
-	if s.localD2DiscoveryEnabled() && frame.Type == d2SampleRequest {
+	if s.d2DiscoveryEnabled() && frame.Type == s.d2RequestType() {
 		s.answerLocalD2Sample(connID, frame)
 		return true
 	}

@@ -24,6 +24,7 @@ var (
 type localD2Lookup struct {
 	xorRelay          bool
 	loopbackDiscovery bool
+	publicDiscovery   bool
 	discovery         d2Discovery
 	allowlist         []domain.PeerIdentity
 	mu                sync.Mutex

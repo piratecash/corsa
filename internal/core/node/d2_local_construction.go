@@ -38,6 +38,7 @@ func newD2LookupService(cfg config.Node, id *identity.Identity, bus *ebus.Bus, x
 	s.localD2 = &localD2Lookup{
 		xorRelay: xorRelay, allowlist: neighbors,
 		loopbackDiscovery: d2LoopbackConfig(cfg),
+		publicDiscovery:   xorRelay && d2PublicConfig(cfg),
 		pending:           make(map[domain.FindNodeRequestID]*localD2Request),
 	}
 	if xorRelay && s.localD2DiscoveryEnabled() {
@@ -48,8 +49,7 @@ func newD2LookupService(cfg config.Node, id *identity.Identity, bus *ebus.Bus, x
 	return s, nil
 }
 
-// Sampling is experimental. A wildcard listener, proxy or non-local seed
-// must never opt into address exchange just by selecting the XOR role.
+// A wildcard listener, proxy or non-local seed must never enable loopback sampling.
 func d2LoopbackConfig(cfg config.Node) bool {
 	if !d2Loopback(cfg.ListenAddress) || cfg.ProxyAddress != "" || (cfg.ConnectOnly != "" && !d2Loopback(cfg.ConnectOnly)) {
 		return false

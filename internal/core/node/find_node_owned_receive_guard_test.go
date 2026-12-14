@@ -13,7 +13,7 @@ import (
 
 func ownedNodeReceiveSourceErrors(sources map[string][]byte) []string {
 	var failures []string
-	pins := map[string]string{"find_node_owned_local_target.go": "3f72673fd435bb363ff434ef5fb728d61fc151e06f85b72a9e1a303599983915", "find_node_owned_answer.go": "41ef5e34d3572a9cf1d30d6bb770030f597da2b93c986e216233e37916774d69", "peer_session_admission.go": "0c3029c707c1741848bd9a959d9ad5aeb549e378cf0483e1a8c3f8853e5c0557", "find_node_owned_receive.go": "6bd90ef736a51eecedd45e1c2ae18cf3c0ea5dc91e90b65cd00f6c73af6571ec", "find_node_bridge_capture.go": "920726a9421c2a8eacacd8ce8bbd665937c7f830deadb29eabc5ae0f6b5c6ba4", "service.go": "c980087bba41a4891b45c8fc831a5be946e7edb8163aa0ca916ad15dccc5c425", "peer_management.go": "43044c29c179b86994784439574531b864374ba6b41cf5453cd2f566b772808f"}
+	pins := map[string]string{"find_node_owned_local_target.go": "3f72673fd435bb363ff434ef5fb728d61fc151e06f85b72a9e1a303599983915", "find_node_owned_answer.go": "41ef5e34d3572a9cf1d30d6bb770030f597da2b93c986e216233e37916774d69", "peer_session_admission.go": "0c3029c707c1741848bd9a959d9ad5aeb549e378cf0483e1a8c3f8853e5c0557", "find_node_owned_receive.go": "6bd90ef736a51eecedd45e1c2ae18cf3c0ea5dc91e90b65cd00f6c73af6571ec", "find_node_bridge_capture.go": "920726a9421c2a8eacacd8ce8bbd665937c7f830deadb29eabc5ae0f6b5c6ba4", "service.go": "d8b18e7581d4fabbb4ccab041840d8f504669b5a726e9c1d3fcdeaf3dc0f409a", "peer_management.go": "d25d96cb6194b997fea5f2cde366646e3c201b5989680d9fc1444e5985b57d46"}
 	pins["find_node_raw_admission.go"] = "1bf679effe7ddf81bb02a9ca2c42a7e8643d3e2d62b6b095539a78580427c694"
 	pins["find_node_connection.go"] = "38304b96fa0839f33efb9d8f06540ceecf83322a2a8246140f4df006e8807f00"
 	for path, want := range pins {

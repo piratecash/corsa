@@ -3087,7 +3087,7 @@ func (s *Service) peerSessionRequestAt(session *peerSession, frame protocol.Fram
 			// recovery trigger is asynchronous — nothing here reads
 			// this session's inboxCh. (file_command never reaches this
 			// loop — readPeerSession diverts it before inboxCh.)
-			if isUnsolicitedSessionFrame(incoming.Type) || (s.localD2DiscoveryEnabled() && incoming.Type == d2SampleReply) {
+			if isUnsolicitedSessionFrame(incoming.Type) || (s.d2DiscoveryEnabled() && incoming.Type == s.d2ReplyType()) {
 				s.dispatchPeerSessionFrame(session.address, session, incoming)
 				continue
 			}
@@ -3876,7 +3876,7 @@ func (s *Service) dispatchPeerSessionFrame(address domain.PeerAddress, session *
 		return
 	}
 
-	if s.localD2DiscoveryEnabled() && frame.Type == d2SampleReply {
+	if s.d2DiscoveryEnabled() && frame.Type == s.d2ReplyType() {
 		s.acceptLocalD2Sample(session, frame)
 		return
 	}

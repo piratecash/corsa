@@ -152,8 +152,8 @@ func (s *Service) localHandshakeCapabilities() []domain.Capability {
 	}
 	if s.localD2 != nil && s.localD2.xorRelay {
 		caps = append(caps, domain.CapOverlayXORRelayV1)
-		if s.localD2DiscoveryEnabled() {
-			caps = append(caps, domain.CapLocalD2SampleV1)
+		if s.d2DiscoveryEnabled() {
+			caps = append(caps, s.d2SamplingCapability())
 		}
 	}
 	if s.directDMV2ListenerEnabled() {

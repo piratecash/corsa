@@ -1,13 +1,34 @@
-# FIND_NODE: wire candidate
+# FIND_NODE v1
 
 ## English
 
-The codec, answer verification and bounded target and relay state are implemented. Closed diagnostic
-and test construction can exercise both peer read paths and the original transport writers over
-TLSv2. Standard nodes keep FIND_NODE inactive and advertise neither overlay capability. The
-initiator remains part of the test stand. G2 and public activation remain open.
-See the [local state boundaries](../design/inactive-find-node-state.md),
-[design decision](../design/overlay-design-decision.md) and [release gates](../release.md).
+The headless node defaults to `CORSA_D1_ROLE=off`. A full node in `responder` mode can answer
+FIND_NODE. In `xor` mode the local `findNode` RPC starts a lookup, and a relay can forward a request
+over an authenticated session to a closer relay or directly to the target. An intermediate relay sees
+the target ID. A successful response proves possession of the target key at the time of signing.
+
+### XOR neighbor discovery
+
+D2 sampling uses separate control frames. FIND_NODE itself carries no peer list. Full nodes in
+`xor` mode negotiate `overlay_xor_sample_v1` on public or wildcard listeners without a proxy or
+private peering. The loopback configuration instead uses `local_d2_sample_v1` and loopback addresses
+only. A peer with just `overlay_xor_relay_v1` can still relay a lookup. `CORSA_CONNECT_ONLY` permits
+answering samples but prevents new outbound connections outside the pin.
+
+* One interval after the first eligible outbound session, scan first-differing-bit ranges 0–7 once.
+  Skip full ranges (two distinct relays). Disconnect repairs can address any of 160 ranges and
+  take precedence. One queue allows one outgoing request and one incoming request answered per
+  node per five seconds. A failed request can try one other source. FIND_NODE keeps its own budget.
+* `overlay_xor_sample` carries a random 16-byte `id` in hex, `count` equal to the range index plus
+  one relative to the authenticated requester, and `limit` up to two. The source learns the range.
+  `overlay_xor_sample_reply` echoes `id` and carries an `xor_contacts` array of up to two objects
+  with `address`, `id` and `record`. Consume the nonce once on the same connection within five seconds.
+* Only share opted-in active outbound relays confirmed at the exact announceable endpoint.
+  Use canonical public IP literals on ports 1024–65535 and distinct IPv4 /24 or IPv6 /64 groups.
+  The network-bound signature covers identity and keys. The address is a hint from the source.
+  Verify the record and range before normal connection-manager admission. Routing requires a fresh
+  authenticated session. Hints never import trust or evict a live session. A full outbound budget
+  can leave ranges unfilled.
 
 ### Frame encoding
 
@@ -65,12 +86,34 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 
 ## Русский
 
-Реализованы кодек, проверка ответа и ограниченное состояние цели и ретранслятора.
-Закрытая диагностическая и тестовая сборки могут проверять оба пути чтения и штатные writers
-поверх TLSv2. Штатные узлы оставляют FIND_NODE неактивным и не объявляют обе overlay capability.
-Инициатор остаётся частью стенда. G2 и публичная активация открыты.
-См. [границы состояния](../design/inactive-find-node-state.md),
-[решение D](../design/overlay-design-decision.md) и [порядок выпуска](../release.md).
+По умолчанию в `corsa-node` действует `CORSA_D1_ROLE=off`. Полный узел в роли `responder`
+может ответить на FIND_NODE. Роль `xor` также позволяет начать поиск через локальный RPC
+`findNode` и переслать запрос по аутентифицированной сессии более близкому узлу или самой цели.
+Посредник видит идентификатор цели. Подпись ответа доказывает владение ключом цели в момент подписи.
+
+### Подбор XOR-соседей
+
+Обмен контактами D2 идёт отдельно от FIND_NODE. Публичный режим `overlay_xor_sample_v1`
+доступен полным узлам `xor` с публичным адресом прослушивания или привязкой ко всем интерфейсам,
+без прокси и без режима частной сети. Локальный режим `local_d2_sample_v1` работает только
+на loopback. Посредники с одним `overlay_xor_relay_v1` по-прежнему пересылают запросы поиска.
+С `CORSA_CONNECT_ONLY` узел может отвечать, но не открывает соединений вне заданного адреса.
+
+* Через один интервал после первой подходящей исходящей сессии узел однократно проверяет
+  диапазоны 0–7 по первому различающемуся биту. Диапазон с двумя разными ретрансляторами
+  заполнен. Разрывы в любом из 160 диапазонов имеют приоритет. На весь узел действуют одна
+  очередь, один исходящий запрос и один ответ за пять секунд. При неудаче возможен один
+  повтор через другой источник. Лимит FIND_NODE остаётся отдельным.
+* Кадр `overlay_xor_sample` содержит случайный 16-байтный `id` в hex, `count` (индекс диапазона
+  относительно инициатора плюс единица) и `limit` до двух. Источник видит диапазон. Ответ
+  `overlay_xor_sample_reply` возвращает `id` и массив `xor_contacts` до двух объектов с полями
+  `address`, `id`, `record`. Ответ принимается однократно на той же сессии в течение пяти секунд.
+* Узел передаёт только активных исходящих участников обмена с подтверждённым адресом, разрешённым
+  к публикации. Подходят публичные IP с портами 1024–65535 из разных подсетей IPv4 /24 или IPv6 /64.
+  Сетевая подпись подтверждает идентичность и ключи. Адрес сообщает посредник. Узел проверяет
+  подпись и диапазон перед обычным отбором кандидатов. Для маршрутизации требуется новая
+  аутентифицированная сессия. Подсказка не добавляет доверия и не вытесняет действующие соединения.
+  При занятом лимите исходящих соединений часть диапазонов может остаться пустой.
 
 ### Кодирование кадров
 

@@ -540,7 +540,7 @@ func degreeStatisticConstructionPins() map[string]string {
 		"internal/core/node/identity_pin_membership_observation.go": "216e90b8efd36d9f718a81a821cc80b46942e44d7b403c2ff04f0bf33d758f40",
 		"internal/core/node/find_node_degree_terminal_bridge.go":    "e6c1022489eb1de4969683cecba0c40590fe5a3ffef14e272e5464b722677ef8",
 		"internal/core/node/find_node_bridge_construction.go":       "8aea4067463cb259a8829b41d6bd18e58c920927f90f84fb2a0187c5d03762be",
-		"internal/core/node/service.go":                             "c980087bba41a4891b45c8fc831a5be946e7edb8163aa0ca916ad15dccc5c425",
+		"internal/core/node/service.go":                             "d8b18e7581d4fabbb4ccab041840d8f504669b5a726e9c1d3fcdeaf3dc0f409a",
 		"internal/core/node/advertised_connection_observation.go":   "bb2338c2c968b0066f3e6a70e2d894981b5a105f3ea8b71e2a4f36d8efcb625e",
 		"internal/core/node/find_node_degree.go":                    "5fd8c8fd9700cb63fd238bd9fb3255c7e434081258e4448d3febb89f4e0e35ea",
 		"internal/core/node/datagram_runtime_state.go":              "62817ed3c561f3eedbaa8baca6ded4c3696b8595a5c3a5345e35faada9ebcf64",

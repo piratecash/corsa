@@ -883,7 +883,7 @@ func (s *Service) publishPeerDisconnected(address domain.PeerAddress, charge pee
 	// TopicAggregateStatusChanged and TopicPeerHealthChanged are already
 	// emitted by updatePeerStateLocked (called above).
 	ebus.PublishPeerDisconnected(s.eventBus, address, peerID)
-	if s.localD2DiscoveryEnabled() && wasConnected && binding.origin == domain.PeerIdentityProvenV2 && d2Loopback(string(address)) {
+	if s.d2DiscoveryEnabled() && wasConnected && binding.origin == domain.PeerIdentityProvenV2 && s.d2AddressAllowed(string(address)) {
 		s.discoverLocalD2(peerID)
 	}
 }
@@ -1525,15 +1525,15 @@ func (s *Service) publishAndServeCMSession(session *peerSession, slotAddress dom
 	s.publishR2OwnDMHop(session)
 
 	s.markPeerConnected(dialAddress, peerDirectionOutbound)
-	if s.localD2DiscoveryEnabled() {
+	if s.d2DiscoveryEnabled() {
 		peer, _ := proof.Identity()
 		self := domain.PeerIdentityFromWire(s.identity.Address)
 		bucket := d2Bucket(self, peer)
 		if s.localD2.xorRelay && !capsContain(session.capabilities, domain.CapOverlayXORRelayV1) {
 			bucket = d2NoBucket
 		}
-		s.localD2.discovery.dialOutcome(slotAddress, bucket)
-		if s.localD2.xorRelay && bucket != d2NoBucket && capsContain(session.capabilities, domain.CapLocalD2SampleV1) {
+		s.localD2.discovery.dialIdentity(slotAddress, bucket, peer)
+		if s.localD2.xorRelay && bucket != d2NoBucket && capsContain(session.capabilities, s.d2SamplingCapability()) && s.d2AddressAllowed(session.netCore.RemoteAddr()) {
 			s.startD2Discovery()
 		}
 	}
@@ -1895,7 +1895,7 @@ func (s *Service) onCMStaleSession(session *peerSession) {
 // onCMDialFailed is called by ConnectionManager when a dial attempt fails.
 // Updates health/ban state BEFORE fill() re-queries Candidates().
 func (s *Service) onCMDialFailed(address domain.PeerAddress, err error, incompatible bool) {
-	if s.localD2DiscoveryEnabled() {
+	if s.d2DiscoveryEnabled() {
 		s.localD2.discovery.dialOutcome(address, d2NoBucket)
 	}
 	// Self-identity is a terminal failure against an address: the
