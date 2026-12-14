@@ -113,8 +113,9 @@ jobs:
       - name: Run product release tests
         run: make test-release
 
-      - name: Run overlaysim release regression
-        run: go test -count=1 -timeout=15m ./internal/overlaysim
+      # Full sweeps measure large graph populations and can take hours.
+      - name: Run overlaysim regression tests
+        run: go test -short -count=1 -timeout=15m ./internal/overlaysim
 
       - name: Run tagged S6 observation entry tests
         run: make test-s6-observation

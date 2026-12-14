@@ -408,9 +408,6 @@ func TestC1IsReproducible(t *testing.T) {
 // has not drifted; the two answer different questions and neither replaces the
 // other.
 func TestComparisonBaseHasNotMoved(t *testing.T) {
-	if testing.Short() {
-		t.Skip("the base pin rebuilds a 10k graph five times")
-	}
 	t.Parallel()
 
 	// docs/refactoring/dht/21-m1-policy-comparison.md §3.2, row "10k×8, quota 3,
