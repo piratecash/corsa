@@ -710,3 +710,27 @@ func TestXORLookupLocalCandidateScope(t *testing.T) {
 		t.Fatalf("local permission survived removal: %v", got)
 	}
 }
+
+func TestXORLookupColdStartSharesRepairBudget(t *testing.T) {
+	cfg, key := readyTestInputs(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s := &Service{cfg: cfg, identity: key, runCtx: ctx, runCancel: cancel, localD2: &localD2Lookup{xorRelay: true, loopbackDiscovery: true}}
+	d := &s.localD2.discovery
+	deadline := time.Now().Add(time.Minute)
+	d.nextRequest = deadline
+	s.startD2Discovery()
+	s.startD2Discovery()
+	lost := domain.PeerIdentityFromWire(key.Address)
+	lost[0] ^= 0x40
+	s.discoverLocalD2(lost)
+	d.mu.Lock()
+	i, next := d.nextRangeLocked()
+	ok := len(d.pending) == d2StartupRanges && i >= 0 && d.pending[i].lost == lost && d.pending[i].bucket == 1 && next.Equal(deadline)
+	d.mu.Unlock()
+	cancel()
+	s.stopOwnedFindNodeLoops()
+	if !ok || !d.requested.IsZero() || len(d.pending) != 0 {
+		t.Fatal("duplicate startup, repair priority or shared query deadline violated")
+	}
+}

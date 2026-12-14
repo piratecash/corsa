@@ -21,6 +21,9 @@ const (
 	d2SampleReply    = "local_d2_sample_reply"
 	d2SampleLimit    = 2
 	d2SampleInterval = 5 * time.Second
+	// First differing bit 0..7 covers 255/256 of uniformly distributed IDs.
+	// Avoid sweeping 160 ranges (most would be empty) on every boot.
+	d2StartupRanges = 8
 )
 
 type d2DialState uint8
@@ -56,6 +59,8 @@ type d2Discovery struct {
 	mu                  sync.Mutex
 	requested, answered time.Time
 	nextRequest         time.Time
+	startupAfter        time.Time
+	active              *d2Repair
 	pending             []*d2Repair
 	changed             chan struct{}
 	result              *d2Sample
@@ -63,28 +68,54 @@ type d2Discovery struct {
 	witness             domain.ConnID
 }
 
+// Start once, after publishing the first sampling-capable outbound session.
+// Give normal bootstrap connections one interval to settle. A disconnect
+// can wake the same worker immediately, even during this grace period.
+func (s *Service) startD2Discovery() {
+	if _, pinned := s.connectOnlyTarget(); pinned || s.runCtx.Err() != nil {
+		return
+	}
+	d := &s.localD2.discovery
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.startupAfter.IsZero() {
+		return
+	}
+	d.startupAfter = time.Now().Add(d2SampleInterval)
+	for bucket := range d2StartupRanges {
+		s.queueD2RangeLocked(bucket, domain.PeerIdentity{})
+	}
+}
+
 // Called after the peer lock is released. Egress pins and explicit identity
 // lists describe closed topologies; discovery is for the automatic mode.
 func (s *Service) discoverLocalD2(lost domain.PeerIdentity) {
-	d := &s.localD2.discovery
 	if lost.IsZero() || (!s.localD2.xorRelay && !s.cfg.AllowPrivatePeers) || len(s.localD2.allowlist) != 0 || s.runCtx.Err() != nil {
 		return
 	}
 	if _, pinned := s.connectOnlyTarget(); pinned {
 		return
 	}
-	self := domain.PeerIdentityFromWire(s.identity.Address)
-	bucket := d2Bucket(self, lost)
+	bucket := d2Bucket(domain.PeerIdentityFromWire(s.identity.Address), lost)
 	if bucket < 0 {
 		return
 	}
-	// One FIFO entry per XOR range (at most 160). Keep the entry in the
-	// queue while processing it so only the empty-to-nonempty transition
-	// starts a worker, even when disconnect callbacks run concurrently.
+	d := &s.localD2.discovery
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	s.queueD2RangeLocked(bucket, lost)
+}
+
+// An empty lost ID denotes startup work. Upgrade an unstarted range in
+// place on disconnect. An in-flight query already covers that range.
+func (s *Service) queueD2RangeLocked(bucket int, lost domain.PeerIdentity) {
+	d := &s.localD2.discovery
 	for _, repair := range d.pending {
 		if repair.bucket == bucket && !repair.hasDial(d2DialInRange) {
+			if repair.lost.IsZero() && !lost.IsZero() && repair != d.active {
+				repair.lost = lost
+				d.notify()
+			}
 			return
 		}
 	}
@@ -98,6 +129,26 @@ func (s *Service) discoverLocalD2(lost domain.PeerIdentity) {
 	}
 }
 
+// Repairs take priority over the initial sweep. Both use nextRequest.
+func (d *d2Discovery) nextRangeLocked() (int, time.Time) {
+	first := -1
+	for i, r := range d.pending {
+		if r.hasDial(d2DialPending) {
+			continue
+		}
+		if !r.lost.IsZero() {
+			return i, d.nextRequest
+		}
+		if first < 0 {
+			first = i
+		}
+	}
+	if d.startupAfter.After(d.nextRequest) {
+		return first, d.startupAfter
+	}
+	return first, d.nextRequest
+}
+
 func (s *Service) runLocalD2Repairs() {
 	d := &s.localD2.discovery
 	d.mu.Lock()
@@ -107,7 +158,7 @@ func (s *Service) runLocalD2Repairs() {
 			break
 		}
 		// A candidate awaiting a CM slot must not block other ranges.
-		i := slices.IndexFunc(d.pending, func(r *d2Repair) bool { return !r.hasDial(d2DialPending) })
+		i, earliest := d.nextRangeLocked()
 		if i < 0 {
 			d.mu.Unlock()
 			select {
@@ -117,7 +168,7 @@ func (s *Service) runLocalD2Repairs() {
 			d.mu.Lock()
 			continue
 		}
-		if wait := time.Until(d.nextRequest); wait > 0 {
+		if wait := time.Until(earliest); wait > 0 {
 			d.mu.Unlock()
 			select {
 			case <-s.runCtx.Done():
@@ -128,9 +179,11 @@ func (s *Service) runLocalD2Repairs() {
 			continue
 		}
 		repair := d.pending[i]
+		d.active = repair
 		d.mu.Unlock()
 		witness := s.requestLocalD2Sample(repair)
 		d.mu.Lock()
+		d.active = nil
 		d.pending = slices.Delete(d.pending, i, i+1)
 		if repair.previous.IsZero() && !witness.IsZero() && !repair.hasDial(d2DialInRange) {
 			// Give other waiting ranges their turn before the single retry.
@@ -219,7 +272,11 @@ func (s *Service) localD2SampleWitness(repair *d2Repair) d2Peer {
 	s.forEachConnLocked(func(info connInfo) bool {
 		if info.dir == netcore.Outbound && info.identity != repair.lost && info.identity != repair.previous && info.identity != self {
 			if link, ok := s.d2DiscoveryNeighbor(info, now, true); ok {
-				closest.offer(d2Peer{info.identity, link}, repair.lost)
+				reference := repair.lost
+				if reference.IsZero() {
+					reference = self
+				}
+				closest.offer(d2Peer{info.identity, link}, reference)
 			}
 		}
 		return true
@@ -230,6 +287,9 @@ func (s *Service) localD2SampleWitness(repair *d2Repair) d2Peer {
 // Return the identity tried so the queue can exclude it on a retry.
 func (s *Service) requestLocalD2Sample(repair *d2Repair) domain.PeerIdentity {
 	if _, pinned := s.connectOnlyTarget(); pinned || s.runCtx.Err() != nil {
+		return domain.PeerIdentity{}
+	}
+	if repair.lost.IsZero() && s.connManager.ActiveCount() >= s.cfg.EffectiveMaxOutgoingPeers() {
 		return domain.PeerIdentity{}
 	}
 	witness := s.localD2SampleWitness(repair)

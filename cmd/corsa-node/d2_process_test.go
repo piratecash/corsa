@@ -25,14 +25,18 @@ import (
 // Build ./cmd/corsa-node and set CORSA_TEST_NODE_BINARY to its path. Every
 // daemon has its own data directory. Only R1 in the repair case is unpinned.
 func TestStockD2FourProcessLookup(t *testing.T) {
-	testStockD2Lookup(t, false)
+	testStockD2Lookup(t, false, false)
 }
 
 func TestStockD2RepairAfterRelayLoss(t *testing.T) {
-	testStockD2Lookup(t, true)
+	testStockD2Lookup(t, true, false)
 }
 
-func testStockD2Lookup(t *testing.T, repair bool) {
+func TestStockD2ColdStart(t *testing.T) {
+	testStockD2Lookup(t, false, true)
+}
+
+func testStockD2Lookup(t *testing.T, repair, cold bool) {
 	t.Helper()
 	binary := os.Getenv("CORSA_TEST_NODE_BINARY")
 	if binary == "" {
@@ -54,10 +58,15 @@ func testStockD2Lookup(t *testing.T, repair bool) {
 	// T pins itself to listen without making any outbound connection.
 	dest := []int{r1, r2, target, target}
 	order := []int{target, r2, r1, a}
-	if repair {
+	if repair || cold {
 		names = append(names, "R3", "W")
 		dest = []int{r1, witness, r1, r2, target, r3}
 		order = []int{r2, target, r3, witness, r1, a}
+		if cold {
+			// No R2, no prior R1–R3 session and no disconnect trigger.
+			order = []int{target, r3, witness, r1, a}
+			dest[target] = target
+		}
 	}
 	keys := make([]*identity.Identity, len(names))
 	ids := make([]domain.PeerIdentity, len(names))
@@ -101,7 +110,7 @@ func testStockD2Lookup(t *testing.T, repair bool) {
 		}
 		next := peer[dest[i]].Addr().String()
 		pin := next
-		if repair && i == r1 {
+		if (repair || cold) && i == r1 {
 			pin = ""
 		}
 		role := "xor"
@@ -168,7 +177,7 @@ func testStockD2Lookup(t *testing.T, repair bool) {
 		}
 		return json.NewDecoder(resp.Body).Decode(out)
 	}
-	var lost bool
+	lost := cold
 	checkChain := func(ctx context.Context) error {
 		for i := range names {
 			if lost && i == r2 {
@@ -258,6 +267,10 @@ func testStockD2Lookup(t *testing.T, repair bool) {
 		return request
 	}
 	first := lookup()
+	if cold {
+		t.Log("verified T signature over A → R1 → R3 → T without any prior relay loss")
+		return
+	}
 	t.Log("verified T signature for A over A → R1 → R2 → T")
 	if !repair {
 		return

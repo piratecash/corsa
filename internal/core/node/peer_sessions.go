@@ -1533,6 +1533,9 @@ func (s *Service) publishAndServeCMSession(session *peerSession, slotAddress dom
 			bucket = d2NoBucket
 		}
 		s.localD2.discovery.dialOutcome(slotAddress, bucket)
+		if s.localD2.xorRelay && bucket != d2NoBucket && capsContain(session.capabilities, domain.CapLocalD2SampleV1) {
+			s.startD2Discovery()
+		}
 	}
 	session.firstContact.recordPublication(session.connID, "published", session.version, proven)
 	if s.selectedPins != nil {
