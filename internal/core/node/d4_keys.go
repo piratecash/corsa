@@ -46,8 +46,8 @@ func (s *Service) d4ResolveKeys(parent context.Context, req domain.LayerKeyReque
 	if err != nil {
 		return domain.LayerKeyResult{}, false
 	}
-	p := s.d4Reserve(lookup.Request, nil, first.core)
-	if p == nil {
+	p := &d4Path{request: lookup.Request, down: first.core}
+	if !s.d4Reserve(p) {
 		return domain.LayerKeyResult{}, false
 	}
 	var result domain.LayerKeyResult

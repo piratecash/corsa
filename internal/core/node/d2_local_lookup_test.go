@@ -15,35 +15,37 @@ import (
 func TestLocalD2ReservesLocalLookupWithinGlobalBudget(t *testing.T) {
 	now := time.Unix(1000, 0)
 	d := localD2Lookup{pending: make(map[domain.FindNodeRequestID]*localD2Request)}
+	var relay *d2RelayStart
 	for i := range 2 {
-		if !d.hasBudget(now, true) {
+		relay = &d2RelayStart{from: domain.PeerIdentity{byte(i + 1)}}
+		if !d.hasBudget(now, relay) {
 			t.Fatal("relay refused too early")
 		}
-		d.recordStart(now, true)
-		d.pending[domain.FindNodeRequestID(i+1)] = &localD2Request{relayed: true}
+		d.recordStart(now, relay)
+		d.pending[domain.FindNodeRequestID(i+1)] = &localD2Request{relay: relay}
 	}
 	later := now.Add(30 * time.Second)
-	if d.hasBudget(later, true) || !d.hasBudget(later, false) {
+	if d.hasBudget(later, relay) || !d.hasBudget(later, nil) {
 		t.Fatal("relays consumed the local concurrency reservation")
 	}
 	clear(d.pending)
-	if d.hasBudget(now, true) || !d.hasBudget(now, false) {
+	if d.hasBudget(now, relay) || !d.hasBudget(now, nil) {
 		t.Fatal("completed relays consumed the local start reservation")
 	}
-	d.recordStart(now, false)
-	if d.hasBudget(later.Add(-time.Nanosecond), false) || d.hasBudget(now, true) {
+	d.recordStart(now, nil)
+	if d.hasBudget(later.Add(-time.Nanosecond), nil) || d.hasBudget(now, relay) {
 		t.Fatal("global start limit exceeded")
 	}
-	if !d.hasBudget(later, true) || !d.hasBudget(later, false) {
+	if !d.hasBudget(later, relay) || !d.hasBudget(later, nil) {
 		t.Fatal("rolling window did not expire")
 	}
 	for range 3 {
-		if !d.hasBudget(later, false) {
+		if !d.hasBudget(later, nil) {
 			t.Fatal("local calls must be able to use all three slots")
 		}
-		d.recordStart(later, false)
+		d.recordStart(later, nil)
 	}
-	if d.hasBudget(later, true) || d.hasBudget(later, false) {
+	if d.hasBudget(later, relay) || d.hasBudget(later, nil) {
 		t.Fatal("relay escaped global start limit")
 	}
 }
@@ -348,5 +350,52 @@ func TestXORLookupSkipsCloserD1ResponderUnlessExact(t *testing.T) {
 	}
 	if got := initiator.d2NextHop(domain.PeerIdentity{}, near).id; got != xor {
 		t.Fatalf("non-exact target: got %s, want XOR relay %s over closer D1 responder %s", got, xor, plain)
+	}
+}
+
+func TestXORLookupRelayAllowanceByIdentity(t *testing.T) {
+	now := time.Unix(1000, 0)
+	d := localD2Lookup{xorRelay: true}
+	a, b, target := domain.PeerIdentity{1}, domain.PeerIdentity{2}, domain.PeerIdentity{3}
+	first := &d2RelayStart{from: a, target: target, delivery: true}
+	second := &d2RelayStart{from: a, target: target, delivery: true}
+	other := &d2RelayStart{from: b, target: target}
+	d.recordStart(now, first)
+	if d.hasBudget(now, second) || !d.hasBudget(now, other) {
+		t.Fatal("two lookups from one identity could take both relay slots")
+	}
+	first.exchanged.Store(true)
+	if d.hasBudget(now, &d2RelayStart{from: a, target: b, delivery: true}) ||
+		d.hasBudget(now, &d2RelayStart{from: a, target: target}) || !d.hasBudget(now, second) {
+		t.Fatal("only a continuation to the same D4 target may share this window")
+	}
+	d.recordStart(now, second)
+	if d.hasBudget(now, other) || !d.hasBudget(now, nil) {
+		t.Fatal("continuation escaped relay limit or consumed local reserve")
+	}
+	later := now.Add(30 * time.Second)
+	if d.hasBudget(later, second) || !d.hasBudget(later, other) {
+		t.Fatal("a pair must leave the next half minute to other identities")
+	}
+	d.recordStart(later, other)
+	d.recordStart(later, &d2RelayStart{from: target, target: b})
+	if !d.hasBudget(now.Add(time.Minute), second) {
+		t.Fatal("expired pair still limits the peer")
+	}
+}
+
+func TestXORLookupRelayRepairAfterNextHopLoss(t *testing.T) {
+	now := time.Unix(1000, 0)
+	d := localD2Lookup{xorRelay: true}
+	closed := make(chan struct{})
+	a, target := domain.PeerIdentity{1}, domain.PeerIdentity{2}
+	d.recordStart(now, &d2RelayStart{from: a, target: target, nextClosed: closed})
+	retry := &d2RelayStart{from: a, target: target}
+	if d.hasBudget(now, retry) {
+		t.Fatal("plain lookup admitted twice")
+	}
+	close(closed)
+	if d.hasBudget(now, &d2RelayStart{from: a, target: domain.PeerIdentity{3}}) || !d.hasBudget(now, retry) {
+		t.Fatal("only the original target may retry after losing the downstream connection")
 	}
 }

@@ -24,8 +24,17 @@ type d4Message struct {
 }
 
 func (s *Service) d4Eligible(e protocol.Envelope) bool {
-	return s.localD2 != nil && s.localD2.xorRelay && e.Topic == "dm" && e.Sender == s.identity.Address &&
+	return s.localD2 != nil && s.localD2.xorRelay && len(e.Payload) < protocol.MaxFrameLine && e.Topic == "dm" && e.Sender == s.identity.Address &&
 		e.Recipient != s.identity.Address && !domain.PeerIdentityFromWire(e.Recipient).IsZero() && !directmsg.HasV2EnvelopePrefix(e.Payload)
+}
+
+// Check the actual escaped frame outside the outbox lock, before spending
+// a lookup. Reserve space for the largest ticket and a 32-byte JSON array
+// (three digits and a separator per byte), including the final newline.
+func d4FrameFits(frame protocol.Frame) bool {
+	const header = len(`{"secret":[],"ticket":,"message":}`) + 4*32 + protocol.MaxFindNodeFrameBytes
+	encoded, err := json.Marshal(frame)
+	return err == nil && len(encoded)+header < protocol.MaxFrameLine
 }
 
 // Even a route with a live next hop may refuse the frame at dispatch.
@@ -62,20 +71,25 @@ func (s *Service) startD4(e protocol.Envelope, claimed, dispatched time.Time) {
 	release := func() { d.mu.Lock(); d.sending = false; d.mu.Unlock() }
 	if !s.goOwnedRunWorker(s.runCtx.Done(), func() {
 		defer release()
-		stage := "lookup"
+		stage := "size"
 		defer func() { log.Debug().Str("stage", stage).Msg("dht_dm_fallback") }()
+		message := ownDMFrame(e)
+		if !d4FrameFits(message) {
+			return
+		}
+		stage = "lookup"
 		result, first, secret, err := s.lookupD2(s.runCtx, domain.PeerIdentityFromWire(e.Recipient), true)
 		if err != nil {
 			return
 		}
 		stage = "session"
-		p := s.d4Reserve(result.Request, nil, first.core)
-		if p == nil {
+		p := &d4Path{request: result.Request, down: first.core}
+		if !s.d4Reserve(p) {
 			return
 		}
 		s.d4Session(s.runCtx, p, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer) {
 			stage = "admission"
-			packet, err := json.Marshal(d4Message{Secret: secret, Ticket: result.Answer, Message: ownDMFrame(e)})
+			packet, err := json.Marshal(d4Message{Secret: secret, Ticket: result.Answer, Message: message})
 			if err != nil || len(packet) >= protocol.MaxFrameLine || peer.Identity.String() != e.Recipient {
 				return
 			}

@@ -37,12 +37,23 @@ Repairs and refreshes share the sampling allowance. An initiator with another el
 may retry a failed lookup once with a fresh challenge. Both attempts share the original deadline
 and count against three starts per 30 seconds. At most two starts may be forwarded requests.
 
+An XOR relay charges successful forwards to the authenticated incoming neighbor, across all
+its connections. A neighbor gets one start per rolling 30 seconds and at most two per rolling
+minute. A second start within 30 seconds is possible for the same target and operation class
+if the downstream connection closed, or for another D4 lookup after the relay forwarded TLS
+traffic in both directions on the verified path. This allows key retrieval followed by delivery.
+The relay cannot tell which operation the encrypted session carried. A pair can occupy both
+forwarding slots for one window, but uses that neighbor's entire minute. Local starts still
+have one reserved slot. Reconnecting the upstream does not reset its quota.
+
 On full `xor` nodes, the sender's retry queue can submit an encrypted data DM when mesh has no
 usable path. A definitive relay refusal with no other live send also qualifies. One local fallback
 runs at a time. This does not route files, control DMs or direct-only v2 frames. Every participant
 must have negotiated `overlay_dm_v1` and the XOR relay capability. Desktop accepts DMs by default. A receiving headless node
 requires `CORSA_ACCEPT_DM=1`. Desktop uses the same retry queue, contact protection policy and
-receipt verification. Android remains a light client. The target ID and traffic sizes are visible to relays.
+receipt verification. Android remains a light client. Relays see the target ID, D4 prefix, common
+challenge, traffic sizes and timing. While waiting for mesh, the queue normally checks again
+after 60 seconds. Repeated searches can reveal continued interest even in an unreachable target.
 
 When Desktop sends the first message to a contact by ID, it first tries ordinary key resolution.
 If datagrams cannot supply the record or key, the sender can request both over DHT. One fresh
@@ -55,12 +66,18 @@ answer is accepted. A failed request never authorizes a downgrade.
 
 The message uses a second session with a new secret and challenge. Both lookups and all retries
 share the FIND_NODE limits above. Empty outbox notifications do not trigger lookups.
+Before looking up a delivery path, the sender checks that the escaped message frame fits a
+128 KiB JSON line including newline, reserving 1024 bytes for the ticket and space for the
+largest encoded secret and wrapper. A message over this conservative limit stays eligible
+for mesh. The sender also checks the final serialized packet before writing.
 
 * Delivery lookups use hop IDs with high 16 bits `0xd401` and random low 48 bits. Other local
   lookups avoid this prefix. The challenge is SHA-256 of `corsa-find-node-challenge-v1`, a zero
   byte, the big-endian uint16 network name length, the network name and a fresh 32-byte secret.
   Relays keep the original two connections after verifying the target answer. The destination
-  remembers up to 16 challenges for one minute and refuses duplicates and overflow.
+  remembers up to 16 challenges for one minute, at most four per authenticated last-hop identity.
+  Replay checks span all neighbors. A synchronous local admission refusal releases an unused
+  reservation. Closing an admitted session does not refund the ticket.
 * A path expires after 20 seconds. At most eight paths per role, two per upstream connection.
   `overlay_dm_data` uses the hex challenge as `id` and standard base64 TLS bytes as `ciphertext`.
   Per direction allow up to 48 chunks, 24 KiB each, 192 KiB total. Frames from another connection
@@ -70,7 +87,10 @@ share the FIND_NODE limits above. Empty outbox notifications do not trigger look
   a single JSON line carries the secret, signed answer and either a key request or the original DM. The recipient checks
   the ticket and the authenticated author before ordinary message admission. The signed delivered
   receipt returns inside TLS and passes the usual verification, including the envelope digest
-  for layered messages. A broken path leaves retries to the existing outbox with the same message ID.
+  for layered messages. When a message store is registered, even a legacy envelope needs a
+  successful insert or a confirmed duplicate before a D4 receipt. An in-memory mesh copy alone
+  is insufficient. A failed or deferred write leaves the sender responsible for retrying.
+  A broken path leaves retries to the existing outbox with the same message ID.
   The debug event `dht_dm_fallback` reports the last stage reached without message or peer IDs.
 
 ### Frame encoding
@@ -165,6 +185,15 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 может один раз попробовать другого первого соседа с новым вызовом. Обе попытки укладываются в
 исходный срок и расходуют общий лимит трёх запусков за 30 секунд. Пересылка занимает до двух мест.
 
+Посредник в роли `xor` учитывает успешные отправки по подтверждённому ID входящего соседа сразу
+для всех его соединений. За любые 30 секунд сосед может запустить один поиск, за минуту — до двух.
+Второй запуск в те же 30 секунд разрешён для той же цели и того же вида запроса при разрыве
+соединения со следующим узлом. Для D4 он также разрешён, если по проверенному пути уже прошли
+данные TLS в обе стороны. Так после получения ключей можно сразу отправить сообщение.
+Посредник не видит, какая операция прошла внутри TLS. Пара запросов может занять оба места
+пересылки в одном окне и расходует весь минутный лимит соседа. Одно место остаётся для
+собственного поиска узла. Переподключение входящего соседа не сбрасывает его квоту.
+
 На полном узле `xor` очередь повторов может отправить личное сообщение через DHT, если нет пригодного
 пути mesh. При явном отказе ретранслятора это возможно и сразу, если другой отправки нет.
 Одновременно выполняется одна локальная попытка. Файлы, управляющие сообщения и кадры только для
@@ -172,7 +201,9 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 и роль XOR. Desktop принимает личные сообщения по умолчанию, на принимающем `corsa-node` требуется
 `CORSA_ACCEPT_DM=1`. Desktop использует обычную очередь повторов, правила защиты контакта и проверку
 квитанций. Android остаётся лёгким клиентом.
-Посредники видят цель поиска и размеры трафика.
+Посредники видят цель, префикс D4, общий вызов, размеры и время передачи данных. В ожидании
+маршрута mesh очередь обычно повторяет проверку через 60 секунд. По повторным поискам можно
+заметить сохраняющийся интерес к адресату, даже если он недоступен.
 
 При первой отправке по ID Desktop сначала запрашивает ключи обычным способом. Если через
 датаграммы не удалось получить запись или ключ, отправитель может запросить оба через DHT.
@@ -185,12 +216,18 @@ ID, подпись, разрешение на приём сообщений, п�
 
 Для сообщения нужна вторая сессия с новым секретом и вызовом. Оба поиска и их повторы
 расходуют общий лимит FIND_NODE. Уведомления для пустой очереди поиск не запускают.
+До поиска пути доставки отправитель проверяет, поместится ли кадр сообщения после экранирования
+в строку JSON размером 128 КиБ вместе с переводом строки. Он резервирует 1024 байта для билета
+и место для обёртки и секрета максимальной длины в JSON. При превышении этого консервативного
+предела сообщение остаётся в очереди mesh. Перед отправкой узел проверяет и фактический размер пакета.
 
 * Старшие 16 бит идентификатора на каждом переходе равны `0xd401`, младшие 48 случайны. Обычный
   поиск пропускает этот префикс. Вызов равен SHA-256 от строки `corsa-find-node-challenge-v1`,
   нулевого байта, длины имени сети (uint16 в прямом порядке), самого имени и 32 случайных байт.
   После проверки подписи цели посредник сохраняет пару исходных соединений. Цель запоминает до
-  16 вызовов на минуту, отклоняет повторные запросы и отказывает при заполнении.
+  16 вызовов на минуту, до четырёх на подтверждённый ID последнего соседа. Повторы проверяются
+  по всем соседям. При синхронном отказе в приёме запроса цель освобождает неиспользованный
+  резерв. Закрытие принятой сессии билет не возвращает.
 * Путь действует 20 секунд. На каждую роль допускается до восьми путей, на входное соединение
   до двух. В `overlay_dm_data` поле `id` содержит вызов в hex, `ciphertext` содержит байты TLS в base64.
   В каждом направлении разрешено до 48 частей по 24 КиБ и до 192 КиБ суммарно. Другие соединения
@@ -199,7 +236,10 @@ ID, подпись, разрешение на приём сообщений, п�
   ожидаемой идентичности цели. Внутри TLS одна строка JSON содержит секрет, подписанный ответ и
   запрос ключей либо исходное сообщение. Получатель проверяет ответ и автора сессии, затем применяет обычные правила приёма.
   Подписанная квитанция возвращается внутри TLS. Отправитель проверяет её штатным способом, включая
-  отпечаток многослойного конверта. При обрыве повтором управляет прежняя очередь с исходным ID.
+  отпечаток многослойного конверта. Если подключено хранилище, даже для старого конверта
+  квитанция D4 требует успешной записи или подтверждения дубликата хранилищем. Копии mesh
+  в памяти недостаточно. При ошибке или отложенной записи отправитель продолжает повторы.
+  При обрыве повтором управляет прежняя очередь с исходным ID.
   Отладочное событие `dht_dm_fallback` показывает последний этап без ID сообщения и участников.
 
 ### Кодирование кадров

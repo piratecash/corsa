@@ -43,14 +43,22 @@ type d4Delivery struct {
 	paths map[string]*d4Path
 	// Target-only replay window. Never evict unexpired challenges to
 	// admit new ones, even after the corresponding TLS session closes.
-	issued  map[domain.FindNodeChallenge]time.Time
+	issued  map[domain.FindNodeChallenge]d4Ticket
 	sending bool
 }
 
+type d4Ticket struct {
+	at   time.Time
+	from domain.PeerIdentity
+}
+
 type d4Path struct {
+	source   domain.PeerIdentity // authenticated last hop at the target
+	relay    *d2RelayStart       // only at a forwarding node
 	request  protocol.FindNodeRequest
 	up, down *netcore.NetCore
 	expires  time.Time
+	timer    *time.Timer
 	// Only endpoints have an inbox. Network readers never block on TLS.
 	inbox   chan []byte
 	started bool
@@ -84,7 +92,8 @@ func (s *Service) d4Source(link localD2Link) bool {
 
 // Separate limits for origin, relay and target. A remote peer cannot
 // exhaust the local origin's allowance. Never replace a live ticket.
-func (s *Service) d4Reserve(req protocol.FindNodeRequest, up, down *netcore.NetCore) *d4Path {
+func (s *Service) d4Reserve(path *d4Path) bool {
+	req, up, down := path.request, path.up, path.down
 	d := &s.localD2.delivery
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -107,35 +116,52 @@ func (s *Service) d4Reserve(req protocol.FindNodeRequest, up, down *netcore.NetC
 		}
 	}
 	if d.paths[id] != nil || same >= 8 || shared >= 2 {
-		return nil
+		return false
 	}
-	if down == nil && !d.issue(req.Challenge, now) {
-		return nil
+	if down == nil && !d.issue(req.Challenge, path.source, now) {
+		return false
 	}
-	p := &d4Path{request: req, up: up, down: down, expires: now.Add(d4Lifetime)}
+	path.expires = now.Add(d4Lifetime)
 	if up == nil || down == nil {
-		p.inbox = make(chan []byte, d4MaxChunks)
+		path.inbox = make(chan []byte, d4MaxChunks)
 	}
-	d.paths[id] = p
-	time.AfterFunc(d4Lifetime, func() { d.remove(id, p) })
-	return p
+	d.paths[id] = path
+	path.timer = time.AfterFunc(d4Lifetime, func() { d.remove(id, path) })
+	return true
 }
 
 // Caller holds mu. A bounded rolling window also limits inbound TLS work.
-func (d *d4Delivery) issue(key domain.FindNodeChallenge, now time.Time) bool {
+func (d *d4Delivery) issue(key domain.FindNodeChallenge, from domain.PeerIdentity, now time.Time) bool {
 	if d.issued == nil {
-		d.issued = make(map[domain.FindNodeChallenge]time.Time)
+		d.issued = make(map[domain.FindNodeChallenge]d4Ticket)
 	}
-	for k, t := range d.issued {
-		if now.Sub(t) >= time.Minute {
+	same := 0
+	for k, ticket := range d.issued {
+		if now.Sub(ticket.at) >= time.Minute {
 			delete(d.issued, k)
+		} else if ticket.from == from {
+			same++
 		}
 	}
-	if _, duplicate := d.issued[key]; duplicate || len(d.issued) >= 16 {
+	if _, duplicate := d.issued[key]; from.IsZero() || duplicate || same >= 4 || len(d.issued) >= 16 {
 		return false
 	}
-	d.issued[key] = now
+	d.issued[key] = d4Ticket{at: now, from: from}
 	return true
+}
+
+// Reserve before publishing a response so fast data cannot miss its path.
+// A synchronous admission refusal returns both reservations unless the
+// session already started. Closing an admitted session never refunds it.
+func (d *d4Delivery) refuseTarget(p *d4Path) {
+	id := hex.EncodeToString(p.request.Challenge[:])
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.paths[id] == p && !p.started {
+		p.timer.Stop()
+		delete(d.paths, id)
+		delete(d.issued, p.request.Challenge)
+	}
 }
 
 func (d *d4Delivery) remove(id string, p *d4Path) {
@@ -179,6 +205,8 @@ func (s *Service) d4Receive(source domain.ConnID, frame protocol.Frame) {
 	if dst != nil {
 		if !d4Send(dst, frame.ID, frame.Ciphertext) {
 			delete(d.paths, frame.ID)
+		} else if p.relay != nil && p.flows[0].chunks > 0 && p.flows[1].chunks > 0 {
+			p.relay.exchanged.Store(true)
 		}
 		return
 	}

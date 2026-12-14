@@ -7775,11 +7775,9 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 	//                     the event-path and the DMHeaders header-path
 	//                     that could otherwise re-trigger unread counts
 	//                     via repairUnreadFromHeaders after a restart.
-	//   StoreFailed    → for a message from SOMEONE ELSE: add to s.topics
-	//                     (don't lose the message from the network), skip
-	//                     event (stale data). For a message WE authored:
-	//                     return immediately, exactly like StoreDeferred —
-	//                     see the branch below.
+	//   StoreFailed    → legacy inbound mesh messages may stay in memory
+	//                     without an event. D4 and signed-receipt messages
+	//                     are refused before dedup, as are our own sends.
 	//   StoreDeferred  → return immediately, before any routing: no dedup
 	//                     mark, no s.topics, no push/gossip/relay, no
 	//                     sender-side retry, no event, no receipt, and the
@@ -7827,7 +7825,8 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 	// works because executeGossipTargets and the table-directed relay
 	// path send frames on the wire on the fly without depending on
 	// s.topics as a backing store.
-	if storeResult == StoreDeferred || (storeResult == StoreFailed && msg.receiptPolicy.RequiresSignature() && !ownAuthored) {
+	requiresStoredReceipt := msg.d4Receipt != nil || msg.receiptPolicy.RequiresSignature()
+	if storeResult == StoreDeferred || (storeResult == StoreFailed && requiresStoredReceipt && !ownAuthored) {
 		// Out BEFORE any routing. The store could not decide whether this
 		// node may keep the message, so this node has not received it:
 		// nothing is marked seen, nothing enters the backlog, nothing is
@@ -8246,7 +8245,9 @@ func (s *Service) bloomDuplicateLocked(msg incomingMessage) bloomDuplicateVerdic
 			}
 		}
 	}
-	fallThroughToStore := s.owesDeliveryReceipt(msg) && !confirmedPresent && s.messageStore != nil
+	// A legacy mesh copy may exist only in RAM after a failed write.
+	// Before signing a D4 receipt, ask the registered store even on a hit.
+	fallThroughToStore := s.owesDeliveryReceipt(msg) && (!confirmedPresent || msg.d4Receipt != nil) && s.messageStore != nil
 	return bloomDuplicateVerdict{
 		final:         !fallThroughToStore,
 		topicCount:    len(s.topics[msg.Topic]),

@@ -2,9 +2,11 @@ package node
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/protocol"
@@ -202,6 +204,19 @@ func testD4(t *testing.T, cut bool, pause *d4PauseStore) {
 	if starts[2].IsZero() || !starts[0].IsZero() || (cut || pause != nil) == starts[1].IsZero() {
 		t.Fatalf("incorrect query charges %v", starts)
 	}
+	// The target can authenticate the last hop even when the author
+	// is not its direct neighbor. Account for R2 across both attempts.
+	delivery := &target.localD2.delivery
+	delivery.mu.Lock()
+	for _, ticket := range delivery.issued {
+		if ticket.from != ids[2] {
+			t.Error("ticket was not charged to R2")
+		}
+	}
+	if len(delivery.issued) == 0 {
+		t.Error("no ticket retained after delivery")
+	}
+	delivery.mu.Unlock()
 	opened, err := target.envelopeReader.OpenForMessage(keys[3], ref, identity.PublicKeyBase64(keys[0].PublicKey), msg.Body)
 	if err != nil || opened.Message == nil || cut && opened.Message.Body != layeredDMBody || !cut && opened.Message.Body != "test-body" {
 		t.Fatalf("opening delivered body: %v", err)
@@ -227,14 +242,15 @@ func TestD4TicketAndFlowLimits(t *testing.T) {
 	now := time.Now()
 	for i := range 16 {
 		key := domain.FindNodeChallenge{byte(i)}
-		if !d.issue(key, now) || d.issue(key, now.Add(time.Second)) {
+		from := domain.PeerIdentity{byte(i/4 + 1)}
+		if !d.issue(key, from, now) || d.issue(key, domain.PeerIdentity{9}, now.Add(time.Second)) {
 			t.Fatal("ticket replay or refused fresh ticket")
 		}
 	}
-	if d.issue(domain.FindNodeChallenge{100}, now.Add(59*time.Second)) || d.issue(domain.FindNodeChallenge{}, now.Add(59*time.Second)) {
+	if d.issue(domain.FindNodeChallenge{100}, domain.PeerIdentity{9}, now.Add(59*time.Second)) || d.issue(domain.FindNodeChallenge{}, domain.PeerIdentity{9}, now.Add(59*time.Second)) {
 		t.Fatal("evicted a live ticket")
 	}
-	if !d.issue(domain.FindNodeChallenge{100}, now.Add(time.Minute)) {
+	if !d.issue(domain.FindNodeChallenge{100}, domain.PeerIdentity{9}, now.Add(time.Minute)) {
 		t.Fatal("expired tickets blocked fresh lookup")
 	}
 	var flow d4Flow
@@ -278,5 +294,107 @@ func TestXORLookupSlowRefresh(t *testing.T) {
 	defer d.mu.Unlock()
 	if len(d.pending) != 1 || d.pending[0].bucket != 0 || d.refreshRange != 1 || !d.nextRequest.Equal(now.Add(time.Hour)) {
 		t.Fatal("refresh must not start a burst or reset budget")
+	}
+}
+
+func TestD4TicketQuotaAndAdmissionRollback(t *testing.T) {
+	s := &Service{localD2: &localD2Lookup{xorRelay: true}}
+	d := &s.localD2.delivery
+	now := time.Now()
+	a, b := domain.PeerIdentity{1}, domain.PeerIdentity{2}
+	for i := range 4 {
+		if !d.issue(domain.FindNodeChallenge{byte(i)}, a, now) {
+			t.Fatal("refused a ticket within quota")
+		}
+	}
+	key := domain.FindNodeChallenge{10}
+	if d.issue(key, a, now) || !d.issue(key, b, now) {
+		t.Fatal("quota must be per authenticated neighbor")
+	}
+	if d.issue(key, a, now.Add(time.Minute-time.Nanosecond)) || !d.issue(key, a, now.Add(time.Minute)) {
+		t.Fatal("incorrect ticket expiration")
+	}
+	path := &d4Path{source: b, request: protocol.FindNodeRequest{Challenge: domain.FindNodeChallenge{11}}}
+	if !s.d4Reserve(path) {
+		t.Fatal("could not reserve target path")
+	}
+	d.refuseTarget(path)
+	if len(d.issued) != 1 || len(d.paths) != 0 {
+		t.Fatal("synchronous refusal charged a ticket or retained the path")
+	}
+	replacement := &d4Path{source: b, request: path.request}
+	if !s.d4Reserve(replacement) {
+		t.Fatal("refusal prevented a later admission")
+	}
+	defer d.refuseTarget(replacement)
+	d.refuseTarget(path)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.issued) != 2 || len(d.paths) != 1 {
+		t.Fatal("stale rollback removed a newer reservation")
+	}
+}
+
+func TestD4SizeBeforeLookup(t *testing.T) {
+	s := newTestService(t, config.NodeTypeFull)
+	s.localD2 = &localD2Lookup{xorRelay: true}
+	sender := registerSenderKey(t, s)
+	env := protocol.Envelope{Topic: "dm", Sender: s.Address(), Recipient: sender.Address, CreatedAt: time.Now(), Payload: []byte(strings.Repeat("x", 74000))}
+	if !s.d4Eligible(env) || !d4FrameFits(ownDMFrame(env)) {
+		t.Fatal("ordinary classic envelope rejected")
+	}
+	env.Payload = []byte(strings.Repeat("x", 146463))
+	if s.d4Eligible(env) {
+		t.Fatal("oversized classic envelope admitted")
+	}
+	env.Payload = []byte(strings.Repeat("x", protocol.MaxFrameLine-1))
+	if d4FrameFits(ownDMFrame(env)) {
+		t.Fatal("size check omitted ticket or framing")
+	}
+	env.Payload = []byte(strings.Repeat("<", 30000))
+	if d4FrameFits(ownDMFrame(env)) {
+		t.Fatal("size check ignored JSON escaping")
+	}
+}
+
+func TestD4LegacyReceiptRequiresStore(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mesh bool
+	}{{"first", false}, {"mesh_memory_only", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTestService(t, config.NodeTypeFull)
+			sender := registerSenderKey(t, s)
+			msg := incomingMessage{ID: "legacy-d4", Topic: "dm", Sender: sender.Address, Recipient: s.Address(), Flag: protocol.MessageFlagImmutable, CreatedAt: time.Now().UTC(), Body: sealDMBody(t, sender, s.Address(), identity.BoxPublicKeyBase64(s.identity.BoxPublicKey))}
+			s.messageStore = staticResultMessageStore{result: StoreFailed}
+			if tc.mesh {
+				if ok, _, code := s.storeIncomingMessage(t.Context(), msg, true); !ok || code != "" {
+					t.Fatalf("legacy mesh admission changed: %v %s", ok, code)
+				}
+				s.WaitBackground()
+			}
+			reply := make(chan protocol.DeliveryReceipt, 2)
+			msg.d4Receipt = reply
+			if ok, _, code := s.storeIncomingMessage(t.Context(), msg, true); ok || code != protocol.ErrCodeStoreDeferred {
+				t.Fatalf("D4 accepted failed store: %v %s", ok, code)
+			}
+			s.WaitBackground()
+			if len(reply) != 0 || (!tc.mesh && (s.seen.Has(admissionRef(msg).Key()) || len(s.topics["dm"]) != 0)) {
+				t.Fatal("failed D4 write left a receipt or a duplicate mark")
+			}
+			s.messageStore = staticResultMessageStore{result: StoreInserted}
+			if _, _, code := s.storeIncomingMessage(t.Context(), msg, true); code != "" {
+				t.Fatalf("retry after storage recovery: %s", code)
+			}
+			s.WaitBackground()
+			select {
+			case receipt := <-reply:
+				if receipt.Status != protocol.ReceiptStatusDelivered || receipt.MessageID != msg.ID || receipt.Signature == "" {
+					t.Fatal("missing signed delivery receipt after recovery")
+				}
+			default:
+				t.Fatal("no receipt after recovery")
+			}
+		})
 	}
 }

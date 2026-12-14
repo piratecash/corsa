@@ -162,16 +162,22 @@ func (s *Service) dispatchOwnedFindNodeReceive(receipt ownedFindNodeReceive) err
 	}
 	// A delivery request needs its exact return path, including the last
 	// relay. Only a signed opt-in can change the ordinary D1 dispatch.
+	var path *d4Path
 	if ingress.request.ID&d4Mask == d4Prefix && s.d4Source(localSource) {
 		if !selfTarget {
 			return s.relayLocalD2(ingress.source.Identity(), localSource.core, ingress.request, true)
 		}
-		if s.cfg.DisableDirectMessages || s.d4Reserve(ingress.request, localSource.core, nil) == nil {
+		path = &d4Path{request: ingress.request, up: localSource.core, source: ingress.source.Identity()}
+		if s.cfg.DisableDirectMessages || !s.d4Reserve(path) {
 			return errD2Busy
 		}
 	}
 	if selfTarget {
-		return s.dispatchOwnedFindNodeLocalTarget(ingress, observation)
+		err = s.dispatchOwnedFindNodeLocalTarget(ingress, observation)
+		if err != nil && path != nil {
+			s.localD2.delivery.refuseTarget(path)
+		}
+		return err
 	}
 	target := findnode.Session{}
 	for _, original := range observation.facts.allOriginal {

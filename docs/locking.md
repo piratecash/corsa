@@ -2,6 +2,17 @@
 
 ## English
 
+### DHT relay quotas and receipts
+
+`localD2Lookup.mu` protects the pending requests and the fixed history of relay starts.
+Admission and charging a successful enqueue take place in the same critical section.
+`d4Delivery.mu` protects paths, ticket reservations and direction counters. The path publishes
+the bidirectional traffic flag atomically so a subsequent lookup never needs to take both
+locks. A synchronous refusal can roll back only the same unstarted target path.
+The delivery worker checks the encoded frame size outside the outbox lock. D4 duplicates
+requiring a store check use the ordinary message admission path, which drops the admission
+locks around the store call.
+
 ### Inactive K original-push stage
 
 K admission classes are immutable; the unused private Service candidate alone selects K. Original
@@ -811,6 +822,17 @@ FindNode observes registry keys through `forEachConnIDLocked` and resolves each 
 N-in remains listener-only, with the same original mandatory pin/incarnation, ten-minute continuous lifetime, source-group journal/debit, strict ACK and owed-work semantics. A dialler has no N-in companion. An N-in clock failure cannot mint its class or suppress a separately valid F1 publication. No limits, activation, resource admission or release gates change. One cell/optional companion per original transport and an on-demand O(current registered readers) snapshot are structural costs; TLS evidence before publication, snapshot allocations, external delayed handles and full process/heap costs remain additional.
 
 ## Russian
+
+### Квоты пересылки DHT и квитанции
+
+`localD2Lookup.mu` защищает ожидающие запросы и ограниченную историю запусков пересылки.
+Проверка лимита и учёт успешной постановки в очередь проходят в одной критической секции.
+`d4Delivery.mu` защищает пути, резерв билетов и счётчики направлений. Посредник атомарно
+выставляет признак двустороннего обмена, поэтому следующему поиску не нужно брать обе
+блокировки. При синхронном отказе можно освободить только исходный путь до старта сессии.
+Проверка размера кадра выполняется вне блокировки очереди отправителя. Проверка дубликата
+D4 в хранилище проходит через штатный приём сообщения, который освобождает блокировки
+приёма на время вызова хранилища.
 
 ### Неактивный K stage исходного push
 

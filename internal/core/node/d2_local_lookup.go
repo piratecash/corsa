@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/domain"
@@ -31,14 +32,40 @@ type localD2Lookup struct {
 	mu                sync.Mutex
 	pending           map[domain.FindNodeRequestID]*localD2Request
 	starts            [3]time.Time
-	relayStarts       [2]time.Time
+	// Two relay starts per half minute bound the entire minute to four.
+	relayStarts [4]*d2RelayStart
 }
+
+type d2RelayStart struct {
+	at         time.Time
+	from       domain.PeerIdentity
+	target     domain.PeerIdentity
+	delivery   bool
+	nextClosed <-chan struct{}
+	exchanged  atomic.Bool // updated by the verified D4 path, under its own lock
+}
+
+// A lost next hop may be replaced immediately. For a live path the only
+// continuation is another D4 operation after traffic in both directions.
+// Relays cannot read TLS, so this is not proof of a successful key fetch.
+func (r *d2RelayStart) permitsFollowup(next *d2RelayStart) bool {
+	if r.target != next.target || r.delivery != next.delivery {
+		return false
+	}
+	select {
+	case <-r.nextClosed:
+		return true
+	default:
+		return r.delivery && r.exchanged.Load()
+	}
+}
+
 type localD2Link struct {
 	life *proofTransportLifetime
 	core *netcore.NetCore
 }
 type localD2Request struct {
-	relayed  bool
+	relay    *d2RelayStart
 	neighbor domain.PeerIdentity
 	next     localD2Link
 	request  protocol.FindNodeRequest
@@ -194,34 +221,48 @@ func (s *Service) d2Select(from, target, exclude domain.PeerIdentity, delivery b
 
 // The caller holds mu. Relays share both global bounds but cannot take
 // the last local slot, even if a pending request outlives the time window.
-func (d *localD2Lookup) hasBudget(now time.Time, relay bool) bool {
+func (d *localD2Lookup) hasBudget(now time.Time, relay *d2RelayStart) bool {
 	const window = 30 * time.Second
 	if len(d.pending) >= len(d.starts) || now.Sub(d.starts[0]) < window {
 		return false
 	}
-	if !relay {
+	if relay == nil {
 		return true
 	}
-	if now.Sub(d.relayStarts[0]) < window {
-		return false
-	}
-	n := 0
+	active, recent, same := 0, 0, 0
 	for _, q := range d.pending {
-		if q.relayed {
-			n++
+		if q.relay != nil {
+			active++
 		}
 	}
-	return n < len(d.relayStarts)
+	for _, prev := range d.relayStarts {
+		if prev == nil || now.Sub(prev.at) >= time.Minute {
+			continue
+		}
+		if prev.from == relay.from {
+			same++
+		}
+		if now.Sub(prev.at) >= window {
+			continue
+		}
+		recent++
+		// Both starts of a first contact cost the peer its entire minute.
+		if d.xorRelay && prev.from == relay.from && !prev.permitsFollowup(relay) {
+			return false
+		}
+	}
+	return active < 2 && recent < 2 && same < 2
 }
 
 // Charge successful sends only. Finishing a request releases concurrency
 // but never refunds its start in either rolling window.
-func (d *localD2Lookup) recordStart(now time.Time, relay bool) {
+func (d *localD2Lookup) recordStart(now time.Time, relay *d2RelayStart) {
 	copy(d.starts[:], d.starts[1:])
 	d.starts[len(d.starts)-1] = now
-	if relay {
+	if relay != nil {
+		relay.at = now
 		copy(d.relayStarts[:], d.relayStarts[1:])
-		d.relayStarts[len(d.relayStarts)-1] = now
+		d.relayStarts[len(d.relayStarts)-1] = relay
 	}
 }
 
@@ -257,14 +298,17 @@ func (s *Service) startD2Via(ctx context.Context, from domain.PeerIdentity, requ
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := time.Now()
-	relay := !from.IsZero()
+	var relay *d2RelayStart
+	if !from.IsZero() {
+		relay = &d2RelayStart{from: from, target: request.Target, delivery: delivery, nextClosed: next.core.WriterDone()}
+	}
 	if d.pending[request.ID] != nil || !d.hasBudget(now, relay) {
 		return nil, errD2Busy
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	q := &localD2Request{neighbor: neighbor.id, relayed: relay, next: next, request: request, reply: make(chan protocol.FindNodeAnswer, 1)}
+	q := &localD2Request{neighbor: neighbor.id, relay: relay, next: next, request: request, reply: make(chan protocol.FindNodeAnswer, 1)}
 	if status := next.core.SendRaw(append(frame, '\n')); status != netcore.SendOK {
 		return nil, netcore.SendStatusToError(status)
 	}
@@ -394,7 +438,7 @@ func (s *Service) relayLocalD2(from domain.PeerIdentity, upstream *netcore.NetCo
 		if err != nil {
 			return
 		}
-		if delivery && s.d4Reserve(request, upstream, q.next.core) == nil {
+		if delivery && !s.d4Reserve(&d4Path{request: request, up: upstream, down: q.next.core, relay: q.relay}) {
 			return
 		}
 		answer.ID = request.ID
