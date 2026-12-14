@@ -27,15 +27,23 @@ func DisableMessageMeshForInterop(s *Service) {
 	}
 }
 
+func WaitForDHTLinkForInterop(t *testing.T, from, to *Service) {
+	t.Helper()
+	id := domain.PeerIdentityFromWire(to.Address())
+	waitForConditionMsg(t, 10*time.Second, "missing DHT hop", func() bool {
+		return from.d2Select(domain.PeerIdentity{}, id, domain.PeerIdentity{}, true).id == id
+	})
+}
+
 // Require an actual single-use challenge at the destination, even if a
 // future transport starts delivering messages outside the message router.
-func RequireDHTDeliveryForInterop(t *testing.T, target *Service) {
+func RequireDHTDeliveryForInterop(t *testing.T, target *Service, want int) {
 	t.Helper()
 	d := &target.localD2.delivery
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(d.issued) == 0 {
-		t.Fatal("recipient issued no DHT delivery challenge")
+	if len(d.issued) != want {
+		t.Fatalf("DHT challenges = %d, want %d", len(d.issued), want)
 	}
 }
 

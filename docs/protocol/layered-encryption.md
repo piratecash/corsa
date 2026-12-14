@@ -855,12 +855,16 @@ starve the other. A presence probe's answer is not stated as a live answer.
 | found, no key of the kind, no pin | — | the record, `ErrLayerKeyNotAnnounced`; nothing sent |
 
 A request for another network than the node's, or a malformed one, fails with
-`ErrLayerKeyRequestInvalid` before either step. One call is bounded by one live question and one
+`ErrLayerKeyRequestInvalid` before either step. The datagram stage is bounded by one live question and one
 `RequestLayerKey`: at most three requests, the retries routed around the first hop the previous one
 left through. No domain mutex of the node is held: the live question registers its label under the
 registry's own lock, the answer enters the trust store through the sink every verified record takes,
 the record is copied out under the trust store's own lock, and the fetch runs on the exchange, whose
 lock is released before a request goes out.
+
+On full `xor` nodes the table describes the datagram stage. When the record or key is unavailable,
+[the DHT fallback](overlay_find_node.md#dm-fallback) can supply both within the same caller deadline.
+A live negative answer is respected. A missing DHT answer leaves the initial result unchanged.
 
 **Resolving a contact's layer (service).** The service reaches the node through the narrow
 interface `service.LayerKeyResolver` (`VerifiedRecord`, `EnsureLayerKey`), which `*node.Service`
@@ -2220,11 +2224,16 @@ A, запись; B, ключ через `key_material` (§17) по закреп�
 | найдена, ключей kind нет, пина нет | — | запись, `ErrLayerKeyNotAnnounced`; ничего не отправлено |
 
 Запрос для чужой сети или некорректный запрос завершается `ErrLayerKeyRequestInvalid` до обоих
-шагов. Один вызов ограничен одним живым вопросом и одним `RequestLayerKey`: не больше трёх запросов,
+шагов. Этап датаграмм ограничен одним живым вопросом и одним `RequestLayerKey`: не больше трёх запросов,
 повторы — в обход первого хопа предыдущего. Доменные мьютексы узла не удерживаются: живой вопрос
 регистрирует метку под собственной блокировкой реестра, ответ попадает в хранилище доверия через
 сток каждой проверенной записи, запись копируется под собственной блокировкой хранилища доверия, а
 запрос ключа идёт через обмен, чья блокировка снимается до отправки.
+
+Для полных узлов `xor` таблица описывает этап датаграмм. Если запись или ключ недоступны,
+[резервный запрос через DHT](overlay_find_node.md#резервная-доставка) может вернуть оба в пределах
+исходного срока. Живой отрицательный ответ сохраняет силу. Если DHT не ответила, остаётся
+результат первого этапа.
 
 **Получение слоя контакта (сервис).** Сервис обращается к узлу через узкий интерфейс
 `service.LayerKeyResolver` (`VerifiedRecord`, `EnsureLayerKey`), который реализует `*node.Service`.

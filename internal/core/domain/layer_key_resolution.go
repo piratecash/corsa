@@ -27,7 +27,8 @@ type VerifiedRecordView struct {
 	StoredAt time.Time
 	// LiveAnswer is when the contact's own node answered with this record
 	// live: get_identity with a checked target_proof, bound to one attempt,
-	// or push_identity over the contact's own session, as long as the stored
+	// a positive key reply inside an authenticated D4 session, or
+	// push_identity over the contact's own session while the stored
 	// record is still the pushed one. It is absent for a record from any
 	// other holder: only a live answer without a kind is a negative signal
 	// about it.

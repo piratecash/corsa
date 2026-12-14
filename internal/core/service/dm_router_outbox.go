@@ -107,17 +107,27 @@ func (r *DMRouter) drainPendingTo(ctx context.Context, request outboxDrainReques
 	defer slot.release()
 	stamp := r.peerStampOf(request.peer)
 
-	answer := layerLookupNotRun
-	if !request.dmRefused && !r.client.dm.headChosenWithoutLayer(ctx, store, request.peer) {
-		var err error
-		if answer, err = r.awaitLayerKeyOutsideBarrier(&slot, stamp); err != nil {
-			return outboxInterrupted
-		}
-	}
 	queue, err := store.AwaitingKeyOutgoingTo(ctx, request.peer)
 	if err != nil {
 		log.Warn().Err(err).Str("peer", logID(request.peer.String())).Msg("dm_outbox_queue_unreadable")
 		return outboxInterrupted
+	}
+	// Peer and route notifications also wake empty queues. Do not spend
+	// the shared lookup budget unless a message actually needs a key.
+	if len(queue) == 0 {
+		return outboxDrained
+	}
+	answer := layerLookupNotRun
+	if !request.dmRefused && !r.client.dm.headChosenWithoutLayer(queue[0]) {
+		if answer, err = r.awaitLayerKeyOutsideBarrier(&slot, stamp); err != nil {
+			return outboxInterrupted
+		}
+		// Rows can change while the send barrier is released.
+		queue, err = store.AwaitingKeyOutgoingTo(ctx, request.peer)
+		if err != nil {
+			log.Warn().Err(err).Str("peer", logID(request.peer.String())).Msg("dm_outbox_queue_unreadable")
+			return outboxInterrupted
+		}
 	}
 	for _, row := range queue {
 		r.mu.RLock()
@@ -140,16 +150,10 @@ func (r *DMRouter) drainPendingTo(ctx context.Context, request outboxDrainReques
 }
 
 // headChosenWithoutLayer reports whether the author chose to send the head
-// of peer's queue without the layer: it goes classic whatever the contact's
-// resolution answers, so the drain does not wait for one. A queue that
-// cannot be read is answered no, and the drain reads it again itself.
-func (d *DMCrypto) headChosenWithoutLayer(ctx context.Context, store *chatlog.Store, peer domain.PeerIdentity) bool {
-	queue, err := store.AwaitingKeyOutgoingTo(ctx, peer)
-	if err != nil || len(queue) == 0 {
-		return false
-	}
-	chosen, err := chatlog.SendWithoutLayerFromMetadata(queue[0].Metadata)
-	return err == nil && chosen && d.pendingAllowsClassic(queue[0])
+// of the queue without the layer, so the drain need not wait for a key.
+func (d *DMCrypto) headChosenWithoutLayer(head chatlog.Entry) bool {
+	chosen, err := chatlog.SendWithoutLayerFromMetadata(head.Metadata)
+	return err == nil && chosen && d.pendingAllowsClassic(head)
 }
 
 // moveQueueHead tries to take the head of the queue out of it: settled when

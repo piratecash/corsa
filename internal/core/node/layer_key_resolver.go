@@ -132,16 +132,37 @@ func (s *trustStore) storedRecordFor(network domain.NetworkID, identity domain.P
 // another network than the node's — fails with ErrLayerKeyRequestInvalid
 // before either step.
 //
-// One call is bounded by one live question, awaited
-// layerRecordLiveAnswerWait, and one key_material fetch: at most three
-// requests, each answer awaited two seconds (RequestLayerKey).
+// After the normal live question and key_material fetch, a full XOR node
+// can use one D4 session within the caller's remaining resolution budget.
 func (s *Service) EnsureLayerKey(ctx context.Context, request domain.LayerKeyRequest) (domain.LayerKeyResult, error) {
-	return layerKeyResolution{
+	resolver := layerKeyResolution{
 		network: s.LayerNetwork(),
 		live:    s.liveLayerRecord,
 		record:  s.VerifiedRecord,
 		fetch:   s.RequestLayerKey,
-	}.ensure(ctx, request)
+	}
+	result, err := resolver.ensure(ctx, request)
+	if err == nil || s.localD2 == nil || !s.localD2.xorRelay || ctx.Err() != nil || s.isSelfIdentity(request.Peer) {
+		return result, err
+	}
+	// A live negative is authoritative even when a prior pin caused the
+	// datagram stage to try fetching a now-unavailable key.
+	if record, ok := result.Record.Get(); ok && record.LiveAnswer.Valid() {
+		if _, listed := record.LayerKeys.ForKind(request.Kind).BestSupported(); !listed {
+			return result, err
+		}
+	}
+	switch {
+	case errors.Is(err, ErrLayerKeyRecordUnknown), errors.Is(err, ErrLayerKeyNotAnnounced),
+		errors.Is(err, ErrLayerKeyChannelUnavailable), errors.Is(err, ErrLayerKeyNotReceived):
+		if resolved, ok := s.d4ResolveKeys(ctx, request); ok {
+			return resolved, nil
+		}
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
+	}
+	return result, err
 }
 
 // liveLayerRecord asks the contact's own node for its record, with a proof

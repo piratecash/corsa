@@ -15,8 +15,8 @@ import (
 	"github.com/piratecash/corsa/internal/core/sessionv2"
 )
 
-// One session carries one existing encrypted envelope and its signed
-// receipt. A broken chain is retried by the original outbox under the same ID.
+// One session carries one operation: either a key request or an existing
+// encrypted envelope and its signed receipt. Each gets a fresh ticket.
 type d4Message struct {
 	Secret  [32]byte                `json:"secret"`
 	Ticket  protocol.FindNodeAnswer `json:"ticket"`
@@ -73,7 +73,7 @@ func (s *Service) startD4(e protocol.Envelope, claimed, dispatched time.Time) {
 		if p == nil {
 			return
 		}
-		s.d4Session(p, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer) {
+		s.d4Session(s.runCtx, p, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer) {
 			stage = "admission"
 			packet, err := json.Marshal(d4Message{Secret: secret, Ticket: result.Answer, Message: ownDMFrame(e)})
 			if err != nil || len(packet) >= protocol.MaxFrameLine || peer.Identity.String() != e.Recipient {
@@ -123,7 +123,7 @@ func (s *Service) startD4(e protocol.Envelope, claimed, dispatched time.Time) {
 }
 
 func (s *Service) d4Accept(p *d4Path) {
-	s.d4Session(p, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer) {
+	s.d4Session(s.runCtx, p, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer) {
 		raw, err := bufio.NewReaderSize(conn, protocol.MaxFrameLine).ReadSlice('\n')
 		var packet d4Message
 		if err != nil || json.Unmarshal(raw, &packet) != nil || d4Challenge(packet.Secret) != p.request.Challenge {
@@ -136,6 +136,10 @@ func (s *Service) d4Accept(p *d4Path) {
 			return
 		}
 		frame := packet.Message
+		if frame.Type == d4GetKeys {
+			s.d4AnswerKeys(conn)
+			return
+		}
 		if frame.Type != "send_message" || frame.Topic != "dm" || frame.Address != peer.Identity.String() || frame.Recipient != s.identity.Address ||
 			directmsg.HasV2EnvelopePrefix([]byte(frame.Body)) {
 			return

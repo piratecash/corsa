@@ -42,7 +42,19 @@ usable path. A definitive relay refusal with no other live send also qualifies. 
 runs at a time. This does not route files, control DMs or direct-only v2 frames. Every participant
 must have negotiated `overlay_dm_v1` and the XOR relay capability. Desktop accepts DMs by default. A receiving headless node
 requires `CORSA_ACCEPT_DM=1`. Desktop uses the same retry queue, contact protection policy and
-receipt verification. Key discovery still uses datagrams. Android remains a light client. The target ID and traffic sizes are visible to relays.
+receipt verification. Android remains a light client. The target ID and traffic sizes are visible to relays.
+
+When Desktop sends the first message to a contact by ID, it first tries ordinary key resolution.
+If datagrams cannot supply the record or key, the sender can request both over DHT. One fresh
+session carries `message.type=get_dm_keys_v1` inside the same authenticated request as a DM.
+The target answers only for itself. Its JSON line contains `record` (the signed identity record)
+and `key_material` (standard base64 of the binary KeyMaterialResponse). The sender verifies the
+network, target identity, signature, DM availability, generation, ML-KEM-768 encoding, key hash
+and any existing pin before accepting the record under the usual sequence rules. Only a positive
+answer is accepted. A failed request never authorizes a downgrade.
+
+The message uses a second session with a new secret and challenge. Both lookups and all retries
+share the FIND_NODE limits above. Empty outbox notifications do not trigger lookups.
 
 * Delivery lookups use hop IDs with high 16 bits `0xd401` and random low 48 bits. Other local
   lookups avoid this prefix. The challenge is SHA-256 of `corsa-find-node-challenge-v1`, a zero
@@ -55,7 +67,7 @@ receipt verification. Key discovery still uses datagrams. Android remains a ligh
   cannot use that path. The path never enters the mesh routing table.
 * The endpoints run session v2 with the network field scoped to
   `<network>/overlay_dm_v1/<hex challenge>`. The initiator pins the requested identity. Inside TLS
-  a single JSON line carries the secret, signed answer and original DM. The recipient checks
+  a single JSON line carries the secret, signed answer and either a key request or the original DM. The recipient checks
   the ticket and the authenticated author before ordinary message admission. The signed delivered
   receipt returns inside TLS and passes the usual verification, including the envelope digest
   for layered messages. A broken path leaves retries to the existing outbox with the same message ID.
@@ -159,8 +171,20 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 прямой доставки v2 сохраняют прежние пути. Все участники должны согласовать `overlay_dm_v1`
 и роль XOR. Desktop принимает личные сообщения по умолчанию, на принимающем `corsa-node` требуется
 `CORSA_ACCEPT_DM=1`. Desktop использует обычную очередь повторов, правила защиты контакта и проверку
-квитанций. Для получения ключей по-прежнему нужны датаграммы. Android остаётся лёгким клиентом.
+квитанций. Android остаётся лёгким клиентом.
 Посредники видят цель поиска и размеры трафика.
+
+При первой отправке по ID Desktop сначала запрашивает ключи обычным способом. Если через
+датаграммы не удалось получить запись или ключ, отправитель может запросить оба через DHT.
+В отдельной защищённой сессии он передаёт `message.type=get_dm_keys_v1`. Получатель отвечает
+только за себя. В строке JSON он возвращает подписанную запись `record` и бинарный ответ
+KeyMaterialResponse в стандартном base64 в поле `key_material`. Отправитель проверяет сеть,
+ID, подпись, разрешение на приём сообщений, поколение, формат ML-KEM-768, хеш и прежнюю
+привязку ключа. Затем применяются штатные правила проверки номера записи. Принимается только
+положительный ответ. Сбой запроса не разрешает понизить защиту.
+
+Для сообщения нужна вторая сессия с новым секретом и вызовом. Оба поиска и их повторы
+расходуют общий лимит FIND_NODE. Уведомления для пустой очереди поиск не запускают.
 
 * Старшие 16 бит идентификатора на каждом переходе равны `0xd401`, младшие 48 случайны. Обычный
   поиск пропускает этот префикс. Вызов равен SHA-256 от строки `corsa-find-node-challenge-v1`,
@@ -173,7 +197,7 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
   не могут использовать этот путь. В таблицу mesh он не попадает.
 * Конечные узлы запускают сессию v2 с областью `<сеть>/overlay_dm_v1/<вызов в hex>` и проверкой
   ожидаемой идентичности цели. Внутри TLS одна строка JSON содержит секрет, подписанный ответ и
-  исходное сообщение. Получатель проверяет ответ и автора сессии, затем применяет обычные правила приёма.
+  запрос ключей либо исходное сообщение. Получатель проверяет ответ и автора сессии, затем применяет обычные правила приёма.
   Подписанная квитанция возвращается внутри TLS. Отправитель проверяет её штатным способом, включая
   отпечаток многослойного конверта. При обрыве повтором управляет прежняя очередь с исходным ID.
   Отладочное событие `dht_dm_fallback` показывает последний этап без ID сообщения и участников.

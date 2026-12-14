@@ -182,10 +182,15 @@ func requireProtection(t *testing.T, who string, got domain.MessageProtection, l
 }
 
 func TestDesktopDHTFallback(t *testing.T) {
+	t.Run("datagram_keys", func(t *testing.T) { testDesktopDHTFallback(t, true) })
+	t.Run("new_contact_without_datagrams", func(t *testing.T) { testDesktopDHTFallback(t, false) })
+}
+
+func testDesktopDHTFallback(t *testing.T, datagrams bool) {
 	start := func(relay string) *gatedNode {
 		t.Helper()
 		cfg := node.RestartableNodeConfigForInterop(t.TempDir(), node.FreeAddressForInterop(t))
-		cfg.EnableDatagramV1, cfg.HoldDMUntilReachable, cfg.AllowPrivatePeers = true, true, true
+		cfg.EnableDatagramV1, cfg.HoldDMUntilReachable, cfg.AllowPrivatePeers = datagrams, true, true
 		if relay != "" {
 			cfg.ConnectOnly, cfg.BootstrapPeers = relay, []string{relay}
 		}
@@ -199,13 +204,33 @@ func TestDesktopDHTFallback(t *testing.T) {
 	}
 	relay := start("")
 	author, recipient := start(relay.cfg.ListenAddress), start(relay.cfg.ListenAddress)
-	author.importContact(recipient.id)
-	recipient.importContact(author.id)
-	node.WaitForConditionForInterop(t, 30*time.Second, "no route for key resolution", func() bool {
-		return node.DatagramReachableForInterop(t, author.svc, recipient.address(), domain.DTypeGetIdentity) &&
-			node.DatagramReachableForInterop(t, author.svc, recipient.address(), domain.DTypeKeyMaterial)
-	})
-	sent := author.send(recipient.address())
+	var sent service.DirectMessage
+	if datagrams {
+		author.importContact(recipient.id)
+		recipient.importContact(author.id)
+		node.WaitForConditionForInterop(t, 30*time.Second, "no route for key resolution", func() bool {
+			return node.DatagramReachableForInterop(t, author.svc, recipient.address(), domain.DTypeGetIdentity) &&
+				node.DatagramReachableForInterop(t, author.svc, recipient.address(), domain.DTypeKeyMaterial)
+		})
+		sent = author.send(recipient.address())
+	} else {
+		node.WaitForDHTLinkForInterop(t, author.svc, relay.svc)
+		node.WaitForDHTLinkForInterop(t, relay.svc, recipient.svc)
+		if _, ok := author.svc.VerifiedRecord(author.svc.LayerNetwork(), recipient.address()); ok {
+			t.Fatal("recipient record already available before first send")
+		}
+		for _, kind := range []string{"fetch_contacts", "fetch_trusted_contacts"} {
+			for _, contact := range author.svc.HandleLocalFrame(protocol.Frame{Type: kind}).Contacts {
+				if contact.Address == recipient.id.Address && contact.BoxKey != "" {
+					t.Fatal("recipient box key already known")
+				}
+			}
+		}
+		if err := author.router.SendMessageAsync(recipient.address(), domain.OutgoingDM{Body: gatedInteropBody}); err != nil {
+			t.Fatal(err)
+		}
+		sent = author.conversationWith(recipient.address(), "author")
+	}
 	requireProtection(t, "outgoing DM", sent.Protection, true)
 	received := recipient.conversationWith(author.address(), "recipient")
 	if received.ID != sent.ID || received.Body != gatedInteropBody {
@@ -218,7 +243,11 @@ func TestDesktopDHTFallback(t *testing.T) {
 		rows, err := author.client.FetchConversation(t.Context(), recipient.address())
 		return err == nil && len(rows) == 1 && rows[0].ID == sent.ID && rows[0].ReceiptStatus == service.MessageStatusDelivered
 	})
-	node.RequireDHTDeliveryForInterop(t, recipient.svc)
+	want := 1
+	if !datagrams {
+		want++ // one separate key lookup
+	}
+	node.RequireDHTDeliveryForInterop(t, recipient.svc, want)
 	author.restart()
 	own := author.conversationWith(recipient.address(), "author after restart")
 	if own.ID != sent.ID || own.Body != gatedInteropBody || own.ReceiptStatus != service.MessageStatusDelivered {

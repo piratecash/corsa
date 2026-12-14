@@ -214,10 +214,10 @@ func (c *d4Conn) Write(data []byte) (int, error) {
 
 // Scope both TLS exporter proofs to this network, purpose and challenge.
 // Inner greetings do not publish addresses, create peers or confer transit.
-func (s *Service) d4Session(p *d4Path, use func(context.Context, net.Conn, sessionv2.Peer)) {
+func (s *Service) d4Session(parent context.Context, p *d4Path, use func(context.Context, net.Conn, sessionv2.Peer)) {
 	id := hex.EncodeToString(p.request.Challenge[:])
 	defer s.localD2.delivery.remove(id, p)
-	ctx, cancel := context.WithDeadline(s.runCtx, p.expires)
+	ctx, cancel := context.WithDeadline(parent, p.expires)
 	defer cancel()
 	dst := p.down
 	if dst == nil {

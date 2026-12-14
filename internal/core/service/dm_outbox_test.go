@@ -56,6 +56,15 @@ func lookupPaused(g gatedClient) bool {
 	return paused
 }
 
+func TestEmptyOutboxDoesNotResolveKeys(t *testing.T) {
+	g := newGatedClient(t)
+	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
+	if got := r.drainPendingTo(t.Context(), outboxDrainRequest{peer: g.peer()}); got != outboxDrained {
+		t.Fatalf("empty queue: %v", got)
+	}
+	g.resolver.AssertNumberOfCalls(t, "EnsureLayerKey", 0)
+}
+
 // News about one recipient — a route to it, evidence it is up — lifts the
 // gate's pause on it, so the drain it wakes asks the node instead of
 // answering from the pause; a refresh of the table as a whole lifts nothing,
