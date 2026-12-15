@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -156,10 +157,14 @@ type ownDMReceiptBarrier struct {
 	entered chan protocol.DeliveryReceipt
 	release <-chan struct{}
 	once    sync.Once
+	firstID atomic.Pointer[string]
 }
 
 func (s *ownDMReceiptBarrier) UpdateDeliveryStatus(ctx context.Context, receipt protocol.DeliveryReceipt) bool {
-	if receipt.Sender == s.author && receipt.Status == protocol.ReceiptStatusDelivered {
+	// Arm only after X has stored the key-resolution send. Its
+	// duplicate receipts must never consume the barrier for the next send.
+	first := s.firstID.Load()
+	if first != nil && string(receipt.MessageID) != *first && receipt.Sender == s.author && receipt.Status == protocol.ReceiptStatusDelivered {
 		s.once.Do(func() { s.entered <- receipt })
 		select {
 		case <-s.release:
@@ -204,6 +209,9 @@ func TestOwnDMRuntimeOriginalSDKSQLiteAndNonContactHopR(t *testing.T) {
 		release:             releaseReceipt,
 	}
 	x.nodeService.RegisterMessageStore(receiptBarrier)
+	// Keep automatic seen receipts from bypassing the delivery barrier.
+	// The test marks the second message seen explicitly after release.
+	x.router.SetReaderBackground(true)
 	if err := x.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -271,9 +279,24 @@ func TestOwnDMRuntimeOriginalSDKSQLiteAndNonContactHopR(t *testing.T) {
 			t.Fatal("Y became K before own send")
 		}
 	}
-	if stats := c.nodeService.SecureSessionStoreStats(); stats.RelationAllocations != 0 || stats.RelationConfirmed != 0 {
-		t.Fatal("R appeared before any own send", stats)
+	// The first send waits for X's key. Its eventual replacement is not
+	// an original submission and cannot establish the two relations.
+	first, err := c.SendDirectMessage(t.Context(), x.Address(), "resolve X's layer key via Y")
+	if err != nil || first == nil || first.Protection == nil || *first.Protection != SendProtectionAwaitingKey {
+		t.Fatal("expected the first SDK send to await X's layer key", err)
 	}
+	waitForStatus := func(id, status string) {
+		t.Helper()
+		ownDMRuntimeWait(t, "SDK send did not reach "+status, func() bool {
+			row, err := c.client.ChatlogGateway().Store().ReadLastEntry(t.Context(), "dm", target)
+			return err == nil && row != nil && row.ID == id && string(row.DeliveryStatus) == status
+		})
+	}
+	ownDMRuntimeWait(t, "X did not store the first layered message", func() bool {
+		row, err := x.client.ChatlogGateway().Store().ReadLastEntry(t.Context(), "dm", domain.PeerIdentityFromWire(c.Address()))
+		return err == nil && row != nil && row.ID == first.ID
+	})
+	receiptBarrier.firstID.Store(&first.ID)
 	// Real fixed startup window, no private clock; use the test deadline as the
 	// outer bound. It is part of this finite light integration, not a load run.
 	if remaining := time.Minute + time.Second - time.Since(startup); remaining > 0 {
@@ -283,9 +306,12 @@ func TestOwnDMRuntimeOriginalSDKSQLiteAndNonContactHopR(t *testing.T) {
 			t.Fatal(t.Context().Err())
 		}
 	}
+	if stats := c.nodeService.SecureSessionStoreStats(); stats.RelationAllocations != 0 || stats.RelationConfirmed != 0 {
+		t.Fatal("R appeared before an original submission", stats)
+	}
 	sent, err := c.SendDirectMessage(t.Context(), x.Address(), "original SDK to R through genuine Y")
-	if err != nil || sent == nil {
-		t.Fatal("ordinary SDK echo", err)
+	if err != nil || sent == nil || sent.Protection == nil || *sent.Protection != SendProtectionQueued {
+		t.Fatal("expected an original SDK submission with X's key ready", err)
 	}
 	ownDMRuntimeWait(t, "actual X SQLite delivery missing", func() bool {
 		row, err := x.client.ChatlogGateway().Store().ReadLastEntry(t.Context(), "dm", domain.PeerIdentityFromWire(c.Address()))
@@ -321,12 +347,20 @@ func TestOwnDMRuntimeOriginalSDKSQLiteAndNonContactHopR(t *testing.T) {
 	// the "already available" record of the recipient role, so the one
 	// original claim earns both roles — X as OutgoingSend, Y as ProvenNextHop.
 	history, err := c.client.FetchConversation(t.Context(), target)
-	if err != nil || len(history) != 1 || history[0].ID != sent.ID {
+	if err != nil || len(history) != 2 || history[0].ID != first.ID || history[1].ID != sent.ID {
 		t.Fatal("original sender conversation", len(history), err)
 	}
-	if _, layered := history[0].Protection.LayerProfile(); !layered {
-		t.Fatal("the send did not resolve X's layer before Submit", history[0].Protection)
+	for _, entry := range history {
+		if _, layered := entry.Protection.LayerProfile(); !layered {
+			t.Fatal("the send did not use X's layer", entry.Protection)
+		}
 	}
+	defer func() {
+		if t.Failed() {
+			stats := c.nodeService.SecureSessionStoreStats()
+			t.Logf("relation allocations %d, confirmed %d", stats.RelationAllocations, stats.RelationConfirmed)
+		}
+	}()
 	ownDMRuntimeWait(t, "original own writer ACK never earned the X and non-K Y R", func() bool {
 		stats := c.nodeService.SecureSessionStoreStats()
 		return stats.RelationAllocations == 2 && stats.RelationConfirmed == 2
@@ -350,21 +384,14 @@ func TestOwnDMRuntimeOriginalSDKSQLiteAndNonContactHopR(t *testing.T) {
 		t.Fatal("sender received delivery confirmation before X's receipt was released", err)
 	}
 	release()
-	waitForStatus := func(status string) {
-		t.Helper()
-		ownDMRuntimeWait(t, "original send did not reach "+status, func() bool {
-			row, err := c.client.ChatlogGateway().Store().ReadLastEntry(t.Context(), "dm", target)
-			return err == nil && row != nil && row.ID == sent.ID && string(row.DeliveryStatus) == status
-		})
-	}
-	waitForStatus(protocol.ReceiptStatusDelivered)
+	waitForStatus(sent.ID, protocol.ReceiptStatusDelivered)
 	sender := domain.PeerIdentityFromWire(c.Address())
 	if err := x.client.MarkConversationSeen(t.Context(), sender, []service.DirectMessage{{
 		ID: sent.ID, Sender: sender, Recipient: target, ReceiptStatus: protocol.ReceiptStatusDelivered,
 	}}); err != nil {
 		t.Fatalf("mark original message seen: %v", err)
 	}
-	waitForStatus(protocol.ReceiptStatusSeen)
+	waitForStatus(sent.ID, protocol.ReceiptStatusSeen)
 
 	if err := c.Close(); err != nil {
 		t.Fatal("original Runtime Close", err)
