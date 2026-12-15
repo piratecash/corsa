@@ -8,15 +8,10 @@
 // logs) is placed under the app's no-backup dir instead, before anything
 // derives a path from appdata.DefaultDir. See datadir_android.go.
 //
-// KNOWN LIMITATION — foreground-only operation. The node lives inside
-// the Activity process: the Android wrapper currently declares no service,
-// push receiver or reconnect mechanism. Once the Activity leaves the
-// foreground, Doze/App Standby throttle the network and the process may be
-// killed. Messages are received only while the app is open. The protocol has
-// no durable mailbox, and sender-side delivery retry gives up after roughly 3.5
-// hours (internal/core/node/delivery_retry.go), so a client that stays
-// closed longer than that misses those messages permanently. Tracked in
-// docs/roadmap.md, "Android background delivery" (#iter-25).
+// The Android wrapper runs NetworkService in this same process during
+// an active session unless disabled in Settings. Doze and process death
+// can still interrupt delivery. See docs/roadmap.md, "Android background
+// delivery" (#iter-25).
 package main
 
 import (

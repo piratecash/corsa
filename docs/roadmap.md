@@ -294,16 +294,15 @@ breaking existing identity, delivery, or capability semantics.
 **Goal:** reliable message delivery for the Android client while the app is
 backgrounded or closed.
 
-**Problem:** the client is foreground-only today. The Android wrapper currently
-declares no service or push receiver, Doze/App Standby throttle the network
-once the Activity leaves the foreground, and the process may be killed. The
-protocol has no durable mailbox and sender-side delivery retry gives up
-after roughly 3.5 hours (`internal/core/node/delivery_retry.go`), so an
-Android client closed for longer misses those messages permanently.
+**Implemented.** During an active session the Android foreground service
+keeps the light client running when the app is minimized. The background
+connection is enabled by default and can be disabled in Console → Settings.
 
-**Approach:** add a foreground service to the standard Android wrapper so it
-keeps the node alive during an active session, and add a durable-mailbox
-mechanism on the protocol side to cover longer offline windows.
+**Remaining work.** Doze can suspend network access and Android can stop the
+process. The sender retries unconfirmed messages until confirmation,
+withdrawal or expiry (`internal/core/node/delivery_retry.go`). If the sender
+is also offline when the recipient returns, there is no durable mailbox to
+deliver from. Add protocol support for longer offline windows.
 
 **Done when:** a message sent to an Android device that stays offline for a
 day is delivered on the next app start without manual resync.

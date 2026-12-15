@@ -53,9 +53,10 @@ import (
 )
 
 type Window struct {
-	unreadBadge      atomic.Pointer[unreadBadge]
-	readerBackground bool
-	router           *service.DMRouter
+	unreadBadge       atomic.Pointer[unreadBadge]
+	readerBackground  bool
+	router            *service.DMRouter
+	backgroundNetwork func(enabled bool, channel, status string) // Android only
 	// reactionRouter narrows what a reaction decision may reach, and is nil in
 	// production — reactions() falls back to router. A test sets it to observe
 	// the one call that distinguishes a wired chip row from an unwired one.
@@ -780,6 +781,7 @@ func NewWindow(client *service.DesktopClient, router *service.DMRouter, eventBus
 		cmdTable:                 cmdTable,
 		runtime:                  runtime,
 		prefs:                    prefs,
+		backgroundNetwork:        platformBackgroundNetwork,
 		theme:                    theme,
 		language:                 language,
 		languageOptions:          make(map[string]*widget.Clickable),
@@ -1176,6 +1178,11 @@ func (w *Window) loop(window *app.Window) error {
 			background := !e.Config.Focused || e.Config.Mode == app.Minimized
 			if background != w.readerBackground {
 				w.readerBackground = background
+				// Gio reports Android onResume as focus gained. Start while
+				// visible and keep the service running through onPause.
+				if !background {
+					w.applyBackgroundNetwork()
+				}
 				w.chatReader.reported = nil
 				w.router.SetReaderBackground(background)
 			}
@@ -7854,6 +7861,7 @@ func (w *Window) selectLanguage(code string) {
 		w.prefs.Language = w.language
 		_ = w.prefs.Save()
 	}
+	w.applyBackgroundNetwork()
 	w.invalidate()
 }
 

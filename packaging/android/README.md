@@ -49,3 +49,26 @@ in its task cannot receive that activity's result, so
 `startActivityForResult` comes back as `RESULT_CANCELED` immediately. That is
 the whole of the file picker, in both directions. `singleTask` keeps the same
 "one instance, at the root of its task" behaviour and lets the picker answer.
+
+## Background connection
+
+**Console → Settings → Background connection** is Android-only and defaults
+to on for new and existing profiles. Gio reports activity resume through
+`ConfigEvent.Focused`. The window starts `chat.corsa.NetworkService` then,
+while foreground starts are allowed, and updates it when the setting or
+language changes. The service runs in the same process as the existing Go
+light client. It never opens another identity or database.
+
+The foreground service has a quiet notification channel without a badge.
+Unread counts use a separate channel. On Android 13+ the app asks once
+for notification permission while visible. Denial hides notifications
+from the drawer but does not stop the service.
+
+Turning the option off stops the service immediately and restores ordinary
+Android process management. Existing connections may still work until Android
+suspends the app. Removing the task also stops the service. It does not start
+at boot or restart after process death. Doze can interrupt network access.
+
+For Google Play, declare the `specialUse` foreground service and explain
+why a live peer-to-peer session is needed for incoming messages. The manifest
+contains the subtype description for review.

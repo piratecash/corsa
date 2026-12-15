@@ -11,6 +11,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"github.com/rs/zerolog/log"
 
 	"github.com/piratecash/corsa/internal/app/desktop/ui"
 	"github.com/piratecash/corsa/internal/core/updatecheck"
@@ -70,6 +71,9 @@ func (c *consoleModal) handleSettingsActions(gtx layout.Context) {
 		c.languageMenuOpen = !c.languageMenuOpen
 	}
 
+	for c.backgroundNetworkToggle.Clicked(gtx) {
+		c.parent.toggleBackgroundNetwork()
+	}
 	for c.updateCheckToggle.Clicked(gtx) {
 		c.parent.setReleaseCheckEnabled(!c.parent.releaseCheckEnabled())
 	}
@@ -121,13 +125,47 @@ func (c *consoleModal) layoutSettingsColumn(gtx layout.Context) layout.Dimension
 }
 
 func (c *consoleModal) layoutSettingsSections(gtx layout.Context) layout.Dimensions {
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(c.layoutLanguageSection),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(settingsSectionGapDp)}.Layout),
-		layout.Rigid(c.layoutReleaseCheckSection),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(settingsSectionGapDp)}.Layout),
-		layout.Rigid(c.layoutIdentityPinSettings),
-	)
+	gap := layout.Rigid(layout.Spacer{Height: unit.Dp(settingsSectionGapDp)}.Layout)
+	sections := []layout.FlexChild{layout.Rigid(c.layoutLanguageSection)}
+	if c.parent.backgroundNetwork != nil {
+		sections = append(sections, gap, layout.Rigid(c.layoutBackgroundNetwork))
+	}
+	sections = append(sections, gap, layout.Rigid(c.layoutReleaseCheckSection), gap, layout.Rigid(c.layoutIdentityPinSettings))
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, sections...)
+}
+
+func (c *consoleModal) layoutBackgroundNetwork(gtx layout.Context) layout.Dimensions {
+	w := c.parent
+	return w.kit().Checkbox(gtx, &c.backgroundNetworkToggle, ui.Checkbox{
+		Label:   w.t("settings.background_network"),
+		Note:    w.t("settings.background_network_note"),
+		Checked: w.backgroundNetworkEnabled(),
+		Check:   w.checkIcon,
+	})
+}
+
+func (w *Window) backgroundNetworkEnabled() bool {
+	return w.prefs == nil || !w.prefs.DisableBackgroundNetwork
+}
+
+func (w *Window) applyBackgroundNetwork() {
+	if w.backgroundNetwork != nil {
+		w.backgroundNetwork(w.backgroundNetworkEnabled(), w.t("settings.background_network"), w.t("network.background_status"))
+	}
+}
+
+func (w *Window) toggleBackgroundNetwork() {
+	if w.backgroundNetwork == nil || w.prefs == nil {
+		return
+	}
+	w.prefs.DisableBackgroundNetwork = !w.prefs.DisableBackgroundNetwork
+	if err := w.prefs.Save(); err != nil {
+		log.Warn().Err(err).Msg("saving the background network preference failed")
+		// Still honour a request to stop for this session.
+		w.prefs.DisableBackgroundNetwork = true
+	}
+	w.applyBackgroundNetwork()
+	w.invalidate()
 }
 
 func (c *consoleModal) settingsHeading(gtx layout.Context, text string) layout.Dimensions {

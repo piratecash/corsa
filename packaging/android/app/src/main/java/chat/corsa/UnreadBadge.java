@@ -26,16 +26,49 @@ public final class UnreadBadge {
     private static int unread;
     private static String caption;
     private static boolean waitingForPermission;
+    private static boolean backgroundEnabled;
 
     public static void bind(View view) {
         main.post(() -> {
             currentView = new WeakReference<>(view);
             view.getViewTreeObserver().addOnWindowFocusChangeListener(focused -> {
-                if (focused && waitingForPermission && currentView.get() == view) {
-                    publish(view.getContext().getApplicationContext());
+                if (focused && currentView.get() == view) {
+                    if (waitingForPermission) {
+                        publish(view.getContext().getApplicationContext());
+                    } else if (backgroundEnabled) {
+                        requestPermissionOnce(view);
+                    }
                 }
             });
+            if (backgroundEnabled) {
+                requestPermissionOnce(view);
+            }
         });
+    }
+
+    // The first unread message may arrive with no visible activity. Ask
+    // while the app is open, sharing the badge's one-time prompt.
+    static void setBackgroundEnabled(boolean enabled) {
+        main.post(() -> {
+            backgroundEnabled = enabled;
+            if (enabled) {
+                requestPermissionOnce(currentView.get());
+            }
+        });
+    }
+
+    private static void requestPermissionOnce(View view) {
+        if (Build.VERSION.SDK_INT < 33 || view == null || !view.hasWindowFocus()
+                || !(view.getContext() instanceof Activity)) {
+            return;
+        }
+        Activity activity = (Activity) view.getContext();
+        SharedPreferences prefs = activity.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean("asked", false) && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("asked", true).apply();
+            activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
+        }
     }
 
     public static void set(Context context, int count, String label) {
@@ -56,14 +89,7 @@ public final class UnreadBadge {
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
             waitingForPermission = true;
-            View view = currentView.get();
-            SharedPreferences prefs = context.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE);
-            if (view != null && view.hasWindowFocus() && view.getContext() instanceof Activity
-                    && !prefs.getBoolean("asked", false)) {
-                prefs.edit().putBoolean("asked", true).apply();
-                ((Activity) view.getContext()).requestPermissions(
-                        new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
-            }
+            requestPermissionOnce(currentView.get());
             return;
         }
         waitingForPermission = false;

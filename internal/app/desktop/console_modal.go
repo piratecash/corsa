@@ -190,6 +190,7 @@ type consoleModal struct {
 	identityPinRemoval       *identityPinDialog // UI goroutine; cancelled on close/shutdown.
 	identityPinRemovalButton widget.Clickable
 	pinReturnFocus           bool
+	backgroundNetworkToggle  widget.Clickable
 	// updateCheckToggle is the consent switch for the GitHub release check and
 	// updateCheckNow the manual run of it. Both change state on the Window
 	// (which owns the preference and the checker), not here.

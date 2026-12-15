@@ -15,6 +15,9 @@ import (
 // the compiler drop dead branches.
 const isAndroid = false
 
+// No Android service or corresponding setting on desktop.
+var platformBackgroundNetwork func(enabled bool, channel, status string)
+
 // exportFileName returns the name to hand to the platform save dialog.
 // Only the Android exporter needs a MIME-driven adjustment (see
 // open_android.go); desktop dialogs take any name as-is.

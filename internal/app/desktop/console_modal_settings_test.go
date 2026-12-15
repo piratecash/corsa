@@ -463,3 +463,59 @@ func checkboxBounds(t *testing.T, router *input.Router) image.Rectangle {
 	}
 	return found[0]
 }
+
+func TestBackgroundNetworkSetting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	// Simulate an existing profile saved before the option was introduced.
+	if err := (&Preferences{path: path, Language: "en"}).Save(); err != nil {
+		t.Fatal(err)
+	}
+	w := newConsoleModalTestWindow(t)
+	var err error
+	w.prefs, err = LoadPreferences(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []bool
+	w.backgroundNetwork = func(enabled bool, channel, status string) {
+		calls = append(calls, enabled)
+		if channel != w.t("settings.background_network") || status != w.t("network.background_status") {
+			t.Fatal("notification language does not match the UI")
+		}
+	}
+	openConsoleForTest(w)
+	w.consoleModal.selectTab(consoleTabSettings)
+	w.applyBackgroundNetwork()
+	var router input.Router
+	frame := func(want bool) image.Rectangle {
+		t.Helper()
+		settingsTabFrame(t, w, &router, image.Pt(360, 800))
+		for _, node := range router.AppendSemantics(nil) {
+			if node.Desc.Class == semantic.CheckBox && node.Desc.Label == w.t("settings.background_network") {
+				if node.Desc.Selected != want {
+					t.Fatalf("checked = %v, want %v", node.Desc.Selected, want)
+				}
+				return node.Desc.Bounds
+			}
+		}
+		t.Fatal("missing background network checkbox")
+		return image.Rectangle{}
+	}
+
+	box := frame(true)
+	for _, want := range []bool{false, true} {
+		press(&router, centreOf(box))
+		box = frame(want)
+		loaded, err := LoadPreferences(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loaded.DisableBackgroundNetwork == want || loaded.Language != "en" {
+			t.Fatalf("unexpected saved preferences: %+v", loaded)
+		}
+	}
+	w.selectLanguage("ru")
+	if !reflect.DeepEqual(calls, []bool{true, false, true, true}) {
+		t.Fatalf("service calls on resume, disable, enable and language change = %v", calls)
+	}
+}

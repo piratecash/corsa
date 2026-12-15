@@ -18,6 +18,8 @@ type Preferences struct {
 	Language     string            `json:"language"`
 	Aliases      map[string]string `json:"aliases,omitempty"`
 	RecentEmojis []string          `json:"recent_emojis,omitempty"`
+	// Store the opt-out so existing and new Android profiles default to on.
+	DisableBackgroundNetwork bool `json:"disable_background_network,omitempty"`
 	// CheckGitHubReleases is consent to ask the project's repository which
 	// release is the newest. OFF by default and never implied: the request
 	// goes straight to a third party, outside the p2p transport, and shows
