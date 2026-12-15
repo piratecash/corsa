@@ -242,6 +242,7 @@ func testDesktopDHTFallback(t *testing.T, datagrams bool) {
 	}
 	requireProtection(t, "incoming DM", received.Protection, true)
 	ref := domain.MessageRef{Topic: "dm", ID: sent.ID, Sender: author.id.Address, Recipient: recipient.id.Address}
+	requireMainnetEnvelope(t, author, ref)
 	node.WaitForSignedReceiptForInterop(t, author.svc, recipient.svc, ref, protocol.ReceiptStatusDelivered)
 	node.WaitForConditionForInterop(t, 10*time.Second, "Desktop did not persist delivered", func() bool {
 		rows, err := author.client.FetchConversation(t.Context(), recipient.address())
@@ -330,6 +331,7 @@ func TestGatedLayeredDMAcrossReleasedRelay(t *testing.T) {
 			}
 			requireProtection(t, "the recipient", received.Protection, true)
 			ref := domain.MessageRef{Topic: "dm", ID: sent.ID, Sender: author.id.Address, Recipient: recipient.id.Address}
+			requireMainnetEnvelope(t, author, ref)
 			node.WaitForSignedReceiptForInterop(t, author.svc, recipient.svc, ref, protocol.ReceiptStatusDelivered)
 
 			author.restart()
@@ -339,5 +341,17 @@ func TestGatedLayeredDMAcrossReleasedRelay(t *testing.T) {
 			}
 			requireProtection(t, "the author after a restart", own.Protection, true)
 		})
+	}
+}
+
+func requireMainnetEnvelope(t *testing.T, author *gatedNode, ref domain.MessageRef) {
+	t.Helper()
+	body, err := author.client.LayeredReceiptBody(t.Context(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inspection, err := directmsg.InspectEnvelope(ref.Sender, identity.PublicKeyBase64(author.id.PublicKey), ref.Recipient, body)
+	if err != nil || !inspection.Mainnet {
+		t.Fatalf("want signed mainnet message, got mainnet=%t err=%v", inspection.Mainnet, err)
 	}
 }

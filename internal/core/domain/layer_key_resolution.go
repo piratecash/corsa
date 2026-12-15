@@ -20,6 +20,8 @@ var ErrInvalidLayerKeyRequest = errors.New("domain: invalid layer key request")
 // decision reads it: whose it is, its seq, its layer_keys statement, and
 // where it came from.
 type VerifiedRecordView struct {
+	// Mainnet confirms the owner also signed this key record for protocol 32.
+	Mainnet   bool
 	Peer      PeerIdentity
 	Seq       IdentityRecordSeq
 	LayerKeys RecordLayerKeys

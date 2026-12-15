@@ -77,8 +77,22 @@ func (s *Service) heldReceiptSignaturePolicy(ref domain.MessageRef) (domain.Rece
 }
 
 type sentReceiptBinding struct {
-	policy      domain.ReceiptSignaturePolicy
+	policy   domain.ReceiptSignaturePolicy
+	envelope receiptEnvelope
+}
+
+// Only the locally authenticated envelope selects the transcript domain.
+// A peer, including a relay, cannot choose it via a receipt frame.
+type receiptEnvelope struct {
 	fingerprint domain.EnvelopeFingerprint
+	mainnet     bool
+}
+
+func (e receiptEnvelope) network() domain.NetworkID {
+	if e.mainnet {
+		return domain.MainnetID
+	}
+	return networkName
 }
 
 // A store which accepts layered messages must return the actual persisted
@@ -87,36 +101,36 @@ type layeredReceiptStore interface {
 	LayeredReceiptBody(context.Context, domain.MessageRef) (string, error)
 }
 
-// receiptFingerprint looks up the envelope independently of the receipt.
+// receiptEnvelope looks up the envelope independently of the receipt.
 // A missing body or key for a layered row must never select the v1 transcript.
-func (s *Service) receiptFingerprint(ctx context.Context, ref domain.MessageRef, policy domain.ReceiptSignaturePolicy) (domain.EnvelopeFingerprint, error) {
+func (s *Service) receiptEnvelope(ctx context.Context, ref domain.MessageRef, policy domain.ReceiptSignaturePolicy) (receiptEnvelope, error) {
 	if policy != domain.ReceiptSignatureLayeredStrict {
-		return domain.EnvelopeFingerprint{}, nil
+		return receiptEnvelope{}, nil
 	}
 	var body string
 	if s.messageStore != nil {
 		store, ok := s.messageStore.(layeredReceiptStore)
 		if !ok {
-			return domain.EnvelopeFingerprint{}, protocol.ErrReceiptSignature
+			return receiptEnvelope{}, protocol.ErrReceiptSignature
 		}
 		var err error
 		body, err = store.LayeredReceiptBody(ctx, ref)
 		if err != nil {
-			return domain.EnvelopeFingerprint{}, err
+			return receiptEnvelope{}, err
 		}
 	} else {
 		s.deliveryMu.RLock()
 		sent := s.signedSentDMIDs[ref.Key()]
 		id := messageIdentity{MessageID: protocol.MessageID(ref.ID), Sender: ref.Sender, Recipient: ref.Recipient}
-		if pending := s.awaitingDelivered[id]; pending != nil && sent.fingerprint.IsZero() {
+		if pending := s.awaitingDelivered[id]; pending != nil && sent.envelope.fingerprint.IsZero() {
 			body = string(pending.Envelope.Payload)
 		}
 		s.deliveryMu.RUnlock()
 		if body != "" {
-			return s.layeredFingerprint(ref, body)
+			return s.layeredReceiptEnvelope(ref, body)
 		}
-		if !sent.fingerprint.IsZero() {
-			return sent.fingerprint, nil
+		if !sent.envelope.fingerprint.IsZero() {
+			return sent.envelope, nil
 		}
 		s.gossipMu.RLock()
 		for _, msg := range s.topics[ref.Topic] {
@@ -127,19 +141,19 @@ func (s *Service) receiptFingerprint(ctx context.Context, ref domain.MessageRef,
 		}
 		s.gossipMu.RUnlock()
 	}
-	return s.layeredFingerprint(ref, body)
+	return s.layeredReceiptEnvelope(ref, body)
 }
 
-func (s *Service) layeredFingerprint(ref domain.MessageRef, body string) (domain.EnvelopeFingerprint, error) {
+func (s *Service) layeredReceiptEnvelope(ref domain.MessageRef, body string) (receiptEnvelope, error) {
 	pub := identity.PublicKeyBase64(s.identity.PublicKey)
 	if ref.Sender != s.identity.Address {
 		pub, _ = s.knownPubKey(ref.Sender)
 	}
 	inspection, err := directmsg.InspectEnvelope(ref.Sender, pub, ref.Recipient, body)
 	if _, ok := inspection.Protection.LayerProfile(); err != nil || !ok || inspection.Fingerprint.IsZero() {
-		return domain.EnvelopeFingerprint{}, protocol.ErrReceiptSignature
+		return receiptEnvelope{}, protocol.ErrReceiptSignature
 	}
-	return inspection.Fingerprint, nil
+	return receiptEnvelope{fingerprint: inspection.Fingerprint, mainnet: inspection.Mainnet}, nil
 }
 
 // rememberSentReceiptPolicyLocked keeps the requirement alive as long as the
@@ -155,7 +169,7 @@ func (s *Service) rememberSentReceiptPolicyLocked(message protocol.Envelope) {
 		binding := sentReceiptBinding{policy: message.ReceiptSignature}
 		if s.messageStore == nil && binding.policy == domain.ReceiptSignatureLayeredStrict {
 			// Keep the strict policy even if a damaged envelope has no usable fingerprint.
-			binding.fingerprint, _ = s.layeredFingerprint(envelopeRef(message), string(message.Payload))
+			binding.envelope, _ = s.layeredReceiptEnvelope(envelopeRef(message), string(message.Payload))
 		}
 		s.signedSentDMIDs[key] = binding
 	}
@@ -354,6 +368,7 @@ func (s *Service) prepareOwnDeliveryReceipt(ctx context.Context, receipt protoco
 		return receipt, false
 	}
 	ref := deliveryMessageRef(id)
+	var envelope receiptEnvelope
 	if receipt.NegotiatedSignature || !required || receipt.Status == protocol.ReceiptStatusSeenAck {
 		policy, err := s.localReceiptSignaturePolicy(ctx, ref)
 		if err != nil {
@@ -368,7 +383,7 @@ func (s *Service) prepareOwnDeliveryReceipt(ctx context.Context, receipt protoco
 			return receipt, false
 		}
 		required = required || policy.RequiresSignature()
-		receipt.EnvelopeFingerprint, err = s.receiptFingerprint(ctx, ref, policy)
+		envelope, err = s.receiptEnvelope(ctx, ref, policy)
 		if err != nil {
 			return receipt, false
 		}
@@ -378,7 +393,8 @@ func (s *Service) prepareOwnDeliveryReceipt(ctx context.Context, receipt protoco
 		return receipt, true
 	}
 	receipt.DeliveredAt = receipt.DeliveredAt.UTC().Truncate(time.Second)
-	signature, err := protocol.SignDeliveryReceipt(domain.NetworkID(networkName), ref, receipt, s.identity)
+	receipt.EnvelopeFingerprint = envelope.fingerprint
+	signature, err := protocol.SignDeliveryReceipt(envelope.network(), ref, receipt, s.identity)
 	if err != nil {
 		log.Warn().Str("message_id", ref.ID).Err(err).Msg("receipt_signing_failed")
 		return receipt, false
@@ -412,17 +428,19 @@ func (s *Service) authenticateReceiptSignature(ctx context.Context, receipt *pro
 		}
 	}
 	ref := deliveryMessageRef(id)
-	if receipt.Recipient == s.identity.Address {
+	var envelope receiptEnvelope
+	if receipt.Recipient == s.identity.Address || !receipt.EnvelopeFingerprint.IsZero() {
 		policy, err := s.localReceiptSignaturePolicy(ctx, ref)
 		if err != nil {
 			return false
 		}
-		receipt.EnvelopeFingerprint, err = s.receiptFingerprint(ctx, ref, policy)
+		envelope, err = s.receiptEnvelope(ctx, ref, policy)
 		if err != nil {
 			return false
 		}
+		receipt.EnvelopeFingerprint = envelope.fingerprint
 	}
-	if protocol.VerifyDeliveryReceipt(domain.NetworkID(networkName), ref, *receipt, pubKey, receipt.Signature) != nil {
+	if protocol.VerifyDeliveryReceipt(envelope.network(), ref, *receipt, pubKey, receipt.Signature) != nil {
 		receipt.EnvelopeFingerprint = domain.EnvelopeFingerprint{}
 		return false
 	}

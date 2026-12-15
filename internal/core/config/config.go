@@ -527,12 +527,12 @@ const (
 	DefaultOutgoingPeers         = 8
 	DefaultPeerPort              = "64646"
 	// MainnetID is the proof domain for negotiated protocol 32 sessions.
-	MainnetID = "corsa-mainnet"
+	MainnetID = domain.MainnetID
 	// DefaultNetwork is the public name shown in the UI and diagnostics.
 	DefaultNetwork = MainnetID
 	// DefaultNetworkID remains the App.Network ID for protocol 31 sessions,
 	// stored data, contact exports and payloads that can cross mixed routes.
-	DefaultNetworkID = "gazeta-devnet"
+	DefaultNetworkID = domain.LegacyMainnetID
 )
 
 // NetworkDisplayName keeps presentation separate from protocol inputs.

@@ -29,6 +29,10 @@ import (
 // does not open.
 const metadataPendingDecision = "pending_decision"
 
+// The storage marker selects the key domain. The underlying seal format
+// is unchanged, including the pd1 test vectors for private networks.
+const mainnetPendingPrefix = "pd2."
+
 // errPendingRowStoreMissing marks a DMCrypto that has no chatlog to keep a
 // pending message in: the message cannot wait, so it is refused.
 var errPendingRowStoreMissing = errors.New("service: no chatlog to keep a pending message in")
@@ -161,18 +165,26 @@ func (d *DMCrypto) holdPendingDM(ctx context.Context, to domain.PeerIdentity, ms
 	if err != nil {
 		return nil, fmt.Errorf("encode pending message: %w", err)
 	}
+	network := d.protection.network
+	if network == domain.LegacyMainnetID {
+		network = domain.MainnetID
+	}
 	sealed, err := d.id.SealPending(identity.PendingMessage{
-		Network: d.protection.network, Recipient: to, ID: msg.PresetID, CreatedAt: createdAt, Decision: decision,
+		Network: network, Recipient: to, ID: msg.PresetID, CreatedAt: createdAt, Decision: decision,
 	}, text)
 	if err != nil {
 		return nil, err
+	}
+	body := string(sealed)
+	if d.protection.network == domain.LegacyMainnetID {
+		body = mainnetPendingPrefix + strings.TrimPrefix(body, identity.PendingSealPrefix)
 	}
 	metadata, err := pendingRowMetadata(decision)
 	if err != nil {
 		return nil, err
 	}
 	if err := d.appendPendingRow(ctx, store, chatlog.Entry{
-		ID: ref.ID, Sender: ref.Sender, Recipient: ref.Recipient, Body: string(sealed),
+		ID: ref.ID, Sender: ref.Sender, Recipient: ref.Recipient, Body: body,
 		Flag: string(defaultOutgoingMessageFlag), CreatedAt: createdAt.Format(time.RFC3339), Metadata: metadata,
 	}); err != nil {
 		return nil, err
@@ -419,6 +431,12 @@ func (d *DMCrypto) openPendingRow(entry chatlog.Entry) (pendingRow, error) {
 // openPendingText opens the body of the pending row ref names. It is the
 // one place a pending body is read, for the queue and for the history alike.
 func openPendingText(id *identity.Identity, network domain.NetworkID, ref domain.MessageRef, createdAt time.Time, decision domain.PendingDMDecision, body string) (pendingDMText, error) {
+	// Choose once before authentication. The row network is bound into
+	// both the key and AAD, so relabelling cannot open a different row.
+	if payload, ok := strings.CutPrefix(body, mainnetPendingPrefix); ok && network == domain.LegacyMainnetID {
+		network = domain.MainnetID
+		body = identity.PendingSealPrefix + payload
+	}
 	plaintext, err := id.OpenPending(identity.PendingMessage{
 		Network: network, Recipient: domain.PeerIdentityFromWire(ref.Recipient), ID: domain.MessageID(ref.ID),
 		CreatedAt: createdAt, Decision: decision,

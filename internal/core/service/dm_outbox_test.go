@@ -207,7 +207,7 @@ func TestHeldMessageLeavesNoPlaintextOnDiskAndIsReplacedInPlace(t *testing.T) {
 		t.Fatalf("replaced row: status %s rowid %d created_at %s; want sent, %d, %s",
 			sent.DeliveryStatus, sent.RowID, sent.CreatedAt, held.RowID, held.CreatedAt)
 	}
-	if strings.HasPrefix(sent.Body, identity.PendingSealPrefix) {
+	if strings.HasPrefix(sent.Body, identity.PendingSealPrefix) || strings.HasPrefix(sent.Body, mainnetPendingPrefix) {
 		t.Fatal("the replaced row still holds the pending seal")
 	}
 	layered, err := domain.LayeredMessageProtection(domain.LayerProfile1)

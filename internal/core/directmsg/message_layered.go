@@ -55,10 +55,16 @@ const dmLayerProfile = domain.LayerProfile1
 // data marks a layered copy even when its profile is unknown.
 const layerPrefixSeparator = "."
 
+// Equal-length signed markers preserve the relay and pending size limits.
+// Both carry profile 1. Only mp1 binds HPKE and receipts to corsa-mainnet.
+const mainnetPrefix = "mp1."
+const legacyPrefix = "lp1."
+
 // LayeredMessageOpts are the parameters of one layered direct message.
 // Every field is required. The time sealed into the copies is the
 // message's own CreatedAt, as for a classic seal.
 type LayeredMessageOpts struct {
+	Mainnet   bool
 	Network   domain.NetworkID
 	MessageID domain.MessageID
 	// RecipientLayerKey seals the recipient's copy.
@@ -171,11 +177,12 @@ func sealLayeredEnvelope(sender *identity.Identity, recipient domain.DMRecipient
 		return "", err
 	}
 	binding := layered.Binding{
-		Tag:     layered.ContextTagDM,
-		Network: opts.Network,
-		Profile: dmLayerProfile,
-		From:    from,
-		To:      recipient.Address,
+		MainnetContext: opts.Mainnet,
+		Tag:            layered.ContextTagDM,
+		Network:        opts.Network,
+		Profile:        dmLayerProfile,
+		From:           from,
+		To:             recipient.Address,
 	}
 	recipientPart, err := sealLayeredCopy(binding, domain.LayerRoleRecipient, recipientKey, opts.RecipientLayerKey, plain)
 	if err != nil {
@@ -212,6 +219,9 @@ func sealLayeredCopy(binding layered.Binding, role domain.LayerRole, boxKey *ecd
 	data, err := layered.Seal(binding, layerKey, box.Ciphertext)
 	if err != nil {
 		return sealedPart{}, err
+	}
+	if binding.MainnetContext {
+		data = mainnetPrefix + strings.TrimPrefix(data, legacyPrefix)
 	}
 	return sealedPart{
 		Ephemeral: base64.RawURLEncoding.EncodeToString(box.EphemeralPub),
@@ -268,13 +278,16 @@ func classifyEnvelope(envelope sealedEnvelope) (domain.EnvelopeProtection, error
 	if err != nil {
 		return domain.EnvelopeProtection{}, err
 	}
-	if recipientCopy != senderCopy {
+	if recipientCopy != senderCopy || strings.HasPrefix(envelope.Recipient.Data, mainnetPrefix) != strings.HasPrefix(envelope.Sender.Data, mainnetPrefix) {
 		return domain.EnvelopeProtection{}, fmt.Errorf("%w: copies are %s and %s", ErrLayerEnvelopeInvalid, recipientCopy, senderCopy)
 	}
 	return recipientCopy, nil
 }
 
 func classifyCopy(data string) (domain.EnvelopeProtection, error) {
+	if strings.HasPrefix(data, mainnetPrefix) {
+		return domain.LayeredEnvelopeProtection(domain.LayerProfile1)
+	}
 	prefix, _, marked := strings.Cut(data, layerPrefixSeparator)
 	if !marked {
 		return domain.ClassicEnvelopeProtection(), nil
@@ -293,6 +306,7 @@ func classifyCopy(data string) (domain.EnvelopeProtection, error) {
 // EnvelopeInspection is what can be learned about an envelope without
 // decrypting it.
 type EnvelopeInspection struct {
+	Mainnet    bool
 	Protection domain.EnvelopeProtection
 	// Fingerprint names the signed envelope independently of its byte form.
 	Fingerprint domain.EnvelopeFingerprint
@@ -314,6 +328,7 @@ func InspectEnvelope(senderAddress, senderPublicKeyBase64, recipientAddress, enc
 		return inspection, err
 	}
 	inspection.Protection = protection
+	inspection.Mainnet = strings.HasPrefix(verified.envelope.Recipient.Data, mainnetPrefix)
 	return inspection, nil
 }
 
@@ -542,7 +557,12 @@ func (r networkLayers) openOuterLayer(opener layered.Opener, envelope sealedEnve
 		Ephemeral: inner.ephemeral,
 		Nonce:     inner.nonce,
 	}
-	ciphertext, err := layered.Open(binding, part.Data, opener)
+	data := part.Data
+	if payload, ok := strings.CutPrefix(data, mainnetPrefix); ok {
+		binding.MainnetContext = true
+		data = legacyPrefix + payload
+	}
+	ciphertext, err := layered.Open(binding, data, opener)
 	if err != nil {
 		return innerSealContext{}, nil, classifyOuterLayerFailure(err)
 	}

@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -451,4 +452,33 @@ func TestBuildSignedIdentityRecordRefusesTooManyDTypes(t *testing.T) {
 				body.DTypes.Declaration(), body.DTypes.Len(), domain.MaxIdentityRecordDTypes)
 		}
 	})
+}
+
+func TestMainnetIdentityRecordBindsBothDomains(t *testing.T) {
+	owner := newTestRecordOwner(t)
+	peer := ownerPeerIdentity(t, owner)
+	spec := defaultRecordSpec()
+	old := buildTestRecord(t, owner, spec)
+	if body, err := VerifyIdentityRecord(old, testRecordNetwork, peer); err != nil || body.Mainnet {
+		t.Fatalf("legacy record: mainnet=%t err=%v", body.Mainnet, err)
+	}
+	spec.Mainnet = true
+	record := buildTestRecord(t, owner, spec)
+	body, err := VerifyIdentityRecord(record, testRecordNetwork, peer)
+	if err != nil || !body.Mainnet {
+		t.Fatalf("dual record: mainnet=%t err=%v", body.Mainnet, err)
+	}
+	base, sig, ok := splitMainnetRecord(record.Body)
+	if !ok || string(base) != string(old.Body) || !ed25519.Verify(owner.PublicKey, identityRecordSignedBytes(domain.MainnetID, base), sig) {
+		t.Fatal("mainnet signature must cover the exact original body")
+	}
+	stripped := record
+	stripped.Body = base
+	if _, err := VerifyIdentityRecord(stripped, testRecordNetwork, peer); !errors.Is(err, ErrIdentityRecordSignature) {
+		t.Fatalf("stripped signature: %v", err)
+	}
+	changed := strings.Replace(string(record.Body), `"seq":3`, `"seq":4`, 1)
+	if _, err := VerifyIdentityRecord(signRawBody(owner, []byte(changed)), testRecordNetwork, peer); !errors.Is(err, ErrIdentityRecordSignature) {
+		t.Fatalf("new sequence with a stale inner signature: %v", err)
+	}
 }

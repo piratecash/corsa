@@ -1,6 +1,24 @@
-# Layered encryption: layer keys and the `lp1.` outer layer
+# Layered encryption: layer keys and the profile 1 outer layer
 
 ## English
+
+### Protocol 32 on mainnet
+
+For a recipient whose [signed record](identity-lookup.md) confirms the
+selected layer key and mainnet support, and for messages to self, use
+`mp1.` on both signed copies of a profile 1 DM. The blob layout is unchanged.
+Use `corsa-mainnet` in the authenticated HPKE context H and the v2 receipt
+transcript. Keep key derivation, generation, KID and contact pins unchanged.
+Other profile 1 recipients keep `lp1.` and the existing network context.
+Classic messages retain their existing format. Relay versions do not select
+the format. Both endpoints select the receipt domain from their own verified
+envelope. A failed verification never retries with the other ID.
+
+The mainnet queue writes `pd2.` locally even when the recipient is unknown.
+Choose the outgoing profile at first send. Retries of a sealed envelope
+reuse the original bytes. Existing history and pending rows stay in place.
+Protocol 31 cannot read new `mp1.` messages or `pd2.` rows on rollback.
+
 
 ### 1. Status
 
@@ -372,6 +390,7 @@ prefix lies inside base64url(JSON). Classic `data` is unpadded base64url, whose 
 | --- | --- | --- |
 | no prefix | no prefix | classic |
 | `lp1.` | `lp1.` | profile 1 |
+| `mp1.` | `mp1.` | profile 1 · `corsa-mainnet` |
 | one prefix, or two different, or an unregistered one | | `ErrLayerEnvelopeInvalid` |
 
 **Reading a profile-1 envelope** (`EnvelopeReader`, bound to the node's network) runs these steps
@@ -1047,7 +1066,7 @@ info  = "corsa-dm-pending-v1" ∥ 0x00 ∥ u16be(len(network)) ∥ network ∥ s
 key   = HKDF-Expand(PRK, info, 32)                            AES-256-GCM
 AAD   = info ∥ recipient(20) ∥ u16be(len(id)) ∥ id ∥ i64be(created_at unix seconds)
         ∥ u32be(created_at nanoseconds) ∥ policy(1) ∥ u8(count) ∥ kind(1) × count
-body  = "pd1." ∥ base64url-unpadded(nonce(12) ∥ ciphertext ∥ tag(16))
+body  = prefix ∥ base64url-unpadded(nonce(12) ∥ ciphertext ∥ tag(16))
 ```
 
 The AAD binds the whole row: network, author, recipient, id, composition time and the decision the
@@ -1057,7 +1076,9 @@ bytes). A genuine body moved into another row, or under a weaker decision, does 
 does not depend on the X25519 box key, so a bare Ed25519 import still opens what was written before
 it. The PRK and the key are cleared before the call returns, and the derived key is in the leak
 scanner of the secret tests (`internal/testutil/secretscan`) in every encoding, the decimal one
-included. Another prefix than `pd1.` is a format this build does not read.
+included. The service uses `pd2.` with `network = corsa-mainnet` for new mainnet rows,
+and reads `pd1.` with `network = gazeta-devnet` for earlier ones. Private networks use
+`pd1.` with their configured ID. The prefix selects one key and AAD before opening.
 
 | Error | Meaning |
 | --- | --- |
@@ -1353,6 +1374,24 @@ confirm, authenticated loopback only); `internal/core/storage/migrations/layered
 ---
 
 ## Русский
+
+### Протокол 32 в основной сети
+
+Если [подписанная запись](identity-lookup.md) получателя подтверждает выбранный
+ключ слоя и поддержку новой сети, обе подписанные копии личного сообщения
+профиля 1 получают префикс `mp1.`. Это относится и к отправке себе. Формат
+бинарных данных сохраняется. В контекст H для HPKE и подпись квитанции v2
+входит `corsa-mainnet`. Вывод ключей, поколение, KID и привязки контактов
+остаются прежними. У остальных получателей профиля 1 сохраняется `lp1.`
+с прежним ID. Классические сообщения сохраняют свой формат. Версия посредника
+на выбор не влияет. Обе стороны берут ID для квитанции из своей проверенной
+копии конверта. После ошибки проверки повтор с другим ID запрещён.
+
+Локальная очередь основной сети пишет `pd2.` ещё до получения ключа контакта.
+Формат отправки выбирается при первой отправке. Повтор уже сформированного
+конверта сохраняет его байты. История и старые строки остаются на месте.
+При откате клиент на 31 не сможет прочитать новые сообщения `mp1.` и строки `pd2.`.
+
 
 ### 1. Статус
 
@@ -1729,6 +1768,7 @@ production-путь. Тесты `TestGated…` отправляют через �
 | --- | --- | --- |
 | без префикса | без префикса | классика |
 | `lp1.` | `lp1.` | профиль 1 |
+| `mp1.` | `mp1.` | профиль 1 · `corsa-mainnet` |
 | префикс у одной, два разных или незарегистрированный | | `ErrLayerEnvelopeInvalid` |
 
 **Чтение конверта профиля 1** (`EnvelopeReader`, привязанный к сети узла) выполняет шаги по порядку;
@@ -2421,7 +2461,7 @@ info  = "corsa-dm-pending-v1" ∥ 0x00 ∥ u16be(len(network)) ∥ network ∥ s
 key   = HKDF-Expand(PRK, info, 32)                            AES-256-GCM
 AAD   = info ∥ recipient(20) ∥ u16be(len(id)) ∥ id ∥ i64be(created_at, секунды unix)
         ∥ u32be(created_at, наносекунды) ∥ policy(1) ∥ u8(count) ∥ kind(1) × count
-body  = "pd1." ∥ base64url-без-паддинга(nonce(12) ∥ шифротекст ∥ тег(16))
+body  = prefix ∥ base64url-без-паддинга(nonce(12) ∥ шифротекст ∥ тег(16))
 ```
 
 AAD связывает всю строку: сеть, автора, получателя, id, время составления и решение, под которым
@@ -2430,8 +2470,10 @@ AAD связывает всю строку: сеть, автора, получа
 Подлинное тело, перенесённое в другую строку или под более слабое решение, не открывается. Ключ не
 зависит от box-ключа X25519, поэтому голый импорт Ed25519 открывает то, что было записано до него.
 PRK и ключ стираются до возврата из вызова, а выведенный ключ входит в сканер утечки тестов секретов
-(`internal/testutil/secretscan`) во всех кодировках, включая десятичную. Префикс, отличный от `pd1.`,
-— формат, который эта сборка не читает.
+(`internal/testutil/secretscan`) во всех кодировках, включая десятичную. Для новых
+строк основной сети сервис использует `pd2.` с ID `corsa-mainnet`, для старых читает
+`pd1.` с ID `gazeta-devnet`. В частной сети используется `pd1.` с её ID. Префикс
+однозначно определяет ключ и AAD до открытия строки.
 
 | Ошибка | Смысл |
 | --- | --- |

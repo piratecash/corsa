@@ -331,7 +331,19 @@ func (p *DMProtection) sealLayeredDM(recipient domain.DMRecipient, msg domain.Ou
 	if pinned.IsZero() || domain.LayerKeyIDOf(recipientKey.EK) != pinned || recipientKey.KID != pinned {
 		return sealedDM{}, errLayerKeyNotPinnedAtSeal
 	}
+	// Only the recipient's verified record can opt into the new context.
+	// A relay's protocol version says nothing about either endpoint.
+	mainnet := false
+	if p.network == domain.LegacyMainnetID {
+		if recipient.Address == p.self {
+			mainnet = true
+		} else if record, ok := p.resolution.resolver.VerifiedRecord(p.network, recipient.Address); ok && record.Mainnet && record.Peer == recipient.Address {
+			key, listed := record.LayerKeys.ForKind(recipientKey.Kind).BestSupported()
+			mainnet = listed && key.Names(recipientKey)
+		}
+	}
 	ciphertext, err := directmsg.EncryptLayeredForMessage(p.identity, recipient, msg, directmsg.LayeredMessageOpts{
+		Mainnet:           mainnet,
 		Network:           p.network,
 		MessageID:         id,
 		RecipientLayerKey: recipientKey,

@@ -83,6 +83,7 @@ func (s *Service) VerifiedRecord(network domain.NetworkID, peer domain.PeerIdent
 		return domain.VerifiedRecordView{}, false
 	}
 	view := domain.VerifiedRecordView{
+		Mainnet:   body.Mainnet,
 		Peer:      body.Address,
 		Seq:       body.Seq,
 		LayerKeys: body.LayerKeys,

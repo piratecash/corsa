@@ -672,6 +672,13 @@ func validateWireName(s string, maxLen int) error {
 // two drift.
 type NetworkID string
 
+// Protocol 31 and 32 are two proof domains of the same deployment. They
+// remain distinct inputs to signature, HPKE and storage-key derivation.
+const (
+	LegacyMainnetID = "gazeta-devnet"
+	MainnetID       = "corsa-mainnet"
+)
+
 // String returns the wire/transcript form: UTF-8 bytes, no BOM
 // (docs/protocol/datagram.md §3.2).
 func (n NetworkID) String() string { return string(n) }

@@ -221,7 +221,7 @@ func TestUnresolvedContactHoldsTheMessageAsPending(t *testing.T) {
 		t.Fatalf("SendMessage: %v", err)
 	}
 	row := awaitPendingRows(t, g, 1)[0]
-	if !strings.HasPrefix(row.Body, identity.PendingSealPrefix) {
+	if !strings.HasPrefix(row.Body, mainnetPendingPrefix) {
 		t.Fatalf("pending row body is not sealed: %.12q", row.Body)
 	}
 	select {
@@ -362,5 +362,41 @@ func TestClassicOnlyBranchIsRefusedForARequiredContact(t *testing.T) {
 	}
 	if row, err := client.chatLog.ReadLastEntry(ctx, "dm", peer); err != nil || row != nil {
 		t.Fatalf("a refused message was stored: %+v %v", row, err)
+	}
+}
+
+func TestMainnetPendingRowsKeepLegacyReadDomain(t *testing.T) {
+	t.Parallel()
+	g := newGatedClient(t)
+	g.resolver.EXPECT().EnsureLayerKey(mock.Anything, mock.Anything).Return(domain.LayerKeyResult{}, node.ErrLayerKeyRecordUnknown).Maybe()
+	router := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
+	if err := router.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "waiting"}); err != nil {
+		t.Fatal(err)
+	}
+	entry := awaitPendingRows(t, g, 1)[0]
+	dm := g.client.dm
+	row, err := dm.openPendingRow(entry)
+	if err != nil || row.text.Body != "waiting" || !strings.HasPrefix(entry.Body, mainnetPendingPrefix) {
+		t.Fatalf("new pending row: %v", err)
+	}
+	legacy, err := dm.id.SealPending(identity.PendingMessage{
+		Network: domain.LegacyMainnetID, Recipient: row.to, ID: domain.MessageID(entry.ID),
+		CreatedAt: row.createdAt, Decision: row.decision,
+	}, []byte(`{"body":"before upgrade","require_layer":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := entry
+	old.Body = string(legacy)
+	recovered, err := dm.openPendingRow(old)
+	if err != nil || recovered.text.Body != "before upgrade" || !recovered.text.RequireLayer {
+		t.Fatalf("legacy pending row lost its text or protection requirement: %v", err)
+	}
+	entry.Body = identity.PendingSealPrefix + strings.TrimPrefix(entry.Body, mainnetPendingPrefix)
+	old.Body = mainnetPendingPrefix + strings.TrimPrefix(old.Body, identity.PendingSealPrefix)
+	for _, swapped := range []chatlog.Entry{old, entry} {
+		if _, err := dm.openPendingRow(swapped); !errors.Is(err, identity.ErrPendingOpenFailed) {
+			t.Fatalf("relabelled pending row: %v", err)
+		}
 	}
 }

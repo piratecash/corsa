@@ -2,6 +2,24 @@
 
 ## English
 
+### Protocol 32 on mainnet
+
+A mainnet issuer first builds the ordinary v1 body B. It signs the existing
+record transcript over the exact bytes of B with network `corsa-mainnet`.
+Replace only the final `}` of B with `,"mainnet_sig":"S"}`, where S is the
+unpadded base64url Ed25519 signature. The outer v1 signature covers this
+extended body with network `gazeta-devnet`. Protocol 31 can verify and
+forward it unchanged. The issuer advances the sequence once on upgrade
+and retains the same layer key announcement.
+
+After verifying the outer signature, a protocol 32 reader that finds
+`mainnet_sig` requires the exact suffix above, restores the closing brace
+without reserializing JSON, and verifies the second signature. A malformed
+or invalid proof rejects the record. Only a verified record with this proof
+and the selected key enables `mp1.` for a remote recipient. Absence of the
+field preserves the legacy format. Private networks do not use this proof.
+
+
 ### 1. Purpose and scope
 
 This document is the normative specification of the **signed identity
@@ -889,6 +907,23 @@ by kind. See [../deeplinks.md](../deeplinks.md).
 ---
 
 ## Русский
+
+### Протокол 32 в основной сети
+
+Узел формирует обычное тело B версии 1 и подписывает его исходные байты
+по прежней схеме с ID `corsa-mainnet`. Затем заменяет только последнюю
+скобку `}` на `,"mainnet_sig":"S"}`, где S — подпись Ed25519 в base64url
+без дополнения. Внешняя подпись v1 охватывает всё расширенное тело с ID
+`gazeta-devnet`. Узел на 31 может проверить и переслать запись без изменений.
+При обновлении автор один раз увеличивает номер записи и сохраняет ключ слоя.
+
+После проверки внешней подписи узел на 32 при наличии `mainnet_sig`
+проверяет точное окончание тела, возвращает закрывающую скобку без повторной
+сериализации JSON и проверяет вторую подпись. Любая ошибка отклоняет запись.
+Для отправки `mp1.` другому узлу нужна проверенная запись с обеими подписями
+и выбранным ключом. Без этого поля сохраняется прежний формат. В частных
+сетях такое подтверждение не используется.
+
 
 ### 1. Назначение и границы
 

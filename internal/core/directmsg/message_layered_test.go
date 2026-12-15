@@ -902,3 +902,54 @@ func TestLayeredInnerSizeCheckMatchesTheSeal(t *testing.T) {
 		})
 	}
 }
+
+func TestMainnetLayeredMessageContexts(t *testing.T) {
+	author, recipient := newEnvelopeIdentity(t), newEnvelopeIdentity(t)
+	ref := layeredRef(author, recipient)
+	pub := identity.PublicKeyBase64(author.PublicKey)
+	reader := layerReaderForTest(t, domain.LegacyMainnetID)
+	key := func(id *identity.Identity) domain.LayerPublicKey {
+		k, err := id.LayerEncapsulationKey(domain.LegacyMainnetID, domain.LayerKindMLKEM768, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	opts := LayeredMessageOpts{Network: domain.LegacyMainnetID, MessageID: layerTestID, AuthorLayerKey: key(author), RecipientLayerKey: key(recipient)}
+	msg := domain.OutgoingDM{Body: "transition", CreatedAt: domain.TimeOf(layerTestCreatedAt)}
+	for _, mainnet := range []bool{false, true} {
+		opts.Mainnet = mainnet
+		encoded, err := EncryptLayeredForMessage(author, dmRecipientOf(recipient), msg, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inspection, err := InspectEnvelope(ref.Sender, pub, ref.Recipient, encoded)
+		if err != nil || inspection.Mainnet != mainnet {
+			t.Fatalf("want mainnet=%t, got %t err=%v", mainnet, inspection.Mainnet, err)
+		}
+		for _, id := range []*identity.Identity{author, recipient} {
+			plain, err := reader.DecryptForMessage(id, ref, pub, encoded)
+			if err != nil || plain.Body != msg.Body {
+				t.Fatalf("mainnet=%t, open: %v", mainnet, err)
+			}
+		}
+		from, to := legacyPrefix, mainnetPrefix
+		if mainnet {
+			from, to = to, from
+		}
+		switchRecipient := func(e *sealedEnvelope) {
+			e.Recipient.Data = to + strings.TrimPrefix(e.Recipient.Data, from)
+		}
+		mixed := resignForTest(t, author, encoded, switchRecipient)
+		if _, err := InspectEnvelope(ref.Sender, pub, ref.Recipient, mixed); err == nil {
+			t.Fatal("mixed network copies accepted")
+		}
+		swapped := resignForTest(t, author, encoded, func(e *sealedEnvelope) {
+			switchRecipient(e)
+			e.Sender.Data = to + strings.TrimPrefix(e.Sender.Data, from)
+		})
+		if _, err := reader.DecryptForMessage(recipient, ref, pub, swapped); err == nil {
+			t.Fatal("relabelled envelope opened")
+		}
+	}
+}

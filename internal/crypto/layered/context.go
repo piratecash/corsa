@@ -54,14 +54,17 @@ type (
 // honest message. The layer's own kind, generation and key id are added by
 // Seal and Open.
 type Binding struct {
-	Tag       ContextTag
-	Network   domain.NetworkID
-	Profile   domain.LayerProfileID
-	From      domain.PeerIdentity
-	To        domain.PeerIdentity
-	Role      domain.LayerRole
-	Ephemeral InnerEphemeral
-	Nonce     InnerNonce
+	// MainnetContext changes the authenticated context, while the key
+	// generation and KID stay bound to the previously pinned network.
+	MainnetContext bool
+	Tag            ContextTag
+	Network        domain.NetworkID
+	Profile        domain.LayerProfileID
+	From           domain.PeerIdentity
+	To             domain.PeerIdentity
+	Role           domain.LayerRole
+	Ephemeral      InnerEphemeral
+	Nonce          InnerNonce
 }
 
 func (b Binding) validate() error {
@@ -70,7 +73,7 @@ func (b Binding) validate() error {
 		return fmt.Errorf("%w: unknown context tag %q", ErrLayerBindingInvalid, string(b.Tag))
 	case !b.Profile.Valid():
 		return fmt.Errorf("%w: %w: %d", ErrLayerBindingInvalid, domain.ErrInvalidLayerProfile, uint8(b.Profile))
-	case !validNetwork(b.Network):
+	case !validNetwork(b.Network) || (b.MainnetContext && (b.Network != domain.LegacyMainnetID || b.Tag != ContextTagDM)):
 		return fmt.Errorf("%w: %w", ErrLayerBindingInvalid, domain.ErrInvalidNetworkID)
 	case b.From.IsZero() || b.To.IsZero():
 		return fmt.Errorf("%w: zero address", ErrLayerBindingInvalid)
@@ -104,7 +107,11 @@ func buildContext(b Binding, kind domain.LayerKind, gen domain.LayerGeneration, 
 		return nil, fmt.Errorf("%w: %w", ErrLayerBindingInvalid, err)
 	}
 	h := append([]byte(b.Tag), 0x00)
-	h, err = domain.AppendLayerNetworkID(h, b.Network)
+	network := b.Network
+	if b.MainnetContext {
+		network = domain.MainnetID
+	}
+	h, err = domain.AppendLayerNetworkID(h, network)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrLayerBindingInvalid, err)
 	}

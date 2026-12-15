@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/binary"
@@ -193,6 +194,8 @@ func ParseSignedIdentityRecord(raw []byte) (SignedIdentityRecord, error) {
 // never travels anywhere by itself — the signed bytes do — so it carries no
 // marshalling of its own.
 type IdentityRecordBody struct {
+	// Mainnet is authoritative only after both signatures verify.
+	Mainnet    bool
 	PubKey     domain.PeerPublicKey
 	BoxKey     domain.PeerBoxKey
 	BoxSig     domain.PeerBoxSignature
@@ -278,8 +281,10 @@ func ParseIdentityRecordBody(body []byte) (IdentityRecordBody, error) {
 		return IdentityRecordBody{}, err
 	}
 	layerKeys := recordLayerKeysField(fields)
+	_, mainnet := fields["mainnet_sig"]
 
 	return IdentityRecordBody{
+		Mainnet:    mainnet,
 		Address:    address,
 		PubKey:     domain.PeerPublicKey(pubKey),
 		BoxKey:     domain.PeerBoxKey(boxKey),
@@ -358,6 +363,28 @@ func recordMinSessionField(fields map[string]json.RawMessage) (domain.IdentityRe
 // Verification
 // ---------------------------------------------------------------------------
 
+// Protocol 31 forwards the signed body verbatim. Keep the second signature
+// inside it so no relay can strip the capability. The suffix is canonical
+// and last. Recover the exact original bytes without re-marshalling JSON.
+const mainnetRecordSuffix = `,"mainnet_sig":"`
+
+func splitMainnetRecord(body []byte) ([]byte, []byte, bool) {
+	end, ok := bytes.CutSuffix(body, []byte(`"}`))
+	n := len(end) - base64.RawURLEncoding.EncodedLen(ed25519.SignatureSize)
+	if !ok || n <= len(mainnetRecordSuffix) {
+		return nil, nil, false
+	}
+	base, ok := bytes.CutSuffix(end[:n], []byte(mainnetRecordSuffix))
+	if !ok {
+		return nil, nil, false
+	}
+	sig, err := base64.RawURLEncoding.Strict().AppendDecode(nil, end[n:])
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return nil, nil, false
+	}
+	return append(bytes.Clone(base), '}'), sig, true
+}
+
 // VerifyIdentityRecord runs the full §4.1 order on a parsed envelope:
 // caps → signature by the pubkey inside the body → address is the
 // fingerprint of pubkey → dm branch (box binding) → address equals the
@@ -394,6 +421,12 @@ func VerifyIdentityRecord(record SignedIdentityRecord, network domain.NetworkID,
 	if !pubKey.Verify(identityRecordSignedBytes(network, record.Body), record.Sig) {
 		return IdentityRecordBody{}, ErrIdentityRecordSignature
 	}
+	if body.Mainnet {
+		unsigned, sig, ok := splitMainnetRecord(record.Body)
+		if !ok || network != domain.LegacyMainnetID || !pubKey.Verify(identityRecordSignedBytes(domain.MainnetID, unsigned), sig) {
+			return IdentityRecordBody{}, ErrIdentityRecordSignature
+		}
+	}
 	if err := identity.VerifyPublicKeyFingerprint(body.Address.String(), string(body.PubKey)); err != nil {
 		return IdentityRecordBody{}, fmt.Errorf("%w: %v", ErrIdentityRecordKeyMismatch, err)
 	}
@@ -416,6 +449,8 @@ func VerifyIdentityRecord(record SignedIdentityRecord, network domain.NetworkID,
 // IdentityRecordSpec is what the owner states when issuing a record; keys
 // and address come from the identity itself.
 type IdentityRecordSpec struct {
+	// Mainnet adds a protocol 32 signature inside the protocol 31 body.
+	Mainnet bool
 	// DTypes is the declared handler set (docs/protocol/datagram.md §6.1
 	// mechanism 2). Absent when the datagram plane is disabled; explicitly
 	// empty when the plane is up with no handlers.
@@ -484,6 +519,15 @@ func BuildSignedIdentityRecord(owner *identity.Identity, spec IdentityRecordSpec
 	body, err := json.Marshal(wire)
 	if err != nil {
 		return SignedIdentityRecord{}, fmt.Errorf("marshal identity record body: %w", err)
+	}
+	if spec.Mainnet {
+		if spec.Network != domain.LegacyMainnetID {
+			return SignedIdentityRecord{}, ErrIdentityRecordMalformed
+		}
+		sig := ed25519.Sign(owner.PrivateKey, identityRecordSignedBytes(domain.MainnetID, body))
+		body = append(body[:len(body)-1], mainnetRecordSuffix...)
+		body = base64.RawURLEncoding.AppendEncode(body, sig)
+		body = append(body, '"', '}')
 	}
 	if len(body) > domain.MaxIdentityRecordBodyBytes {
 		return SignedIdentityRecord{}, fmt.Errorf("%w: issued body %d bytes exceeds %d",

@@ -291,15 +291,16 @@ func TestLayeredStrictRefusesUnsignedReceipts(t *testing.T) {
 		// evidence for this envelope. A second layered copy under the same
 		// reference must not confirm the stored original either.
 		other := sealLayeredDMForTest(t, author, recipient, ref, "different body", createdAt)
-		otherFP, err := svc.layeredFingerprint(ref, other)
+		otherFP, err := svc.layeredReceiptEnvelope(ref, other)
 		if err != nil {
 			t.Fatal(err)
 		}
-		original, err := svc.receiptFingerprint(t.Context(), ref, domain.ReceiptSignatureLayeredStrict)
+		bound, err := svc.receiptEnvelope(t.Context(), ref, domain.ReceiptSignatureLayeredStrict)
+		original := bound.fingerprint
 		if err != nil || original.IsZero() {
 			t.Fatalf("%s: missing original fingerprint: %v", phase, err)
 		}
-		for _, fp := range []domain.EnvelopeFingerprint{{}, otherFP, original} {
+		for _, fp := range []domain.EnvelopeFingerprint{{}, otherFP.fingerprint, original} {
 			signed := unsigned
 			signed.EnvelopeFingerprint = fp
 			signed.Signature, err = protocol.SignDeliveryReceipt(domain.NetworkID(networkName), ref, signed, recipient)
@@ -358,8 +359,8 @@ func TestReseededLayeredMessageKeepsItsPolicy(t *testing.T) {
 	svc.awaitingDelivered[messageIdentityOf(envelope)] = &deliveryRetryEntry{Envelope: envelope}
 	svc.deliveryMu.Unlock()
 	policy := svc.liveReceiptSignaturePolicy(ref)
-	fp, err := svc.receiptFingerprint(t.Context(), ref, policy)
-	if err != nil || fp.IsZero() || policy != domain.ReceiptSignatureLayeredStrict {
+	fp, err := svc.receiptEnvelope(t.Context(), ref, policy)
+	if err != nil || fp.fingerprint.IsZero() || policy != domain.ReceiptSignatureLayeredStrict {
 		t.Fatalf("retry without cached sent ID lost envelope binding: %v, %v", policy, err)
 	}
 }

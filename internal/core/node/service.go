@@ -2907,6 +2907,7 @@ func newServiceWithConstruction(cfg config.Node, id *identity.Identity, eventBus
 	// selfIdentityRecordForStart): every refusal is known by now — the
 	// connection budget above, the session state just built.
 	selfRecord, selfRecordBody, err := selfIdentityRecordForStart(svc.trust, id, selfRecordSpec{
+		mainnet:    selfRecordNetwork == domain.LegacyMainnetID,
 		network:    selfRecordNetwork,
 		dm:         !cfg.DisableDirectMessages,
 		dtypes:     selfDTypes,

@@ -36,9 +36,9 @@ import (
 // through the production stack — two running nodes, their state
 // databases, desktop clients, routers and the RPC command tables the
 // desktop and the SDK register — and scans everything that leaves the
-// owner's keys: the RPC answers of every new command, the lp1. frames on
+// owner's keys: the RPC answers of every new command, the mp1. frames on
 // the wire and in history, the identity records with layer_keys, the
-// pd1. rows of the pending queue, the metadata of the chatlog rows, the
+// pd2. rows of the pending queue, the metadata of the chatlog rows, the
 // database files themselves, the views and echoes the interface renders,
 // and every log line written meanwhile. Each identity's signing key and
 // seed, box key, the layer key derivation (its PRK and seed_gen, which is
@@ -130,6 +130,9 @@ func (n *leakTestNode) addSecrets(t *testing.T, secrets secretscan.Secrets, labe
 	}
 	self := n.address()
 	if _, err := secrets.AddPendingSeal(label, seed, network, self[:]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := secrets.AddPendingSeal(label+"/mainnet", seed, domain.MainnetID, self[:]); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -376,7 +379,7 @@ func TestLayeredDMArtifactsCarryNoSecret(t *testing.T) {
 		return err == nil && len(history) == 2
 	})
 
-	// A pending pd1. row, the contact's view, then the mark that sends it
+	// A pending pd2. row, the contact's view, then the mark that sends it
 	// classic, and the mark taken back.
 	held := sentID(t, corpus.execute(t, author, "sendDm", map[string]interface{}{"to": markedID.String(), "body": "held for the mark"}))
 	view, err := author.client.ContactProtection(t.Context(), markedID)
@@ -430,7 +433,7 @@ func TestLayeredDMArtifactsCarryNoSecret(t *testing.T) {
 	corpus["log"] = captured.String()
 	corpus.openEnvelopes()
 
-	requireCorpusHolds(t, corpus, "lp1.", "pd1.", "layer_keys", "classic_reason", "send_without_layer", "awaiting_key", "confirm_token",
+	requireCorpusHolds(t, corpus, "mp1.", "pd2.", "layer_keys", "classic_reason", "send_without_layer", "awaiting_key", "confirm_token",
 		"dm_queue_sent_without_layer_by_user")
 	for what, rendered := range corpus {
 		secrets.AssertAbsent(t, what, rendered)

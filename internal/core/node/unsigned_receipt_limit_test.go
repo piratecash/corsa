@@ -326,11 +326,11 @@ func TestLateSignedReceiptReachesTheStoreAfterTheLimit(t *testing.T) {
 
 	signed := unsignedDeliveredForTest(f.ref, first.Add(30*time.Hour).Truncate(time.Second))
 	id, _ := confirmedMessageOf(signed)
-	fp, err := f.svc.receiptFingerprint(t.Context(), f.ref, domain.ReceiptSignatureLayeredStrict)
+	fp, err := f.svc.receiptEnvelope(t.Context(), f.ref, domain.ReceiptSignatureLayeredStrict)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed.EnvelopeFingerprint = fp
+	signed.EnvelopeFingerprint = fp.fingerprint
 	signed.Signature, err = protocol.SignDeliveryReceipt(domain.NetworkID(networkName), deliveryMessageRef(id), signed, f.recipient)
 	if err != nil {
 		t.Fatalf("sign the late receipt: %v", err)
