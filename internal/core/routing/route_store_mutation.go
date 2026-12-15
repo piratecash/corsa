@@ -1005,7 +1005,7 @@ func (s *routeStore) InvalidateTransitVia(uplink PeerIdentity, now time.Time) (i
 //
 // Returns how many claims were removed and every identity whose bucket
 // changed. Caller contract: t.mu held (writer).
-func (s *routeStore) ForgetVia(uplink PeerIdentity) (int, []PeerIdentity) {
+func (s *routeStore) ForgetVia(uplink PeerIdentity, now time.Time) (int, []PeerIdentity) {
 	removed := 0
 	var affected []PeerIdentity
 	for identity, bucket := range s.buckets {
@@ -1014,6 +1014,7 @@ func (s *routeStore) ForgetVia(uplink PeerIdentity) (int, []PeerIdentity) {
 			c := bucket[i]
 			keep := c.Uplink != uplink || (c.Source == RouteSourceDirect && !c.IsWithdrawn())
 			if !keep {
+				s.noteLocalDiscardLocked(identity, c, now)
 				s.noteClaimDroppedLocked(identity, c.Uplink)
 				continue
 			}
@@ -1036,6 +1037,18 @@ func (s *routeStore) ForgetVia(uplink PeerIdentity) (int, []PeerIdentity) {
 	return removed, affected
 }
 
+// noteLocalDiscardLocked records a gap only when we discard a live path
+// ourselves. Withdrawals and expiry are observations, not local discards.
+func (s *routeStore) noteLocalDiscardLocked(identity PeerIdentity, claim UplinkClaim, now time.Time) {
+	if s.partial || claim.IsWithdrawn() || claim.IsExpired(now) || !claim.ExpiresAt.After(s.unknownUntil[identity]) {
+		return
+	}
+	if s.unknownUntil == nil {
+		s.unknownUntil = make(map[PeerIdentity]time.Time)
+	}
+	s.unknownUntil[identity] = claim.ExpiresAt
+}
+
 // CompactExpired is the storage half of Table.TickTTL. It removes expired
 // claims from every bucket (including own-origin tombstones whose TTL elapsed);
 // identities whose bucket fully drains are dropped from the store.
@@ -1053,6 +1066,11 @@ func (s *routeStore) ForgetVia(uplink PeerIdentity) (int, []PeerIdentity) {
 // into a full sync on each TTL sweep. `exposed` is the subset that still has a
 // live (non-withdrawn) survivor. Caller contract: t.mu held (writer).
 func (s *routeStore) CompactExpired(now time.Time) (int, []PeerIdentity, []PeerIdentity) {
+	for id, until := range s.unknownUntil {
+		if !now.Before(until) {
+			delete(s.unknownUntil, id)
+		}
+	}
 	totalRemoved := 0
 	var affected []PeerIdentity
 	var exposed []PeerIdentity

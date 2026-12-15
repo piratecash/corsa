@@ -466,6 +466,15 @@ func WithMaxNextHopsPerOrigin(n int) TableOption {
 	}
 }
 
+// WithPartialRoutes tells presence that this table may omit entire
+// destinations. It does not change admission, forwarding or announcements.
+// Full mesh and bridges retain the default complete view.
+func WithPartialRoutes() TableOption {
+	return func(t *Table) {
+		t.store.partial = true
+	}
+}
+
 // NewTable creates an empty routing table with the given options.
 //
 // The routeStore and FlapDetector are instantiated BEFORE options

@@ -413,6 +413,42 @@ func TestSuppressionDoesNotRetireTheStrikes(t *testing.T) {
 	}
 }
 
+func TestPresenceCacheMissDoesNotInventDepartureOrReturn(t *testing.T) {
+	now := presenceInstantAt(time.Now())
+	closed, silent := presenceTestContact(1), presenceTestContact(2)
+	p := newPresenceProjector()
+	p.noteSessionClosed(closed, now, 1)
+	for i := range presenceDetectMult {
+		p.noteProbeUnanswered(silent, now.Add(time.Duration(i)*time.Second))
+	}
+	now = now.Add(time.Minute)
+	check := func(route presenceRouteState, want domain.Presence) {
+		t.Helper()
+		now = now.Add(time.Second)
+		set := p.project(presenceTestInputs(now, map[domain.PeerIdentity]presenceRouteState{
+			closed: route, silent: route,
+		}, map[domain.PeerIdentity]bool{silent: true}))
+		if got := set.Get(closed); got != want {
+			t.Fatalf("after close, route %d: got %s, want %s", route, got, want)
+		}
+		if got := set.Get(silent); got != domain.OfflinePresence(domain.PresenceSourceProbeTimeout) {
+			t.Fatalf("route %d lost the probe timeouts: %s", route, got)
+		}
+	}
+	check(presenceRouteUnknown, domain.UnknownPresence(domain.PresenceUnknownRouteNotCached))
+	check(presenceRoutePresent, domain.UnknownPresence(domain.PresenceUnknownStale))
+	check(presenceRouteAbsent, domain.OfflinePresence(domain.PresenceSourceSessionClosed))
+	// A gap between a genuine disappearance and return cannot spend the
+	// negative evidence either. Only the next usable path does that.
+	check(presenceRouteUnknown, domain.UnknownPresence(domain.PresenceUnknownRouteNotCached))
+	set := p.project(presenceTestInputs(now.Add(time.Second), map[domain.PeerIdentity]presenceRouteState{
+		closed: presenceRoutePresent, silent: presenceRoutePresent,
+	}, nil))
+	if set.Get(closed).State != domain.PresenceProbing || set.Get(silent).State != domain.PresenceProbing {
+		t.Fatal("a genuine return should allow fresh probes")
+	}
+}
+
 // An answer clears the strike count: three missed probes must be three IN A
 // ROW, not three ever (docs/protocol/presence.md §3 rule 6).
 func TestAnAnswerClearsTheStrikeCount(t *testing.T) {

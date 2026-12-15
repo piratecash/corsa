@@ -146,6 +146,13 @@ func TestContactPresenceStates(t *testing.T) {
 			want: contactPresenceOnline,
 		},
 		{
+			name: "evicted path with no fresh proof",
+			status: service.NodeStatus{Presence: domain.PresenceSet{
+				peer: domain.UnknownPresence(domain.PresenceUnknownRouteNotCached),
+			}, ReachableIDs: map[domain.PeerIdentity]bool{}},
+			want: contactPresenceUnknown,
+		},
+		{
 			name: "inferred from the routing table",
 			status: service.NodeStatus{Presence: domain.PresenceSet{
 				peer: domain.OnlinePresence(domain.PresenceSourceRouteFallback),

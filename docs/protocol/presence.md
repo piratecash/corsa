@@ -40,9 +40,8 @@ signature. Everything else is this node's inference. The distinction is
 normative, not cosmetic — the interface is required to render a proven
 presence differently from an inferred one.
 
-When the state is `unknown`, a **reason** says which kind of not-knowing it
-is: `no_local_connectivity`, `route_suppressed_locally`, `stale`, or
-`not_probeable`.
+The **reason** for `unknown` is one of `no_local_connectivity`,
+`route_suppressed_locally`, `route_not_cached`, `stale`, or `not_probeable`.
 
 An identity with no record is `unknown`. Reading an absent entry as `offline`
 is forbidden: it turns this node's own outage into a claim about everybody
@@ -85,9 +84,9 @@ The state of one contact is derived in this order. The order is the contract.
    contact whose build has no relay capability was never recorded as gone at
    all, and one who closed a relay session beside a live second session was
    recorded as gone while we were still talking to them.
-   A close does not by itself claim absence while a path is still visible:
-   with a path, the contact is `probing` (and probed at once); with none,
-   `offline` (`session_closed`).
+   After a close, a usable path allows an immediate probe if supported.
+   Only confirmed absence of a path gives `offline` (`session_closed`).
+   A local cache miss leaves the close pending.
    A close is **spent** once the route it was recorded against has been seen
    to disappear and a new one has appeared, or once a session with the contact
    is up again — the mirror of the condition that recorded it. The second half
@@ -133,9 +132,14 @@ The state of one contact is derived in this order. The order is the contract.
    jumped FORWARD spuriously expires a window early: one probe and one round
    trip, against 450 s of claiming somebody is there who is not.
 5. **A route WE suppressed says nothing about the contact.** Quarantine, flap
-   hold-down, seq hold-down, K-cap eviction and an unresolvable next hop all
-   yield `unknown` (`route_suppressed_locally`), never `offline`. These last
-   up to thirty minutes; reporting them as absence would be a half-hour lie.
+   hold-down, seq hold-down and an unresolvable next hop yield `unknown`
+   (`route_suppressed_locally`).
+
+   A miss in a partial table gives `unknown` (`route_not_cached`). In a full
+   table, locally discarding a live route during replacement or an uplink
+   purge makes a miss inconclusive until the last discarded claim would have
+   expired. A surviving path still works. A miss neither extends fresh proof
+   nor counts as a disappearance or return. Actual probe timeouts still count.
 6. **A route that vanished while we were healthy is `offline`**
    (`route_observation`). This is the one thing presence still takes from
    routing.
@@ -501,8 +505,8 @@ CONTACT any traffic concerned.
 Всё остальное — вывод этого узла. Различие нормативно, а не косметично:
 интерфейс ОБЯЗАН рисовать доказанное присутствие иначе, чем выведенное.
 
-Когда состояние `unknown`, **причина** говорит, какого рода это незнание:
-`no_local_connectivity`, `route_suppressed_locally`, `stale`, `not_probeable`.
+Возможные **причины** состояния `unknown` включают `no_local_connectivity`,
+`route_suppressed_locally`, `route_not_cached`, `stale` и `not_probeable`.
 
 Идентичность без записи — `unknown`. Читать отсутствующую запись как `offline`
 запрещено: так собственная авария узла превращается в утверждение обо всех
@@ -543,9 +547,9 @@ CONTACT any traffic concerned.
    билд relay не умеет, не записывался ушедшим вовсе, а контакт, закрывший
    relay-сессию при живой второй, записывался ушедшим, пока мы с ним ещё
    разговаривали.
-   Само по себе закрытие не утверждает отсутствие, пока виден путь: с путём
-   контакт переходит в `probing` (и пробится немедленно), без пути — в
-   `offline` (`session_closed`).
+   Если путь остался и контакт поддерживает пробы, узел сразу отправляет пробу.
+   Только подтверждённое отсутствие пути даёт `offline` (`session_closed`).
+   Если маршрута нет в кэше, узел сохраняет сведения о закрытии сессии.
    Закрытие **исчерпано**, как только маршрут, против которого оно записано,
    был замечен исчезнувшим и появился новый, либо как только сессия с контактом
    снова поднялась, — зеркало того условия, по которому оно записывалось. Вторая
@@ -592,9 +596,15 @@ CONTACT any traffic concerned.
    ВПЕРЁД, закрывают окно раньше — одна проба и один round trip против 450 с
    утверждения, что человек на связи, когда его нет.
 5. **Маршрут, снятый НАМИ, не говорит о контакте ничего.** Карантин, flap
-   hold-down, seq hold-down, вытеснение K-cap и неразрешимый next-hop дают
-   `unknown` (`route_suppressed_locally`), но не `offline`. Они длятся до
-   тридцати минут; сообщать их как отсутствие — получасовая ложь.
+   hold-down, seq hold-down и неразрешимый next-hop дают `unknown`
+   (`route_suppressed_locally`).
+
+   Если в неполной таблице нет записи, результат — `unknown` (`route_not_cached`).
+   В полной таблице после вытеснения живого пути или локальной очистки маршрутов
+   через соседа это правило действует до истечения последнего из исходных сроков
+   жизни удалённых путей. Сохранившийся путь можно использовать. Отсутствие записи
+   в кэше не продлевает срок доказательства жизни, не означает ухода или возвращения
+   контакта и не отменяет тайм-ауты отправленных проб.
 6. **Маршрут, исчезнувший при живой нашей связности, — `offline`**
    (`route_observation`). Это единственное, что присутствие всё ещё берёт из
    маршрутизации.

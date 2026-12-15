@@ -13,6 +13,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/domain/domaintest"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/protocol"
+	"github.com/piratecash/corsa/internal/core/routing"
 )
 
 // TestPresenceFrameCarriesStateSourceAndReason checks the shape that crosses
@@ -73,6 +74,7 @@ func TestPresenceFrameSurvivesTheRoundTrip(t *testing.T) {
 		domain.UnknownPresence(domain.PresenceUnknownRouteSuppressedLocally),
 		domain.UnknownPresence(domain.PresenceUnknownStale),
 		domain.UnknownPresence(domain.PresenceUnknownNotProbeable),
+		domain.UnknownPresence(domain.PresenceUnknownRouteNotCached),
 	}
 
 	for _, want := range cases {
@@ -386,36 +388,107 @@ func TestSealedClaimAndProbeabilityAgree(t *testing.T) {
 	}
 }
 
-// TestSuppressedRouteIsNotReadAsAbsence covers a filter this code could not
-// see through.
-//
-// routing.Table.Lookup applies THIS NODE's own exclusions before returning —
-// a dead uplink, a black-hole cooldown — and hands back the same empty slice
-// for "the network has no claim about them" and "we are refusing every claim
-// there is". Reading that as `offline` turns a two-minute black-hole arm into
-// a two-minute claim that somebody left.
-//
-// LookupWithSuppressed separates the two, and this test pins that the presence
-// layer asks the question that can tell them apart.
+// Exercise the actual table filter, including its distinction from an
+// empty cache. Both look identical to callers of plain Lookup.
 func TestSuppressedRouteIsNotReadAsAbsence(t *testing.T) {
-	source, err := os.ReadFile("presence_service.go")
-	if err != nil {
-		t.Fatalf("reading presence_service.go: %v", err)
+	contact, hop := presenceTestContact(11), presenceTestContact(12)
+	svc := newPresenceRouteService(routing.NewTable(routing.WithPartialRoutes()), hop)
+	addPresenceRoute(t, svc, contact, hop, 2)
+	for range 5 {
+		svc.routingTable.MarkHopFailure(contact, hop)
 	}
-	body := string(source)
-	if !strings.Contains(body, "LookupWithSuppressed") {
-		t.Fatal("presenceRouteStateFor no longer asks LookupWithSuppressed: plain " +
-			"Lookup cannot distinguish 'no claim' from 'every claim filtered by us', " +
-			"so our own suppressions would be reported as the contact being offline")
+	if len(svc.routingTable.Lookup(contact)) != 0 || svc.presenceRouteStateFor(contact) != presenceRouteSuppressed {
+		t.Fatal("black-hole cooldown must be reported as local suppression")
 	}
-	// The projector must still have a suppressed verdict to receive.
-	projector := newPresenceProjector()
-	contact := presenceTestContact(11)
-	got := projector.project(presenceTestInputs(presenceInstantAt(time.Now()), map[domain.PeerIdentity]presenceRouteState{
-		contact: presenceRouteSuppressed,
-	}, nil)).Get(contact)
-	if got.State != domain.PresenceUnknown || got.Reason != domain.PresenceUnknownRouteSuppressedLocally {
-		t.Fatalf("suppressed verdict: got %s, want unknown(route_suppressed_locally)", got)
+}
+
+func newPresenceRouteService(table *routing.Table, hops ...domain.PeerIdentity) *Service {
+	svc := &Service{routingTable: table, sessions: make(map[domain.PeerAddress]*peerSession)}
+	for _, hop := range hops {
+		svc.sessions[domain.PeerAddress(hop.String()+":64646")] = &peerSession{
+			peerIdentity: hop, capabilities: []domain.Capability{domain.CapMeshRelayV1, domain.CapMeshRoutingV1},
+		}
+	}
+	return svc
+}
+
+func addPresenceRoute(t *testing.T, svc *Service, contact, via domain.PeerIdentity, hops int) {
+	t.Helper()
+	if _, err := svc.routingTable.UpdateRoute(routing.RouteEntry{
+		Identity: contact, Origin: contact, NextHop: via, Hops: hops,
+		SeqNo: 1, Source: routing.RouteSourceAnnouncement,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if svc.presenceRouteStateFor(contact) != presenceRoutePresent {
+		t.Fatal("expected a usable route")
+	}
+}
+
+func TestPresenceAfterLocalEviction(t *testing.T) {
+	contact, cold, better := presenceTestContact(1), presenceTestContact(2), presenceTestContact(3)
+	for _, partial := range []bool{false, true} {
+		name := "full"
+		if partial {
+			name = "partial"
+		}
+		t.Run(name, func(t *testing.T) {
+			now := time.Now()
+			opts := []routing.TableOption{routing.WithClock(func() time.Time { return now }),
+				routing.WithDefaultTTL(time.Minute), routing.WithMaxNextHopsPerOrigin(1)}
+			if partial {
+				opts = append(opts, routing.WithPartialRoutes())
+			}
+			svc := newPresenceRouteService(routing.NewTable(opts...), cold, better)
+			addPresenceRoute(t, svc, contact, cold, 3)
+			p := newPresenceProjector()
+			in := presenceInputs{LocalConnectivity: true, Contacts: []domain.PeerIdentity{contact}, RouteState: svc.presenceRouteStateFor}
+			check := func(want domain.Presence) {
+				t.Helper()
+				in.Now = presenceInstantAt(now)
+				if got := p.project(in).Get(contact); got != want {
+					t.Fatalf("got %s, want %s", got, want)
+				}
+			}
+			check(domain.OnlinePresence(domain.PresenceSourceRouteFallback))
+			p.noteProof(contact, presenceInstantAt(now), time.Second)
+			if partial {
+				// Forget removes the entire path locally without a withdrawal.
+				if svc.routingTable.ForgetUplink(cold) != 1 {
+					t.Fatal("expected the cold path to be discarded")
+				}
+			} else {
+				// The better path displaces a still-live alternative at K=1.
+				addPresenceRoute(t, svc, contact, better, 2)
+				if !svc.routingTable.WithdrawRoute(contact, better, 2) {
+					t.Fatal("expected a withdrawal for the replacement")
+				}
+			}
+			if len(svc.routingTable.Lookup(contact)) != 0 {
+				t.Fatal("discarded routes must not be used for forwarding")
+			}
+			check(domain.OnlinePresence(domain.PresenceSourceProof))
+			now = now.Add(time.Second)
+			unknown := domain.UnknownPresence(domain.PresenceUnknownRouteNotCached)
+			check(unknown)
+			in.Probeable = func(domain.PeerIdentity) bool { return true }
+			check(unknown)
+			if len(p.takeProbeNow()) != 0 || len(p.takeReturned()) != 0 {
+				t.Fatal("cache miss triggered a probe or reported a return")
+			}
+			now = now.Add(time.Minute)
+			svc.routingTable.TickTTL()
+			if partial {
+				check(unknown)
+			} else {
+				check(domain.OfflinePresence(domain.PresenceSourceRouteObservation))
+			}
+			addPresenceRoute(t, svc, contact, cold, 3)
+			check(domain.ProbingPresence())
+			if len(p.takeProbeNow()) != 1 {
+				t.Fatal("relearned path should trigger a probe")
+			}
+		})
 	}
 }
 

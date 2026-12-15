@@ -60,6 +60,12 @@ type routeStore struct {
 	// rule 1).
 	buckets map[PeerIdentity][]UplinkClaim
 
+	// A partial table never has negative coverage. On a full table a local
+	// discard creates a temporary gap only for the affected destination.
+	// Keep just the latest displaced deadline, never claims or next hops.
+	partial      bool
+	unknownUntil map[PeerIdentity]time.Time
+
 	// seqCounters tracks the next SeqNo to use for own-origin
 	// routes, keyed by destination identity. Only the owner of
 	// localOrigin may increment these counters. nextSeqLocked /

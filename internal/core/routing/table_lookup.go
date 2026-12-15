@@ -459,6 +459,37 @@ func (t *Table) AnnounceTargetFor(target, requester PeerIdentity) (AnnounceEntry
 	}, liveWinner.Uplink, true
 }
 
+// LookupForPresence classifies the result before releasing the table lock.
+// A local eviction must not race a second read of the reason for an empty
+// lookup. Forwarding still uses Lookup and never routes via discarded claims.
+func (t *Table) LookupForPresence(identity PeerIdentity) ([]RouteEntry, RouteObservation) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	now := t.clock()
+	candidates := t.candidatesAtLocked(identity, now)
+	active := t.filterLookupCandidatesLocked(identity, candidates)
+	switch {
+	case len(active) > 0:
+		return active, RouteAvailable
+	case len(candidates) > 0:
+		return nil, RouteSuppressed
+	case t.store.partial || now.Before(t.store.unknownUntil[identity]):
+		return nil, RouteUnknown
+	default:
+		return nil, RouteAbsent
+	}
+}
+
+// RouteObservation describes the evidence behind one presence lookup.
+type RouteObservation uint8
+
+const (
+	RouteUnknown    RouteObservation = iota // local coverage gap
+	RouteAbsent                             // complete view, no live path
+	RouteSuppressed                         // live paths filtered locally
+	RouteAvailable                          // caller must still check dialability
+)
+
 // Lookup returns all selectable routes for the given identity,
 // ranked by the Phase 2 CompositeScore (composite of hops, RTT
 // EWMA, RouteHealth penalty, and source-trust bonus — see
@@ -482,28 +513,6 @@ func (t *Table) AnnounceTargetFor(target, requester PeerIdentity) (AnnounceEntry
 // base score). The self-route injection lives here rather than in
 // routeStore because it is a routing-domain invariant, not storage
 // state.
-// LookupWithSuppressed answers Lookup's question and, additionally, whether
-// anything was dropped on the way out.
-//
-// The second return is the difference between "the network has no live claim
-// about this identity" and "it has claims and THIS NODE is refusing all of
-// them" — dead uplinks, black-hole cooldown, and the rest of the local filter
-// pass below. Lookup collapses both into an empty slice, which is right for a
-// forwarding decision (either way there is nowhere to send) and wrong for
-// presence: the first is an observation about the peer, the second is a
-// statement about us, and reporting the second as "they are gone" is a lie
-// that lasts as long as the suppression does — up to two minutes for a
-// black-hole arm, half an hour for a quarantine.
-//
-// Callers that only need somewhere to send a frame want Lookup.
-func (t *Table) LookupWithSuppressed(identity PeerIdentity) (active []RouteEntry, suppressed bool) {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	candidates := t.lookupCandidatesLocked(identity)
-	active = t.filterLookupCandidatesLocked(identity, candidates)
-	return active, len(active) == 0 && len(candidates) > 0
-}
-
 func (t *Table) Lookup(identity PeerIdentity) []RouteEntry {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
@@ -576,7 +585,11 @@ func (t *Table) lookupCandidatesLocked(identity PeerIdentity) []RouteEntry {
 			"every caller assuming a complete answer must be revisited " +
 			"(TODO(presence-route-fallback-removal) and the overlay rollout)")
 	}
-	now := t.clock()
+	return t.candidatesAtLocked(identity, t.clock())
+}
+
+// candidatesAtLocked also serves readers that tolerate incomplete coverage.
+func (t *Table) candidatesAtLocked(identity PeerIdentity, now time.Time) []RouteEntry {
 	var candidates []RouteEntry
 	if !t.localOrigin.IsZero() && identity == t.localOrigin {
 		candidates = append(candidates, t.localRouteEntry())

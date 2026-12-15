@@ -97,7 +97,7 @@ const (
 	PresenceUnknownNoLocalConnectivity
 
 	// PresenceUnknownRouteSuppressedLocally: a route existed and WE removed
-	// it — quarantine, flap hold-down, seq hold-down, K-cap eviction. The
+	// it — quarantine, flap hold-down, seq hold-down. The
 	// contact may be perfectly reachable; we merely stopped believing our
 	// own path. Suppressions last up to 30 minutes, so calling this
 	// "offline" would be a half-hour lie.
@@ -114,6 +114,10 @@ const (
 	// silence from an old build is indistinguishable from silence from a
 	// dead one, and treating it as offline is exactly the trap docs/protocol/presence.md §4 names.
 	PresenceUnknownNotProbeable
+
+	// PresenceUnknownRouteNotCached: local routing has incomplete coverage
+	// for this destination. A cache miss supplies no evidence of departure.
+	PresenceUnknownRouteNotCached
 )
 
 var presenceUnknownReasonNames = map[PresenceUnknownReason]string{
@@ -122,6 +126,7 @@ var presenceUnknownReasonNames = map[PresenceUnknownReason]string{
 	PresenceUnknownRouteSuppressedLocally: "route_suppressed_locally",
 	PresenceUnknownStale:                  "stale",
 	PresenceUnknownNotProbeable:           "not_probeable",
+	PresenceUnknownRouteNotCached:         "route_not_cached",
 }
 
 func (r PresenceUnknownReason) String() string {

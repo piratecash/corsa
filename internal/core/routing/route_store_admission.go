@@ -186,7 +186,7 @@ func (s *routeStore) AdmitNew(identity PeerIdentity, claim UplinkClaim, now time
 		return AdmissionRejectedFull
 	}
 
-	s.replaceClaimLocked(identity, bucket, worstIdx, claim)
+	s.replaceClaimLocked(identity, bucket, worstIdx, claim, now)
 	s.capStats.acceptedReplaced.Add(1)
 	return AdmissionAcceptedReplaced
 }
@@ -197,7 +197,8 @@ func (s *routeStore) AdmitNew(identity PeerIdentity, claim UplinkClaim, now time
 // incoming uplink holds no live slot, and tombstones are never
 // eviction candidates — so the drop notification never refers to the
 // pair that is being admitted. Caller must hold t.mu (writer).
-func (s *routeStore) replaceClaimLocked(identity PeerIdentity, bucket []UplinkClaim, idx int, claim UplinkClaim) {
+func (s *routeStore) replaceClaimLocked(identity PeerIdentity, bucket []UplinkClaim, idx int, claim UplinkClaim, now time.Time) {
+	s.noteLocalDiscardLocked(identity, bucket[idx], now)
 	displaced := bucket[idx].Uplink
 	bucket[idx] = claim
 	s.buckets[identity] = bucket
@@ -304,7 +305,7 @@ func (s *routeStore) AdmitDirect(identity PeerIdentity, claim UplinkClaim, now t
 		return
 	}
 
-	s.replaceClaimLocked(identity, bucket, worstIdx, claim)
+	s.replaceClaimLocked(identity, bucket, worstIdx, claim, now)
 	s.capStats.acceptedReplaced.Add(1)
 }
 

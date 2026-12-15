@@ -658,7 +658,7 @@ func (t *Table) ForgetUplink(uplink PeerIdentity) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	removed, affected := t.store.ForgetVia(uplink)
+	removed, affected := t.store.ForgetVia(uplink, t.clock())
 	if t.health != nil {
 		t.health.evictUplinkEverywhereLocked(uplink)
 	}

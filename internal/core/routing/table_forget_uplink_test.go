@@ -59,3 +59,37 @@ func TestForgetUplinkLeavesNoResidueAgainstTheRealUplink(t *testing.T) {
 		t.Fatalf("a low-SeqNo announcement after the purge was refused: %+v", got)
 	}
 }
+
+func TestPresenceCoverageAfterLocalDiscard(t *testing.T) {
+	now := time.Now()
+	table := NewTable(WithClock(func() time.Time { return now }))
+	target, other := domaintest.ID("target"), domaintest.ID("other")
+	a, b := domaintest.ID("a"), domaintest.ID("b")
+	mustUpdate(t, table, transitEntry(target, a, 2, 1, now.Add(2*time.Minute)))
+	mustUpdate(t, table, transitEntry(target, b, 2, 1, now.Add(time.Minute)))
+	mustUpdate(t, table, transitEntry(other, b, 2, 1, now.Add(time.Minute)))
+	if !table.WithdrawRoute(other, b, 2) {
+		t.Fatal("expected an actual withdrawal")
+	}
+	table.ForgetUplink(a)
+	if _, state := table.LookupForPresence(target); state != RouteAvailable {
+		t.Fatal("a surviving live path must take precedence")
+	}
+	table.ForgetUplink(b)
+	if _, state := table.LookupForPresence(other); state != RouteAbsent {
+		t.Fatal("forgetting a tombstone must not hide a withdrawal")
+	}
+	now = now.Add(time.Minute)
+	table.TickTTL()
+	if _, state := table.LookupForPresence(target); state != RouteUnknown {
+		t.Fatal("a shorter second discard must not shorten the first gap")
+	}
+	now = now.Add(time.Minute)
+	if _, state := table.LookupForPresence(target); state != RouteAbsent {
+		t.Fatal("full coverage should resume at expiry even before the sweep")
+	}
+	table.TickTTL()
+	if len(table.store.unknownUntil) != 0 {
+		t.Fatal("expired coverage gaps retained after TTL sweep")
+	}
+}

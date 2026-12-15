@@ -530,55 +530,23 @@ func (s *Service) presenceContacts() []domain.PeerIdentity {
 	return out
 }
 
-// presenceRouteStateFor answers the routing question for one contact, and
-// separates "no route" from "no route BECAUSE WE SAID SO".
-//
-// The distinction cannot be read off the reachability set: an identity we
-// quarantined and an identity that left look identical there, and they are
-// opposite facts. So the table is consulted directly — the same shape as
-// recipientHasPath, which asks routing per recipient for the delivery question.
+// presenceRouteStateFor preserves routing's coverage verdict. Only usable
+// claims need a second check against local quarantine and session state.
 func (s *Service) presenceRouteStateFor(identity domain.PeerIdentity) presenceRouteState {
 	if s.routingTable == nil || identity.IsZero() {
-		return presenceRouteAbsent
+		return presenceRouteUnknown
 	}
-	// LookupWithSuppressed rather than Lookup, because Lookup has already
-	// applied this node's OWN exclusions — a dead uplink, a black-hole
-	// cooldown — and returns the same empty slice for "the network has no
-	// claim" and "we are refusing every claim there is". Those are opposite
-	// facts here: the first is an observation about the contact, the second
-	// says only that our paths are broken, and a black-hole arm lasts two
-	// minutes. Reading it as `offline` is a two-minute lie about somebody who
-	// never went anywhere.
-	routes, suppressedByFilter := s.routingTable.LookupWithSuppressed(identity)
-	if suppressedByFilter {
-		return presenceRouteSuppressed
+	routes, observation := s.routingTable.LookupForPresence(identity)
+	if observation != presenceRoutePresent {
+		return observation
 	}
-	if len(routes) == 0 {
-		// Nothing to suppress: routing has no live claim about this contact
-		// at all. That is an absence, not a refusal of ours.
-		return presenceRouteAbsent
-	}
-
-	suppressed := false
 	for _, route := range routes {
-		if s.routeIsBlockedByQuarantine(route.NextHop, route.Hops) {
-			// A claim exists and we are the reason it is unusable.
-			suppressed = true
-			continue
+		if !s.routeIsBlockedByQuarantine(route.NextHop, route.Hops) &&
+			s.resolveRouteNextHopAddress(route.NextHop, route.Hops) != "" {
+			return presenceRoutePresent
 		}
-		if s.resolveRouteNextHopAddress(route.NextHop, route.Hops) == "" {
-			// The next hop is not dialable from here. This is a local
-			// deficiency rather than an observation about the contact,
-			// so it counts the same way a suppression does.
-			suppressed = true
-			continue
-		}
-		return presenceRoutePresent
 	}
-	if suppressed {
-		return presenceRouteSuppressed
-	}
-	return presenceRouteAbsent
+	return presenceRouteSuppressed
 }
 
 // presenceContactIsProbeable reports whether a liveness probe to this contact

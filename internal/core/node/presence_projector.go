@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/domain"
+	"github.com/piratecash/corsa/internal/core/routing"
 )
 
 // presence_projector.go decides what this node believes about each CONTACT's
@@ -43,24 +44,14 @@ import (
 // behaviour, not misbehaviour. See docs/protocol/presence.md §3 rule 3.
 const presenceDetectMult = 3
 
-// presenceRouteState is what routing says about one contact AT PROJECTION TIME.
-// Three values and not a bool, because the difference between the last two is
-// the whole of docs/protocol/presence.md §3 rule 2.
-type presenceRouteState uint8
+// A missing cache entry is neither a filtered path nor observed absence.
+type presenceRouteState = routing.RouteObservation
 
 const (
-	// presenceRouteAbsent: no usable route, and no suppression of ours
-	// explains its absence. This is an observation about the peer.
-	presenceRouteAbsent presenceRouteState = iota
-
-	// presenceRoutePresent: a usable route exists.
-	presenceRoutePresent
-
-	// presenceRouteSuppressed: routing has entries for this contact but WE
-	// are refusing them — quarantine, flap hold-down, seq hold-down, K-cap
-	// eviction. This is a fact about us, and it must never be reported as a
-	// fact about them.
-	presenceRouteSuppressed
+	presenceRouteUnknown    = routing.RouteUnknown
+	presenceRouteAbsent     = routing.RouteAbsent
+	presenceRoutePresent    = routing.RouteAvailable
+	presenceRouteSuppressed = routing.RouteSuppressed
 )
 
 // presenceInputs is everything the projector needs for one pass. It is passed
@@ -694,7 +685,9 @@ func advanceRouteObservation(record presenceRecord, route presenceRouteState) pr
 		// quiet majority rather than exactly the address book.
 		return record
 	}
-	if route == presenceRouteSuppressed {
+	if route != presenceRoutePresent && route != presenceRouteAbsent {
+		// Local eviction and suppression are both inconclusive. Neither
+		// arms a disappearance nor spends one previously observed.
 		// A suppression is OURS and says nothing about whether the contact's
 		// route went anywhere. Counting it as "the route disappeared" would
 		// arm the clearing rule below on a fact about this node: a
@@ -756,7 +749,8 @@ func presenceFromEvidence(record presenceRecord, route presenceRouteState, probe
 	//    This is what removes the false green at the moment of the close
 	//    instead of one withdrawal grace period later, without inventing a
 	//    false grey for a contact who is merely no longer OUR neighbour.
-	if !record.closedAt.IsZero() {
+	// A cache miss cannot tell us whether another path survived the close.
+	if !record.closedAt.IsZero() && route != presenceRouteUnknown {
 		if route == presenceRouteSuppressed {
 			// A suppression of ours is never evidence of absence, and a
 			// recorded close does not change that: we still do not know
@@ -790,6 +784,10 @@ func presenceFromEvidence(record presenceRecord, route presenceRouteState, probe
 		return domain.OfflinePresence(domain.PresenceSourceProbeTimeout)
 	}
 
+	if route == presenceRouteUnknown {
+		return domain.UnknownPresence(domain.PresenceUnknownRouteNotCached)
+	}
+
 	// 5. A suppression of OURS explains a missing route without saying
 	//    anything about the contact. It applies to probeable and non-probeable
 	//    contacts alike — the fallback does not get to override it.
@@ -816,7 +814,7 @@ func presenceFromEvidence(record presenceRecord, route presenceRouteState, probe
 
 func (in presenceInputs) routeStateOf(identity domain.PeerIdentity) presenceRouteState {
 	if in.RouteState == nil {
-		return presenceRouteAbsent
+		return presenceRouteUnknown
 	}
 	return in.RouteState(identity)
 }
