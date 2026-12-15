@@ -1,4 +1,4 @@
-# Static reviewed baseline: legacy source at 251b2a2 plus explicit D1 degree and readiness additions.
+# Static reviewed baseline: legacy source at 251b2a2 plus the individually reviewed changes below.
 # category<TAB>path | enclosing signature | normalized matching source (where applicable).
 # Keep multiplicity: a removal, extra occurrence or same-count substitution requires review.
 conn	internal/core/node/accept_inbound.go | func (s *Service) acceptInbound(conn net.Conn)
@@ -96,3 +96,11 @@ legacy_import	internal/core/node/dmv2_listener_receipt_qa.go | "net"
 conn	internal/core/node/registered_proven_v2_observation.go | func (s *Service) loadstandRouteWireSession(conn net.Conn) [32]byte
 legacy_import	internal/core/node/loadstand_route_wire.go | "net"
 legacy_import	internal/core/node/registered_proven_v2_observation.go | "net"
+
+# D2 address parsing and D4 inner TLS over net.Pipe. Peer writes still use NetCore.
+conn	internal/core/node/d4_keys.go | func (s *Service) d4AnswerKeys(conn net.Conn)
+conn	internal/core/node/d4_path.go | func (s *Service) d4Session(parent context.Context, p *d4Path, use func(context.Context, net.Conn, sessionv2.Peer))
+legacy_import	internal/core/node/d2_public_discovery.go | "net"
+legacy_import	internal/core/node/d4_delivery.go | "net"
+legacy_import	internal/core/node/d4_keys.go | "net"
+legacy_import	internal/core/node/d4_path.go | "net"

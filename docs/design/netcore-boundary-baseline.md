@@ -165,8 +165,19 @@ remain in force.
 | Two writer registry sites and five `entry.core` sites | The opt-in writer observer checks membership under `peerMu`. It reads queue snapshots and ConnID or direction from the original core. Missing or inconsistent lifecycle evidence makes the cut unavailable. |
 | Three `net.Conn` declarations and six `net` imports | First-contact wrappers time or forward the existing dial and TLS calls. RouteWire reads the session ID only with a configured measurement scope and uses `net.ErrClosed` when classifying reader termination. |
 
-The current baseline has 31 declaration matches, including two tagged
-DMv2 QA adapters, 15 registry sites, 15 `entry.core` sites, 26
+### Protocol 31 and DHT
+
+Protocol 31 removed the two legacy probe declarations and the `net`
+import in `session_probe.go`. DHT adds four imports and two declarations.
+
+* D2 uses `net` in `d2_public_discovery.go` to parse, filter and format addresses.
+* D4 uses `net.Pipe` in `d4_path.go` for the inner authenticated v2 session.
+  The `net.Conn` passed by `d4Session` to the delivery and key exchange
+  handlers in `d4_delivery.go` and `d4_keys.go` (including `d4AnswerKeys`)
+  carries that session. Writes to peers still go through `NetCore.Send`.
+
+The baseline now has 31 declaration matches, including two tagged
+DMv2 QA adapters, 15 registry sites, 15 `entry.core` sites, 30
 `net` imports and one uint64 helper.
 
 ## Русский
@@ -325,6 +336,18 @@ registry sites, 10 entry.core sites, 20 вхождений net и один uint6
 | Две записи реестра writer и пять записей `entry.core` | Явно включённый наблюдатель проверяет состав реестра под `peerMu` и читает снимок очереди, ConnID и направление исходного core. Неполные или противоречивые данные делают снимок недоступным. |
 | Три декларации `net.Conn` и шесть импортов `net` | Обвязка first-contact измеряет или передаёт существующие вызовы dial и TLS. RouteWire читает идентификатор сессии только с заданной областью измерения и учитывает `net.ErrClosed` при классификации завершения чтения. |
 
-Текущие числа: 31 декларация, включая две в DMv2 QA с тегом сборки,
-15 записей реестра, 15 записей `entry.core`, 26 импортов `net` и один
-uint64 helper.
+### Протокол 31 и DHT
+
+При переходе на протокол 31 из `session_probe.go` удалили две декларации
+старого механизма проверки соединения и импорт `net`. Для DHT добавили
+четыре импорта и две декларации.
+
+* D2 использует `net` в `d2_public_discovery.go` для разбора, фильтрации и форматирования адресов.
+* D4 создаёт внутреннюю аутентифицированную сессию v2 через `net.Pipe` в
+  `d4_path.go`. Функция `d4Session` передаёт `net.Conn` этой сессии
+  обработчикам доставки и обмена ключами в `d4_delivery.go` и `d4_keys.go`,
+  включая `d4AnswerKeys`. Отправка данных пирам по-прежнему идёт через `NetCore.Send`.
+
+Теперь проверка учитывает 31 декларацию, включая две в DMv2 QA с тегом сборки,
+15 обращений к реестру, 15 обращений к `entry.core`, 30 импортов `net` и одну
+вспомогательную функцию с `uint64`.

@@ -244,7 +244,7 @@ expect_count "legacy inboundConnKey(*netcore.NetCore) helper" 0 -- \
        'inboundConnKey\(' \
        internal/core/node
 
-# Gate 12: eighteen legacy importers plus one sentinel-only readiness import.
+# Gate 12: exact reviewed imports, including the readiness close sentinel.
 # Matching the complete import source also refuses aliases/dot imports.
 expect_records "net import whitelist" "legacy_import readiness_import" import \
     rg -nH --glob '!**/*_test.go' '"net"' internal/core/node
