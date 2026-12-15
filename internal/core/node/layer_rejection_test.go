@@ -354,10 +354,15 @@ func TestReplayUnderForeignIDsIsOneRefusal(t *testing.T) {
 	genuine := newID()
 	body, fingerprint := refusedEnvelopeForTest(t, svc, author, genuine, createdAt)
 
-	for i := 0; i < 5; i++ {
+	// Exercise the author's budget with a free send slot on each arrival.
+	// TestStuckSendPathBoundsTheNoticeJobs covers saturation separately.
+	const replays = 5
+	for i := 0; i < replays; i++ {
 		arriveRefusedForTest(t, svc, author, newID(), createdAt, body)
+		svc.WaitBackground()
 	}
 	arriveRefusedForTest(t, svc, author, genuine, createdAt, body)
+	svc.WaitBackground()
 	next := newID()
 	nextBody, nextFingerprint := refusedEnvelopeForTest(t, svc, author, next, createdAt)
 	arriveRefusedForTest(t, svc, author, next, createdAt, nextBody)
@@ -366,6 +371,9 @@ func TestReplayUnderForeignIDsIsOneRefusal(t *testing.T) {
 		t.Errorf("refused_layered_envelopes = %d, want 2: replays under foreign ids are one refusal", got)
 	}
 	notices, _ := sent.notices(t, svc, author)
+	if len(notices) != replays+2 {
+		t.Errorf("got %d notices, want %d for the replays, genuine id and next envelope", len(notices), replays+2)
+	}
 	told := make(map[domain.LayerRejectedPayload]bool, len(notices))
 	for _, notice := range notices {
 		told[notice] = true
@@ -450,7 +458,8 @@ func nodeSecretsForTest(t *testing.T, svc *Service) secretscan.Secrets {
 func TestRefusalLogsCarryNoSecret(t *testing.T) {
 	var captured bytes.Buffer
 	restoreLogger, restoreLevel := log.Logger, zerolog.GlobalLevel()
-	log.Logger = zerolog.New(&captured).Level(zerolog.TraceLevel)
+	// The receive path and background notice jobs log concurrently.
+	log.Logger = zerolog.New(zerolog.SyncWriter(&captured)).Level(zerolog.TraceLevel)
 	zerolog.SetGlobalLevel(zerolog.TraceLevel)
 	t.Cleanup(func() {
 		log.Logger = restoreLogger
