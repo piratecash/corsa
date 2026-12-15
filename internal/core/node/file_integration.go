@@ -49,8 +49,9 @@ func (s *Service) initFileTransfer() {
 		PeerBoxKey: func(peer domain.PeerIdentity) (string, bool) {
 			return s.peerBoxKeyBase64(peer)
 		},
+		DiscoverRoute: s.discoverFileRoute,
 		PeerReachable: func(peer domain.PeerIdentity) bool {
-			return s.isPeerReachable(peer)
+			return s.fileOverlay(peer) != nil || s.isPeerReachable(peer)
 		},
 		// Bridge receiver-side download completion to the ebus so the
 		// desktop UI can play download-done.mp3 without coupling the
@@ -122,6 +123,7 @@ func (s *Service) initFileTransfer() {
 			_, ok := s.trust.trustedContacts()[id.String()]
 			return ok
 		},
+		OverlaySend: s.sendOverlayFile,
 		SessionSend: func(dst domain.PeerIdentity, data []byte) bool {
 			return s.sendFileRawToPeer(dst, data)
 		},

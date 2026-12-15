@@ -13,6 +13,12 @@ The delivery worker checks the encoded frame size outside the outbox lock. D4 du
 requiring a store check use the ordinary message admission path, which drops the admission
 locks around the store call.
 
+The file manager may check the live stream map under `Manager.mu` → `d4Delivery.mu`.
+The latter also protects file lookup admission and its next start time. File discovery
+runs after releasing `Manager.mu`. The stream worker releases `d4Delivery.mu` before
+TLS I/O and before notifying the manager on open or close. Only the ordinary guarded
+resume path sends a new chunk request for a parked download.
+
 ### Inactive K original-push stage
 
 K admission classes are immutable; the unused private Service candidate alone selects K. Original
@@ -833,6 +839,12 @@ N-in remains listener-only, with the same original mandatory pin/incarnation, te
 Проверка размера кадра выполняется вне блокировки очереди отправителя. Проверка дубликата
 D4 в хранилище проходит через штатный приём сообщения, который освобождает блокировки
 приёма на время вызова хранилища.
+
+Для проверки активной файловой сессии разрешён порядок `Manager.mu` → `d4Delivery.mu`.
+Вторая блокировка защищает также допуск файлового поиска и время следующего старта.
+Поиск запускается после освобождения `Manager.mu`. Обработчик сессии освобождает
+`d4Delivery.mu` до обмена через TLS и уведомления менеджера об открытии или закрытии.
+Запрос следующей части при возобновлении проходит штатную проверку поколения загрузки.
 
 ### Неактивный K stage исходного push
 

@@ -45,7 +45,8 @@ func TestD4Delivery(t *testing.T) {
 		testD4(t, false, false, &d4PauseStore{arrived: make(chan struct{}, 1), resume: make(chan struct{})})
 	})
 }
-func testD4(t *testing.T, cut, legacyRelay bool, pause *d4PauseStore) {
+func d4TestChain(t *testing.T, legacyRelay bool, pause *d4PauseStore, maxHops int) ([4]*Service, [4]*identity.Identity, [4]domain.PeerIdentity) {
+	t.Helper()
 	var nodes [4]*Service
 	var keys [4]*identity.Identity
 	var ids [4]domain.PeerIdentity
@@ -61,6 +62,7 @@ func testD4(t *testing.T, cut, legacyRelay bool, pause *d4PauseStore) {
 	for i := 3; i >= 0; i-- {
 		cfg, _ := readyTestInputs(t)
 		cfg.ListenAddress = freeAddress(t)
+		cfg.MaxSaneHops = maxHops
 		cfg = deriveTestAdvertisePort(cfg)
 		cfg.ListenerSet, cfg.ListenerEnabled, cfg.EnableDatagramV1, cfg.HoldDMUntilReachable = true, true, true, true
 		if addr != "" {
@@ -105,11 +107,17 @@ func testD4(t *testing.T, cut, legacyRelay bool, pause *d4PauseStore) {
 			t.Fatalf("unexpected session domain on link %d", i)
 		}
 	}
+	return nodes, keys, ids
+}
+
+func testD4(t *testing.T, cut, legacyRelay bool, pause *d4PauseStore) {
+	nodes, keys, ids := d4TestChain(t, legacyRelay, pause, 0)
 	a, target := nodes[0], nodes[3]
 	// The dead end dials A, so the first hop is inbound at A. It has
 	// no path to T. Losing that exact link must retry via R1 and R2.
 	var dead *identity.Identity
 	if cut {
+		addr := a.cfg.ListenAddress
 		cfg, key := readyTestInputs(t)
 		for !d2Closer(domain.PeerIdentityFromWire(key.Address), ids[1], ids[3]) {
 			var err error

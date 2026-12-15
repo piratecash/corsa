@@ -168,16 +168,16 @@ remain in force.
 ### Protocol 31 and DHT
 
 Protocol 31 removed the two legacy probe declarations and the `net`
-import in `session_probe.go`. DHT adds four imports and two declarations.
+import in `session_probe.go`. DHT adds five imports and three declarations.
 
 * D2 uses `net` in `d2_public_discovery.go` to parse, filter and format addresses.
 * D4 uses `net.Pipe` in `d4_path.go` for the inner authenticated v2 session.
-  The `net.Conn` passed by `d4Session` to the delivery and key exchange
-  handlers in `d4_delivery.go` and `d4_keys.go` (including `d4AnswerKeys`)
-  carries that session. Writes to peers still go through `NetCore.Send`.
+  The `net.Conn` passed by `d4Session` to the delivery, key and file
+  handlers in `d4_delivery.go`, `d4_keys.go` and `d4_files.go` carries
+  only that session. Writes to peers still go through `NetCore.Send`.
 
-The baseline now has 31 declaration matches, including two tagged
-DMv2 QA adapters, 15 registry sites, 15 `entry.core` sites, 30
+The baseline now has 32 declaration matches, including two tagged
+DMv2 QA adapters, 15 registry sites, 15 `entry.core` sites, 31
 `net` imports and one uint64 helper.
 
 ## Русский
@@ -340,14 +340,14 @@ registry sites, 10 entry.core sites, 20 вхождений net и один uint6
 
 При переходе на протокол 31 из `session_probe.go` удалили две декларации
 старого механизма проверки соединения и импорт `net`. Для DHT добавили
-четыре импорта и две декларации.
+пять импортов и три декларации.
 
 * D2 использует `net` в `d2_public_discovery.go` для разбора, фильтрации и форматирования адресов.
 * D4 создаёт внутреннюю аутентифицированную сессию v2 через `net.Pipe` в
   `d4_path.go`. Функция `d4Session` передаёт `net.Conn` этой сессии
-  обработчикам доставки и обмена ключами в `d4_delivery.go` и `d4_keys.go`,
-  включая `d4AnswerKeys`. Отправка данных пирам по-прежнему идёт через `NetCore.Send`.
+  обработчикам доставки, ключей и файлов в `d4_delivery.go`, `d4_keys.go`
+  и `d4_files.go`. Отправка данных пирам по-прежнему идёт через `NetCore.Send`.
 
-Теперь проверка учитывает 31 декларацию, включая две в DMv2 QA с тегом сборки,
-15 обращений к реестру, 15 обращений к `entry.core`, 30 импортов `net` и одну
+Теперь проверка учитывает 32 декларации, включая две в DMv2 QA с тегом сборки,
+15 обращений к реестру, 15 обращений к `entry.core`, 31 импорт `net` и одну
 вспомогательную функцию с `uint64`.

@@ -208,7 +208,8 @@ type Manager struct {
 	localID            *identity.Identity
 	sendCommand        func(dst domain.PeerIdentity, payload domain.FileCommandPayload) error
 	peerBoxKey         func(domain.PeerIdentity) (string, bool) // returns base64 box key
-	peerReachable      func(domain.PeerIdentity) bool           // true if peer is in route table or has direct session
+	discoverRoute      func(domain.PeerIdentity) bool
+	peerReachable      func(domain.PeerIdentity) bool // local check only, including live file streams
 	// onReceiverDownloadComplete is invoked exactly once per successful
 	// receiver-side verification, right after the mapping transitions from
 	// receiverVerifying into receiverWaitingAck and the file is durably
@@ -244,13 +245,15 @@ type ReceiverDownloadCompletedEvent struct {
 
 // Config holds dependencies for Manager.
 type Config struct {
-	Store         *FileStore
-	DownloadDir   string
-	MappingsPath  string // path to persisted transfers JSON; empty disables persistence
-	LocalID       *identity.Identity
-	SendCommand   func(dst domain.PeerIdentity, payload domain.FileCommandPayload) error
-	PeerBoxKey    func(domain.PeerIdentity) (string, bool)
-	PeerReachable func(domain.PeerIdentity) bool // true if peer has route or direct session
+	Store        *FileStore
+	DownloadDir  string
+	MappingsPath string // path to persisted transfers JSON; empty disables persistence
+	LocalID      *identity.Identity
+	SendCommand  func(dst domain.PeerIdentity, payload domain.FileCommandPayload) error
+	PeerBoxKey   func(domain.PeerIdentity) (string, bool)
+	// DiscoverRoute schedules a lookup after releasing the manager mutex.
+	DiscoverRoute func(domain.PeerIdentity) bool
+	PeerReachable func(domain.PeerIdentity) bool // local check only, including live file streams
 	// OnReceiverDownloadComplete fires exactly once per successful
 	// receiver-side verification, immediately after the mapping enters
 	// receiverWaitingAck and the verified file is on disk. Optional.
@@ -272,6 +275,7 @@ func NewFileTransferManager(cfg Config) *Manager {
 		sendCommand:                cfg.SendCommand,
 		peerBoxKey:                 cfg.PeerBoxKey,
 		peerReachable:              cfg.PeerReachable,
+		discoverRoute:              cfg.DiscoverRoute,
 		onReceiverDownloadComplete: cfg.OnReceiverDownloadComplete,
 		stopCh:                     make(chan struct{}),
 		retryDone:                  make(chan struct{}),

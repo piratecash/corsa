@@ -269,21 +269,26 @@ func (m *Manager) StartDownloadRef(fileID domain.MessageRef) error {
 		return fmt.Errorf("cannot start download in state %s", mapping.State)
 	}
 
+	// An offline first start can resume through the sweep without ever
+	// entering StartDownloadRef again. Prepare its directory before parking.
+	partialDir := filepath.Dir(mapping.PartialPath)
+	if err := os.MkdirAll(partialDir, 0o700); err != nil {
+		m.mu.Unlock()
+		return fmt.Errorf("create partial dir: %w", err)
+	}
+
 	// Verify the sender is reachable before starting — no point in
 	// transitioning to downloading and burning retry budget if the
 	// peer is offline.
 	if m.peerReachable != nil && !m.peerReachable(mapping.Sender) {
 		mapping.State = receiverWaitingRoute
 		m.saveMappingsLocked()
+		sender := mapping.Sender
 		m.mu.Unlock()
-		return fmt.Errorf("sender %s is not reachable, waiting for route", mapping.Sender)
-	}
-
-	// Ensure partial download directory exists.
-	partialDir := filepath.Dir(mapping.PartialPath)
-	if err := os.MkdirAll(partialDir, 0o700); err != nil {
-		m.mu.Unlock()
-		return fmt.Errorf("create partial dir: %w", err)
+		if m.discoverRoute != nil && m.discoverRoute(sender) {
+			return nil
+		}
+		return fmt.Errorf("sender %s is not reachable, waiting for route", sender)
 	}
 
 	// For a fresh start from available, ensure the offset is 0 before
@@ -750,6 +755,9 @@ func (m *Manager) ForceRetryChunkRef(fileID domain.MessageRef) error {
 			m.saveMappingsLocked()
 		}
 		m.mu.Unlock()
+		if m.discoverRoute != nil && m.discoverRoute(sender) {
+			return nil
+		}
 		return fmt.Errorf("file %s: sender %s is not reachable", fileID.ID, sender)
 	}
 
@@ -1962,7 +1970,21 @@ const (
 // entries. The single-pass design ensures that every state is handled exactly
 // once and new per-state rules cannot be silently missed.
 func (m *Manager) tickReceiverMappings() {
+	m.refreshReceiverRoutes(domain.PeerIdentity{})
+}
+
+// FileRouteChanged wakes only downloads already accepted by the user.
+// A transient path disappearing must not reset offsets or consume retries.
+func (m *Manager) FileRouteChanged(peer domain.PeerIdentity) {
+	if !peer.IsZero() {
+		m.refreshReceiverRoutes(peer)
+	}
+}
+
+func (m *Manager) refreshReceiverRoutes(peer domain.PeerIdentity) {
 	now := time.Now()
+	notify := !peer.IsZero()
+	var missing []domain.PeerIdentity
 
 	m.mu.Lock()
 
@@ -1970,6 +1992,28 @@ func (m *Manager) tickReceiverMappings() {
 	changed := false
 
 	for id, rm := range m.receiverMaps {
+		if notify {
+			if rm.Sender != peer {
+				continue
+			}
+			switch rm.State {
+			case receiverDownloading:
+				if m.peerReachable != nil && !m.peerReachable(peer) {
+					rm.State = receiverWaitingRoute
+					changed = true
+				}
+				continue
+			case receiverWaitingAck:
+				if m.peerReachable != nil && m.peerReachable(peer) {
+					actions = append(actions, receiverTickAction{kind: actionRetryFileDownloaded, requiredState: receiverWaitingAck, generation: rm.Generation, fileID: rm.Ref, sender: peer})
+				}
+				continue
+			case receiverWaitingRoute:
+				// Reuse the normal generation-checked resume below.
+			default:
+				continue
+			}
+		}
 		switch rm.State {
 
 		// --- Active download: stall detection ---
@@ -1982,6 +2026,7 @@ func (m *Manager) tickReceiverMappings() {
 			// auto-resumes when routes recover.
 			if m.peerReachable != nil && !m.peerReachable(rm.Sender) {
 				rm.State = receiverWaitingRoute
+				missing = append(missing, rm.Sender)
 				changed = true
 				log.Info().
 					Str("file_id", logID(string(rm.FileID))).
@@ -2049,6 +2094,7 @@ func (m *Manager) tickReceiverMappings() {
 			// Skip the actual send when the sender is offline — the counter
 			// still advanced above so the budget drains on schedule.
 			if m.peerReachable != nil && !m.peerReachable(rm.Sender) {
+				missing = append(missing, rm.Sender)
 				continue
 			}
 
@@ -2064,6 +2110,7 @@ func (m *Manager) tickReceiverMappings() {
 		// --- Auto-resume: sender reappeared ---
 		case receiverWaitingRoute:
 			if m.peerReachable != nil && !m.peerReachable(rm.Sender) {
+				missing = append(missing, rm.Sender)
 				continue
 			}
 
@@ -2106,6 +2153,13 @@ func (m *Manager) tickReceiverMappings() {
 	}
 	m.mu.Unlock()
 
+	if !notify && m.discoverRoute != nil {
+		for _, sender := range missing {
+			if m.discoverRoute(sender) {
+				break
+			}
+		}
+	}
 	// Execute deferred I/O actions outside the lock.
 	// Each action carries requiredState+generation — the receiver state that
 	// must still hold at execution time. Each action kind has its own guard

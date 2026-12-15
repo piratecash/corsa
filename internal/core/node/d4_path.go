@@ -43,8 +43,11 @@ type d4Delivery struct {
 	paths map[string]*d4Path
 	// Target-only replay window. Never evict unexpired challenges to
 	// admit new ones, even after the corresponding TLS session closes.
-	issued  map[domain.FindNodeChallenge]d4Ticket
-	sending bool
+	issued         map[domain.FindNodeChallenge]d4Ticket
+	sending        bool
+	files          map[domain.PeerIdentity]net.Conn
+	fileOpening    bool
+	nextFileLookup time.Time
 }
 
 type d4Ticket struct {

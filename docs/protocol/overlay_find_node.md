@@ -69,7 +69,7 @@ have one reserved slot. Reconnecting the upstream does not reset its quota.
 
 On full `xor` nodes, the sender's retry queue can submit an encrypted data DM when mesh has no
 usable path. A definitive relay refusal with no other live send also qualifies. One local fallback
-runs at a time. This does not route files, control DMs or direct-only v2 frames. Every participant
+runs at a time. Control DMs and direct-only v2 frames retain their existing paths. Every participant
 must have negotiated `overlay_dm_v1` and the XOR relay capability. Desktop accepts DMs by default. A receiving headless node
 requires `CORSA_ACCEPT_DM=1`. Desktop uses the same retry queue, contact protection policy and
 receipt verification. Android remains a light client. Relays see the target ID, D4 prefix, common
@@ -105,7 +105,7 @@ for mesh. The sender also checks the final serialized packet before writing.
   cannot use that path. The path never enters the mesh routing table.
 * The endpoints run session v2 with the network field scoped to
   `<network>/overlay_dm_v1/<hex challenge>`. The initiator pins the requested identity. Inside TLS
-  a single JSON line carries the secret, signed answer and either a key request or the original DM. The recipient checks
+  a single JSON line carries the secret, signed answer and a key request, a file stream request or the original DM. The recipient checks
   the ticket and the authenticated author before ordinary message admission. The signed delivered
   receipt returns inside TLS and passes the usual verification, including the envelope digest
   for layered messages. When a message store is registered, even a legacy envelope needs a
@@ -113,6 +113,28 @@ for mesh. The sender also checks the final serialized packet before writing.
   is insufficient. A failed or deferred write leaves the sender responsible for retrying.
   A broken path leaves retries to the existing outbox with the same message ID.
   The debug event `dht_dm_fallback` reports the last stage reached without message or peer IDs.
+
+### File download fallback
+
+An accepted download waiting for a route can initiate a lookup on a full
+`xor` node. Direct delivery and mesh remain first. Both endpoints need the
+new file operation and each other's trusted contact keys. Intermediaries
+need only the existing D4 capabilities. They see the lookup target, traffic
+sizes and timing. A search starts outside the file manager lock, at most
+one file worker at a time and at least 15 seconds between starts. Its
+attempts consume the shared FIND_NODE budget.
+
+The initiator sends `message.type=file_stream_v1` with the ordinary D4
+ticket. It waits for the exact line `file_ready_v1` terminated by LF over
+inner TLS. An older endpoint cannot acknowledge this operation. A failed
+lookup or negotiation leaves the transfer waiting. The short-lived stream
+accepts up to 16 newline-delimited signed `file_command` frames per direction,
+at most 64 KiB per line, within the original 20 s, 48 chunk and 192 KiB
+limits. The authenticated peer must be the source and the receiver must be
+the destination. Transit is forbidden. Normal signature, trust, nonce,
+decryption and file hash checks still apply. Loss of the path parks an
+unfinished download if mesh is still absent. The periodic sweep can open
+a fresh session and resume from the validated partial file.
 
 ### Protocol 32 and mixed routes
 
@@ -246,7 +268,7 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 
 На полном узле `xor` очередь повторов может отправить личное сообщение через DHT, если нет пригодного
 пути mesh. При явном отказе ретранслятора это возможно и сразу, если другой отправки нет.
-Одновременно выполняется одна локальная попытка. Файлы, управляющие сообщения и кадры только для
+Одновременно выполняется одна локальная попытка. Управляющие сообщения и кадры только для
 прямой доставки v2 сохраняют прежние пути. Все участники должны согласовать `overlay_dm_v1`
 и роль XOR. Desktop принимает личные сообщения по умолчанию, на принимающем `corsa-node` требуется
 `CORSA_ACCEPT_DM=1`. Desktop использует обычную очередь повторов, правила защиты контакта и проверку
@@ -284,13 +306,36 @@ ID, подпись, разрешение на приём сообщений, п�
   не могут использовать этот путь. В таблицу mesh он не попадает.
 * Конечные узлы запускают сессию v2 с областью `<сеть>/overlay_dm_v1/<вызов в hex>` и проверкой
   ожидаемой идентичности цели. Внутри TLS одна строка JSON содержит секрет, подписанный ответ и
-  запрос ключей либо исходное сообщение. Получатель проверяет ответ и автора сессии, затем применяет обычные правила приёма.
+  запрос ключей, запрос файловой сессии либо исходное сообщение. Получатель проверяет ответ и автора сессии, затем применяет обычные правила приёма.
   Подписанная квитанция возвращается внутри TLS. Отправитель проверяет её штатным способом, включая
   отпечаток многослойного конверта. Если подключено хранилище, даже для старого конверта
   квитанция D4 требует успешной записи или подтверждения дубликата хранилищем. Копии mesh
   в памяти недостаточно. При ошибке или отложенной записи отправитель продолжает повторы.
   При обрыве повтором управляет прежняя очередь с исходным ID.
   Отладочное событие `dht_dm_fallback` показывает последний этап без ID сообщения и участников.
+
+### Резервный путь для файлов
+
+После согласия пользователя на скачивание полный узел в роли `xor` ищет
+отправителя через DHT, если нет прямой связи и маршрута mesh. Конечным
+узлам нужны поддержка файловой операции и ключи друг друга в доверенных
+контактах. Посредникам достаточно прежней поддержки D4. Они видят цель
+поиска, размеры и время передачи данных. Поиск идёт вне блокировки
+файлового менеджера. Одновременно работает один инициатор для файлов,
+между запусками проходит минимум 15 секунд. Попытки входят в общий
+лимит FIND_NODE.
+
+Внутри TLS инициатор передаёт `message.type=file_stream_v1` с обычным
+билетом D4 и ждёт строку `file_ready_v1` с завершающим LF. Старый клиент
+её не отправит. При неудаче загрузка остаётся в ожидании маршрута.
+Сессия принимает до 16 строк с подписанными кадрами `file_command` в
+каждую сторону, до 64 КиБ на строку. Сохраняются лимиты D4 в 20 секунд,
+48 частей и 192 КиБ. Отправитель кадра должен совпасть с проверенным
+участником сессии, получатель — с локальным узлом. Транзит запрещён.
+Сохраняются проверки подписи, доверия, повторов и хеша файла, а также
+обычное шифрование. При обрыве без доступного mesh менеджер ставит
+загрузку на паузу. При следующей успешной попытке она продолжается
+с проверенного смещения в частичном файле.
 
 ### Протокол 32 и смешанные маршруты
 

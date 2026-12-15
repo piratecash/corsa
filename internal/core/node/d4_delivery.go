@@ -15,8 +15,8 @@ import (
 	"github.com/piratecash/corsa/internal/core/sessionv2"
 )
 
-// One session carries one operation: either a key request or an existing
-// encrypted envelope and its signed receipt. Each gets a fresh ticket.
+// One fresh ticket per operation: key request, DM with receipt or a
+// bounded exchange of signed file commands.
 type d4Message struct {
 	Secret  [32]byte                `json:"secret"`
 	Ticket  protocol.FindNodeAnswer `json:"ticket"`
@@ -150,6 +150,10 @@ func (s *Service) d4Accept(p *d4Path) {
 			return
 		}
 		frame := packet.Message
+		if frame.Type == d4FileOpen {
+			s.d4FileSession(conn, peer.Identity, false)
+			return
+		}
 		if frame.Type == d4GetKeys {
 			s.d4AnswerKeys(conn)
 			return

@@ -106,6 +106,7 @@ type Router struct {
 	routeLookup                 func(dst domain.PeerIdentity) []routing.RouteEntry
 	peerRouteMeta               func(domain.PeerIdentity) (PeerRouteMeta, bool)
 	isAuthorizedForLocalDeliver func(domain.PeerIdentity) bool
+	overlaySend                 func(dst domain.PeerIdentity, data []byte) bool
 	sessionSend                 func(dst domain.PeerIdentity, data []byte) bool
 	localDeliver                func(frame protocol.FileCommandFrame)
 }
@@ -181,6 +182,8 @@ type RouterConfig struct {
 	// widening the local-delivery acceptance set.
 	IsAuthorizedForLocalDelivery func(domain.PeerIdentity) bool
 
+	// OverlaySend is a last resort for local commands only. Transit never uses it.
+	OverlaySend  func(dst domain.PeerIdentity, data []byte) bool
 	SessionSend  func(dst domain.PeerIdentity, data []byte) bool
 	LocalDeliver func(frame protocol.FileCommandFrame)
 }
@@ -196,6 +199,7 @@ func NewRouter(cfg RouterConfig) *Router {
 		peerRouteMeta:               cfg.PeerRouteMeta,
 		isAuthorizedForLocalDeliver: cfg.IsAuthorizedForLocalDelivery,
 		sessionSend:                 cfg.SessionSend,
+		overlaySend:                 cfg.OverlaySend,
 		localDeliver:                cfg.LocalDeliver,
 	}
 }
@@ -917,16 +921,18 @@ func (r *Router) SendFileCommand(
 	}
 	candidates = filtered
 
+	if len(candidates) > 0 && r.trySendToCandidates(dst, frame.Nonce, candidates, data) {
+		return nil
+	}
+	if r.overlaySend != nil && r.overlaySend(dst, data) {
+		return nil
+	}
 	if len(candidates) == 0 {
 		log.Warn().
 			Str("dst", dst.String()).
 			Str("nonce", noncePrefix(frame.Nonce)).
 			Msg("file_router: no viable route to peer")
 		return fmt.Errorf("no route to %s", dst)
-	}
-
-	if r.trySendToCandidates(dst, frame.Nonce, candidates, data) {
-		return nil
 	}
 
 	log.Warn().
