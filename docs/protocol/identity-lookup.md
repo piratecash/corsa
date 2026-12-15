@@ -875,9 +875,12 @@ corsa:<address>?v=1&net=<network_id>&pk=<b64url ed25519>&bk=<b64url x25519>&bs=<
 
 During the protocol 32 transition, the default mainnet client imports v1
 links labelled `gazeta-devnet` or `corsa-mainnet`. Both require the complete
-key checks and use the same local contact store. Exports retain
-`gazeta-devnet` so protocol 31 clients can import them. This exception is
-limited to offline link labels. Signed records still require their exact ID.
+key checks and use the same local contact store under `gazeta-devnet`.
+Own and verified peer links default to `corsa-mainnet`. **For protocol 31**
+switches both the QR and clipboard to `gazeta-devnet` for the open card.
+Protocol 31 readers accept only this older label. The keys and box signature
+stay identical. This exception applies only to offline link labels.
+Signed records still require their exact ID.
 
 Import is the same verify-then-import (fingerprint, box binding), fully
 offline. `v` is mandatory and strictly 1 — an unknown version is a reject,
@@ -1751,9 +1754,13 @@ corsa:<address>?v=1&net=<network_id>&pk=<b64url ed25519>&bk=<b64url x25519>&bs=<
 
 При переходе на протокол 32 клиент основной сети импортирует ссылки v1
 с метками `gazeta-devnet` и `corsa-mainnet`. Обе проходят полную проверку
-ключей и попадают в одно хранилище контактов. Экспорт сохраняет
-`gazeta-devnet` для клиентов протокола 31. Исключение действует только
-для метки в ссылке. Подписанные записи требуют точного совпадения ID.
+ключей и попадают в одно хранилище контактов под ID `gazeta-devnet`.
+Свои и проверенные чужие контакты по умолчанию экспортируются с меткой
+`corsa-mainnet`. Переключатель **Для протокола 31** меняет метку в QR-коде
+и копируемой ссылке на `gazeta-devnet` до закрытия карточки. Клиенты на 31
+принимают только эту метку. Ключи и подпись привязки остаются прежними.
+Исключение действует только для метки в ссылке. Подписанные записи требуют
+точного совпадения ID.
 
 Импорт — тот же verify-then-import (отпечаток, box-binding), полностью
 офлайн. `v` обязателен и строго 1 — неизвестная версия отвергается и

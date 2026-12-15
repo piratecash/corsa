@@ -368,7 +368,7 @@ func TestContactLinksCarryNoLayerKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	own, err := contactlink.Build(peer.identity, network)
+	own, err := contactlink.Build(peer.identity, domain.MainnetID)
 	if err != nil {
 		t.Fatal(err)
 	}

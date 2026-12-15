@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -468,8 +467,12 @@ func TestMainnetIdentityRecordBindsBothDomains(t *testing.T) {
 	if err != nil || !body.Mainnet {
 		t.Fatalf("dual record: mainnet=%t err=%v", body.Mainnet, err)
 	}
+	key, err := identity.ParsePublicKey(owner.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 	base, sig, ok := splitMainnetRecord(record.Body)
-	if !ok || string(base) != string(old.Body) || !ed25519.Verify(owner.PublicKey, identityRecordSignedBytes(domain.MainnetID, base), sig) {
+	if !ok || string(base) != string(old.Body) || !key.Verify(identityRecordSignedBytes(domain.MainnetID, base), sig) {
 		t.Fatal("mainnet signature must cover the exact original body")
 	}
 	stripped := record

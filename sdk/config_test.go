@@ -278,13 +278,19 @@ func TestNodeConfigDatagramV1MappingKeepsDefaultOff(t *testing.T) {
 	}
 }
 
-// TestDefaultConfigSpeaksTheBuildNetwork: an SDK node binds its frames to
-// the build's one network, and the SDK client reads it back from
-// App.Network. A default that names another network makes the client
-// refuse what its own node signs.
 func TestDefaultConfigSpeaksTheBuildNetwork(t *testing.T) {
 	t.Parallel()
-	if got := DefaultConfig().App.Network; got != coreconfig.DefaultNetworkID {
-		t.Fatalf("sdk default network %q, build network %q", got, coreconfig.DefaultNetworkID)
+	cfg := DefaultConfig()
+	if cfg.App.Network != coreconfig.DefaultNetwork {
+		t.Fatalf("sdk default network %q", cfg.App.Network)
+	}
+	for name, want := range map[string]string{
+		"": coreconfig.DefaultNetwork, coreconfig.DefaultNetworkID: coreconfig.DefaultNetwork,
+		coreconfig.DefaultNetwork: coreconfig.DefaultNetwork, "private-test": "private-test",
+	} {
+		cfg.App.Network = name
+		if got := normalizeConfig(cfg).App.Network; got != want {
+			t.Fatalf("sdk network %q normalized to %q, want %q", name, got, want)
+		}
 	}
 }

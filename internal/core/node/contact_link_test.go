@@ -36,7 +36,7 @@ func TestPeerContactLinkRequiresCurrentVerifiedBinding(t *testing.T) {
 	checkLink := func() {
 		t.Helper()
 		link := svc.PeerContactLink(peer)
-		parsed, err := contactlink.Parse(link, domain.NetworkID(networkName))
+		parsed, err := contactlink.Parse(link, domain.MainnetID)
 		if err != nil || parsed.Address != peer || string(parsed.BoxKey) != box {
 			t.Fatalf("public keys did not round-trip: %v", err)
 		}

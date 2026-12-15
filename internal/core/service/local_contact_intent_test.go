@@ -19,14 +19,16 @@ import (
 )
 
 func TestK1DesktopManualLinkPersistsExplicitLocalFact(t *testing.T) {
-	for _, network := range []domain.NetworkID{"gazeta-devnet", "corsa-mainnet"} {
-		t.Run(network.String(), func(t *testing.T) {
-			testDesktopManualLink(t, network)
-		})
+	for _, configured := range []string{config.DefaultNetwork, config.DefaultNetworkID} {
+		for _, network := range []domain.NetworkID{domain.LegacyMainnetID, domain.MainnetID} {
+			t.Run(configured+"/"+network.String(), func(t *testing.T) {
+				testDesktopManualLink(t, configured, network)
+			})
+		}
 	}
 }
 
-func testDesktopManualLink(t *testing.T, network domain.NetworkID) {
+func testDesktopManualLink(t *testing.T, configured string, network domain.NetworkID) {
 	owner, err := identity.Generate()
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +43,7 @@ func testDesktopManualLink(t *testing.T, network domain.NetworkID) {
 	cfg = configtest.WithTempDataDirs(t, cfg)
 	svc := node.NewService(cfg, owner, ebus.New())
 	t.Cleanup(svc.WaitBackground)
-	client := NewDesktopClient(config.App{Network: "gazeta-devnet"}, cfg, owner, svc, nil)
+	client := NewDesktopClient(config.App{Network: configured}, cfg, owner, svc, nil)
 	link, err := contactlink.Build(peer, network)
 	if err != nil {
 		t.Fatal(err)
@@ -57,8 +59,8 @@ func testDesktopManualLink(t *testing.T, network domain.NetworkID) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := contactlink.Parse(own, "gazeta-devnet"); err != nil {
-		t.Fatalf("protocol 31 cannot import new link: %v", err)
+	if parsed, err := contactlink.Parse(own, domain.MainnetID); err != nil || parsed.Address.String() != owner.Address {
+		t.Fatalf("expected mainnet link for own identity: %v", err)
 	}
 	if _, err := client.ImportContactLink(context.Background(), link); err != nil {
 		t.Fatal(err)

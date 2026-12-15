@@ -29,7 +29,11 @@ Private sessions and nested D4 connections keep their explicit proof domains.
 [mainnet messages and receipts](layered-encryption.md) independently of TLS.
 [FIND_NODE](overlay_find_node.md) uses the new ID across upgraded links and
 keeps v1 proofs on mixed routes. Contact import accepts
-both labels and export keeps the old label for readers on protocol 31.
+both labels. The app and SDK use `corsa-mainnet` as the default network
+name. New links use that name unless **For protocol 31** is selected.
+Local `hello` and `ping` replies use the new name for requests with version
+32 or later. Version 31 requests and versionless pings retain the old ID.
+This local convention does not select the peer proof domain.
 
 **Protocol floor 31.** Current peer sessions require TLS and the session proof. Outbound dials never fall back to plaintext. The listener still redirects v2.5.71’s identity-less protocol-31 probe to TLS, without opening a peer session. Descriptions of legacy admission below apply to the historical transition period. The stored identity and endpoint protections still apply.
 
@@ -563,7 +567,11 @@ Local business ports are implemented and tested separately. Public confirm and v
 подтверждает [подписанной записью](identity-lookup.md) независимо от TLS.
 Для [FIND_NODE](overlay_find_node.md) обновлённые узлы используют новый ID,
 на смешанных маршрутах сохраняется подпись v1. Импорт контактов принимает
-обе метки сети, экспорт сохраняет старую для клиентов протокола 31.
+обе метки сети. Приложение и SDK по умолчанию используют `corsa-mainnet`.
+Новые ссылки содержат это имя, если не включён режим **Для протокола 31**.
+В локальных ответах на `hello` и `ping` для запросов версии 32 и выше
+возвращается новое имя. Для версии 31 и `ping` без версии сохраняется
+прежний ID. Выбор области подписи пиринговой сессии от этого не зависит.
 
 **Минимум протокола 31.** Для каждой пиринговой сессии требуются TLS и доказательство identity. При исходящем дозвоне возврата к plaintext нет. Слушатель всё ещё перенаправляет безымянную пробу v2.5.71 с версией 31 на TLS без открытия пиринговой сессии. Описания допуска legacy ниже относятся к переходному периоду. Сохранённые защиты identity и адресов продолжают действовать.
 

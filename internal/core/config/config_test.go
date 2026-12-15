@@ -18,15 +18,17 @@ import (
 )
 
 func TestNetworkDisplayName(t *testing.T) {
-	id := Default().App.Network
-	if id != "gazeta-devnet" {
-		t.Fatalf("wire ID changed, existing signatures and contact links use gazeta-devnet: %q", id)
+	if name := Default().App.Network; name != "corsa-mainnet" || DefaultNetworkID != "gazeta-devnet" {
+		t.Fatalf("public name %q, compatibility ID %q", name, DefaultNetworkID)
 	}
-	if got := NetworkDisplayName(id); got != "corsa-mainnet" {
-		t.Fatalf("unexpected default network name %q", got)
+	for _, name := range []string{DefaultNetwork, DefaultNetworkID} {
+		if NetworkDisplayName(name) != DefaultNetwork || CompatibilityNetworkID(name) != DefaultNetworkID {
+			t.Fatalf("mainnet configuration %q did not resolve to both contexts", name)
+		}
 	}
-	if got := NetworkDisplayName("private-test"); got != "private-test" {
-		t.Fatalf("unexpected name for a separate network %q", got)
+	const private = "private-test"
+	if NetworkDisplayName(private) != private || CompatibilityNetworkID(private) != private {
+		t.Fatal("changed a separate network")
 	}
 }
 

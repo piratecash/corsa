@@ -528,10 +528,10 @@ const (
 	DefaultPeerPort              = "64646"
 	// MainnetID is the proof domain for negotiated protocol 32 sessions.
 	MainnetID = domain.MainnetID
-	// DefaultNetwork is the public name shown in the UI and diagnostics.
+	// DefaultNetwork is the public configuration and contact export default.
 	DefaultNetwork = MainnetID
-	// DefaultNetworkID remains the App.Network ID for protocol 31 sessions,
-	// stored data, contact exports and payloads that can cross mixed routes.
+	// DefaultNetworkID is the stable ID for protocol 31, existing stores
+	// and unversioned formats that travel across mixed routes.
 	DefaultNetworkID = domain.LegacyMainnetID
 )
 
@@ -541,6 +541,15 @@ func NetworkDisplayName(id string) string {
 		return DefaultNetwork
 	}
 	return id
+}
+
+// CompatibilityNetworkID selects the existing store and v31 ID from an
+// application setting. Never normalize a received signature domain.
+func CompatibilityNetworkID(name string) string {
+	if name == DefaultNetwork {
+		return DefaultNetworkID
+	}
+	return name
 }
 
 // CorsaVersion is the canonical release version string ("MAJOR.MINOR.BUILD").
@@ -592,7 +601,7 @@ func Default() Config {
 	return Config{
 		App: App{
 			Name:     "corsa",
-			Network:  DefaultNetworkID,
+			Network:  DefaultNetwork,
 			Profile:  "default",
 			Language: appLanguageFromEnv(),
 			Version:  CorsaVersion,

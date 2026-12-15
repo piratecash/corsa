@@ -60,7 +60,7 @@ func TestSDKDirectMessageRequiresSignedReceiptsBeforeAndAfterConnecting(t *testi
 	})
 	connected := send("sealed after both endpoints connect")
 	_, readerRecord := reader.nodeService.SelfIdentityRecord()
-	network := domain.NetworkID(authorCfg.App.Network)
+	network := domain.NetworkID(domain.LegacyMainnetID) // Classic v1 receipts retain their wire ID.
 	for _, ref := range []domain.MessageRef{queued, connected} {
 		waitForSDKSignedReceipt(t, author, network, ref, string(readerRecord.PubKey), protocol.ReceiptStatusDelivered)
 		for _, store := range []*chatlog.Store{authorStore, readerStore} {
@@ -160,7 +160,7 @@ func TestSDKFirstDirectMessageUsesSignedReceiptsThroughRelayWithoutDatagrams(t *
 	}
 
 	_, readerRecord := reader.nodeService.SelfIdentityRecord()
-	network := domain.NetworkID(authorCfg.App.Network)
+	network := domain.NetworkID(domain.LegacyMainnetID) // Classic v1 receipts retain their wire ID.
 	waitForSDKSignedReceipt(t, author, network, ref, string(readerRecord.PubKey), protocol.ReceiptStatusDelivered)
 	if err := reader.client.MarkConversationSeen(ctx, authorID, []service.DirectMessage{{
 		ID: ref.ID, Sender: authorID, Recipient: readerID, ReceiptStatus: protocol.ReceiptStatusDelivered,

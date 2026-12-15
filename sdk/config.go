@@ -229,7 +229,7 @@ func DefaultConfig() Config {
 	return Config{
 		App: AppConfig{
 			Name:     "corsa",
-			Network:  coreconfig.DefaultNetworkID,
+			Network:  coreconfig.DefaultNetwork,
 			Profile:  "default",
 			Language: "en",
 			Version:  coreconfig.CorsaVersion,
@@ -274,6 +274,7 @@ func normalizeConfig(cfg Config) Config {
 	if strings.TrimSpace(cfg.App.Network) == "" {
 		cfg.App.Network = base.App.Network
 	}
+	cfg.App.Network = coreconfig.NetworkDisplayName(cfg.App.Network)
 	if strings.TrimSpace(cfg.App.Profile) == "" {
 		cfg.App.Profile = base.App.Profile
 	}

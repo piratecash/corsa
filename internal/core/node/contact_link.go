@@ -32,7 +32,7 @@ func (s *Service) PeerContactLink(peer domain.PeerIdentity) string {
 	}
 	link, err := contactlink.BuildVerified(contactlink.Contact{
 		Address: peer,
-		Network: domain.NetworkID(networkName),
+		Network: domain.MainnetID,
 		PubKey:  domain.PeerPublicKey(pubKey),
 		BoxKey:  domain.PeerBoxKey(boxKey),
 		BoxSig:  domain.PeerBoxSignature(boxSig),

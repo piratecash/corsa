@@ -33,7 +33,7 @@ func NewAppInfo(appCfg config.App, nodeCfg config.Node, id *identity.Identity) A
 }
 
 // NetworkName returns the configured network name (e.g. "mainnet", "testnet").
-func (a AppInfo) NetworkName() string { return a.appCfg.Network }
+func (a AppInfo) NetworkName() string { return config.NetworkDisplayName(a.appCfg.Network) }
 
 // ProfileName returns the active configuration profile.
 func (a AppInfo) ProfileName() string { return a.appCfg.Profile }

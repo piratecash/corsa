@@ -1979,11 +1979,9 @@ const (
 	banIncrementIncompatibleVersion = 250
 	banIncrementRateLimit           = 200 // command rate limit violation signals intentional abuse
 	banDuration                     = 24 * time.Hour
-	// nodeName and networkName are the protocol-level identifiers included
-	// in handshake, ping/pong and other frames. Defined once here so that
-	// all call-sites stay consistent. networkName is config.DefaultNetworkID,
-	// the value the clients read as App.Network, so the node and its client
-	// cannot name different networks.
+	// Keep the stable network ID for existing stores and unversioned
+	// frames. Versioned proofs select their own domain independently of
+	// the public App.Network name.
 	nodeName    = "corsa"
 	networkName = config.DefaultNetworkID
 )
@@ -4931,6 +4929,15 @@ func (s *Service) HandleLocalFrame(frame protocol.Frame) protocol.Frame {
 	return resp
 }
 
+// Local probes have no TLS negotiation. Keep versionless pings and v31
+// clients on the compatibility ID. Peer proofs never use this selector.
+func localReplyNetwork(version int) string {
+	if version >= config.ProtocolVersionMainnet {
+		return config.DefaultNetwork
+	}
+	return networkName
+}
+
 func (s *Service) handleLocalFrameDispatch(frame protocol.Frame) protocol.Frame {
 	switch frame.Type {
 	case "hello":
@@ -4943,9 +4950,11 @@ func (s *Service) handleLocalFrameDispatch(frame protocol.Frame) protocol.Frame 
 				MinimumProtocolVersion: config.MinimumProtocolVersion,
 			}
 		}
-		return s.welcomeFrame("", "")
+		welcome := s.welcomeFrame("", "")
+		welcome.Network = localReplyNetwork(frame.Version)
+		return welcome
 	case "ping":
-		return protocol.Frame{Type: "pong", Node: nodeName, Network: networkName}
+		return protocol.Frame{Type: "pong", Node: nodeName, Network: localReplyNetwork(frame.Version)}
 	case "get_peers":
 		// Local RPC: unfiltered merge of active CM slots + PeerProvider
 		// candidates, no network group filtering.

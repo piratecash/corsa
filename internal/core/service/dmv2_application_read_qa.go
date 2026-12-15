@@ -5,12 +5,14 @@ package service
 import (
 	"errors"
 	"time"
+
+	"github.com/piratecash/corsa/internal/core/config"
 )
 
 // EnableDirectDMV2ReadForTest selects the configured network before the SDK
 // subscription starts. This method exists only in the overlay.
 func (c *DesktopClient) EnableDirectDMV2ReadForTest() {
-	c.dm.dmV2ReadNetwork = c.NetworkName()
+	c.dm.dmV2ReadNetwork = config.CompatibilityNetworkID(c.NetworkName())
 }
 
 // EnableDirectDMV2SendForTest selects an explicit experimental TTL. The
