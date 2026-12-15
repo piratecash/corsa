@@ -3,6 +3,8 @@ package node
 import (
 	"fmt"
 	"io"
+
+	"github.com/piratecash/corsa/internal/core/config"
 )
 
 // secret_redaction.go keeps the RPC password out of every formatted rendering
@@ -34,7 +36,7 @@ func (a App) Format(f fmt.State, verb rune) {
 // String is the single redacted rendering Format hands to every verb.
 func (a App) String() string {
 	return fmt.Sprintf("node.App{Network: %s, Listen: %s, RPC: %s:%s, Secrets: redacted}",
-		a.cfg.App.Network, a.cfg.Node.ListenAddress, a.cfg.RPC.Host, a.cfg.RPC.Port)
+		config.NetworkDisplayName(a.cfg.App.Network), a.cfg.Node.ListenAddress, a.cfg.RPC.Host, a.cfg.RPC.Port)
 }
 
 // GoString covers %#v for callers that reach it without going through Format.

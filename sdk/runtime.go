@@ -14,6 +14,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	coreconfig "github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/ebus"
 	"github.com/piratecash/corsa/internal/core/identity"
@@ -484,7 +485,7 @@ func (r *Runtime) String() string {
 		return "sdk.Runtime(nil)"
 	}
 	return fmt.Sprintf("sdk.Runtime{Network: %s, Listen: %s, Identity: %s, RPC: %s, Secrets: not retained}",
-		r.cfg.App.Network, r.cfg.Node.ListenAddress, r.cfg.Node.IdentityPath,
+		coreconfig.NetworkDisplayName(r.cfg.App.Network), r.cfg.Node.ListenAddress, r.cfg.Node.IdentityPath,
 		net.JoinHostPort(r.cfg.RPC.Host, r.cfg.RPC.Port))
 }
 

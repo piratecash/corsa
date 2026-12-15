@@ -284,7 +284,7 @@ func TestNodeConfigDatagramV1MappingKeepsDefaultOff(t *testing.T) {
 // refuse what its own node signs.
 func TestDefaultConfigSpeaksTheBuildNetwork(t *testing.T) {
 	t.Parallel()
-	if got := DefaultConfig().App.Network; got != coreconfig.DefaultNetwork {
-		t.Fatalf("sdk default network %q, build network %q", got, coreconfig.DefaultNetwork)
+	if got := DefaultConfig().App.Network; got != coreconfig.DefaultNetworkID {
+		t.Fatalf("sdk default network %q, build network %q", got, coreconfig.DefaultNetworkID)
 	}
 }

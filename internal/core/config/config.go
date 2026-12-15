@@ -513,8 +513,8 @@ const (
 	// across releases so older peers continue to interpret the comparison
 	// correctly.
 	ClientVersionMajor = 2
-	ClientVersionMinor = 8
-	ClientVersionBuild = 74
+	ClientVersionMinor = 9
+	ClientVersionBuild = 75
 	// ProtocolVersion is the wire version advertised in hello and welcome.
 	// Version 31 uses TLS 1.3 and binds each identity proof to the session
 	// exporter. This build requires the secure session in both directions.
@@ -525,12 +525,20 @@ const (
 	ProtocolVersionSecureSession = 31
 	DefaultOutgoingPeers         = 8
 	DefaultPeerPort              = "64646"
-	// DefaultNetwork is the one network this build speaks. The node binds
-	// signatures, layer contexts and identity records to it, and the
-	// clients read it back from App.Network; one constant keeps the two
-	// from drifting apart.
-	DefaultNetwork = "gazeta-devnet"
+	// DefaultNetwork is the public name shown in the UI and diagnostics.
+	DefaultNetwork = "corsa-mainnet"
+	// DefaultNetworkID is the stable wire ID in App.Network. Changing it
+	// invalidates session proofs, signed records and existing contact links.
+	DefaultNetworkID = "gazeta-devnet"
 )
+
+// NetworkDisplayName keeps presentation separate from protocol inputs.
+func NetworkDisplayName(id string) string {
+	if id == DefaultNetworkID {
+		return DefaultNetwork
+	}
+	return id
+}
 
 // CorsaVersion is the canonical release version string ("MAJOR.MINOR.BUILD").
 // It is derived from ClientVersionMajor / ClientVersionMinor / ClientVersionBuild
@@ -581,7 +589,7 @@ func Default() Config {
 	return Config{
 		App: App{
 			Name:     "corsa",
-			Network:  DefaultNetwork,
+			Network:  DefaultNetworkID,
 			Profile:  "default",
 			Language: appLanguageFromEnv(),
 			Version:  CorsaVersion,

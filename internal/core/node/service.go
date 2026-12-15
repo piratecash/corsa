@@ -1981,11 +1981,11 @@ const (
 	banDuration                     = 24 * time.Hour
 	// nodeName and networkName are the protocol-level identifiers included
 	// in handshake, ping/pong and other frames. Defined once here so that
-	// all call-sites stay consistent. networkName is config.DefaultNetwork,
+	// all call-sites stay consistent. networkName is config.DefaultNetworkID,
 	// the value the clients read as App.Network, so the node and its client
 	// cannot name different networks.
 	nodeName    = "corsa"
-	networkName = config.DefaultNetwork
+	networkName = config.DefaultNetworkID
 )
 
 type incomingMessage struct {

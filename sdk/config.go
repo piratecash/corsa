@@ -229,7 +229,7 @@ func DefaultConfig() Config {
 	return Config{
 		App: AppConfig{
 			Name:     "corsa",
-			Network:  coreconfig.DefaultNetwork,
+			Network:  coreconfig.DefaultNetworkID,
 			Profile:  "default",
 			Language: "en",
 			Version:  coreconfig.CorsaVersion,

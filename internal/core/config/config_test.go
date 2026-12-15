@@ -17,6 +17,19 @@ import (
 	"github.com/piratecash/corsa/internal/core/routing"
 )
 
+func TestNetworkDisplayName(t *testing.T) {
+	id := Default().App.Network
+	if id != "gazeta-devnet" {
+		t.Fatalf("wire ID changed, existing signatures and contact links use gazeta-devnet: %q", id)
+	}
+	if got := NetworkDisplayName(id); got != "corsa-mainnet" {
+		t.Fatalf("unexpected default network name %q", got)
+	}
+	if got := NetworkDisplayName("private-test"); got != "private-test" {
+		t.Fatalf("unexpected name for a separate network %q", got)
+	}
+}
+
 func expectedDefaultDataDir(t *testing.T) string {
 	t.Helper()
 	return appdata.DefaultDir()

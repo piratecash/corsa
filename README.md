@@ -2,7 +2,9 @@
 
 ## English
 
-**CORSA** is a decentralized messenger and DEX-oriented communication project that is currently being rebuilt around the **Gazeta** protocol.
+**CORSA** is a decentralized messenger and a communication layer for decentralized exchanges (DEXs). Nodes exchange encrypted direct messages over a peer-to-peer mesh. Full nodes can also use [DHT](docs/protocol/overlay_find_node.md) to retrieve contact keys and deliver messages when mesh routes are unavailable. DHT is off by default.
+
+The main network appears as `corsa-mainnet` in **Console → Info**. Existing contact links remain valid.
 
 Current repository status:
 
@@ -17,7 +19,7 @@ Current repository status:
 - signed box-key discovery with local TOFU trust pinning
 - every message carries a UUID, deletion flag, timestamp, and optional TTL
 - messages outside the allowed clock drift are rejected and not forwarded
-- `Gazeta` anonymous encrypted notices with TTL
+- encrypted notices for a specific recipient with a limited lifetime
 - primary wire protocol is JSON frames over TCP
 
 Main docs:
@@ -158,7 +160,7 @@ Message metadata and relay rules:
 
 Node roles:
 
-- `full` — forwards mesh traffic, relays direct messages and `Gazeta` notices
+- `full` — forwards mesh traffic, including direct messages and encrypted notices
 - `client` — syncs peers and contacts, stores local traffic, but does not forward mesh traffic
 - `client` defaults to `CORSA_LISTENER=0`, so it keeps outbound sessions and identity sync without advertising a dialable peer endpoint
 - `full` defaults to `CORSA_LISTENER=1`
@@ -250,7 +252,9 @@ Source: [pirate.cash/en/donate](https://pirate.cash/en/donate/)
 
 ## Русский
 
-**CORSA** — это децентрализованный мессенджер и коммуникационный слой для DEX, который сейчас пересобирается вокруг протокола **Gazeta**.
+**CORSA** — децентрализованный мессенджер и средство связи для децентрализованных бирж (DEX). Узлы обмениваются зашифрованными личными сообщениями через одноранговую mesh-сеть. Если маршрут через mesh недоступен, полные узлы могут получить ключи контакта и доставить сообщение через [DHT](docs/protocol/overlay_find_node.md). По умолчанию DHT выключена.
+
+В разделе **Консоль → Инфо** основная сеть отображается как `corsa-mainnet`. Ранее созданные ссылки на контакты продолжают работать.
 
 Текущее состояние репозитория:
 
@@ -265,7 +269,7 @@ Source: [pirate.cash/en/donate](https://pirate.cash/en/donate/)
 - подписанное распространение box key и локальный TOFU trust pinning
 - каждое сообщение несет UUID, флаг удаления, timestamp и опциональный TTL
 - сообщения вне допустимого дрейфа времени отклоняются и не форвардятся
-- анонимные зашифрованные объявления `Gazeta` с временем жизни
+- зашифрованные уведомления для конкретного получателя с ограниченным сроком хранения
 
 Основные документы:
 
@@ -392,7 +396,7 @@ CORSA_LISTEN_ADDRESS=127.0.0.1:64647 CORSA_ADVERTISE_PORT=64647 CORSA_BOOTSTRAP_
 
 Роли узла:
 
-- `full` — форвардит mesh-трафик, ретранслирует direct messages и `Gazeta` notices
+- `full` — пересылает трафик mesh-сети, включая личные сообщения и зашифрованные уведомления
 - `client` — синкает peers и contacts, хранит локальный трафик, но не делает mesh-forwarding
 - `client` по умолчанию работает с `CORSA_LISTENER=0`, то есть держит исходящие сессии и синхронизацию identity без объявления dialable peer endpoint
 - `full` по умолчанию работает с `CORSA_LISTENER=1`

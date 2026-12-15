@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/piratecash/corsa/internal/app/desktop/ui"
+	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/ebus"
 	"github.com/piratecash/corsa/internal/core/rpc"
@@ -1304,6 +1305,7 @@ func (c *consoleModal) infoRows(snap service.RouterSnapshot) []string {
 	rows := []string{
 		c.parent.t("node.client_version", c.parent.client.Version()),
 		c.parent.t("node.protocol_version", protocolVersion),
+		c.parent.t("node.network", config.NetworkDisplayName(c.parent.client.NetworkName())),
 		c.parent.t("node.listener", status.ListenerEnabled),
 		c.parent.t("node.listen", fallback(status.ListenerAddress, c.parent.runtime.ListenAddress())),
 		c.parent.t("node.type", fallback(status.NodeType, "full")),
