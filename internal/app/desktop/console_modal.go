@@ -2249,7 +2249,7 @@ func newConsoleDonateEntries() []consoleDonateEntry {
 		{Label: "PIRATE / COSANTA (BEP-20)", Address: "0x52be29951B0D10d5eFa48D58363a25fE5Cc097e9"},
 		{Label: "Bitcoin", Address: "bc1q2ph64sryt6skegze6726fp98u44kjsc5exktap"},
 		{Label: "Dash", Address: "Xv7U37XKp5d4fjvbeuganwhqXN7Sm4JJkt"},
-		{Label: "Zcash", Address: "zs1hwyqs4mfrynq0ysjmhv8wuau5zam0gwpx8ujfv8epgyufkmmsp6t7cfk9y0th7qyx7fsc5azm08"},
+		{Label: "Zcash", Address: "u1j9x0cayrnft4lxgwjzkdew4accsq9u6r3lt2ae258ayfhqr6pef2ch25hgtujlpf45hkyd766080rdduvyzjxpaqt8x4hyemartldwcfkkny42f86tqnvgvkvw9en2nu0qu8uw6llfs0ljyz4u9un42cnlzhzkk4fn4n4g2t3fylq5j4k4s54yjksmmz8kvu2lxy4l59kqgc783qjr5"},
 		{Label: "Monero", Address: "4AzdEoZxeGMFkdtAxaNLAZakqEVsWpVb2at4u6966WGDiXkS7ZPyi7haeThTGUAWXVKDTmQ9DYTWRHMjGVSBW82xRQqPxkg"},
 	}
 	for i := range entries {

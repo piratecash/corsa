@@ -33,8 +33,7 @@ The addresses below were copied from the PirateCash donation page:
 - USDT (TRC-20): `TAaYtFBxJztC5pG1zMapvUFSfEyJLSLJM5`
 - GIO: `GRHo2CpQhkEcFivJJYk1kaSGiVjeZaMQNs`
 - XEC (eCash): `ecash:qrzcal2fmm6vumxp3g2jndk0fepmt2racya9lc4yxy`
-- Zcash (t-address): `t1bDVifcVuXWW8QctVdhuEghm8WqZjvU1US`
-- Zcash (shielded): `zs1hwyqs4mfrynq0ysjmhv8wuau5zam0gwpx8ujfv8epgyufkmmsp6t7cfk9y0th7qyx7fsc5azm08`
+- Zcash (Unified Address): `u1j9x0cayrnft4lxgwjzkdew4accsq9u6r3lt2ae258ayfhqr6pef2ch25hgtujlpf45hkyd766080rdduvyzjxpaqt8x4hyemartldwcfkkny42f86tqnvgvkvw9en2nu0qu8uw6llfs0ljyz4u9un42cnlzhzkk4fn4n4g2t3fylq5j4k4s54yjksmmz8kvu2lxy4l59kqgc783qjr5`
 - Monero: `4AzdEoZxeGMFkdtAxaNLAZakqEVsWpVb2at4u6966WGDiXkS7ZPyi7haeThTGUAWXVKDTmQ9DYTWRHMjGVSBW82xRQqPxkg`
 - Stellar: `GAZXDMWYHMPM2WF6FCWEBIMJITKKTU6MLHYLCFRVB3WMXTNPVEHBOXRE`
 
@@ -71,7 +70,6 @@ CORSA развивается полностью за счет донатов. Е
 - USDT (TRC-20): `TAaYtFBxJztC5pG1zMapvUFSfEyJLSLJM5`
 - GIO: `GRHo2CpQhkEcFivJJYk1kaSGiVjeZaMQNs`
 - XEC (eCash): `ecash:qrzcal2fmm6vumxp3g2jndk0fepmt2racya9lc4yxy`
-- Zcash (t-address): `t1bDVifcVuXWW8QctVdhuEghm8WqZjvU1US`
-- Zcash (shielded): `zs1hwyqs4mfrynq0ysjmhv8wuau5zam0gwpx8ujfv8epgyufkmmsp6t7cfk9y0th7qyx7fsc5azm08`
+- Zcash (Unified Address): `u1j9x0cayrnft4lxgwjzkdew4accsq9u6r3lt2ae258ayfhqr6pef2ch25hgtujlpf45hkyd766080rdduvyzjxpaqt8x4hyemartldwcfkkny42f86tqnvgvkvw9en2nu0qu8uw6llfs0ljyz4u9un42cnlzhzkk4fn4n4g2t3fylq5j4k4s54yjksmmz8kvu2lxy4l59kqgc783qjr5`
 - Monero: `4AzdEoZxeGMFkdtAxaNLAZakqEVsWpVb2at4u6966WGDiXkS7ZPyi7haeThTGUAWXVKDTmQ9DYTWRHMjGVSBW82xRQqPxkg`
 - Stellar: `GAZXDMWYHMPM2WF6FCWEBIMJITKKTU6MLHYLCFRVB3WMXTNPVEHBOXRE`
