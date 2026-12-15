@@ -89,12 +89,33 @@ func TestD5PrimaryDM(t *testing.T) {
 			if calls := a.router.(*d5MeshProbe).calls.Load(); tickets != 1 || (!fallback && calls != 0) || (fallback && calls != 1) {
 				t.Fatalf("tickets at T=%d mesh dispatches at A=%d", tickets, calls)
 			}
-			if !fallback {
-				waitFor(t, 5*time.Second, "signed DHT receipt", func() bool {
+			if fallback {
+				// This fixture has no Desktop receipt worker. Once T has the
+				// mesh copy, feed its signed receipt through normal ingress twice.
+				waitFor(t, 5*time.Second, "mesh dispatch confirmed", func() bool {
 					a.deliveryMu.RLock()
 					defer a.deliveryMu.RUnlock()
-					return a.awaitingDelivered[a.ownMessageIdentity(id, target.Address())] == nil
+					row := a.awaitingDelivered[a.ownMessageIdentity(id, target.Address())]
+					return row == nil || row.paths == dmViaMesh
 				})
+				receipt, ok := target.prepareOwnDeliveryReceipt(t.Context(), deliveredReceiptFor(target.Address(), msg), true)
+				if !ok || receipt.Signature == "" {
+					t.Fatal("T did not sign the mesh receipt")
+				}
+				a.storePeerDeliveryReceipt(t.Context(), receipt, nil)
+				a.storePeerDeliveryReceipt(t.Context(), receipt, nil)
+			}
+			waitFor(t, 5*time.Second, "receipt for local DM", func() bool {
+				a.deliveryMu.RLock()
+				defer a.deliveryMu.RUnlock()
+				return a.awaitingDelivered[a.ownMessageIdentity(id, target.Address())] == nil
+			})
+			stats := a.DHTStats()
+			if stats.LookupSuccesses != 1 || stats.LookupFailures != 0 || stats.RouteEntries == 0 ||
+				stats.DeliveredUnknown != 0 || stats.DeliveredDHT+stats.DeliveredMesh != 1 ||
+				stats.DHTDeliveryShare != float64(stats.DeliveredDHT) || stats.MeshFallbacks != stats.DeliveredMesh ||
+				(stats.DeliveredMesh == 1) != fallback {
+				t.Fatalf("fallback=%t, stats=%+v", fallback, stats)
 			}
 		})
 	}
@@ -166,6 +187,17 @@ func TestD5PrimaryRequiresXOR(t *testing.T) {
 				t.Fatalf("DHT priority for %s = %v", role, !want)
 			}
 			target := domain.PeerIdentityFromWire(mustGenerateIdentity(t).Address)
+			if stats := s.DHTStats(); stats.Role != role || stats.XORNeighbors != 0 || stats.LookupFailures != 0 || stats.DHTDeliveryShare != 0 {
+				t.Fatalf("initial stats: %+v", stats)
+			}
+			if want {
+				if _, err := s.LookupLocalD2(t.Context(), target); err == nil {
+					t.Fatal("lookup succeeded without neighbors")
+				}
+				if stats := s.DHTStats(); stats.LookupFailures != 1 || stats.LookupSuccesses != 0 || stats.BytesSent != 0 {
+					t.Fatalf("failed lookup: %+v", stats)
+				}
+			}
 			env := protocol.Envelope{Topic: "dm", Sender: s.Address(), Recipient: target.String()}
 			if s.d4Eligible(env) != want {
 				t.Fatalf("unexpected DM route for %s", role)
@@ -178,5 +210,16 @@ func TestD5PrimaryRequiresXOR(t *testing.T) {
 				t.Fatal("a missing mesh route cannot prove a DHT peer offline")
 			}
 		})
+	}
+}
+
+func TestDHTStatsMixedRetries(t *testing.T) {
+	s := newInitMapsTestService(t, mustGenerateIdentity(t))
+	for _, path := range []dmPaths{dmViaMesh, dmViaDHT, dmViaDHT, dmViaDHT | dmViaMesh, 0} {
+		s.dht.delivered(path)
+	}
+	stats := s.DHTStats()
+	if stats.DeliveredUnknown != 2 || stats.DeliveredMesh != 1 || stats.DeliveredDHT != 2 || stats.DHTDeliveryShare != 2.0/3 {
+		t.Fatalf("mixed and unobserved retries must be excluded from the share: %+v", stats)
 	}
 }

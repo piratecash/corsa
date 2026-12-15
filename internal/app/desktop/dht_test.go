@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/protocol"
+	"github.com/piratecash/corsa/internal/core/rpc"
 )
 
 func TestDesktopDHTRole(t *testing.T) {
@@ -18,7 +20,9 @@ func TestDesktopDHTRole(t *testing.T) {
 		kind                           config.NodeType
 		mobile, reject, responder, xor bool
 	}{
-		{name: "default", kind: config.NodeTypeFull},
+		{name: "default", kind: config.NodeTypeFull, responder: true, xor: true},
+		{name: "client default", kind: config.NodeTypeClient},
+		{name: "android default", kind: config.NodeTypeFull, mobile: true},
 		{name: "off", role: "off", kind: config.NodeTypeFull},
 		{name: "responder", role: "responder", kind: config.NodeTypeFull, responder: true},
 		{name: "fallback", role: " XOR ", kind: config.NodeTypeFull, responder: true, xor: true},
@@ -46,6 +50,18 @@ func TestDesktopDHTRole(t *testing.T) {
 			svc, err := create(cfg, id, nil)
 			if err != nil {
 				t.Fatal(err)
+			}
+			table := rpc.NewCommandTable()
+			rpc.RegisterAllCommands(table, svc, nil, nil, nil)
+			request, err := rpc.ParseConsoleInput("getDHTStats")
+			if err != nil || request.Name != "getDHTStats" {
+				t.Fatalf("console parsed %+v: %v", request, err)
+			}
+			reply := table.Execute(request)
+			var stats domain.DHTStats
+			if reply.Error != nil || json.Unmarshal(reply.Data, &stats) != nil || stats.Role == "" ||
+				(stats.Role == "xor") != tc.xor || (stats.Role == "off") != !tc.responder {
+				t.Fatalf("getDHTStats: %s (%v)", reply.Data, reply.Error)
 			}
 			w := svc.HandleLocalFrame(protocol.Frame{Type: "hello", Version: config.ProtocolVersion})
 			if w.Type != "welcome" || !slices.Contains(svc.Services(), "messages") ||

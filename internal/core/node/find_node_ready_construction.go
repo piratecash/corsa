@@ -439,6 +439,11 @@ func (r *findNodeReadyConstruction) installLoadedInbound(s *Service) error {
 	if err := r.originalContext.Err(); err != nil {
 		return err
 	}
+	// Preserve the original typed refusal before an active role tries to
+	// attach inbound pins or open another file in the refused directory.
+	if err := s.secureSessions.startupRefusal(); err != nil {
+		return err
+	}
 	if r.originalOptions.ensureUnknownInbound {
 		if _, err := installAndAttachUnknownInboundCandidate(s); err != nil {
 			return err

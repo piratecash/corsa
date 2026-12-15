@@ -84,7 +84,7 @@ func TestRoutingCommandsUnavailableWhenProviderNil(t *testing.T) {
 	table := rpc.NewCommandTable()
 	rpc.RegisterAllCommands(table, newDefaultNodeProvider(t), nil, nil, nil)
 
-	commands := []string{"fetchRouteTable", "fetchRouteSummary", "fetchRouteLookup"}
+	commands := []string{"fetchRouteTable", "fetchRouteSummary", "fetchRouteLookup", "getDHTStats"}
 	for _, cmd := range commands {
 		// Should not appear in help.
 		for _, info := range table.Commands() {

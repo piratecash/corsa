@@ -352,7 +352,7 @@ func (s *Service) requestLocalD2Sample(repair *d2Repair) domain.PeerIdentity {
 	d.witness = witness.link.core.ConnID()
 	d.nonce = nonce
 	d.result = result
-	sent := witness.link.core.Send(protocol.Frame{Type: s.d2RequestType(), ID: nonce, Count: repair.bucket + 1, Limit: d2SampleLimit})
+	sent := witness.link.core.SendDHT(protocol.Frame{Type: s.d2RequestType(), ID: nonce, Count: repair.bucket + 1, Limit: d2SampleLimit})
 	d.mu.Unlock()
 
 	if sent == netcore.SendOK {
@@ -413,7 +413,7 @@ func (s *Service) answerLocalD2Sample(source domain.ConnID, frame protocol.Frame
 			return
 		}
 	}
-	in.core.Send(reply)
+	in.core.SendDHT(reply)
 }
 
 // Snapshot the eligible sessions under peerMu. Read the trust store only

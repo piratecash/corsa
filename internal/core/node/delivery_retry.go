@@ -311,7 +311,8 @@ type deliveryRetryEntry struct {
 	// a recipient being away, and only a recipient coming BACK from being
 	// away may reset the backoff (resetBackoffOnReturn). Conflating them
 	// made every unconfirmed dispatch look like a returning peer.
-	Hold deliveryHoldReason
+	Hold  deliveryHoldReason
+	paths dmPaths // deliveryMu, process-local only
 	// Seq is this delivery's registration order, minted under deliveryMu.
 	// It is compared against the high-water mark a reading carries, so a
 	// pass can tell the messages it actually measured from those written
@@ -2492,8 +2493,11 @@ func (s *Service) resetBackoffOnReturn(entry *deliveryRetryEntry, id messageIden
 // at all.
 func (s *Service) emitDueDelivery(due dueDispatch, now time.Time) {
 	envelope := due.env
-	if s.d4Eligible(envelope) && s.startD4(due) {
-		return
+	if s.d4Eligible(envelope) {
+		if s.startD4(due) {
+			return
+		}
+		s.dht.fallbacks.Add(1)
 	}
 	s.emitMeshDueDelivery(due, now)
 }
@@ -2567,7 +2571,11 @@ func (s *Service) emitMeshDueDelivery(due dueDispatch, now time.Time) {
 // A message with no entry — transit traffic, or one whose receipt already
 // arrived — is not ours to account for, and this is a no-op for it.
 func (s *Service) confirmEnvelopeOnWire(envelope protocol.Envelope, dispatchedAt time.Time) {
-	if !s.confirmEnvelopeInMemory(envelope, dispatchedAt) {
+	s.confirmEnvelopeVia(envelope, dispatchedAt, dmViaMesh)
+}
+
+func (s *Service) confirmEnvelopeVia(envelope protocol.Envelope, dispatchedAt time.Time, path dmPaths) {
+	if !s.confirmEnvelopeInMemoryVia(envelope, dispatchedAt, path) {
 		return
 	}
 	// The durable stamp FIRST, the announcement only if it lands, both on
@@ -2592,9 +2600,16 @@ func (s *Service) confirmEnvelopeOnWire(envelope protocol.Envelope, dispatchedAt
 //
 // Reports whether this call is the one that confirmed the dispatch.
 func (s *Service) confirmEnvelopeInMemory(envelope protocol.Envelope, dispatchedAt time.Time) bool {
+	return s.confirmEnvelopeInMemoryVia(envelope, dispatchedAt, dmViaMesh)
+}
+
+func (s *Service) confirmEnvelopeInMemoryVia(envelope protocol.Envelope, dispatchedAt time.Time, path dmPaths) bool {
 	var confirmedNow bool
 	s.deliveryMu.Lock()
 	entry, awaiting := s.awaitingDelivered[messageIdentityOf(envelope)]
+	if awaiting {
+		entry.paths |= path
+	}
 	if awaiting && entry.LastEmittedAt.Before(dispatchedAt) {
 		entry.Attempts++
 		rebuilt := dispatchedAt.Add(deliveryRetryBackoffAfter(entry.Attempts))

@@ -41,13 +41,9 @@ func TestAppPinStoreRefusalPrecedesDebugListener(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = listener.Close() })
 			t.Setenv("CORSA_PPROF_ADDR", listener.Addr().String())
-			app := New()
-			t.Cleanup(app.service.WaitBackground)
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
 			var refusal *corenode.PinStoreRefusalError
-			if err := app.Run(ctx); !errors.As(err, &refusal) || refusal.Reason != tc.reason || refusal.File != path {
-				t.Fatalf("Run = %v, want %s refusal for %s before pprof", err, tc.reason, path)
+			if err := runUntilStartupRefusal(t); !errors.As(err, &refusal) || refusal.Reason != tc.reason || refusal.File != path {
+				t.Fatalf("startup = %v, want %s refusal for %s before pprof", err, tc.reason, path)
 			}
 			if got, err := os.ReadFile(path); err != nil || string(got) != body {
 				t.Fatalf("refused store changed: read error = %v", err)
@@ -57,4 +53,18 @@ func TestAppPinStoreRefusalPrecedesDebugListener(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Use the same entry point as main. An active DHT role checks the store
+// during construction, while an off node refuses at the start of Run.
+func runUntilStartupRefusal(t *testing.T) error {
+	t.Helper()
+	app, err := NewFromEnvironment()
+	if err != nil {
+		return err
+	}
+	t.Cleanup(app.service.WaitBackground)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	return app.Run(ctx)
 }

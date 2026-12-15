@@ -23,7 +23,10 @@ sequenceDiagram
 
 ## English
 
-Desktop and the headless node default to `CORSA_D1_ROLE=off`. A full node in `responder` mode can answer
+Full nodes in Desktop and `corsa-node` default to `CORSA_D1_ROLE=xor`. This includes relaying
+other nodes' requests and encrypted data. Clients default to `off`, and Android always uses `off`.
+Set `CORSA_D1_ROLE=off` and restart to opt out. Check the effective role and local counters with
+[`getDHTStats`](../rpc/routing.md#getdhtstats). A full node in `responder` mode can answer
 FIND_NODE. In `xor` mode the headless `findNode` RPC starts a lookup, and a relay can forward a request
 over an authenticated session to a closer relay or directly to the target. An intermediate relay sees
 the target ID. A successful response proves possession of the target key at the time of signing.
@@ -224,7 +227,11 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 
 ## Русский
 
-По умолчанию в Desktop и `corsa-node` действует `CORSA_D1_ROLE=off`. Полный узел в роли `responder`
+В Desktop Full и полном `corsa-node` по умолчанию действует `CORSA_D1_ROLE=xor`.
+Узел также пересылает чужие запросы и зашифрованные данные. Для клиентов по умолчанию
+действует `off`, на Android DHT всегда выключена. Для отключения укажите `CORSA_D1_ROLE=off`
+и перезапустите узел. Проверить роль и счётчики можно через
+[`getDHTStats`](../rpc/routing.md#getdhtstats-1). Полный узел в роли `responder`
 может ответить на FIND_NODE. В роли `xor` узел пересылает запрос по аутентифицированной сессии
 более близкому узлу или самой цели. В `corsa-node` начать поиск можно через локальный RPC `findNode`.
 Посредник видит идентификатор цели. Подпись ответа доказывает владение ключом цели в момент подписи.

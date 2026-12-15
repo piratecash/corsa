@@ -3,8 +3,6 @@ package desktop
 import (
 	"context"
 	"fmt"
-	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -28,8 +26,8 @@ type desktopNodeFactory func(config.Node, *identity.Identity, *ebus.Bus) (*node.
 // Select the role before opening any files. Android shares Run but is
 // always a light client and must never advertise an overlay relay.
 func desktopNodeFromEnvironment(kind config.NodeType, mobile bool) (desktopNodeFactory, error) {
-	role := strings.ToLower(strings.TrimSpace(os.Getenv("CORSA_D1_ROLE")))
-	if mobile || role == "" || role == "off" {
+	role := config.D1RoleFromEnv(kind)
+	if mobile || role == "off" {
 		return func(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*node.Service, error) {
 			return node.NewService(cfg, id, bus), nil
 		}, nil

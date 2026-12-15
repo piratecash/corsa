@@ -125,10 +125,6 @@ func testStockD2Lookup(t *testing.T, repair, cold bool, legacy string) {
 		if (repair || cold) && i == r1 {
 			pin = ""
 		}
-		role := "xor"
-		if i == target {
-			role = "responder"
-		}
 		_, peerPort, _ := net.SplitHostPort(peer[i].Addr().String())
 		_, rpcPort, _ := net.SplitHostPort(control[i].Addr().String())
 		exe := binary
@@ -142,11 +138,17 @@ func testStockD2Lookup(t *testing.T, repair, cold bool, legacy string) {
 		cmd.Dir = dir
 		cmd.Env = []string{
 			"CORSA_DATA_DIR=" + dir, "CORSA_IDENTITY_PATH=" + path,
-			"CORSA_LISTENER=1", "CORSA_NODE_TYPE=full", "CORSA_D1_ROLE=" + role,
+			"CORSA_LISTENER=1", "CORSA_NODE_TYPE=full",
 			"CORSA_LISTEN_ADDRESS=" + peer[i].Addr().String(), "CORSA_ADVERTISE_PORT=" + peerPort,
 			"CORSA_BOOTSTRAP_PEERS=" + next, "CORSA_CONNECT_ONLY=" + pin,
 			"CORSA_RPC_HOST=127.0.0.1", "CORSA_RPC_PORT=" + rpcPort,
 			"CORSA_RPC_USERNAME=test", "CORSA_RPC_PASSWORD=" + password,
+		}
+		// Current full nodes must initiate and relay with no role override.
+		if i == target {
+			cmd.Env = append(cmd.Env, "CORSA_D1_ROLE=responder")
+		} else if names[i] == legacy {
+			cmd.Env = append(cmd.Env, "CORSA_D1_ROLE=xor")
 		}
 		var diagnostic bytes.Buffer
 		cmd.Stderr = &diagnostic
@@ -293,6 +295,23 @@ func testStockD2Lookup(t *testing.T, repair, cold bool, legacy string) {
 		return request
 	}
 	first := lookup()
+	if legacy == "" && !repair && !cold {
+		for _, i := range []int{a, r1, r2, target} {
+			var stats domain.DHTStats
+			if err := call(t.Context(), i, "getDHTStats", nil, http.StatusOK, &stats); err != nil {
+				t.Fatal(err)
+			}
+			role := "xor"
+			if i == target {
+				role = "responder"
+			}
+			if stats.Role != role || stats.XORNeighbors < 1 || stats.BytesSent == 0 || stats.BytesReceived == 0 ||
+				stats.LookupFailures != 0 || (i == a && (stats.LookupSuccesses != 1 || stats.AverageLookupMS <= 0)) ||
+				(i != a && stats.LookupSuccesses != 0) {
+				t.Fatalf("%s after signed lookup: %+v", names[i], stats)
+			}
+		}
+	}
 	if cold {
 		t.Log("verified T signature over A → R1 → R3 → T without any prior relay loss")
 		return

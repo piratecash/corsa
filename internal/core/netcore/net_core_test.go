@@ -611,3 +611,26 @@ func TestNetCoreCapabilitiesRef(t *testing.T) {
 		t.Fatalf("after ApplyOpts, CapabilitiesRef = %v, want [mesh_routing_v3]", ref2)
 	}
 }
+
+func TestDHTTrafficCountsOnlyWrittenOverlayFrames(t *testing.T) {
+	conn, buf := newBufferedMockConn(t)
+	var totals TransportTotals
+	pc := New(1, mustMeteredConn(t, conn, &totals), Outbound, Options{})
+	defer pc.Close()
+	frame := protocol.Frame{Type: "overlay_dm_data", ID: "test", Ciphertext: "AQ=="}
+	line, err := protocol.MarshalFrameLine(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The ordinary ping is also a barrier for the asynchronous first write.
+	if pc.SendDHT(frame) != SendOK || pc.SendSync(protocol.Frame{Type: "ping"}) != SendOK {
+		t.Fatal("send failed")
+	}
+	if totals.DHTBytesSent() != uint64(len(line)) || totals.BytesSent() != uint64(len(buf.Written())) || totals.BytesSent() <= totals.DHTBytesSent() {
+		t.Fatalf("overlay=%d socket=%d written=%q", totals.DHTBytesSent(), totals.BytesSent(), buf.Written())
+	}
+	pc.Close()
+	if pc.SendDHT(frame) == SendOK || totals.DHTBytesSent() != uint64(len(line)) {
+		t.Fatal("closed writer charged a frame")
+	}
+}

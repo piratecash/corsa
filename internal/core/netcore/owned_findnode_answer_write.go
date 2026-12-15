@@ -46,6 +46,7 @@ func (pc *NetCore) writeOwnedFindNodeAnswer(item *ownedFindNodeSend) bool {
 	}
 	needsFinish = true
 	written, err := pc.rawConn.Write(data)
+	pc.recordDHTWrite(written)
 	writeOK := err == nil && written == len(data)
 	finishErr := permit.Finish(writeOK)
 	needsFinish = false

@@ -52,6 +52,21 @@ func RegisterRoutingCommands(t *CommandTable, rp RoutingProvider) {
 		Category:    "routing",
 	}
 
+	dhtInfo := CommandInfo{Name: "getDHTStats", Category: "routing", Description: "Get local DHT role, neighbors, lookups, confirmed deliveries, traffic and route counts"}
+	if provider, ok := rp.(interface{ DHTStats() domain.DHTStats }); ok {
+		t.Register(dhtInfo, func(req CommandRequest) CommandResponse {
+			if r, done := ctxDone(req); done {
+				return r
+			}
+			if len(req.Args) != 0 {
+				return validationError(fmt.Errorf("getDHTStats takes no arguments"))
+			}
+			return jsonResponse(provider.DHTStats())
+		})
+	} else {
+		t.RegisterUnavailable(dhtInfo)
+	}
+
 	if rp == nil {
 		t.RegisterUnavailable(tableInfo)
 		t.RegisterUnavailable(summaryInfo)

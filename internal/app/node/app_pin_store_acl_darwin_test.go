@@ -2,14 +2,12 @@ package node
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/piratecash/corsa/internal/core/domain"
 	corenode "github.com/piratecash/corsa/internal/core/node"
@@ -70,18 +68,14 @@ func TestAppRefusesExtendedPinStoreACLBeforeDebugListener(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = listener.Close() })
 			t.Setenv("CORSA_PPROF_ADDR", listener.Addr().String())
-			app := New()
-			t.Cleanup(app.service.WaitBackground)
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
 
-			err = app.Run(ctx)
+			err = runUntilStartupRefusal(t)
 			var refusal *corenode.PinStoreRefusalError
 			var unsafe *secretfile.UnsafeLocationError
 			if !errors.As(err, &refusal) || refusal.Reason != domain.PinStoreRefusalLocationUnsafe ||
 				refusal.File != refusedFile || !errors.As(err, &unsafe) ||
 				unsafe.Violation != secretfile.ViolationExtendedACL || unsafe.Component != tc.component {
-				t.Fatalf("Run = %v, want extended ACL refusal for %s at %v before pprof", err, refusedFile, tc.component)
+				t.Fatalf("startup = %v, want extended ACL refusal for %s at %v before pprof", err, refusedFile, tc.component)
 			}
 			if !bytes.Equal(read(store), storeBefore) || !bytes.Equal(read(marker), markerBefore) {
 				t.Fatal("refused startup changed pin store or marker bytes")

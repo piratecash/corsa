@@ -133,6 +133,12 @@ func (s *Service) recordOwnedFindNodeLine(owner *proofTransportOwner, wire strin
 		return ownedFindNodeReceive{}, false, nil
 	}
 	kind, class := classifyFrameLine(wire)
+	if class == frameLineNamed {
+		switch kind {
+		case protocol.FindNodeFrameType, protocol.FindNodeAnswerFrameType, d4Data, d2PublicRequest, d2PublicReply, d2SampleRequest, d2SampleReply:
+			s.dht.received.Add(uint64(wireLineBudget(wire)))
+		}
+	}
 	if class != frameLineNamed || (kind != protocol.FindNodeFrameType && kind != protocol.FindNodeAnswerFrameType) {
 		return ownedFindNodeReceive{}, false, nil
 	}

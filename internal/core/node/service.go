@@ -118,6 +118,7 @@ type MessageStore interface {
 }
 
 type Service struct {
+	dht                     dhtCounters
 	localD2                 *localD2Lookup // configured before Run by an explicit D2 constructor
 	directDMV2WakeSeq       uint64         // deliveryMu
 	directDMV2BeforeArmTest func()         // installed by the overlay test
@@ -8810,6 +8811,7 @@ func (s *Service) finishReceipt(key string, receipt protocol.DeliveryReceipt, en
 	}
 
 	if entry, awaiting := s.awaitingDelivered[id]; awaiting && endsRetry {
+		s.dht.delivered(entry.paths)
 		recipient := entry.Envelope.Recipient
 		delete(s.awaitingDelivered, id)
 		s.promoteQueueHeadLocked(recipient, now)

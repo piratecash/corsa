@@ -23,6 +23,10 @@ import "sync/atomic"
 type TransportTotals struct {
 	sent     atomic.Uint64
 	received atomic.Uint64
+
+	// Separate application-layer count, written only by NetCore's writer.
+	// Does not contribute to the two socket counters above.
+	dhtSent atomic.Uint64
 }
 
 // BytesSent is the cumulative number of bytes written to peer sockets.
@@ -41,4 +45,13 @@ func (t *TransportTotals) addSent(n int) {
 
 func (t *TransportTotals) addReceived(n int) {
 	t.received.Add(uint64(n))
+}
+
+// DHTBytesSent counts bytes written above outer TLS, including line endings.
+func (t *TransportTotals) DHTBytesSent() uint64 { return t.dhtSent.Load() }
+
+func (pc *NetCore) recordDHTWrite(n int) {
+	if n > 0 && pc.metered != nil && pc.metered.totals != nil {
+		pc.metered.totals.dhtSent.Add(uint64(n))
+	}
 }

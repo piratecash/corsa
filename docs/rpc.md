@@ -201,7 +201,7 @@ graph TD
     REG_NTC["RegisterNoticeCommands<br/>fetchNotices"]
     REG_MSH["RegisterMeshCommands<br/>fetchRelayStatus"]
     REG_MET["RegisterMetricsCommands<br/>fetchTrafficHistory"]
-    REG_RTE["RegisterRoutingCommands<br/>fetchRouteTable · fetchRouteSummary · fetchRouteLookup*"]
+    REG_RTE["RegisterRoutingCommands<br/>getDHTStats · fetchRouteTable · fetchRouteSummary · fetchRouteLookup*"]
 
     REG_SYS -->|"Register()"| TABLE
     REG_NET -->|"Register()"| TABLE
@@ -303,7 +303,7 @@ Every command in the system belongs to exactly one of three layers. This classif
 | **notice** | fetchNotices, publishNotice | Always registered |
 | **mesh** | fetchRelayStatus | Always registered |
 | **metrics** | fetchTrafficHistory | Always registered; unavailable (503, hidden from help) when MetricsProvider is nil |
-| **routing** | fetchRouteTable, fetchRouteSummary, fetchRouteLookup | Always registered; unavailable (503, hidden from help) when RoutingProvider is nil |
+| **routing** | getDHTStats, fetchRouteTable, fetchRouteSummary, fetchRouteLookup | Always registered; unavailable (503, hidden from help) when RoutingProvider is nil |
 **Backward compatibility:** snake_case aliases (e.g., `get_peers`, `send_dm`) remain active for 2 releases. New integrations should use camelCase names exclusively.
 
 
@@ -358,7 +358,7 @@ Per-command documentation is in the [rpc/](rpc/) folder. See [rpc/README.md](rpc
 | [Notice](rpc/notice.md) | `fetchNotices` | [rpc/notice.md](rpc/notice.md) |
 | [Mesh](rpc/mesh.md) | `fetchRelayStatus` | [rpc/mesh.md](rpc/mesh.md) |
 | [Metrics](rpc/metrics.md) | `fetchTrafficHistory` | [rpc/metrics.md](rpc/metrics.md) |
-| [Routing](rpc/routing.md) | `fetchRouteTable`, `fetchRouteSummary`, `fetchRouteLookup` | [rpc/routing.md](rpc/routing.md) |
+| [Routing](rpc/routing.md) | `getDHTStats`, `fetchRouteTable`, `fetchRouteSummary`, `fetchRouteLookup` | [rpc/routing.md](rpc/routing.md) |
 | [Secure Session](rpc/secure_session.md) | `listEndpointBindings`, `removeEndpointBinding`, `demoteEndpointBindings`, `listEndpointDialDelays`, `retryEndpointDial` (loopback only) | [rpc/secure_session.md](rpc/secure_session.md) |
 ### corsa-cli
 
@@ -708,7 +708,7 @@ graph TD
     REG_NTC["RegisterNoticeCommands<br/>fetchNotices"]
     REG_MSH["RegisterMeshCommands<br/>fetchRelayStatus"]
     REG_MET["RegisterMetricsCommands<br/>fetchTrafficHistory"]
-    REG_RTE["RegisterRoutingCommands<br/>fetchRouteTable · fetchRouteSummary · fetchRouteLookup*"]
+    REG_RTE["RegisterRoutingCommands<br/>getDHTStats · fetchRouteTable · fetchRouteSummary · fetchRouteLookup*"]
 
     REG_SYS -->|"Register()"| TABLE
     REG_NET -->|"Register()"| TABLE
@@ -810,7 +810,7 @@ server, _ := rpc.NewServer(cfg, table, nodeService)
 | **notice** | fetchNotices, publishNotice | Всегда зарегистрированы |
 | **mesh** | fetchRelayStatus | Всегда зарегистрированы |
 | **metrics** | fetchTrafficHistory | Всегда зарегистрирована; недоступна (503, скрыта из help) при MetricsProvider = nil |
-| **routing** | fetchRouteTable, fetchRouteSummary, fetchRouteLookup | Всегда зарегистрированы; недоступны (503, скрыты из help) при RoutingProvider = nil |
+| **routing** | getDHTStats, fetchRouteTable, fetchRouteSummary, fetchRouteLookup | Всегда зарегистрированы; недоступны (503, скрыты из help) при RoutingProvider = nil |
 **Обратная совместимость:** алиасы snake_case (например, `get_peers`, `send_dm`) остаются активными в течение 2 релизов. Новые интеграции должны использовать исключительно имена в стиле camelCase.
 
 
@@ -865,7 +865,7 @@ Mode-gated команды регистрируются через `RegisterUnava
 | [Уведомления](rpc/notice.md) | `fetchNotices` | [rpc/notice.md](rpc/notice.md) |
 | [Mesh](rpc/mesh.md) | `fetchRelayStatus` | [rpc/mesh.md](rpc/mesh.md) |
 | [Метрики](rpc/metrics.md) | `fetchTrafficHistory` | [rpc/metrics.md](rpc/metrics.md) |
-| [Маршрутизация](rpc/routing.md) | `fetchRouteTable`, `fetchRouteSummary`, `fetchRouteLookup` | [rpc/routing.md](rpc/routing.md) |
+| [Маршрутизация](rpc/routing.md) | `getDHTStats`, `fetchRouteTable`, `fetchRouteSummary`, `fetchRouteLookup` | [rpc/routing.md](rpc/routing.md) |
 | [Защищённая сессия](rpc/secure_session.md) | `listEndpointBindings`, `removeEndpointBinding`, `demoteEndpointBindings`, `listEndpointDialDelays`, `retryEndpointDial` (только loopback) | [rpc/secure_session.md](rpc/secure_session.md) |
 ### corsa-cli
 

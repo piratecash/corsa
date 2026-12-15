@@ -69,6 +69,7 @@ func (s *Service) startD4(due dueDispatch) bool {
 		defer func() {
 			log.Debug().Str("stage", stage).Msg("dht_dm_primary")
 			if fallback && s.runCtx.Err() == nil && current() {
+				s.dht.fallbacks.Add(1)
 				s.emitMeshDueDelivery(due, s.deliveryNow())
 			}
 		}()
@@ -110,7 +111,7 @@ func (s *Service) startD4(due dueDispatch) bool {
 			if _, err = conn.Write(append(packet, '\n')); err != nil {
 				return
 			}
-			s.confirmEnvelopeOnWire(e, dispatched)
+			s.confirmEnvelopeVia(e, dispatched, dmViaDHT)
 			stage = "receipt"
 			raw, err := bufio.NewReaderSize(conn, 4096).ReadSlice('\n')
 			var frame protocol.ReceiptFrame

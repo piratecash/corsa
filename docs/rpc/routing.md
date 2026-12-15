@@ -2,6 +2,29 @@
 
 ## English
 
+### getDHTStats
+
+Run `corsa-cli getDHTStats` or enter `getDHTStats` in the Desktop console.
+The command takes no arguments. It reads local state without sending probes or
+returning peer identities. Counters start at zero on each service start.
+
+| Fields | Meaning |
+|---|---|
+| `role` | Effective role. Full nodes default to `xor`. Explicit `off` and `responder` are respected. |
+| `started_at`, `read_at` | UTC timestamps. Only compare readings from the same start. |
+| `xor_neighbors` | Distinct connected identities with signed responder and `overlay_xor_relay_v1` capabilities. A relay may still be busy or lack the DM capability. |
+| `lookup_successes`, `lookup_failures` | Completed local FIND_NODE operations. A verified target signature counts as success. Both attempts together count once. No eligible neighbor, exhausted budget and timeout count as failures. Forwarded requests are excluded. |
+| `average_lookup_ms` | Mean duration across successful and failed local lookups, zero before the first result. |
+| `mesh_fallbacks` | Eligible DM attempts handed back to mesh, including a busy DHT sender or a message held until a route appears. Retries can increase this count. |
+| `delivered_dht`, `delivered_mesh`, `delivered_unknown` | Local outbox messages settled by an accepted delivered or seen receipt, counted once. Attribution uses confirmed sends observed during this run. Mixed paths or no observed send count as unknown. Mesh includes ordinary sends. |
+| `dht_delivery_share` | `delivered_dht / (delivered_dht + delivered_mesh)`, from 0 to 1. Zero if no deliveries have a known path. |
+| `bytes_sent`, `bytes_received` | DHT frame bytes including line endings, discovery, FIND_NODE, encrypted circuits and relay traffic. Counts actual writes and recognized inbound lines before validation on enabled nodes. Excludes outer TLS and socket overhead. |
+| `route_entries`, `active_route_entries` | Total and active entries in the latest published mesh routing snapshot, as in `fetchRouteSummary`. XOR neighbors are selected from live sessions. |
+
+For a rate, divide the difference in a byte counter by elapsed seconds.
+For an interval delivery share, use the differences in the two delivery counts.
+The receipt confirms the message, not the route taken by each retry.
+
 ### fetchRouteTable
 
 Full routing table snapshot. Returns every entry (active, withdrawn, expired) with detailed metadata.
@@ -644,6 +667,29 @@ All routing commands require `RoutingProvider`. When the provider is nil (e.g., 
 ---
 
 ## Русский
+
+### getDHTStats
+
+Выполните `corsa-cli getDHTStats` или введите `getDHTStats` в консоли Desktop.
+Команда без параметров читает локальные данные, не отправляет запросов в сеть
+и не раскрывает идентификаторы пиров. Счётчики обнуляются при перезапуске узла.
+
+| Поля | Что показывают |
+|---|---|
+| `role` | Фактическая роль. Для полных узлов по умолчанию действует `xor`. Явные `off` и `responder` сохраняются. |
+| `started_at`, `read_at` | Время запуска и чтения в UTC. Сравнивайте показания с одинаковым временем запуска. |
+| `xor_neighbors` | Число уникальных подключённых пиров с подписанными признаками responder и `overlay_xor_relay_v1`. Сосед может быть занят или не поддерживать пересылку сообщений. |
+| `lookup_successes`, `lookup_failures` | Завершённые локальные поиски FIND_NODE. Успех требует проверенной подписи цели. Две попытки считаются одним поиском. Отсутствие соседей, исчерпание лимита и таймаут считаются неудачами. Чужие запросы исключены. |
+| `average_lookup_ms` | Среднее время всех завершённых локальных поисков в миллисекундах. До первого результата равно нулю. |
+| `mesh_fallbacks` | Сколько попыток отправки личного сообщения перешло с DHT на mesh, включая занятость отправителя и ожидание маршрута. Повторы могут увеличивать счётчик. |
+| `delivered_dht`, `delivered_mesh`, `delivered_unknown` | Исходящие сообщения, для которых квитанция delivered или seen завершила повторы. Каждое учитывается один раз по подтверждённым отправкам за этот запуск. Если использованы оба пути или отправка не наблюдалась, путь неизвестен. Mesh включает и обычные отправки. |
+| `dht_delivery_share` | Доля от 0 до 1 по формуле `delivered_dht / (delivered_dht + delivered_mesh)`. При отсутствии доставок с известным путём равна нулю. |
+| `bytes_sent`, `bytes_received` | Байты кадров DHT с переводами строк, включая поиск, обмен соседями, зашифрованные каналы и транзит. Учитываются фактические записи и распознанные входящие строки до проверки на узлах с активной ролью. Накладные расходы внешнего TLS и сокета исключены. |
+| `route_entries`, `active_route_entries` | Все и активные записи последнего опубликованного снимка таблицы mesh, как в `fetchRouteSummary`. XOR-соседи выбираются из живых сессий. |
+
+Для расчёта скорости разделите разницу показаний в байтах на число секунд.
+Для доли доставок за интервал подставьте в формулу прирост обоих счётчиков.
+Квитанция подтверждает сообщение, по ней нельзя установить путь каждого повтора.
 
 ### fetchRouteTable
 

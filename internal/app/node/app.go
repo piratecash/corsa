@@ -3,8 +3,6 @@ package node
 import (
 	"context"
 	"fmt"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -44,15 +42,7 @@ func New() *App {
 
 // NewFromEnvironment selects the headless node's D1 role before constructing its service.
 func NewFromEnvironment() (*App, error) {
-	role := strings.ToLower(strings.TrimSpace(os.Getenv("CORSA_D1_ROLE")))
-	switch role {
-	case "", "off":
-		return newApp(nil)
-	case "responder", "xor":
-		return newHeadlessApp(node.ObservationOptions{}, role)
-	default:
-		return nil, fmt.Errorf("CORSA_D1_ROLE must be off, responder or xor")
-	}
+	return newHeadlessApp(node.ObservationOptions{}, "")
 }
 
 // NewWithAdvertisedConnectionObservation selects only the original typed
@@ -229,6 +219,14 @@ func newHeadlessApp(options node.ObservationOptions, role string) (*App, error) 
 		options.RegisteredProvenV2 = &request
 	}
 	cfg := config.Default()
+	if role == "" {
+		role = config.D1RoleFromEnv(cfg.Node.NormalizedType())
+	}
+	switch role {
+	case "off", "responder", "xor":
+	default:
+		return nil, fmt.Errorf("CORSA_D1_ROLE must be off, responder or xor")
+	}
 	// Headless override: the shared config zero value keeps DMs enabled
 	// for the desktop client, but a console node has no user reading
 	// messages — DM acceptance is opt-in via CORSA_ACCEPT_DM. See the

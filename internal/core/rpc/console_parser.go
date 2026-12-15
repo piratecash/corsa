@@ -57,6 +57,7 @@ var canonicalNames = map[string]string{
 	"fetchtraffichistory":        "fetchTrafficHistory",
 	"fetchroutetable":            "fetchRouteTable",
 	"fetchroutesummary":          "fetchRouteSummary",
+	"getdhtstats":                "getDHTStats",
 	"fetchroutelookup":           "fetchRouteLookup",
 	"getdatagramruntimestate":    "getDatagramRuntimeState",
 	"get_datagram_runtime_state": "getDatagramRuntimeState",
@@ -380,7 +381,7 @@ func mapPositionalArgs(command string, args []string) (map[string]interface{}, e
 		"fetchidentities": true, "fetchcontacts": true, "fetchtrustedcontacts": true,
 		"fetchnotices": true, "fetchchatlogpreviews": true, "fetchconversations": true,
 		"fetchdmheaders": true, "fetchrelaystatus": true,
-		"fetchroutetable": true, "fetchroutesummary": true, "fetchdatagramsummary": true,
+		"getdhtstats": true, "fetchroutetable": true, "fetchroutesummary": true, "fetchdatagramsummary": true,
 		"fetchtraffichistory": true, "fetchreachableids": true,
 		// PIP-0001 integration probe — both spellings recognised.
 		"getnodestatus": true, "nodestatus": true,

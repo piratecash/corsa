@@ -216,6 +216,9 @@ func testD4(t *testing.T, cut, legacyRelay bool, pause *d4PauseStore) {
 			next := a.d2Select(domain.PeerIdentity{}, ids[1], domain.PeerIdentity{}, true)
 			return idle && next.id == ids[1] && next.link.core != first.core
 		})
+		if stats := a.DHTStats(); stats.DeliveredDHT+stats.DeliveredMesh+stats.DeliveredUnknown != 0 {
+			t.Fatalf("lost receipt counted as delivery: %+v", stats)
+		}
 		// Move only this outbox row past its ordinary backoff.
 		a.deliveryMu.Lock()
 		entry := a.awaitingDelivered[id]

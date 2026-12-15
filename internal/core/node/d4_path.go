@@ -176,7 +176,7 @@ func (d *d4Delivery) remove(id string, p *d4Path) {
 }
 
 func d4Send(dst *netcore.NetCore, id, encoded string) bool {
-	return dst.Send(protocol.Frame{Type: d4Data, ID: id, Ciphertext: encoded}) == netcore.SendOK
+	return dst.SendDHT(protocol.Frame{Type: d4Data, ID: id, Ciphertext: encoded}) == netcore.SendOK
 }
 
 func (s *Service) d4Receive(source domain.ConnID, frame protocol.Frame) {

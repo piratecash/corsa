@@ -298,7 +298,7 @@ func (s *Service) startD2Via(ctx context.Context, from domain.PeerIdentity, requ
 		return nil, err
 	}
 	q := &localD2Request{neighbor: neighbor.id, relay: relay, next: next, request: request, reply: make(chan protocol.FindNodeAnswer, 1)}
-	if status := next.core.SendRaw(append(frame, '\n')); status != netcore.SendOK {
+	if status := next.core.SendRawDHT(append(frame, '\n')); status != netcore.SendOK {
 		return nil, netcore.SendStatusToError(status)
 	}
 	d.recordStart(now, relay)
@@ -381,6 +381,7 @@ func (s *Service) LookupLocalD2(ctx context.Context, target domain.PeerIdentity)
 func (s *Service) lookupD2(ctx context.Context, target domain.PeerIdentity, delivery bool) (LocalD2Result, localD2Link, [32]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, peerRequestTimeout)
 	defer cancel()
+	started := time.Now()
 	var exclude domain.PeerIdentity
 	var last error
 	for attempt := 0; attempt < 2; attempt++ {
@@ -407,6 +408,7 @@ func (s *Service) lookupD2(ctx context.Context, target domain.PeerIdentity, deli
 		answer, err := s.awaitLocalD2(wait, q, nil)
 		stop()
 		if err == nil {
+			s.dht.recordLookup(started, true)
 			return LocalD2Result{Request: q.request, Answer: answer}, q.next, secret, nil
 		}
 		last = err
@@ -416,6 +418,7 @@ func (s *Service) lookupD2(ctx context.Context, target domain.PeerIdentity, deli
 		}
 		exclude = q.neighbor
 	}
+	s.dht.recordLookup(started, false)
 	return LocalD2Result{}, localD2Link{}, [32]byte{}, last
 }
 
@@ -441,7 +444,7 @@ func (s *Service) relayLocalD2(from domain.PeerIdentity, upstream *netcore.NetCo
 		answer.ID = request.ID
 		wire, err := protocol.MarshalFindNodeAnswer(answer)
 		if err == nil {
-			upstream.SendRaw(append(wire, '\n'))
+			upstream.SendRawDHT(append(wire, '\n'))
 		}
 	}) {
 		cancel()

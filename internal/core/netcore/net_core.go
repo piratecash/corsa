@@ -224,6 +224,7 @@ type sendItem struct {
 	ack    chan struct{}
 	ticket *WriteTicket
 	owned  *ownedFindNodeSend
+	dht    bool
 }
 
 // ConnID is a monotonic connection identifier. Using a typed integer instead
@@ -517,7 +518,10 @@ func (pc *NetCore) writeItem(item sendItem) bool {
 			sink.OnLoadstandWriteStart(item.data)
 		}
 	}
-	_, err := pc.rawConn.Write(item.data)
+	written, err := pc.rawConn.Write(item.data)
+	if item.dht {
+		pc.recordDHTWrite(written)
+	}
 	writeOK := err == nil
 
 	// Capture tap: emit event after write attempt so the event
@@ -911,6 +915,21 @@ func (pc *NetCore) Send(frame protocol.Frame) SendStatus {
 		return SendMarshalError
 	}
 	return pc.SendRaw([]byte(line))
+}
+
+// SendDHT labels discovery and circuit frames for byte accounting at
+// write time. Rejected, expired and discarded frames cost no wire bytes.
+func (pc *NetCore) SendDHT(frame protocol.Frame) SendStatus {
+	line, err := protocol.MarshalFrameLine(frame)
+	if err != nil {
+		return SendMarshalError
+	}
+	return pc.SendRawDHT([]byte(line))
+}
+
+// SendRawDHT preserves the exact signed FIND_NODE wire encoding.
+func (pc *NetCore) SendRawDHT(data []byte) SendStatus {
+	return pc.queueFrame(sendItem{data: data, dht: true})
 }
 
 // SendRaw enqueues pre-serialized bytes for writing. Non-blocking.

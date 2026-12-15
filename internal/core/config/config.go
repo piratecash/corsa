@@ -1508,3 +1508,15 @@ func (r RPC) ValidateAuth() error {
 func (r RPC) AuthEnabled() bool {
 	return r.Username != "" && r.Password != ""
 }
+
+// D1RoleFromEnv applies the shared desktop/headless default. Mobile always
+// runs as a client and ignores this setting at its application boundary.
+func D1RoleFromEnv(kind NodeType) string {
+	if role := strings.ToLower(strings.TrimSpace(os.Getenv("CORSA_D1_ROLE"))); role != "" {
+		return role
+	}
+	if kind == NodeTypeFull {
+		return "xor"
+	}
+	return "off"
+}
