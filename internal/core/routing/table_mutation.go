@@ -126,7 +126,19 @@ func (t *Table) UpdateRoute(entry RouteEntry) (RouteUpdateStatus, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	edge := t.store.edge
+	track := edge != nil && entry.Source != RouteSourceDirect && !entry.IsWithdrawn() && !edge.contacts[entry.Identity]
+	if track {
+		if _, ok := edge.slots[entry.Identity]; !ok && len(edge.slots) >= EdgeTransitLimit {
+			return RouteRejected, nil
+		}
+	}
 	status, mutated, wireChanged := t.store.ApplyUpdate(entry, t.clock())
+	if track && status != RouteRejected {
+		if _, ok := edge.slots[entry.Identity]; !ok {
+			edge.slots[entry.Identity] = time.Time{}
+		}
+	}
 	if mutated {
 		t.dirty.Store(true)
 		// Snapshot always (ApplyUpdate may have refreshed ExpiresAt, a Snapshot
@@ -717,6 +729,16 @@ func (t *Table) ReconcileSyncVector(peer PeerIdentity, want []DigestEntry, now t
 		}
 	}
 	match, refreshed, resurrect := t.store.reconcileSyncVectorLocked(peer, wantSeq, now, t.health.isDeadLocked)
+	// During refill a digest of a superset is not a match. Otherwise the
+	// sender can suppress the very full sync needed to recover omitted paths.
+	if match && t.store.edge == nil && now.Before(t.store.refillUntil) {
+		for id := range wantSeq {
+			if !t.store.hasClaimLocked(id, peer) {
+				match = false
+				break
+			}
+		}
+	}
 	// Dead-health resurrection: a confirmed vector entry is the same "peer
 	// is still announcing this route" liveness signal as a wire-identical
 	// TTL refresh in UpdateRoute, so apply the same Dead-only eviction +

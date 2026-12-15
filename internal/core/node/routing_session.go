@@ -101,6 +101,8 @@ func (s *Service) onPeerSessionEstablished(peerIdentity domain.PeerIdentity, cap
 	s.peerMu.Unlock()
 	log.Trace().Str("site", "onPeerSessionEstablished").Str("phase", "lock_released").Str("peer_identity", peerIdentity.String()).Msg("peer_mu_writer")
 
+	s.refreshRouteRole()
+
 	// A session with this contact is up again, and presence has to be TOLD:
 	// the thing it would otherwise notice — the route disappearing and coming
 	// back — may not have moved at all.
@@ -467,6 +469,8 @@ func (s *Service) onPeerSessionClosedWithAttribution(
 	}
 	s.peerMu.Unlock()
 	log.Trace().Str("site", "onPeerSessionClosed").Str("phase", "lock_released").Str("peer_identity", peerIdentity.String()).Bool("last_total", isLastTotal).Bool("last_relay", lastRelay).Msg("peer_mu_writer")
+
+	s.refreshRouteRole()
 
 	// What the closed connection declared about the dm_control dtype was about
 	// that connection; a UI told it cannot take reactions is told to look

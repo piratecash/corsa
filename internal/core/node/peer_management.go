@@ -4190,6 +4190,20 @@ func (s *Service) dispatchPeerSessionFrame(address domain.PeerAddress, session *
 			return
 		}
 		s.handleRequestResync(sessionRoutingSender(session))
+	case protocol.RouteQueryFrameType, protocol.RouteQueryResponseFrameType:
+		// A client normally dials the bridge, so its cold-route repair
+		// response arrives on this outbound reader.
+		if session == nil || !s.sessionHasCapability(session, domain.CapMeshRouteQueryV1) {
+			return
+		}
+		sender := sessionRoutingSender(session)
+		if frame.Type == protocol.RouteQueryFrameType {
+			if query, err := protocol.UnmarshalRouteQueryFrame([]byte(frame.RawLine)); err == nil {
+				s.handleRouteQuery(session.connID, sender, query)
+			}
+		} else if resp, err := protocol.UnmarshalRouteQueryResponseFrame([]byte(frame.RawLine)); err == nil {
+			s.handleRouteQueryResponse(sender, resp)
+		}
 	case "route_sync_digest_v1":
 		// Phase 3 PR 12.5 — incremental-sync digest arriving on an
 		// outbound session. sendFrameToIdentity prefers outbound

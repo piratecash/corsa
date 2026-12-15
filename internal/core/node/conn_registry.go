@@ -332,12 +332,22 @@ func (s *Service) connEntryByIDLocked(id domain.ConnID) *connEntry {
 // caller holds peerMu from the registry snapshot through this proof check.
 func (s *Service) localD2ResponderLinkLocked(info connInfo, required domain.Capability) localD2Link {
 	entry := s.connEntryByIDLocked(info.id)
-	if entry == nil || entry.common == nil || entry.core == nil {
+	if entry == nil || entry.common == nil || !s.signedOverlayResponderLocked(info, required) {
 		return localD2Link{}
+	}
+	return localD2Link{life: entry.common, core: entry.core}
+}
+
+// A client can check a neighbor's signed role without binding its own
+// FIND_NODE reader or advertising any overlay capability. Caller holds peerMu.
+func (s *Service) signedOverlayResponderLocked(info connInfo, required domain.Capability) bool {
+	entry := s.connEntryByIDLocked(info.id)
+	if entry == nil || entry.core == nil {
+		return false
 	}
 	select {
 	case <-entry.core.WriterDone():
-		return localD2Link{}
+		return false
 	default:
 	}
 	var proof sessionv2.ProvenIdentity
@@ -346,27 +356,27 @@ func (s *Service) localD2ResponderLinkLocked(info connInfo, required domain.Capa
 	if info.dir == netcore.Outbound {
 		peer := s.sessions[info.address]
 		if peer == nil || peer.netCore != entry.core || peer.proven == nil {
-			return localD2Link{}
+			return false
 		}
 		proof, proven = peer.provenIdentity()
 		signedCaps = peer.proven.Intro.Capabilities
 	} else {
 		auth := entry.core.Auth()
 		if auth == nil {
-			return localD2Link{}
+			return false
 		}
 		proof, proven = auth.ProvenIdentity()
 		signedCaps = auth.Hello.Capabilities
 	}
 	id, ok := proof.Identity()
 	if !proven || !ok || id != info.identity || !slices.Contains(signedCaps, string(domain.CapOverlayResponderV1)) || !slices.Contains(signedCaps, string(required)) {
-		return localD2Link{}
+		return false
 	}
 	// A sampling opt-in never substitutes for the signed relay role.
 	if (required == domain.CapOverlayDMV1 || required == domain.CapOverlayXORSampleV1 || required == domain.CapLocalD2SampleV1) && !slices.Contains(signedCaps, string(domain.CapOverlayXORRelayV1)) {
-		return localD2Link{}
+		return false
 	}
-	return localD2Link{life: entry.common, core: entry.core}
+	return true
 }
 
 // directDMV2ListenerLocked selects the listener-side authority. The caller

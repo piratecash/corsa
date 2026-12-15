@@ -7,7 +7,7 @@ import (
 
 // TODO(presence-route-fallback-removal): DELETE THIS FILE, its test, the
 // domain.PresenceSourceRouteFallback member and the interface's outlined
-// indicator, once presence no longer has a full routing table to fall back to.
+// indicator, when mesh is no longer the primary resolver.
 //
 // # What this is
 //
@@ -47,46 +47,9 @@ import (
 // nothing about the contact whether or not they can be probed
 // (TestFallbackStillRespectsOurOwnSuppression).
 //
-// # When it goes
-//
-// The fallback rests on this node holding a route to every identity it cares
-// about. That is exactly the property the structural overlay removes: the mesh
-// becomes repair-only and the table becomes bounded. At that point there is no
-// full table to fall back TO, and the fallback is not "worse", it is
-// meaningless.
-//
-// # The tripwire, and an honest account of what it can and cannot do
-//
-// Two earlier versions of this guard were fake, and it is worth saying why so
-// the third one is not replaced by a fourth.
-//
-//  1. A MinimumProtocolVersion floor. Wrong in both directions: a floor bump
-//     proves nothing about the routing table, and the overlay can take over
-//     without one.
-//  2. Probing for the existence of Table.Lookup. That only detects the method
-//     being deleted or re-signed. The likely shape of the change is neither:
-//     Lookup keeps its signature and starts answering from a bounded overlay
-//     cache, and the guard stays green at exactly the moment the fallback
-//     stops making sense.
-//
-// The property "is the routing table still full" is not observable from here.
-// So it is DECLARED, once, next to the table that owns it:
-// routing.ActiveRoutePlane.
-//
-// And it is not merely declared. The constant gates the real path:
-// routing.Table's full-table candidate collection asserts on it, so a build
-// that sets the plane to the overlay and still asks for every claim about an
-// arbitrary identity fails at that line rather than silently returning a
-// partial answer. That is what makes this a tripwire rather than a note — the
-// switch is load-bearing, so it cannot be left un-flipped by a working
-// overlay, and it cannot be flipped without this guard firing.
-
-// presenceRouteFallbackStillNeeded reports whether this node still has a full
-// routing table to fall back TO.
-//
-// The guard test asserts it, and the fix when it fails is to delete this file
-// rather than to update the test, which is the point of writing it this way
-// round.
+// A retained mesh route still gives positive evidence on a client with
+// a bounded cache. LookupForPresence reports unknown for a cache miss.
+// Retire this inference when the primary resolver changes.
 func presenceRouteFallbackStillNeeded() bool {
 	return routing.ActiveRoutePlane == routing.RoutePlaneMesh
 }

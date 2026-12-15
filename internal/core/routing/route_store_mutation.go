@@ -1040,7 +1040,7 @@ func (s *routeStore) ForgetVia(uplink PeerIdentity, now time.Time) (int, []PeerI
 // noteLocalDiscardLocked records a gap only when we discard a live path
 // ourselves. Withdrawals and expiry are observations, not local discards.
 func (s *routeStore) noteLocalDiscardLocked(identity PeerIdentity, claim UplinkClaim, now time.Time) {
-	if s.partial || claim.IsWithdrawn() || claim.IsExpired(now) || !claim.ExpiresAt.After(s.unknownUntil[identity]) {
+	if s.partial || s.edge != nil || claim.IsWithdrawn() || claim.IsExpired(now) || !claim.ExpiresAt.After(s.unknownUntil[identity]) {
 		return
 	}
 	if s.unknownUntil == nil {
@@ -1120,6 +1120,7 @@ func (s *routeStore) CompactExpired(now time.Time) (int, []PeerIdentity, []PeerI
 		}
 	}
 
+	s.pruneEdgeSlotsLocked(now)
 	return totalRemoved, affected, exposed
 }
 

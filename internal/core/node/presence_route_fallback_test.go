@@ -12,37 +12,14 @@ import (
 
 // TestPresenceRouteFallbackIsStillNeeded is a guard, not a behaviour test.
 //
-// It fails on the day routing.ActiveRoutePlane becomes RoutePlaneOverlay — the
-// day this node stops holding a route to every identity it cares about, and the
-// fallback has nothing left to fall back TO. The correct response to this test
-// failing is to DELETE presence_route_fallback.go, the
-// PresenceSourceRouteFallback member, the striped avatar and this test; not to
-// flip the switch back.
-//
-// Written this way round because a temporary bridge with no alarm on it is a
-// permanent one. This codebase already carries two of these
-// (TODO(receipt-sender-ack-gate-removal), TODO(transit-age-restamp-removal)),
-// and both are found by their guards rather than by anyone remembering.
+// It follows the primary resolver even when a client caches fewer routes.
 func TestPresenceRouteFallbackIsStillNeeded(t *testing.T) {
 	if !presenceRouteFallbackStillNeeded() {
-		t.Fatal(
-			"routing.ActiveRoutePlane is the overlay, so this node no longer holds " +
-				"a route to every identity it cares about. The route " +
-				"fallback has nothing to fall back TO — it is not 'worse' at that " +
-				"point, it is meaningless. Delete presence_route_fallback.go, " +
-				"domain.PresenceSourceRouteFallback, the striped avatar in the " +
-				"desktop contact list and this test " +
-				"(TODO(presence-route-fallback-removal)).")
+		t.Fatal("overlay is primary: remove presence_route_fallback.go, domain.PresenceSourceRouteFallback, the striped avatar and this test (TODO(presence-route-fallback-removal))")
 	}
 }
 
-// TestFallbackGuardWatchesTheRoutePlane pins WHAT the guard is gated on.
-//
-// Not a protocol floor (proves nothing about the table) and not the existence
-// of Table.Lookup (a bounded overlay can keep that method and its signature).
-// It watches routing.ActiveRoutePlane — the switch the overlay work has to flip
-// to function — so the guard fires on the change that actually invalidates the
-// fallback.
+// TestFallbackGuardWatchesTheRoutePlane pins the primary resolver.
 func TestFallbackGuardWatchesTheRoutePlane(t *testing.T) {
 	if routing.ActiveRoutePlane != routing.RoutePlaneMesh {
 		t.Fatalf("route plane is %v: see TestPresenceRouteFallbackIsStillNeeded",

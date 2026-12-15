@@ -1031,6 +1031,7 @@ type Service struct {
 	connLimiter              *connRateLimiter                           // per-IP connection rate limiter at accept level
 	cmdLimiter               *commandRateLimiter                        // per-connection command rate limiter for non-relay frames
 	inboundByIP              map[string]int                             // IP → active inbound connection count (per-IP cap)
+	routeRole                routeRoleState                             // membership snapshots and client route storage transitions
 	routingTable             *routing.Table                             // distance-vector routing table (Phase 1.2)
 	announceLoop             *routing.AnnounceLoop                      // periodic + triggered announce_routes sender (Phase 1.2)
 	overloadMonitor          *overloadMonitor                           // CPU/backlog backpressure gate for the announce loop (Phase 0)
@@ -3567,6 +3568,7 @@ const (
 	backgroundOpGossipSend backgroundOp = "gossip_send_fallback"
 	// backgroundOpSenderKeySyncPass is one sender-key recovery pass.
 	backgroundOpSenderKeySyncPass backgroundOp = "sender_key_sync_pass"
+	backgroundOpRouteRefill       backgroundOp = "route_refill"
 	// backgroundOpRouteQuery is one route_query_v1 fan-out started by
 	// triggerRouteQueryAsync.
 	backgroundOpRouteQuery backgroundOp = "route_query"
@@ -11176,6 +11178,8 @@ func isFireAndForgetFrame(frameType string) bool {
 		protocol.RouteAnnounceV3FrameType, protocol.RoutePoisonFrameType,
 		"push_message", "push_notice", "relay_delivery_receipt",
 		protocol.RouteSyncDigestFrameType, protocol.RouteSyncSummaryFrameType,
+		// Query replies are dispatched asynchronously on the same connection.
+		protocol.RouteQueryFrameType, protocol.RouteQueryResponseFrameType,
 		protocol.DatagramFrameType:
 		return true
 	default:

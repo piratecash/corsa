@@ -1,0 +1,87 @@
+package node
+
+import (
+	"context"
+	"maps"
+	"sync"
+	"time"
+
+	"github.com/piratecash/corsa/internal/core/crashlog"
+	"github.com/piratecash/corsa/internal/core/domain"
+)
+
+// Only clients can shed mesh transit state. Keep the membership read and
+// policy change serialized, but never nest peerMu with the table or send.
+type routeRoleState struct {
+	mu         sync.Mutex
+	lastRefill time.Time
+}
+
+func (s *Service) refreshRouteRole() {
+	if !s.NodeType().IsClient() || s.routingTable == nil {
+		return
+	}
+	state := &s.routeRole
+	state.mu.Lock()
+	edge := s.allNeighborsSupportEdge()
+	var contacts []domain.PeerIdentity
+	if edge {
+		contacts = s.presenceContacts()
+	}
+	refill := s.routingTable.SetEdgeRoutes(edge, contacts)
+	if !refill || time.Since(state.lastRefill) < requestResyncAcceptDebounce {
+		state.mu.Unlock()
+		return
+	}
+	state.lastRefill = time.Now()
+	state.mu.Unlock()
+
+	// A full sync may involve synchronous inbound writes. Never block
+	// session publication, and bound churn across all peers together.
+	s.goBackgroundOp(backgroundOpRouteRefill, func() {
+		defer crashlog.DeferRecover()
+		ctx, cancel := context.WithTimeout(s.runCtx, 5*time.Second)
+		defer cancel()
+		for _, peer := range s.routingCapablePeers() {
+			if ctx.Err() != nil || s.routingTable.EdgeRoutes() {
+				return
+			}
+			if announceTargetHasCapability(peer.Capabilities, domain.CapMeshRoutingV2) {
+				s.SendRequestResync(ctx, peer.Address)
+			}
+		}
+	})
+}
+
+// A signed XOR + DM declaration on the exact live v2 connection is
+// independent of our own D1 opt-in. Also require negotiated single-hop
+// route repair. A second, legacy session to the same identity still counts.
+func (s *Service) allNeighborsSupportEdge() bool {
+	s.peerMu.RLock()
+	defer s.peerMu.RUnlock()
+	if len(s.identitySessions) == 0 {
+		return false
+	}
+	seen := make(map[domain.PeerIdentity]int, len(s.identitySessions))
+	check := func(info connInfo) bool {
+		if info.identity.IsZero() || !sessionHasAllCapabilities(info.capabilities, []domain.Capability{
+			domain.CapMeshRoutingV1, domain.CapMeshRelayV1, domain.CapMeshRoutingV2, domain.CapMeshRouteQueryV1}) ||
+			!s.signedOverlayResponderLocked(info, domain.CapOverlayDMV1) {
+			return false
+		}
+		seen[info.identity]++
+		return true
+	}
+	for _, session := range s.sessions {
+		info, ok := s.connInfoByIDLocked(session.connID)
+		if !ok || !check(info) {
+			return false
+		}
+	}
+	ok := true
+	s.forEachTrackedInboundConnLocked(func(info connInfo) bool {
+		ok = check(info)
+		return ok
+	})
+	return ok && maps.Equal(seen, s.identitySessions)
+}

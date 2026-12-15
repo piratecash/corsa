@@ -54,6 +54,7 @@ func (s *Service) routingTableTTLLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			s.refreshRouteRole()
 			result := s.routingTable.TickTTL()
 			s.triggerDrainForExposed(result.Exposed)
 			// Notify subscribers (NodeStatusMonitor reachability) when
@@ -176,6 +177,7 @@ func isAnnouncePlaneBulkFrameType(frameType string) bool {
 func isRawLineBackedFrameType(frameType string) bool {
 	switch frameType {
 	case "route_sync_digest_v1", "route_sync_summary_v1",
+		protocol.RouteQueryFrameType, protocol.RouteQueryResponseFrameType,
 		protocol.RouteAnnounceV3FrameType,
 		protocol.RoutePoisonFrameType,
 		protocol.RoutePoisonV2FrameType,

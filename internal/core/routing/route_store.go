@@ -64,6 +64,8 @@ type routeStore struct {
 	// discard creates a temporary gap only for the affected destination.
 	// Keep just the latest displaced deadline, never claims or next hops.
 	partial      bool
+	edge         *edgeRoutes
+	refillUntil  time.Time
 	unknownUntil map[PeerIdentity]time.Time
 
 	// seqCounters tracks the next SeqNo to use for own-origin

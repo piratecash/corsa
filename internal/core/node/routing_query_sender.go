@@ -338,6 +338,9 @@ func (s *Service) SendRouteQuery(target domain.PeerIdentity) int {
 			break
 		}
 
+		if sent == 0 && s.routingTable != nil && s.NodeType().IsClient() {
+			s.routingTable.PreferRoute(target)
+		}
 		queryID := s.nextRouteQueryID()
 		query := protocol.RouteQueryFrame{
 			Type:           protocol.RouteQueryFrameType,

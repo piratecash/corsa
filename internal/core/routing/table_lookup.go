@@ -473,7 +473,7 @@ func (t *Table) LookupForPresence(identity PeerIdentity) ([]RouteEntry, RouteObs
 		return active, RouteAvailable
 	case len(candidates) > 0:
 		return nil, RouteSuppressed
-	case t.store.partial || now.Before(t.store.unknownUntil[identity]):
+	case t.store.partial || t.store.edge != nil || now.Before(t.store.refillUntil) || now.Before(t.store.unknownUntil[identity]):
 		return nil, RouteUnknown
 	default:
 		return nil, RouteAbsent
@@ -517,7 +517,11 @@ func (t *Table) Lookup(identity PeerIdentity) []RouteEntry {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
-	candidates := t.lookupCandidatesLocked(identity)
+	// This build still consults mesh first, even on a bounded client.
+	if ActiveRoutePlane != RoutePlaneMesh {
+		panic("routing: revisit mesh lookup callers before making overlay primary (TODO(presence-route-fallback-removal))")
+	}
+	candidates := t.candidatesAtLocked(identity, t.clock())
 
 	// Empty candidate set returns nil (not an empty slice) to keep the
 	// pre-Phase-2 callers that probe `routes == nil` working. The
@@ -565,30 +569,8 @@ func (t *Table) Lookup(identity PeerIdentity) []RouteEntry {
 	return t.filterLookupCandidatesLocked(identity, candidates)
 }
 
-// lookupCandidatesLocked collects the live claims about identity, before the
-// local filter pass. Caller must hold t.mu.
-//
-// The route plane is asserted HERE, on the real path, rather than only in the
-// guard that reads it. This function IS the full-table answer — "give me every
-// live claim about an arbitrary identity" — and it is exactly what a bounded
-// overlay stops being able to provide. Whoever makes the overlay primary has to
-// come through this line, because the plane constant they set changes what this
-// function is allowed to promise.
-func (t *Table) lookupCandidatesLocked(identity PeerIdentity) []RouteEntry {
-	if ActiveRoutePlane != RoutePlaneMesh {
-		// Unreachable while the mesh is primary. It exists so that flipping
-		// the plane makes every full-table assumption in the tree fail loudly
-		// here, at the one place that can still say what the assumption was,
-		// rather than quietly returning a partial answer that callers read as
-		// complete.
-		panic("routing: full-table lookup on a bounded route plane — " +
-			"every caller assuming a complete answer must be revisited " +
-			"(TODO(presence-route-fallback-removal) and the overlay rollout)")
-	}
-	return t.candidatesAtLocked(identity, t.clock())
-}
-
-// candidatesAtLocked also serves readers that tolerate incomplete coverage.
+// candidatesAtLocked collects locally retained paths only. Callers that
+// need evidence of absence use LookupForPresence. Caller holds t.mu.
 func (t *Table) candidatesAtLocked(identity PeerIdentity, now time.Time) []RouteEntry {
 	var candidates []RouteEntry
 	if !t.localOrigin.IsZero() && identity == t.localOrigin {

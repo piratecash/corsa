@@ -1,6 +1,7 @@
 package node
 
 import (
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -341,6 +342,13 @@ func (s *Service) rebuildRoutingSnapshot() {
 	for _, identity := range lostReachability {
 		s.noteRecipientWentOffline(identity)
 	}
+	// Losing a cache slot is a local delivery concern, never evidence
+	// for a durable last-online timestamp. Filter only after consuming
+	// lostReachability, which shares this slice's backing array.
+	presenceTransitions = slices.DeleteFunc(presenceTransitions, func(id domain.PeerIdentity) bool {
+		_, state := s.routingTable.LookupForPresence(id)
+		return state == routing.RouteUnknown
+	})
 	publishedAt := time.Now().UTC()
 	s.lastRoutingSnapAtNanos.Store(publishedAt.UnixNano())
 	if wasFull {
