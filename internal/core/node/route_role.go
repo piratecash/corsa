@@ -8,7 +8,21 @@ import (
 
 	"github.com/piratecash/corsa/internal/core/crashlog"
 	"github.com/piratecash/corsa/internal/core/domain"
+	"github.com/piratecash/corsa/internal/core/routing"
 )
+
+// Route choice is per service. Keeping a full mesh table on an XOR
+// bridge does not make mesh its first choice for a local operation.
+func (s *Service) primaryRoutePlane() routing.RoutePlane {
+	if s.localD2 != nil && s.localD2.xorRelay {
+		return routing.RoutePlaneOverlay
+	}
+	return routing.DefaultRoutePlane
+}
+
+func (s *Service) dhtPrimary() bool {
+	return s.primaryRoutePlane() == routing.RoutePlaneOverlay
+}
 
 // Only clients can shed mesh transit state. Keep the membership read and
 // policy change serialized, but never nest peerMu with the table or send.

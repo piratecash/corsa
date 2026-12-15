@@ -182,7 +182,7 @@ type RouterConfig struct {
 	// widening the local-delivery acceptance set.
 	IsAuthorizedForLocalDelivery func(domain.PeerIdentity) bool
 
-	// OverlaySend is a last resort for local commands only. Transit never uses it.
+	// OverlaySend tries an existing authenticated stream for local commands only.
 	OverlaySend  func(dst domain.PeerIdentity, data []byte) bool
 	SessionSend  func(dst domain.PeerIdentity, data []byte) bool
 	LocalDeliver func(frame protocol.FileCommandFrame)
@@ -883,7 +883,11 @@ func (r *Router) SendFileCommand(
 		return fmt.Errorf("marshal file command frame: %w", err)
 	}
 
-	// 1. Try direct session to destination.
+	if r.overlaySend != nil && r.overlaySend(dst, data) {
+		return nil
+	}
+
+	// Mesh fallback starts with a direct session to the destination.
 	if r.sessionSend(dst, data) {
 		log.Debug().Str("dst", dst.String()).Str("nonce", noncePrefix(frame.Nonce)).Msg("file_router: sent via direct session")
 		return nil
@@ -922,9 +926,6 @@ func (r *Router) SendFileCommand(
 	candidates = filtered
 
 	if len(candidates) > 0 && r.trySendToCandidates(dst, frame.Nonce, candidates, data) {
-		return nil
-	}
-	if r.overlaySend != nil && r.overlaySend(dst, data) {
 		return nil
 	}
 	if len(candidates) == 0 {

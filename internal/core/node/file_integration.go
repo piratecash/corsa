@@ -49,7 +49,8 @@ func (s *Service) initFileTransfer() {
 		PeerBoxKey: func(peer domain.PeerIdentity) (string, bool) {
 			return s.peerBoxKeyBase64(peer)
 		},
-		DiscoverRoute: s.discoverFileRoute,
+		PreferDiscovery: s.preferFileDiscovery,
+		DiscoverRoute:   s.discoverFileRoute,
 		PeerReachable: func(peer domain.PeerIdentity) bool {
 			return s.fileOverlay(peer) != nil || s.isPeerReachable(peer)
 		},

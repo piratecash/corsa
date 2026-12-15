@@ -133,8 +133,8 @@ func (s *trustStore) storedRecordFor(network domain.NetworkID, identity domain.P
 // another network than the node's — fails with ErrLayerKeyRequestInvalid
 // before either step.
 //
-// After the normal live question and key_material fetch, a full XOR node
-// can use one D4 session within the caller's remaining resolution budget.
+// On XOR nodes first ask the authenticated target for the record and
+// key together. Reserve at least half the caller's time for mesh repair.
 func (s *Service) EnsureLayerKey(ctx context.Context, request domain.LayerKeyRequest) (domain.LayerKeyResult, error) {
 	resolver := layerKeyResolution{
 		network: s.LayerNetwork(),
@@ -142,28 +142,10 @@ func (s *Service) EnsureLayerKey(ctx context.Context, request domain.LayerKeyReq
 		record:  s.VerifiedRecord,
 		fetch:   s.RequestLayerKey,
 	}
-	result, err := resolver.ensure(ctx, request)
-	if err == nil || s.localD2 == nil || !s.localD2.xorRelay || ctx.Err() != nil || s.isSelfIdentity(request.Peer) {
-		return result, err
+	if s.dhtPrimary() && s.runCtx != nil && !s.isSelfIdentity(request.Peer) {
+		resolver.primary = s.d4ResolveKeys
 	}
-	// A live negative is authoritative even when a prior pin caused the
-	// datagram stage to try fetching a now-unavailable key.
-	if record, ok := result.Record.Get(); ok && record.LiveAnswer.Valid() {
-		if _, listed := record.LayerKeys.ForKind(request.Kind).BestSupported(); !listed {
-			return result, err
-		}
-	}
-	switch {
-	case errors.Is(err, ErrLayerKeyRecordUnknown), errors.Is(err, ErrLayerKeyNotAnnounced),
-		errors.Is(err, ErrLayerKeyChannelUnavailable), errors.Is(err, ErrLayerKeyNotReceived):
-		if resolved, ok := s.d4ResolveKeys(ctx, request); ok {
-			return resolved, nil
-		}
-		if ctx.Err() != nil {
-			return result, ctx.Err()
-		}
-	}
-	return result, err
+	return resolver.ensure(ctx, request)
 }
 
 // liveLayerRecord asks the contact's own node for its record, with a proof
@@ -218,6 +200,7 @@ func (s *Service) adoptLiveLayerRecord(network domain.NetworkID, record protocol
 // layerKeyResolution is the chain EnsureLayerKey runs, with its steps as
 // values so each outcome can be driven on its own.
 type layerKeyResolution struct {
+	primary func(context.Context, domain.LayerKeyRequest) (domain.LayerKeyResult, bool)
 	// network is the node's own network: the only one its trust store and
 	// its key exchange serve.
 	network domain.NetworkID
@@ -237,6 +220,21 @@ func (r layerKeyResolution) ensure(ctx context.Context, request domain.LayerKeyR
 		return domain.LayerKeyResult{}, err
 	}
 
+	if r.primary != nil {
+		budget := peerRequestTimeout
+		if deadline, ok := ctx.Deadline(); ok {
+			budget = min(budget, time.Until(deadline)/2)
+		}
+		attempt, cancel := context.WithTimeout(ctx, budget)
+		resolved, ok := r.primary(attempt, request)
+		cancel()
+		if ok {
+			return resolved, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return domain.LayerKeyResult{}, err
+		}
+	}
 	result := domain.LayerKeyResult{Record: r.findRecord(ctx, request)}
 	want, err := layerKeyToFetch(request, result.Record)
 	if err != nil {

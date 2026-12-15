@@ -26,38 +26,10 @@ func TestD4FileDownloadWithoutMesh(t *testing.T) {
 		}
 	}
 	checkNoRoute()
-	offer := func(data []byte) domain.FileID {
-		t.Helper()
-		path := filepath.Join(t.TempDir(), "example.bin")
-		if err := os.WriteFile(path, data, 0600); err != nil {
-			t.Fatal(err)
-		}
-		hash, err := target.StoreFileForTransmit(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		msg, err := protocol.NewMessageID()
-		if err != nil {
-			t.Fatal(err)
-		}
-		id := domain.FileID(msg)
-		size := uint64(len(data))
-		token, err := target.PrepareFileAnnounce(hash, "example.bin", "application/octet-stream", size)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := token.Commit(id, ids[0]); err != nil {
-			t.Fatal(err)
-		}
-		if err := a.RegisterIncomingFileTransfer(id, hash, "example.bin", "application/octet-stream", size, ids[3]); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	untouched := offer([]byte("not accepted"))
+	untouched := offerDHTFile(t, a, target, []byte("not accepted"))
 	// Seven chunks exceed one ticket after encryption and wire encoding.
 	data := bytes.Repeat([]byte("abcdefgh"), 13<<10)
-	id := offer(data)
+	id := offerDHTFile(t, a, target, data)
 	if err := a.StartFileDownload(id); err != nil {
 		t.Fatal(err)
 	}
@@ -119,5 +91,72 @@ func TestD4FileStreamOnlyCarriesLocalCommands(t *testing.T) {
 	}
 	if (&Service{}).discoverFileRoute(peer) {
 		t.Fatal("started lookup with DHT disabled")
+	}
+}
+
+func offerDHTFile(t *testing.T, a, target *Service, data []byte) domain.FileID {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "example.bin")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := target.StoreFileForTransmit(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := protocol.NewMessageID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := domain.FileID(msg)
+	size := uint64(len(data))
+	token, err := target.PrepareFileAnnounce(hash, "example.bin", "application/octet-stream", size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := token.Commit(id, domain.PeerIdentityFromWire(a.Address())); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RegisterIncomingFileTransfer(id, hash, "example.bin", "application/octet-stream", size, domain.PeerIdentityFromWire(target.Address())); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestD5PrimaryFile(t *testing.T) {
+	for _, fallback := range []bool{false, true} {
+		name := "DHT"
+		if fallback {
+			name = "mesh_after_ticket"
+		}
+		t.Run(name, func(t *testing.T) {
+			nodes, keys, ids := d5Chain(t)
+			a, target := nodes[0], nodes[3]
+			addLocalContact(t, a, keys[3])
+			addLocalContact(t, target, keys[0])
+			if fallback {
+				blockD5Circuits(t, a, ids[3])
+			}
+			data := bytes.Repeat([]byte("dht"), 8192)
+			id := offerDHTFile(t, a, target, data)
+			if err := a.StartFileDownload(id); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, 10*time.Second, "file and acknowledgement", func() bool {
+				_, _, state, _ := a.FileTransferProgress(id, false)
+				return state == "completed"
+			})
+			got, err := os.ReadFile(a.FileTransferFilePath(id, false))
+			if err != nil || !bytes.Equal(got, data) {
+				t.Fatalf("file mismatch: %v", err)
+			}
+			d := &target.localD2.delivery
+			d.mu.Lock()
+			tickets := len(d.issued)
+			d.mu.Unlock()
+			if tickets != 1 || (a.fileOverlay(ids[3]) == nil) != fallback {
+				t.Fatalf("file path mismatch: tickets=%d fallback=%t", tickets, fallback)
+			}
+		})
 	}
 }

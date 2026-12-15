@@ -881,9 +881,10 @@ registry's own lock, the answer enters the trust store through the sink every ve
 the record is copied out under the trust store's own lock, and the fetch runs on the exchange, whose
 lock is released before a request goes out.
 
-On full `xor` nodes the table describes the datagram stage. When the record or key is unavailable,
-[the DHT fallback](overlay_find_node.md#dm-fallback) can supply both within the same caller deadline.
-A live negative answer is respected. A missing DHT answer leaves the initial result unchanged.
+Full `xor` nodes first request [both keys and record over DHT](overlay_find_node.md#messages-and-keys).
+The attempt uses at most half the remaining caller deadline, capped at 12 seconds.
+If it yields no verified pair, the datagram stage in the table runs with the remaining time.
+A failed lookup cannot relax pinning or the layer requirement.
 
 **Resolving a contact's layer (service).** The service reaches the node through the narrow
 interface `service.LayerKeyResolver` (`VerifiedRecord`, `EnsureLayerKey`), which `*node.Service`
@@ -2270,10 +2271,10 @@ A, запись; B, ключ через `key_material` (§17) по закреп�
 сток каждой проверенной записи, запись копируется под собственной блокировкой хранилища доверия, а
 запрос ключа идёт через обмен, чья блокировка снимается до отправки.
 
-Для полных узлов `xor` таблица описывает этап датаграмм. Если запись или ключ недоступны,
-[резервный запрос через DHT](overlay_find_node.md#резервная-доставка) может вернуть оба в пределах
-исходного срока. Живой отрицательный ответ сохраняет силу. Если DHT не ответила, остаётся
-результат первого этапа.
+Полный узел `xor` сначала запрашивает [ключ и запись через DHT](overlay_find_node.md#сообщения-и-ключи).
+На попытку отводится до половины оставшегося времени, максимум 12 секунд.
+Если проверенная пара не получена, узел переходит к этапу датаграмм из таблицы.
+Неудача поиска не снимает привязку ключа и требование слоя.
 
 **Получение слоя контакта (сервис).** Сервис обращается к узлу через узкий интерфейс
 `service.LayerKeyResolver` (`VerifiedRecord`, `EnsureLayerKey`), который реализует `*node.Service`.

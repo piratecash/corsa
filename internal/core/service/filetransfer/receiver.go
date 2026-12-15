@@ -280,7 +280,7 @@ func (m *Manager) StartDownloadRef(fileID domain.MessageRef) error {
 	// Verify the sender is reachable before starting — no point in
 	// transitioning to downloading and burning retry budget if the
 	// peer is offline.
-	if m.peerReachable != nil && !m.peerReachable(mapping.Sender) {
+	if m.needsFileRoute(mapping.Sender) {
 		mapping.State = receiverWaitingRoute
 		m.saveMappingsLocked()
 		sender := mapping.Sender
@@ -749,7 +749,7 @@ func (m *Manager) ForceRetryChunkRef(fileID domain.MessageRef) error {
 
 	sender := rm.Sender
 
-	if m.peerReachable != nil && !m.peerReachable(sender) {
+	if (rm.State == receiverWaitingRoute && m.needsFileRoute(sender)) || (rm.State == receiverDownloading && m.peerReachable != nil && !m.peerReachable(sender)) {
 		if rm.State != receiverWaitingRoute {
 			rm.State = receiverWaitingRoute
 			m.saveMappingsLocked()
@@ -1973,6 +1973,12 @@ func (m *Manager) tickReceiverMappings() {
 	m.refreshReceiverRoutes(domain.PeerIdentity{})
 }
 
+// This predicate runs with m.mu held. Both callbacks are local reads.
+func (m *Manager) needsFileRoute(peer domain.PeerIdentity) bool {
+	return (m.discoverRoute != nil && m.preferDiscovery != nil && m.preferDiscovery(peer)) ||
+		(m.peerReachable != nil && !m.peerReachable(peer))
+}
+
 // FileRouteChanged wakes only downloads already accepted by the user.
 // A transient path disappearing must not reset offsets or consume retries.
 func (m *Manager) FileRouteChanged(peer domain.PeerIdentity) {
@@ -2109,7 +2115,7 @@ func (m *Manager) refreshReceiverRoutes(peer domain.PeerIdentity) {
 
 		// --- Auto-resume: sender reappeared ---
 		case receiverWaitingRoute:
-			if m.peerReachable != nil && !m.peerReachable(rm.Sender) {
+			if m.needsFileRoute(rm.Sender) {
 				missing = append(missing, rm.Sender)
 				continue
 			}

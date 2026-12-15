@@ -2081,3 +2081,34 @@ func TestRouter_LocalDeliveryAcceptsTrustedSRC(t *testing.T) {
 		t.Fatalf("authenticated trusted SRC must be delivered locally, got %d deliveries", len(got))
 	}
 }
+
+func TestSendFileCommandUsesOverlayBeforeMesh(t *testing.T) {
+	local, dst := domaintest.ID("local"), domaintest.ID("target")
+	_, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, open := range []bool{true, false} {
+		var attempts string
+		router := NewRouter(RouterConfig{
+			LocalID: local,
+			OverlaySend: func(_ domain.PeerIdentity, _ []byte) bool {
+				attempts += "DHT"
+				return open
+			},
+			SessionSend: func(_ domain.PeerIdentity, _ []byte) bool {
+				attempts += " mesh"
+				return true
+			},
+		})
+		err := router.SendFileCommand(dst, "box", domain.FileCommandPayload{Command: domain.FileActionChunkReq},
+			priv, func(_ string, p domain.FileCommandPayload) (string, error) { return string(p.Command), nil })
+		want := "DHT"
+		if !open {
+			want += " mesh"
+		}
+		if err != nil || attempts != want {
+			t.Fatalf("stream open=%v, attempts=%q, want %q: %v", open, attempts, want, err)
+		}
+	}
+}

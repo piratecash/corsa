@@ -7968,7 +7968,14 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 	if r2a != nil && ownAuthored && msg.Topic == "dm" && storeResult == StoreInserted {
 		s.registerR2aOrigin(r2a, envelope)
 	}
-	decision := s.router.Route(envelope)
+	// Keep transit, direct-only and synchronous provenance dispatches
+	// on their existing paths. A normal local DM must not start mesh
+	// discovery or gossip while its primary lookup is pending.
+	primary := routesStored && ownAuthored && msg.Via == "" && storeResult == StoreInserted && r2a == nil && s.d4Eligible(envelope)
+	var decision RoutingDecision
+	if !primary {
+		decision = s.router.Route(envelope)
+	}
 
 	// An origin-authored message that ARRIVED from the network (Via != "")
 	// is an echo of our own DM coming back through the mesh. Re-propagating
@@ -7992,7 +7999,7 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 	// (sender != self) is NOT gated — blind gossip is how relays propagate
 	// other people's messages (INV-3 unchanged for transit).
 	originFirstSend := msg.Via == "" && s.identity != nil && msg.Sender == s.identity.Address
-	originUnreachableHold := protocol.IsDMTopic(msg.Topic) && s.cfg.HoldDMUntilReachable && originFirstSend && decision.RelayNextHop == nil && len(decision.PushSubscribers) == 0
+	originUnreachableHold := !primary && protocol.IsDMTopic(msg.Topic) && s.cfg.HoldDMUntilReachable && originFirstSend && decision.RelayNextHop == nil && len(decision.PushSubscribers) == 0
 	if originUnreachableHold {
 		log.Debug().Str("node", s.identity.Address).Str("id", string(msg.ID)).Str("recipient", msg.Recipient).Msg("origin_send_held_unreachable")
 	}
@@ -8120,7 +8127,9 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 
 	// routesStored folds in the re-propagation gate; the relay retry of a
 	// transit DM routed here was armed by the admission commit above.
-	if routesStored && !originEcho && !originUnreachableHold {
+	if primary {
+		s.emitDueDelivery(dueDispatch{env: envelope, parkedAt: dispatchedAt}, dispatchedAt)
+	} else if routesStored && !originEcho && !originUnreachableHold {
 		// Gossip is the baseline delivery mechanism. It spreads the
 		// envelope so relays can forward it (transit DMs are held IN
 		// MEMORY only as the in-flight buffer of the forwarding
@@ -8177,7 +8186,6 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 				// so a deletion still asks the peer.
 				log.Debug().Str("message_id", string(envelope.ID)).Str("recipient", envelope.Recipient).
 					Str("outcome", "unconfirmed").Msg("delivery_dispatch_unconfirmed")
-				s.d4AfterRefusal(envelope, dispatchedAt, relayed, len(gossipTargets))
 			}
 		}
 	}

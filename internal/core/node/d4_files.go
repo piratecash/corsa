@@ -39,31 +39,62 @@ func (s *Service) fileContact(peer domain.PeerIdentity) bool {
 	return ok
 }
 
+// For accepted downloads wait for an available or in-flight DHT
+// lookup. During cooldown or contention mesh is immediately usable.
+func (s *Service) preferFileDiscovery(peer domain.PeerIdentity) bool {
+	if !s.dhtPrimary() || s.runCtx == nil || !s.fileContact(peer) {
+		return false
+	}
+	d := &s.localD2.delivery
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, reserved := d.files[peer]; reserved {
+		return false
+	}
+	return d.fileOpening == peer || (d.fileOpening.IsZero() && !time.Now().Before(d.nextFileLookup))
+}
+
 // Called outside the file manager lock. Coalesce all waiting downloads
 // into one local worker and use the ordinary D2 and D4 budgets.
 func (s *Service) discoverFileRoute(peer domain.PeerIdentity) bool {
-	if s.localD2 == nil || !s.localD2.xorRelay || s.runCtx == nil || !s.fileContact(peer) {
+	if !s.dhtPrimary() || s.runCtx == nil || !s.fileContact(peer) {
 		return false
 	}
 	d := &s.localD2.delivery
 	d.mu.Lock()
 	now := time.Now()
-	if _, reserved := d.files[peer]; d.fileOpening || now.Before(d.nextFileLookup) || reserved {
+	if d.fileOpening == peer || d.files[peer] != nil {
+		d.mu.Unlock()
+		return true
+	}
+	if _, reserved := d.files[peer]; !d.fileOpening.IsZero() || now.Before(d.nextFileLookup) || reserved {
 		d.mu.Unlock()
 		return false
 	}
-	d.fileOpening = true
+	d.fileOpening = peer
 	d.nextFileLookup = now.Add(15 * time.Second)
 	d.mu.Unlock()
 	release := func() {
 		d.mu.Lock()
-		d.fileOpening = false
+		d.fileOpening = domain.PeerIdentity{}
+		// If setup took longer than the ordinary cooldown, still give
+		// the waiting transfer a chance to resume on mesh immediately.
+		if now := time.Now(); !now.Before(d.nextFileLookup) {
+			d.nextFileLookup = now.Add(time.Second)
+		}
 		d.mu.Unlock()
+		// A refused or expired lookup must wake waiting downloads even
+		// when there is no new mesh announcement.
+		if s.runCtx.Err() == nil {
+			if manager, err := s.getFileTransferManager(); err == nil {
+				manager.FileRouteChanged(peer)
+			}
+		}
 	}
 	if !s.goOwnedRunWorker(s.runCtx.Done(), func() {
 		defer release()
 		lookup, first, secret, err := s.lookupD2(s.runCtx, peer, true)
-		if err != nil || s.isPeerReachable(peer) {
+		if err != nil {
 			return
 		}
 		p := &d4Path{request: lookup.Request, down: first.core}

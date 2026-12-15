@@ -9,10 +9,6 @@ const (
 	RoutePlaneOverlay
 )
 
-// ActiveRoutePlane is the plane this build resolves routes on.
-//
-// TODO(presence-route-fallback-removal): the overlay rollout flips this to
-// RoutePlaneOverlay. Everything gated on it — starting with the presence route
-// fallback in internal/core/node/presence_route_fallback.go — must be deleted
-// in that same change; its guard test fails here to say so.
-const ActiveRoutePlane = RoutePlaneMesh
+// DefaultRoutePlane applies to nodes that cannot initiate overlay lookups.
+// Retire inferred mesh presence once these nodes no longer need mesh.
+const DefaultRoutePlane = RoutePlaneMesh

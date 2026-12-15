@@ -347,7 +347,7 @@ func (s *Service) rebuildRoutingSnapshot() {
 	// lostReachability, which shares this slice's backing array.
 	presenceTransitions = slices.DeleteFunc(presenceTransitions, func(id domain.PeerIdentity) bool {
 		_, state := s.routingTable.LookupForPresence(id)
-		return state == routing.RouteUnknown
+		return state == routing.RouteUnknown || (state == routing.RouteAbsent && s.dhtPrimary())
 	})
 	publishedAt := time.Now().UTC()
 	s.lastRoutingSnapAtNanos.Store(publishedAt.UnixNano())

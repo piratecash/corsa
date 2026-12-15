@@ -7,7 +7,7 @@ import (
 
 // TODO(presence-route-fallback-removal): DELETE THIS FILE, its test, the
 // domain.PresenceSourceRouteFallback member and the interface's outlined
-// indicator, when mesh is no longer the primary resolver.
+// indicator, when mesh is no longer the default resolver.
 //
 // # What this is
 //
@@ -49,9 +49,9 @@ import (
 //
 // A retained mesh route still gives positive evidence on a client with
 // a bounded cache. LookupForPresence reports unknown for a cache miss.
-// Retire this inference when the primary resolver changes.
+// Retire this inference when the default resolver changes.
 func presenceRouteFallbackStillNeeded() bool {
-	return routing.ActiveRoutePlane == routing.RoutePlaneMesh
+	return routing.DefaultRoutePlane == routing.RoutePlaneMesh
 }
 
 // presenceFromRouteFallback is the presence of a contact that routing can see

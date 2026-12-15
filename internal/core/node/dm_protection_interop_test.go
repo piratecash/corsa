@@ -34,12 +34,12 @@ const gatedInteropBody = "sent through the protection gate"
 // whose queue sends what the gate holds. Its files outlive a
 // restart, the way an application keeps its history across one.
 type gatedNode struct {
-	t       *testing.T
-	id      *identity.Identity
-	cfg     config.Node
-	svc     *node.Service
-	client  *service.DesktopClient
-	dhtOnly bool
+	t      *testing.T
+	id     *identity.Identity
+	cfg    config.Node
+	svc    *node.Service
+	client *service.DesktopClient
+	xor    bool
 	// router sends what the gate holds: the first message to a contact
 	// nothing is known about waits in the recipient's queue while the
 	// contact is resolved, and leaves from there.
@@ -69,12 +69,14 @@ func (n *gatedNode) start() {
 		n.t.Fatalf("open the state database: %v", err)
 	}
 	bus := ebus.New()
-	if n.dhtOnly {
+	if n.xor {
 		n.svc, err = node.NewXORLookupService(n.cfg, n.id, bus)
 		if err != nil {
 			n.t.Fatal(err)
 		}
-		node.DisableMessageMeshForInterop(n.svc)
+		if !n.cfg.EnableDatagramV1 {
+			node.DisableMessageMeshForInterop(n.svc)
+		}
 	} else {
 		n.svc = node.NewService(n.cfg, n.id, bus)
 	}
@@ -181,12 +183,12 @@ func requireProtection(t *testing.T, who string, got domain.MessageProtection, l
 	}
 }
 
-func TestDesktopDHTFallback(t *testing.T) {
-	t.Run("datagram_keys", func(t *testing.T) { testDesktopDHTFallback(t, true) })
-	t.Run("new_contact_without_datagrams", func(t *testing.T) { testDesktopDHTFallback(t, false) })
+func TestDesktopDHTPrimary(t *testing.T) {
+	t.Run("mesh_and_datagrams_available", func(t *testing.T) { testDesktopDHTPrimary(t, true) })
+	t.Run("new_contact_without_datagrams", func(t *testing.T) { testDesktopDHTPrimary(t, false) })
 }
 
-func testDesktopDHTFallback(t *testing.T, datagrams bool) {
+func testDesktopDHTPrimary(t *testing.T, datagrams bool) {
 	start := func(relay string) *gatedNode {
 		t.Helper()
 		cfg := node.RestartableNodeConfigForInterop(t.TempDir(), node.FreeAddressForInterop(t))
@@ -198,12 +200,18 @@ func testDesktopDHTFallback(t *testing.T, datagrams bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		n := &gatedNode{t: t, id: id, cfg: cfg, dhtOnly: true}
+		n := &gatedNode{t: t, id: id, cfg: cfg, xor: true}
 		n.start()
 		return n
 	}
 	relay := start("")
 	author, recipient := start(relay.cfg.ListenAddress), start(relay.cfg.ListenAddress)
+	// D4 checks the incoming hop at each receiver as well. The two
+	// ends publish their authenticated connections independently.
+	node.WaitForDHTLinkForInterop(t, author.svc, relay.svc)
+	node.WaitForDHTLinkForInterop(t, relay.svc, author.svc)
+	node.WaitForDHTLinkForInterop(t, relay.svc, recipient.svc)
+	node.WaitForDHTLinkForInterop(t, recipient.svc, relay.svc)
 	var sent service.DirectMessage
 	if datagrams {
 		author.importContact(recipient.id)
@@ -214,12 +222,6 @@ func testDesktopDHTFallback(t *testing.T, datagrams bool) {
 		})
 		sent = author.send(recipient.address())
 	} else {
-		// D4 checks the incoming hop at each receiver as well. The two
-		// ends publish their authenticated connections independently.
-		node.WaitForDHTLinkForInterop(t, author.svc, relay.svc)
-		node.WaitForDHTLinkForInterop(t, relay.svc, author.svc)
-		node.WaitForDHTLinkForInterop(t, relay.svc, recipient.svc)
-		node.WaitForDHTLinkForInterop(t, recipient.svc, relay.svc)
 		if _, ok := author.svc.VerifiedRecord(author.svc.LayerNetwork(), recipient.address()); ok {
 			t.Fatal("recipient record already available before first send")
 		}
@@ -248,11 +250,9 @@ func testDesktopDHTFallback(t *testing.T, datagrams bool) {
 		rows, err := author.client.FetchConversation(t.Context(), recipient.address())
 		return err == nil && len(rows) == 1 && rows[0].ID == sent.ID && rows[0].ReceiptStatus == service.MessageStatusDelivered
 	})
-	want := 1
-	if !datagrams {
-		want++ // one separate key lookup
-	}
-	node.RequireDHTDeliveryForInterop(t, recipient.svc, want)
+	// DHT is first even when datagrams work. Key and message must use
+	// separate signed tickets within the existing shared lookup budget.
+	node.RequireDHTDeliveryForInterop(t, recipient.svc, 2)
 	author.restart()
 	own := author.conversationWith(recipient.address(), "author after restart")
 	if own.ID != sent.ID || own.Body != gatedInteropBody || own.ReceiptStatus != service.MessageStatusDelivered {

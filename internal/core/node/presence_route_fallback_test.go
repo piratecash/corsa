@@ -12,24 +12,24 @@ import (
 
 // TestPresenceRouteFallbackIsStillNeeded is a guard, not a behaviour test.
 //
-// It follows the primary resolver even when a client caches fewer routes.
+// It follows the default resolver even when a client caches fewer routes.
 func TestPresenceRouteFallbackIsStillNeeded(t *testing.T) {
 	if !presenceRouteFallbackStillNeeded() {
-		t.Fatal("overlay is primary: remove presence_route_fallback.go, domain.PresenceSourceRouteFallback, the striped avatar and this test (TODO(presence-route-fallback-removal))")
+		t.Fatal("overlay is the default: remove presence_route_fallback.go, domain.PresenceSourceRouteFallback, the striped avatar and this test (TODO(presence-route-fallback-removal))")
 	}
 }
 
-// TestFallbackGuardWatchesTheRoutePlane pins the primary resolver.
+// TestFallbackGuardWatchesTheRoutePlane pins the default resolver.
 func TestFallbackGuardWatchesTheRoutePlane(t *testing.T) {
-	if routing.ActiveRoutePlane != routing.RoutePlaneMesh {
+	if routing.DefaultRoutePlane != routing.RoutePlaneMesh {
 		t.Fatalf("route plane is %v: see TestPresenceRouteFallbackIsStillNeeded",
-			routing.ActiveRoutePlane)
+			routing.DefaultRoutePlane)
 	}
 	// The guard must be a function OF that switch, not a constant true. If
 	// the two ever disagree the guard has stopped watching anything.
-	if presenceRouteFallbackStillNeeded() != (routing.ActiveRoutePlane == routing.RoutePlaneMesh) {
-		t.Fatal("the fallback guard no longer follows routing.ActiveRoutePlane: " +
-			"it cannot fire when the overlay becomes the primary plane")
+	if presenceRouteFallbackStillNeeded() != (routing.DefaultRoutePlane == routing.RoutePlaneMesh) {
+		t.Fatal("the fallback guard no longer follows routing.DefaultRoutePlane: " +
+			"it cannot fire when the overlay becomes the default plane")
 	}
 }
 

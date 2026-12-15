@@ -517,10 +517,8 @@ func (t *Table) Lookup(identity PeerIdentity) []RouteEntry {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
-	// This build still consults mesh first, even on a bounded client.
-	if ActiveRoutePlane != RoutePlaneMesh {
-		panic("routing: revisit mesh lookup callers before making overlay primary (TODO(presence-route-fallback-removal))")
-	}
+	// This is the local mesh view, including when a caller falls back
+	// from an overlay lookup. A miss says nothing about DHT reachability.
 	candidates := t.candidatesAtLocked(identity, t.clock())
 
 	// Empty candidate set returns nil (not an empty slice) to keep the

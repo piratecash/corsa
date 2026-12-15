@@ -47,6 +47,11 @@ func TestD4Delivery(t *testing.T) {
 }
 func d4TestChain(t *testing.T, legacyRelay bool, pause *d4PauseStore, maxHops int) ([4]*Service, [4]*identity.Identity, [4]domain.PeerIdentity) {
 	t.Helper()
+	return dhtTestChain(t, legacyRelay, pause, maxHops, false)
+}
+
+func dhtTestChain(t *testing.T, legacyRelay bool, pause *d4PauseStore, maxHops int, mesh bool) ([4]*Service, [4]*identity.Identity, [4]domain.PeerIdentity) {
+	t.Helper()
 	var nodes [4]*Service
 	var keys [4]*identity.Identity
 	var ids [4]domain.PeerIdentity
@@ -63,6 +68,9 @@ func d4TestChain(t *testing.T, legacyRelay bool, pause *d4PauseStore, maxHops in
 		cfg, _ := readyTestInputs(t)
 		cfg.ListenAddress = freeAddress(t)
 		cfg.MaxSaneHops = maxHops
+		if mesh {
+			cfg.AnnounceInterval = 250 * time.Millisecond
+		}
 		cfg = deriveTestAdvertisePort(cfg)
 		cfg.ListenerSet, cfg.ListenerEnabled, cfg.EnableDatagramV1, cfg.HoldDMUntilReachable = true, true, true, true
 		if addr != "" {
@@ -80,7 +88,11 @@ func d4TestChain(t *testing.T, legacyRelay bool, pause *d4PauseStore, maxHops in
 				t.Fatal(err)
 			}
 		}
-		s.router = d4NoMesh{}
+		if !mesh {
+			s.router = d4NoMesh{}
+		} else if i == 0 {
+			s.router = &d5MeshProbe{Router: s.router}
+		}
 		if i == 3 {
 			if pause != nil {
 				s.RegisterMessageStore(pause)
@@ -199,7 +211,7 @@ func testD4(t *testing.T, cut, legacyRelay bool, pause *d4PauseStore) {
 		close(pause.resume)
 		waitFor(t, 15*time.Second, "original path closed and peer reconnected", func() bool {
 			a.localD2.delivery.mu.Lock()
-			idle := !a.localD2.delivery.sending
+			idle := a.localD2.delivery.sending == (messageIdentity{})
 			a.localD2.delivery.mu.Unlock()
 			next := a.d2Select(domain.PeerIdentity{}, ids[1], domain.PeerIdentity{}, true)
 			return idle && next.id == ids[1] && next.link.core != first.core

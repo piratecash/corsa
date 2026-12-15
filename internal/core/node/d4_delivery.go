@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net"
-	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -24,7 +23,7 @@ type d4Message struct {
 }
 
 func (s *Service) d4Eligible(e protocol.Envelope) bool {
-	return s.localD2 != nil && s.localD2.xorRelay && len(e.Payload) < protocol.MaxFrameLine && e.Topic == "dm" && e.Sender == s.identity.Address &&
+	return s.dhtPrimary() && len(e.Payload) < protocol.MaxFrameLine && e.Topic == "dm" && e.Sender == s.identity.Address &&
 		e.Recipient != s.identity.Address && !domain.PeerIdentityFromWire(e.Recipient).IsZero() && !directmsg.HasV2EnvelopePrefix(e.Payload)
 }
 
@@ -37,42 +36,46 @@ func d4FrameFits(frame protocol.Frame) bool {
 	return err == nil && len(encoded)+header < protocol.MaxFrameLine
 }
 
-// Even a route with a live next hop may refuse the frame at dispatch.
-// Continue that dispatch only when no other live writer has taken it.
-func (s *Service) d4AfterRefusal(e protocol.Envelope, dispatched time.Time, relay relaySendOutcome, gossip int) {
-	if !s.d4Eligible(e) || gossip != 0 || (relay != relaySendRefused && relay != relaySendQueuedLocally) {
-		return
+// One local DM lookup at a time. A second dispatch for the same row
+// joins the pending attempt. Other rows may immediately use mesh.
+func (s *Service) startD4(due dueDispatch) bool {
+	if s.runCtx == nil {
+		return false
 	}
-	s.deliveryMu.RLock()
-	entry := s.awaitingDelivered[messageIdentityOf(e)]
-	var claimed time.Time
-	ok := entry != nil && entry.LastEmittedAt.Before(dispatched)
-	if ok {
-		claimed = entry.ClaimedAt
-	}
-	s.deliveryMu.RUnlock()
-	if ok {
-		s.startD4(e, claimed, dispatched)
-	}
-}
-
-func (s *Service) startD4(e protocol.Envelope, claimed, dispatched time.Time) {
-	if !s.d4Eligible(e) {
-		return
-	}
+	e := due.env
 	d := &s.localD2.delivery
+	id := messageIdentityOf(e)
 	d.mu.Lock()
-	if d.sending {
+	if d.sending != (messageIdentity{}) {
+		same := d.sending == id
 		d.mu.Unlock()
-		return
+		return same
 	}
-	d.sending = true
+	d.sending = id
 	d.mu.Unlock()
-	release := func() { d.mu.Lock(); d.sending = false; d.mu.Unlock() }
+	release := func() { d.mu.Lock(); d.sending = messageIdentity{}; d.mu.Unlock() }
 	if !s.goOwnedRunWorker(s.runCtx.Done(), func() {
 		defer release()
 		stage := "size"
-		defer func() { log.Debug().Str("stage", stage).Msg("dht_dm_fallback") }()
+		// Before claiming a write we may safely try a fresh mesh route.
+		// Once a write might have happened only the outbox may retry it.
+		fallback := true
+		current := func() bool {
+			s.deliveryMu.RLock()
+			defer s.deliveryMu.RUnlock()
+			pending := s.awaitingDelivered[id]
+			return pending != nil && pending.ClaimedAt.Equal(due.claimedAt) && !s.deliveryFrozenLocked(id)
+		}
+		defer func() {
+			log.Debug().Str("stage", stage).Msg("dht_dm_primary")
+			if fallback && s.runCtx.Err() == nil && current() {
+				s.emitMeshDueDelivery(due, s.deliveryNow())
+			}
+		}()
+		if !current() {
+			fallback = false
+			return
+		}
 		message := ownDMFrame(e)
 		if !d4FrameFits(message) {
 			return
@@ -95,20 +98,12 @@ func (s *Service) startD4(e protocol.Envelope, claimed, dispatched time.Time) {
 			}
 			// Lookup and TLS may outlive a cancellation, a receipt or a mesh
 			// reconnect. Claim only here, immediately before sending the DM.
-			s.deliveryMu.RLock()
-			pending := s.awaitingDelivered[messageIdentityOf(e)]
-			live := pending != nil && pending.ClaimedAt.Equal(claimed)
-			s.deliveryMu.RUnlock()
-			if !live || ctx.Err() != nil {
+			if !current() || ctx.Err() != nil {
 				return
 			}
-			now := s.deliveryNow()
-			if dispatched.IsZero() {
-				if cleared, _, _ := s.claimEnvelopeForDispatch(e, claimed, now); !cleared {
-					return
-				}
-				dispatched = now
-			} else if !s.clearedToWrite(deliveryDispatchRef{Envelope: e, DispatchedAt: dispatched}, now) {
+			fallback = false
+			dispatched := s.deliveryNow()
+			if cleared, _, _ := s.claimEnvelopeForDispatch(e, due.claimedAt, dispatched); !cleared {
 				return
 			}
 			stage = "write"
@@ -133,7 +128,9 @@ func (s *Service) startD4(e protocol.Envelope, claimed, dispatched time.Time) {
 		})
 	}) {
 		release()
+		return false
 	}
+	return true
 }
 
 func (s *Service) d4Accept(p *d4Path) {

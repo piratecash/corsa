@@ -51,7 +51,7 @@ answering samples but prevents new outbound connections outside the pin.
   authenticated session. Hints never import trust or evict a live session. A full outbound budget
   can leave ranges unfilled.
 
-### DM fallback
+### Messages and keys
 
 After startup an idle discovery queue revisits one range every two minutes, rotating through 0–7.
 Repairs and refreshes share the sampling allowance. An initiator with another eligible first hop
@@ -67,17 +67,20 @@ The relay cannot tell which operation the encrypted session carried. A pair can 
 forwarding slots for one window, but uses that neighbor's entire minute. Local starts still
 have one reserved slot. Reconnecting the upstream does not reset its quota.
 
-On full `xor` nodes, the sender's retry queue can submit an encrypted data DM when mesh has no
-usable path. A definitive relay refusal with no other live send also qualifies. One local fallback
-runs at a time. Control DMs and direct-only v2 frames retain their existing paths. Every participant
+A full `xor` node tries DHT first for a locally authored data DM, including retries.
+A busy circuit, exhausted budget, missing path or failed session setup allows mesh fallback
+before a write. Only one local DM lookup runs at a time. Once the sender attempts a write,
+a missing receipt leaves the next attempt to the outbox. There is no parallel mesh copy.
+The `off` and `responder` roles continue to use mesh. Control DMs and direct-only v2 frames retain their existing paths. Every participant
 must have negotiated `overlay_dm_v1` and the XOR relay capability. Desktop accepts DMs by default. A receiving headless node
 requires `CORSA_ACCEPT_DM=1`. Desktop uses the same retry queue, contact protection policy and
 receipt verification. Android remains a light client. Relays see the target ID, D4 prefix, common
 challenge, traffic sizes and timing. While waiting for mesh, the queue normally checks again
 after 60 seconds. Repeated searches can reveal continued interest even in an unreachable target.
 
-When Desktop sends the first message to a contact by ID, it first tries ordinary key resolution.
-If datagrams cannot supply the record or key, the sender can request both over DHT. One fresh
+For a first message by ID, an XOR sender requests the signed record and public layer key
+together over DHT. If the pair cannot be verified it uses the usual live proof, stored record
+and key material resolution within the original deadline. One fresh
 session carries `message.type=get_dm_keys_v1` inside the same authenticated request as a DM.
 The target answers only for itself. Its JSON line contains `record` (the signed identity record)
 and `key_material` (standard base64 of the binary KeyMaterialResponse). The sender verifies the
@@ -112,12 +115,12 @@ for mesh. The sender also checks the final serialized packet before writing.
   successful insert or a confirmed duplicate before a D4 receipt. An in-memory mesh copy alone
   is insufficient. A failed or deferred write leaves the sender responsible for retrying.
   A broken path leaves retries to the existing outbox with the same message ID.
-  The debug event `dht_dm_fallback` reports the last stage reached without message or peer IDs.
+  The debug event `dht_dm_primary` reports the last stage reached without message or peer IDs.
 
-### File download fallback
+### File downloads
 
-An accepted download waiting for a route can initiate a lookup on a full
-`xor` node. Direct delivery and mesh remain first. Both endpoints need the
+On a full `xor` node, starting or resuming an accepted download prefers DHT.
+Local file commands use the authenticated stream first. Both endpoints need the
 new file operation and each other's trusted contact keys. Intermediaries
 need only the existing D4 capabilities. They see the lookup target, traffic
 sizes and timing. A search starts outside the file manager lock, at most
@@ -127,7 +130,7 @@ attempts consume the shared FIND_NODE budget.
 The initiator sends `message.type=file_stream_v1` with the ordinary D4
 ticket. It waits for the exact line `file_ready_v1` terminated by LF over
 inner TLS. An older endpoint cannot acknowledge this operation. A failed
-lookup or negotiation leaves the transfer waiting. The short-lived stream
+lookup or negotiation wakes the transfer to try direct delivery or mesh. Without a usable route it stays queued. The short-lived stream
 accepts up to 16 newline-delimited signed `file_command` frames per direction,
 at most 64 KiB per line, within the original 20 s, 48 chunk and 192 KiB
 limits. The authenticated peer must be the source and the receiver must be
@@ -250,7 +253,7 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
   аутентифицированная сессия. Подсказка не добавляет доверия и не вытесняет действующие соединения.
   При занятом лимите исходящих соединений часть диапазонов может остаться пустой.
 
-### Резервная доставка
+### Сообщения и ключи
 
 После старта при свободной очереди узел раз в две минуты проверяет один диапазон по кругу от 0 до 7.
 Обновление и восстановление используют общий лимит обмена контактами. При сбое поиска инициатор
@@ -266,9 +269,11 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 пересылки в одном окне и расходует весь минутный лимит соседа. Одно место остаётся для
 собственного поиска узла. Переподключение входящего соседа не сбрасывает его квоту.
 
-На полном узле `xor` очередь повторов может отправить личное сообщение через DHT, если нет пригодного
-пути mesh. При явном отказе ретранслятора это возможно и сразу, если другой отправки нет.
-Одновременно выполняется одна локальная попытка. Управляющие сообщения и кадры только для
+Полный узел `xor` сначала ищет путь через DHT для своего личного сообщения, включая повторы.
+Если нет пути, исчерпан лимит, канал занят или сессию открыть не удалось, узел пробует mesh.
+Одновременно выполняется один локальный поиск для сообщений. После попытки записи повтором
+при потере квитанции управляет очередь. Параллельная копия в mesh не отправляется.
+Роли `off` и `responder` по-прежнему используют mesh. Управляющие сообщения и кадры только для
 прямой доставки v2 сохраняют прежние пути. Все участники должны согласовать `overlay_dm_v1`
 и роль XOR. Desktop принимает личные сообщения по умолчанию, на принимающем `corsa-node` требуется
 `CORSA_ACCEPT_DM=1`. Desktop использует обычную очередь повторов, правила защиты контакта и проверку
@@ -277,8 +282,9 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 маршрута mesh очередь обычно повторяет проверку через 60 секунд. По повторным поискам можно
 заметить сохраняющийся интерес к адресату, даже если он недоступен.
 
-При первой отправке по ID Desktop сначала запрашивает ключи обычным способом. Если через
-датаграммы не удалось получить запись или ключ, отправитель может запросить оба через DHT.
+При первой отправке по ID узел `xor` запрашивает подписанную запись и открытый ключ
+вместе через DHT. Если получить проверенную пару не удалось, узел использует обычную
+проверку живого ответа, сохранённой записи и ключа в пределах исходного срока.
 В отдельной защищённой сессии он передаёт `message.type=get_dm_keys_v1`. Получатель отвечает
 только за себя. В строке JSON он возвращает подписанную запись `record` и бинарный ответ
 KeyMaterialResponse в стандартном base64 в поле `key_material`. Отправитель проверяет сеть,
@@ -312,12 +318,12 @@ ID, подпись, разрешение на приём сообщений, п�
   квитанция D4 требует успешной записи или подтверждения дубликата хранилищем. Копии mesh
   в памяти недостаточно. При ошибке или отложенной записи отправитель продолжает повторы.
   При обрыве повтором управляет прежняя очередь с исходным ID.
-  Отладочное событие `dht_dm_fallback` показывает последний этап без ID сообщения и участников.
+  Отладочное событие `dht_dm_primary` показывает последний этап без ID сообщения и участников.
 
-### Резервный путь для файлов
+### Скачивание файлов
 
-После согласия пользователя на скачивание полный узел в роли `xor` ищет
-отправителя через DHT, если нет прямой связи и маршрута mesh. Конечным
+При начале и возобновлении принятой загрузки полный узел `xor` сначала ищет отправителя
+через DHT. Локальные команды идут в первую очередь по защищённому потоку. Конечным
 узлам нужны поддержка файловой операции и ключи друг друга в доверенных
 контактах. Посредникам достаточно прежней поддержки D4. Они видят цель
 поиска, размеры и время передачи данных. Поиск идёт вне блокировки
@@ -327,7 +333,7 @@ ID, подпись, разрешение на приём сообщений, п�
 
 Внутри TLS инициатор передаёт `message.type=file_stream_v1` с обычным
 билетом D4 и ждёт строку `file_ready_v1` с завершающим LF. Старый клиент
-её не отправит. При неудаче загрузка остаётся в ожидании маршрута.
+её не отправит. При неудаче узел пробует прямую связь или mesh. Если пути нет, загрузка ждёт.
 Сессия принимает до 16 строк с подписанными кадрами `file_command` в
 каждую сторону, до 64 КиБ на строку. Сохраняются лимиты D4 в 20 секунд,
 48 частей и 192 КиБ. Отправитель кадра должен совпасть с проверенным

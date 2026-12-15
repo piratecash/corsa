@@ -537,6 +537,9 @@ func (s *Service) presenceRouteStateFor(identity domain.PeerIdentity) presenceRo
 		return presenceRouteUnknown
 	}
 	routes, observation := s.routingTable.LookupForPresence(identity)
+	if observation == presenceRouteAbsent && s.dhtPrimary() {
+		return presenceRouteUnknown
+	}
 	if observation != presenceRoutePresent {
 		return observation
 	}
