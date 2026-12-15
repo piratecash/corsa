@@ -25,6 +25,7 @@
 !internal/core/findnodebridge/*.go
 !internal/core/gazeta/*.go
 !internal/core/identity/*.go
+!internal/core/layerrequirement/*.go
 !internal/core/logid/*.go
 !internal/core/metrics/*.go
 !internal/core/netcore/*.go
@@ -41,6 +42,7 @@
 !internal/core/transport/*.go
 !internal/core/trustedclock/*.go
 !internal/crypto/ecdhgcm/*.go
+!internal/crypto/layered/*.go
 !internal/startupfence/*.go
 **/*_test.go
 **/*.go/*
