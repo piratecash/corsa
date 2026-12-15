@@ -24,7 +24,7 @@ func LoadstandSessionID(conn net.Conn, window [32]byte) ([32]byte, bool) {
 		return [32]byte{}, false
 	}
 	state := session.ConnectionState()
-	if !state.HandshakeComplete || state.Version != tls.VersionTLS13 || state.NegotiatedProtocol != ALPN {
+	if !state.HandshakeComplete || state.Version != tls.VersionTLS13 || (state.NegotiatedProtocol != ALPN && state.NegotiatedProtocol != mainnetALPN) {
 		return [32]byte{}, false
 	}
 	material, err := state.ExportKeyingMaterial("EXPORTER-corsa-loadstand-route-wire-v1", window[:], sha256.Size)

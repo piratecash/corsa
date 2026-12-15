@@ -56,7 +56,14 @@ func TestOwnedReceiveStrictParserReturnsNoPartialIngress(t *testing.T) {
 	dialer, _, _ := ownedCaptureTestService(t, 4, 4, 8)
 	f, original := ownedRawAccepted(t, s, dialer)
 	wire, _ := ownedReceiveWire(t, original.Identity())
-	for _, bad := range []string{strings.Replace(wire, "{", "{\"type\":\"dm\",", 1), strings.Replace(wire, "\"v\":1", "\"v\":2", 1), strings.Repeat("x", protocol.MaxFindNodeFrameBytes+1)} {
+	for _, bad := range []string{
+		strings.Replace(wire, "{", `{"type":"dm",`, 1),
+		strings.Replace(wire, `"v":1`, `"v":3`, 1), // v2 is valid on mainnet.
+		strings.Repeat("x", protocol.MaxFindNodeFrameBytes+1),
+	} {
+		if bad == wire {
+			t.Fatal("negative case did not change the valid request")
+		}
 		receipt, err := s.recordOwnedFindNodeReceive(f.inbound, bad)
 		if err != nil {
 			if receipt.cell != nil {

@@ -35,9 +35,8 @@ func (s *Service) fileContact(peer domain.PeerIdentity) bool {
 	if peer.IsZero() || s.trust == nil || s.isSelfIdentity(peer) {
 		return false
 	}
-	s.trust.mu.RLock()
-	defer s.trust.mu.RUnlock()
-	return s.trust.contacts[peer.String()].BoxKey != ""
+	_, ok := s.trust.contactBoxKey(peer)
+	return ok
 }
 
 // Called outside the file manager lock. Coalesce all waiting downloads
