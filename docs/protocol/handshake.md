@@ -2,6 +2,10 @@
 
 ## English
 
+For current peer sessions see [TLS and the protocol 32 mainnet transition](session_v2.md).
+The protocol 31 examples below show the compatibility ID. Two upgraded
+peers use `corsa-mainnet` in the negotiated mainnet handshake.
+
 ### Overview
 
 The handshake commands establish peer connections, negotiate protocol version compatibility, authenticate peers, and maintain liveness. All frames are plain JSON-over-TCP. Authentication confirms peer identity but does not change the transport layer.
@@ -560,6 +564,10 @@ stateDiagram-v2
 ---
 
 ## Русский
+
+Для действующих соединений см. [TLS и переход на протокол 32](session_v2.md).
+Примеры протокола 31 ниже содержат прежний ID для совместимости. Два
+обновлённых узла основной сети согласуют `corsa-mainnet` при рукопожатии.
 
 ### Обзор
 

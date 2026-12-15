@@ -947,6 +947,12 @@ const (
 // here.
 var featureVersionGates = []featureVersionGate{
 	{
+		name:    "ProtocolVersionMainnet",
+		version: ProtocolVersionMainnet,
+		floor:   gateDeadAtFloor,
+		atFloor: "remove the protocol 31 mainnet TLS compatibility offer once every peer uses the mainnet proof domain",
+	},
+	{
 		name:    "ProtocolVersionSecureSession",
 		version: ProtocolVersionSecureSession,
 		floor:   gateDrivesModeAtFloor,

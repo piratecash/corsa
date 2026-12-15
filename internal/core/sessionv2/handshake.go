@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/protocol"
@@ -20,7 +21,7 @@ import (
 // handshake.go establishes a v2 session (docs/protocol/session_v2.md,
 // "Handshake"):
 //
-//	D → L  ClientHello (ALPN corsa/2) … TLS 1.3 …
+//	D → L  ClientHello (ALPN selects the proof domain) … TLS 1.3 …
 //	L → D  welcome v2, session_proof (role listener, over E)
 //	D → L  hello v2,   session_proof (role dialer,   over E)
 //
@@ -30,7 +31,7 @@ import (
 
 // Refusals. Every one of them closes the connection.
 var (
-	ErrNotV2           = errors.New("sessionv2: the peer did not negotiate TLS 1.3 with ALPN corsa/2")
+	ErrNotV2           = errors.New("sessionv2: TLS 1.3 with a supported Corsa ALPN required")
 	ErrIntro           = errors.New("sessionv2: malformed v2 hello/welcome")
 	ErrProofInvalid    = errors.New("sessionv2: session_proof does not verify for this session")
 	ErrSelfConnection  = errors.New("sessionv2: the peer is this node")
@@ -109,9 +110,22 @@ const maxProofBytes = 256
 type Local struct {
 	identity *identity.Identity
 	network  domain.NetworkID
+	mainnet  bool
 	pubKey   string
 	boxKey   string
 	boxSig   string
+}
+
+// NewMainnetLocal opts the outer peer session into protocol 32. NewLocal
+// stays strictly bound to its single supplied ID, even for private networks
+// with the same spelling and for the nested D4 handshake.
+func NewMainnetLocal(id *identity.Identity) (Local, error) {
+	local, err := NewLocal(id, config.DefaultNetworkID)
+	if err != nil {
+		return Local{}, err
+	}
+	local.mainnet = true
+	return local, nil
 }
 
 // NewLocal binds this node's identity to its network.
@@ -245,7 +259,7 @@ func Dial(ctx context.Context, raw net.Conn, local Local, hello protocol.Frame, 
 		return ProvenSession{}, err
 	}
 	first := &firstByteConn{Conn: raw}
-	conn := tls.Client(first, dialerConfig())
+	conn := tls.Client(first, local.configureTLS(dialerConfig(), intro.Version))
 	session, err := establish(ctx, conn, local, intro, RoleDialer, expect, timeouts, collectHooks(options))
 	switch {
 	case err == nil:
@@ -320,7 +334,7 @@ func Accept(ctx context.Context, raw net.Conn, local Local, welcome protocol.Fra
 		_ = raw.Close()
 		return ProvenSession{}, err
 	}
-	conn := tls.Server(raw, listenerConfig(certificates))
+	conn := tls.Server(raw, local.configureTLS(listenerConfig(certificates), intro.Version))
 	return establish(ctx, conn, local, intro, RoleListener, AnyPeer(), timeouts, collectHooks(options))
 }
 
@@ -370,7 +384,21 @@ func runHandshake(ctx context.Context, conn *tls.Conn, deadlines *handshakeDeadl
 		return ProvenSession{}, fmt.Errorf("%w: %v", ErrNotV2, err)
 	}
 	state := conn.ConnectionState()
-	if state.Version != tls.VersionTLS13 || state.NegotiatedProtocol != ALPN {
+	if state.Version != tls.VersionTLS13 {
+		return ProvenSession{}, ErrNotV2
+	}
+	switch state.NegotiatedProtocol {
+	case mainnetALPN:
+		if !local.mainnet || intro.Version < config.ProtocolVersionMainnet {
+			return ProvenSession{}, ErrNotV2
+		}
+		// Both values are per-handshake copies. Never retry a failed proof
+		// with a different network, or change the shared Local.
+		local.network = config.MainnetID
+		intro.Network = local.network.String()
+	case ALPN:
+		// Use the original domain, including any D4 purpose and challenge.
+	default:
 		return ProvenSession{}, ErrNotV2
 	}
 	exporter, err := state.ExportKeyingMaterial(ExporterLabel, nil, ExporterLength)
@@ -502,6 +530,9 @@ func receiveProvenPeer(conn *tls.Conn, local Local, role Role, expect ExpectedPe
 		return Peer{}, fmt.Errorf("%w: %v", ErrIntro, err)
 	}
 	peerRole := role.peer()
+	if local.mainnet && local.network == config.MainnetID && intro.Version < config.ProtocolVersionMainnet {
+		return Peer{}, fmt.Errorf("%w: mainnet session requires protocol %d", ErrIntro, config.ProtocolVersionMainnet)
+	}
 	key, peerID, err := checkIntro(intro, introType[peerRole], local.network)
 	if err != nil {
 		return Peer{}, err

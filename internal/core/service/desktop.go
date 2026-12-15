@@ -871,7 +871,16 @@ func (c *DesktopClient) BuildContactLink() (string, error) {
 // parser, the node-side import re-verifies and pins the contact in the
 // trust store. Works fully offline.
 func (c *DesktopClient) ImportContactLink(ctx context.Context, raw string) (domain.LocalContactIntentResult, error) {
-	contact, err := contactlink.Parse(raw, domain.NetworkID(c.NetworkName()))
+	network := domain.NetworkID(c.NetworkName())
+	contact, err := contactlink.Parse(raw, network)
+	// Only the offline v1 link label is network-neutral. Verify the entire
+	// link before storing the contact under the existing trust-store ID.
+	if network == config.DefaultNetworkID && errors.Is(err, contactlink.ErrLinkNetworkMismatch) {
+		contact, err = contactlink.Parse(raw, config.MainnetID)
+		if err == nil {
+			contact.Network = network
+		}
+	}
 	if err != nil {
 		return domain.LocalContactIntentResult{}, err
 	}

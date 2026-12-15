@@ -100,7 +100,7 @@ func buildSecureSessions(id *identity.Identity, opts secureSessionsOptions, buil
 	if mode != sessionv2.ModeV2Only {
 		return unavailableSessions(opts, fmt.Errorf("unsupported session mode: %s", mode))
 	}
-	local, err := sessionv2.NewLocal(id, domain.NetworkID(networkName))
+	local, err := sessionv2.NewMainnetLocal(id)
 	if err != nil {
 		return unavailableSessions(opts, fmt.Errorf("identity: %w", err))
 	}

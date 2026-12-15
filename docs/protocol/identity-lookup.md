@@ -855,6 +855,12 @@ outside the network:
 corsa:<address>?v=1&net=<network_id>&pk=<b64url ed25519>&bk=<b64url x25519>&bs=<b64url boxsig>
 ```
 
+During the protocol 32 transition, the default mainnet client imports v1
+links labelled `gazeta-devnet` or `corsa-mainnet`. Both require the complete
+key checks and use the same local contact store. Exports retain
+`gazeta-devnet` so protocol 31 clients can import them. This exception is
+limited to offline link labels. Signed records still require their exact ID.
+
 Import is the same verify-then-import (fingerprint, box binding), fully
 offline. `v` is mandatory and strictly 1 — an unknown version is a reject,
 never read as v1; unknown parameters are ignored (additive growth). `net`
@@ -1707,6 +1713,12 @@ established-контактами — отклоняется, поэтому фл
 ```
 corsa:<address>?v=1&net=<network_id>&pk=<b64url ed25519>&bk=<b64url x25519>&bs=<b64url boxsig>
 ```
+
+При переходе на протокол 32 клиент основной сети импортирует ссылки v1
+с метками `gazeta-devnet` и `corsa-mainnet`. Обе проходят полную проверку
+ключей и попадают в одно хранилище контактов. Экспорт сохраняет
+`gazeta-devnet` для клиентов протокола 31. Исключение действует только
+для метки в ссылке. Подписанные записи требуют точного совпадения ID.
 
 Импорт — тот же verify-then-import (отпечаток, box-binding), полностью
 офлайн. `v` обязателен и строго 1 — неизвестная версия отвергается и

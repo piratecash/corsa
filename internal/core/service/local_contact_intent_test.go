@@ -19,6 +19,14 @@ import (
 )
 
 func TestK1DesktopManualLinkPersistsExplicitLocalFact(t *testing.T) {
+	for _, network := range []domain.NetworkID{"gazeta-devnet", "corsa-mainnet"} {
+		t.Run(network.String(), func(t *testing.T) {
+			testDesktopManualLink(t, network)
+		})
+	}
+}
+
+func testDesktopManualLink(t *testing.T, network domain.NetworkID) {
 	owner, err := identity.Generate()
 	if err != nil {
 		t.Fatal(err)
@@ -34,9 +42,23 @@ func TestK1DesktopManualLinkPersistsExplicitLocalFact(t *testing.T) {
 	svc := node.NewService(cfg, owner, ebus.New())
 	t.Cleanup(svc.WaitBackground)
 	client := NewDesktopClient(config.App{Network: "gazeta-devnet"}, cfg, owner, svc, nil)
-	link, err := contactlink.Build(peer, domain.NetworkID("gazeta-devnet"))
+	link, err := contactlink.Build(peer, network)
 	if err != nil {
 		t.Fatal(err)
+	}
+	foreign, err := contactlink.Build(peer, "private-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.ImportContactLink(t.Context(), foreign); !errors.Is(err, contactlink.ErrLinkNetworkMismatch) {
+		t.Fatalf("foreign network: %v", err)
+	}
+	own, err := client.BuildContactLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := contactlink.Parse(own, "gazeta-devnet"); err != nil {
+		t.Fatalf("protocol 31 cannot import new link: %v", err)
 	}
 	if _, err := client.ImportContactLink(context.Background(), link); err != nil {
 		t.Fatal(err)

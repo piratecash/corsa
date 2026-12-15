@@ -146,6 +146,89 @@ func TestBothEndsProveThemselvesAndTheSessionCarriesFrames(t *testing.T) {
 	}
 }
 
+func TestMainnetNegotiatesOneProofDomainPerSession(t *testing.T) {
+	dialer, listener := newNode(t), newNode(t)
+	mainnet := func(n node) Local {
+		t.Helper()
+		local, err := NewMainnetLocal(n.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return local
+	}
+	d32, l32 := mainnet(dialer), mainnet(listener)
+	for _, tc := range []struct {
+		name   string
+		d, l   Local
+		dv, lv int
+		want   string
+	}{
+		{"32-32", d32, l32, 32, 32, "corsa-mainnet"},
+		{"32-31", d32, listener.local, 32, 31, "gazeta-devnet"},
+		{"31-32", dialer.local, l32, 31, 32, "gazeta-devnet"},
+		{"31-only-intro", d32, l32, 31, 32, "gazeta-devnet"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dc, lc := connPair(t)
+			done := make(chan outcome, 1)
+			go func() {
+				session, err := Accept(t.Context(), lc, tc.l, protocol.Frame{Version: tc.lv}, listener.certs, testTimeouts)
+				done <- outcome{session, err}
+			}()
+			session, err := Dial(t.Context(), dc, tc.d, protocol.Frame{Version: tc.dv}, ExpectPeer(listener.peer), testTimeouts)
+			got := <-done
+			if err != nil || got.err != nil {
+				t.Fatalf("dial %v, accept %v", err, got.err)
+			}
+			for _, s := range []ProvenSession{session, got.session} {
+				peer, err := s.Peer()
+				if err != nil || peer.Intro.Network != tc.want {
+					t.Fatalf("network %q, want %q, err %v", peer.Intro.Network, tc.want, err)
+				}
+			}
+		})
+	}
+}
+
+func TestMainnetRejectsLegacyIntroOrProofAfterNegotiation(t *testing.T) {
+	dialer, listener := newNode(t), newNode(t)
+	local, err := NewMainnetLocal(dialer.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, network string
+		version       int
+		want          error
+	}{
+		{"wrong network", "gazeta-devnet", 32, ErrIntro},
+		{"old version", "corsa-mainnet", 31, ErrIntro},
+		{"legacy signature", "corsa-mainnet", 32, ErrProofInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dc, lc := connPair(t)
+			done := make(chan error, 1)
+			go func() {
+				_, err := Dial(t.Context(), dc, local, protocol.Frame{Version: 32}, ExpectPeer(listener.peer), testTimeouts)
+				done <- err
+			}()
+			cfg := listenerConfig(listener.certs)
+			cfg.NextProtos = []string{"corsa/2/mainnet"}
+			server := tls.Server(lc, cfg)
+			if err := server.HandshakeContext(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			welcome := welcomeOf(t, listener)
+			welcome.Network, welcome.Version = tc.network, tc.version
+			// A genuine proof for the same exporter but the protocol 31 ID.
+			writeLines(server, frameLine(t, welcome), proofLine(t, listener.id.PrivateKey, RoleListener, exporterOf(t, server)))
+			if err := <-done; !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
 // relay is a man in the middle holding a TLS session with each victim. It
 // can read and write every frame of both legs; what it cannot do is make a
 // proof over one leg's exporter verify on the other.

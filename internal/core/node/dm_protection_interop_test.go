@@ -214,8 +214,12 @@ func testDesktopDHTFallback(t *testing.T, datagrams bool) {
 		})
 		sent = author.send(recipient.address())
 	} else {
+		// D4 checks the incoming hop at each receiver as well. The two
+		// ends publish their authenticated connections independently.
 		node.WaitForDHTLinkForInterop(t, author.svc, relay.svc)
+		node.WaitForDHTLinkForInterop(t, relay.svc, author.svc)
 		node.WaitForDHTLinkForInterop(t, relay.svc, recipient.svc)
+		node.WaitForDHTLinkForInterop(t, recipient.svc, relay.svc)
 		if _, ok := author.svc.VerifiedRecord(author.svc.LayerNetwork(), recipient.address()); ok {
 			t.Fatal("recipient record already available before first send")
 		}

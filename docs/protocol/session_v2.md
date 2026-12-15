@@ -8,6 +8,28 @@ The [measurement scope](../operations/d1-release-decision-proposal.md#measuremen
 
 ## English
 
+### Mainnet transition in protocol 32
+
+Ordinary peer sessions on protocol 32 offer `corsa/2/mainnet` first and
+`corsa/2` second. TLS 1.3 selects one ALPN before the listener sends
+`welcome`. Each endpoint uses the selected network ID for both introductions
+and both exporter-bound signatures on this connection.
+
+| Selected ALPN | Network ID | Peers |
+|---|---|---|
+| `corsa/2/mainnet` | `corsa-mainnet` | Both must announce version 32 or later |
+| `corsa/2` | `gazeta-devnet` | Includes a protocol 31 peer in either direction |
+
+A missing or unknown ALPN, a mismatched introduction or an invalid proof
+closes the connection. Neither endpoint retries verification under another
+ID. The advertised version is a peer capability, not a way to select an ID.
+Private sessions and nested D4 connections keep their explicit proof domains.
+
+During this step, identity records, DHT answers, messages, receipts and
+stored data retain their original network ID. Their signatures may need
+verification after reconnecting or across a mixed route. [Contact links](identity-lookup.md)
+accept both mainnet labels on import and retain the old label on export.
+
 **Protocol floor 31.** Current peer sessions require TLS and the session proof. Outbound dials never fall back to plaintext. The listener still redirects v2.5.71’s identity-less protocol-31 probe to TLS, without opening a peer session. Descriptions of legacy admission below apply to the historical transition period. The stored identity and endpoint protections still apply.
 
 **Pin capacity on protocol 31.** The 20,000 permanent pins keep their existing protections. Once 16,000 places are used, an ordinary peer with a new identity can connect to a public relay with verified TLS for the lifetime of that connection. This does not create a pin, bind or replace an endpoint owner, or grant a feature that requires a pin incarnation. The node can reserve permanent pins for exact, locally approved identities via `CORSA_RESERVED_PIN_PEERS` or SDK `NodeConfig.ReservedPinPeers`. Their identity proof still has to verify. Once all 20,000 places are occupied, a new approved peer requiring a pin receives `pin_store_full`. The startup refusal over unsafe or unreadable storage still applies.
@@ -291,7 +313,7 @@ A man in the middle runs two TLS sessions and therefore holds two different `E`.
 sequenceDiagram
     participant D as D (dialer, TLS client)
     participant L as L (listener, TLS server)
-    D->>L: ClientHello (ALPN corsa/2)
+    D->>L: ClientHello (ALPN corsa/2/mainnet or corsa/2)
     L->>D: ServerHello … Certificate (cached, proves nothing) … Finished
     D->>L: Finished
     L->>D: [TLS] welcome v2
@@ -328,7 +350,7 @@ Nothing about the peer is applied anywhere before step 9 passes: the intro is he
 
 | Refusal | Meaning |
 |---|---|
-| `ErrNotV2` | not TLS 1.3 with ALPN `corsa/2` on both sides |
+| `ErrNotV2` | TLS 1.3 or an allowed ALPN was not negotiated |
 | `ErrIntro` | intro malformed, a field missing, wrong network, a key refused (wraps the `identity` error), the box key not bound |
 | `ErrProofFrame` | the frame after the intro is not a strict `session_proof` |
 | `ErrProofInvalid` | the proof does not verify for this session and this role |
@@ -342,7 +364,7 @@ All refusals are errors of the handshake. A v2 failure never falls back to v1 on
 | Parameter | Value |
 |---|---|
 | versions | TLS 1.3 only |
-| ALPN | `corsa/2`, checked explicitly on both sides |
+| ALPN | `corsa/2/mainnet` for upgraded mainnet sessions or `corsa/2`, checked explicitly on both sides |
 | server certificate | self-signed Ed25519, cached and rotated every hour, served through `GetCertificate`; never stored in `tls.Config.Certificates` |
 | client certificate, SNI | none |
 | verification of the server certificate | skipped by design: identity is proven by `session_proof`. Allowed in `sessionv2` only (guard test) |
@@ -518,6 +540,28 @@ Local business ports are implemented and tested separately. Public confirm and v
 ---
 
 ## Русский
+
+### Переход на основной сети в протоколе 32
+
+Для обычных соединений с пирами узел протокола 32 предлагает сначала
+`corsa/2/mainnet`, затем `corsa/2`. TLS 1.3 выбирает один вариант ALPN
+до отправки `welcome`. Обе стороны используют выбранный ID в `hello`,
+`welcome` и обеих подписях с привязкой к TLS-экспортёру этого соединения.
+
+| Выбранный ALPN | ID сети | Участники |
+|---|---|---|
+| `corsa/2/mainnet` | `corsa-mainnet` | Оба должны объявить версию 32 или выше |
+| `corsa/2` | `gazeta-devnet` | В том числе соединения с узлом версии 31 в любом направлении |
+
+Если ALPN отсутствует или неизвестен, ID не совпадает либо подпись неверна,
+узел закрывает соединение. Повторной проверки с другим ID нет. Номер версии
+сообщает о возможностях пира. ID выбирается при согласовании TLS.
+Частные сети и вложенные соединения D4 сохраняют явно заданные области подписи.
+
+Подписанные записи ключей, ответы DHT, сообщения, квитанции и данные на диске
+пока сохраняют прежний ID. Их нужно проверять и после переподключения, и на
+маршрутах со смешанными версиями. Для [ссылок на контакты](identity-lookup.md)
+импорт принимает обе метки основной сети, экспорт сохраняет старую.
 
 **Минимум протокола 31.** Для каждой пиринговой сессии требуются TLS и доказательство identity. При исходящем дозвоне возврата к plaintext нет. Слушатель всё ещё перенаправляет безымянную пробу v2.5.71 с версией 31 на TLS без открытия пиринговой сессии. Описания допуска legacy ниже относятся к переходному периоду. Сохранённые защиты identity и адресов продолжают действовать.
 
@@ -802,7 +846,7 @@ sig  = Ed25519_identity(P)
 sequenceDiagram
     participant D as D (дозвонившийся, TLS-клиент)
     participant L as L (слушатель, TLS-сервер)
-    D->>L: ClientHello (ALPN corsa/2)
+    D->>L: ClientHello (ALPN corsa/2/mainnet или corsa/2)
     L->>D: ServerHello … Certificate (кешированный, ничего не доказывает) … Finished
     D->>L: Finished
     L->>D: [TLS] welcome v2
@@ -839,7 +883,7 @@ sequenceDiagram
 
 | Отказ | Смысл |
 |---|---|
-| `ErrNotV2` | не TLS 1.3 с ALPN `corsa/2` с обеих сторон |
+| `ErrNotV2` | не удалось согласовать TLS 1.3 или разрешённый ALPN |
 | `ErrIntro` | вступительный кадр испорчен, нет поля, чужая сеть, ключ отвергнут (оборачивает ошибку `identity`), box-ключ не привязан |
 | `ErrProofFrame` | кадр после вступительного — не строгий `session_proof` |
 | `ErrProofInvalid` | доказательство не проверяется для этой сессии и этой роли |
@@ -853,7 +897,7 @@ sequenceDiagram
 | Параметр | Значение |
 |---|---|
 | версии | только TLS 1.3 |
-| ALPN | `corsa/2`, явно проверяется обеими сторонами |
+| ALPN | `corsa/2/mainnet` для обновлённых узлов основной сети или `corsa/2`, обе стороны проверяют результат |
 | сертификат сервера | самоподписанный Ed25519, кешируется и ротируется раз в час, отдаётся через `GetCertificate`; в `tls.Config.Certificates` не кладётся |
 | клиентский сертификат, SNI | нет |
 | проверка сертификата сервера | пропускается намеренно: identity доказывает `session_proof`. Разрешено только в `sessionv2` (тест-сторож) |

@@ -516,19 +516,22 @@ const (
 	ClientVersionMinor = 9
 	ClientVersionBuild = 75
 	// ProtocolVersion is the wire version advertised in hello and welcome.
-	// Version 31 uses TLS 1.3 and binds each identity proof to the session
-	// exporter. This build requires the secure session in both directions.
-	ProtocolVersion        = 31
+	// Version 32 negotiates the mainnet proof domain during TLS. Version
+	// 31 peers still use TLS 1.3 and exporter-bound identity proofs.
+	ProtocolVersion        = 32
 	MinimumProtocolVersion = 31
+	ProtocolVersionMainnet = 32
 	// ProtocolVersionSecureSession is the first version with the secure
 	// session and remains the compatibility anchor for the v2.5.71 probe.
 	ProtocolVersionSecureSession = 31
 	DefaultOutgoingPeers         = 8
 	DefaultPeerPort              = "64646"
+	// MainnetID is the proof domain for negotiated protocol 32 sessions.
+	MainnetID = "corsa-mainnet"
 	// DefaultNetwork is the public name shown in the UI and diagnostics.
-	DefaultNetwork = "corsa-mainnet"
-	// DefaultNetworkID is the stable wire ID in App.Network. Changing it
-	// invalidates session proofs, signed records and existing contact links.
+	DefaultNetwork = MainnetID
+	// DefaultNetworkID remains the App.Network ID for protocol 31 sessions,
+	// stored data, contact exports and payloads that can cross mixed routes.
 	DefaultNetworkID = "gazeta-devnet"
 )
 
