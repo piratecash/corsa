@@ -43,16 +43,16 @@ func (s *Service) refreshRouteRole() {
 		contacts = s.presenceContacts()
 	}
 	refill := s.routingTable.SetEdgeRoutes(edge, contacts)
-	if !refill || time.Since(state.lastRefill) < requestResyncAcceptDebounce {
+	if !refill || s.runCtx == nil || time.Since(state.lastRefill) < requestResyncAcceptDebounce {
 		state.mu.Unlock()
 		return
 	}
 	state.lastRefill = time.Now()
 	state.mu.Unlock()
 
-	// A full sync may involve synchronous inbound writes. Never block
-	// session publication, and bound churn across all peers together.
-	s.goBackgroundOp(backgroundOpRouteRefill, func() {
+	// A full sync can block on inbound writes. Run it off the session
+	// publication path, but join it before Run tears down the transport.
+	s.goOwnedRunWorker(s.runCtx.Done(), func() {
 		defer crashlog.DeferRecover()
 		ctx, cancel := context.WithTimeout(s.runCtx, 5*time.Second)
 		defer cancel()

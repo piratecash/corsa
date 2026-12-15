@@ -3569,7 +3569,6 @@ const (
 	backgroundOpGossipSend backgroundOp = "gossip_send_fallback"
 	// backgroundOpSenderKeySyncPass is one sender-key recovery pass.
 	backgroundOpSenderKeySyncPass backgroundOp = "sender_key_sync_pass"
-	backgroundOpRouteRefill       backgroundOp = "route_refill"
 	// backgroundOpRouteQuery is one route_query_v1 fan-out started by
 	// triggerRouteQueryAsync.
 	backgroundOpRouteQuery backgroundOp = "route_query"
