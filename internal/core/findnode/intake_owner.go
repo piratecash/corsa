@@ -511,8 +511,7 @@ func (o *intakeCoordinator) commitLocked(entry *pendingEntry, now Instant, prepa
 		return ErrNotReady
 	}
 	slot := &forwardSlot{at: plan.slot.at, latest: plan.slot.latest}
-	forwarded := entry.request
-	forwarded.ID = id
+	forwarded := entry.target.forwardRequest(entry.request, id)
 	// Last fallible ownership claim: no source charge has been published yet.
 	if source.fresh && !entry.source.state.sourceWindows.CompareAndSwap(nil, source.windows) {
 		return ErrStaleWork
@@ -651,7 +650,7 @@ func (o *intakeCoordinator) answer(target Session, answer protocol.FindNodeAnswe
 		return Delivery{}, err
 	}
 	entry := o.pending.targetEntryLocked(pendingKey{target, answer.ID})
-	if entry == nil || entry.request.Target != answer.Target || !entry.source.valid() || !target.valid() || (entry.intake.phase != candidateDispatching && entry.intake.phase != candidateAwaitingAnswer) {
+	if entry == nil || entry.request.Target != answer.Target || entry.forwarded.Mainnet != answer.Mainnet || !entry.source.valid() || !target.valid() || (entry.intake.phase != candidateDispatching && entry.intake.phase != candidateAwaitingAnswer) {
 		return Delivery{}, ErrUnmatchedAnswer
 	}
 	if _, err := o.sourceRowLocked(entry); err != nil {

@@ -61,8 +61,9 @@ func (r *d2RelayStart) permitsFollowup(next *d2RelayStart) bool {
 }
 
 type localD2Link struct {
-	life *proofTransportLifetime
-	core *netcore.NetCore
+	mainnet bool
+	life    *proofTransportLifetime
+	core    *netcore.NetCore
 }
 type localD2Request struct {
 	relay    *d2RelayStart
@@ -89,21 +90,6 @@ func d2Closer(a, b, target domain.PeerIdentity) bool {
 
 func (d *localD2Lookup) permits(id domain.PeerIdentity) bool {
 	return !id.IsZero() && (len(d.allowlist) == 0 || slices.Contains(d.allowlist, id))
-}
-
-// Callers provide the identity and connection from the same captured F1 session.
-func (s *Service) d2LocalLink(id domain.PeerIdentity, connID domain.ConnID) localD2Link {
-	if !s.localD2.permits(id) {
-		return localD2Link{}
-	}
-	s.peerMu.RLock()
-	defer s.peerMu.RUnlock()
-	entry := s.connEntryByIDLocked(connID)
-	info, ok := snapshotEntryLocked(connID, entry)
-	if !ok || info.identity != id || (!s.localD2.xorRelay && !d2Loopback(info.remoteAddr)) {
-		return localD2Link{}
-	}
-	return localD2Link{entry.common, entry.core}
 }
 
 const d2NoBucket = -1
@@ -158,6 +144,7 @@ func (s *Service) d2Neighbor(info connInfo, now time.Time, required domain.Capab
 	if err != nil || !ok || member.Identity() != info.identity {
 		return localD2Link{}, false
 	}
+	link.mainnet = member.Mainnet()
 	return link, true
 }
 
@@ -279,6 +266,8 @@ func (s *Service) startD2Via(ctx context.Context, from domain.PeerIdentity, requ
 		return nil, errD2NoNeighbor
 	}
 	next := neighbor.link
+	// A v1 origin or any legacy link fixes v1 for the rest of the route.
+	request.Mainnet = next.mainnet && (from.IsZero() || request.Mainnet)
 	// A fresh envelope ID at every hop. The challenge and target stay intact.
 	var alias [8]byte
 	if _, err := rand.Read(alias[:]); err != nil {
@@ -328,7 +317,15 @@ func (d *localD2Lookup) accept(life *proofTransportLifetime, wire string) bool {
 		return false
 	}
 	q := d.pending[answer.ID]
-	if q == nil || q.next.life != life || protocol.VerifyFindNodeAnswer(answer, q.request, domain.NetworkID(networkName)) != nil {
+	if q == nil || q.next.life != life {
+		return false
+	}
+	// A relay can encounter a legacy hop downstream. A direct target
+	// must always answer in exactly the requested domain.
+	if q.neighbor == q.request.Target && q.request.Mainnet != answer.Mainnet {
+		return false
+	}
+	if protocol.VerifyFindNodeAnswer(answer, q.request, answer.SigningNetwork()) != nil {
 		return false
 	}
 	select {

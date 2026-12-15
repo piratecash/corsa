@@ -27,7 +27,8 @@ Private sessions and nested D4 connections keep their explicit proof domains.
 
 [Signed records](identity-lookup.md) advertise the recipient's support for
 [mainnet messages and receipts](layered-encryption.md) independently of TLS.
-DHT lookup proofs retain their original network ID. Contact import accepts
+[FIND_NODE](overlay_find_node.md) uses the new ID across upgraded links and
+keeps v1 proofs on mixed routes. Contact import accepts
 both labels and export keeps the old label for readers on protocol 31.
 
 **Protocol floor 31.** Current peer sessions require TLS and the session proof. Outbound dials never fall back to plaintext. The listener still redirects v2.5.71’s identity-less protocol-31 probe to TLS, without opening a peer session. Descriptions of legacy admission below apply to the historical transition period. The stored identity and endpoint protections still apply.
@@ -560,7 +561,8 @@ Local business ports are implemented and tested separately. Public confirm and v
 
 Поддержку [новых сообщений и квитанций](layered-encryption.md) получатель
 подтверждает [подписанной записью](identity-lookup.md) независимо от TLS.
-Подписи ответов поиска DHT сохраняют прежний ID. Импорт контактов принимает
+Для [FIND_NODE](overlay_find_node.md) обновлённые узлы используют новый ID,
+на смешанных маршрутах сохраняется подпись v1. Импорт контактов принимает
 обе метки сети, экспорт сохраняет старую для клиентов протокола 31.
 
 **Минимум протокола 31.** Для каждой пиринговой сессии требуются TLS и доказательство identity. При исходящем дозвоне возврата к plaintext нет. Слушатель всё ещё перенаправляет безымянную пробу v2.5.71 с версией 31 на TLS без открытия пиринговой сессии. Описания допуска legacy ниже относятся к переходному периоду. Сохранённые защиты identity и адресов продолжают действовать.

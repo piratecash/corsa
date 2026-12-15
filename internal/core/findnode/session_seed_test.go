@@ -130,7 +130,7 @@ func TestSessionSeedClosedConstructorRootsAndStateShapes(t *testing.T) {
 	}{
 		{reflect.TypeFor[sessionSeedState](), []string{"identity", "proof", "prepared", "consumed"}},
 		{reflect.TypeFor[SessionSeed](), []string{"state"}},
-		{reflect.TypeFor[sessionState](), []string{"connID", "identity", "identityProof", "group", "opened", "closed", "sourceWindows", "mu", "nextID", "exhausted", "signer", "signingProjected", "signingActual"}},
+		{reflect.TypeFor[sessionState](), []string{"mainnet", "connID", "identity", "identityProof", "group", "opened", "closed", "sourceWindows", "mu", "nextID", "exhausted", "signer", "signingProjected", "signingActual"}},
 	} {
 		if entry.typ.NumField() != len(entry.names) {
 			t.Fatal("session/seed field inventory changed", entry.typ)

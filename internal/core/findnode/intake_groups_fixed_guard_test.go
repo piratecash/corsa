@@ -18,9 +18,9 @@ func candidateFixedGroupsSourceErrors(sources map[string][]byte) []string {
 	wantedRaw := map[string]string{
 		"owned_resources.go":         "7b3347cbe548e78ab4a92ebcf4c857545edd33d81d3a3af39c25a079b3aa036a",
 		"owned_bridge_round_plan.go": "8948ec210326d25339c8475b8d7a2889c01ab15dbf3b320d9be4ab65c403cb51",
-		"owned_bridge_commit.go":     "61dfd28229d06a03012b4a0276e1bf3961e7aa05a6aca80154ae672bd3be5255",
+		"owned_bridge_commit.go":     "aa139baf23de22ffe139d5164e815ba58fec009d41053b18f2ae0dde43d5a3c3",
 		"intake_groups.go":           "40311189acc0513c1d1486e445629bc312f5f419dc032cd50358c2f408223734",
-		"intake_owner.go":            "d46df9daabe08dd79f0fb8026c816f15e41694239b32eaed8522a678cb03dbbc",
+		"intake_owner.go":            "13318de52f6ea5aaec1f3d4474d497de3b103fccadc5843450bec51624a52344",
 	}
 	types := map[string]string{
 		"candidateRecordKey":   "candidateRecordKeystruct{cellinttargetdomain.PeerIdentity}",

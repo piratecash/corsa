@@ -146,7 +146,7 @@ func (s *Service) d4Accept(p *d4Path) {
 		// Only the ID is rewritten at each hop. The signed target and
 		// challenge must be those of this exact, single-use incoming lookup.
 		packet.Ticket.ID = p.request.ID
-		if protocol.VerifyFindNodeAnswer(packet.Ticket, p.request, domain.NetworkID(networkName)) != nil {
+		if packet.Ticket.Mainnet != p.request.Mainnet || protocol.VerifyFindNodeAnswer(packet.Ticket, p.request, packet.Ticket.SigningNetwork()) != nil {
 			return
 		}
 		frame := packet.Message

@@ -555,7 +555,7 @@ func (work OwnedLocalSignWork) Take() (OwnedLocalSignPermit, PublicSigningInput,
 	if w.local.timed {
 		w.timing.takeNS, w.timing.takeKnown = int64(f), true
 	}
-	return OwnedLocalSignPermit{work: w}, PublicSigningInput{network: o.network, target: o.cache.self, challenge: entry.challenge}, nil
+	return OwnedLocalSignPermit{work: w}, o.signingInput(entry), nil
 }
 
 func (work OwnedLocalSignWork) Cancel() error {
@@ -636,7 +636,7 @@ func (permit OwnedLocalSignPermit) Complete(signature *domain.FindNodeSignature)
 	o.last = f
 	// Cache completion applies the same exact entry pointer and each original
 	// recipient/requestID. A closed original is skipped, never looked up by ConnID.
-	deliveries, err := o.cache.completeLocked(SignWork{cache: o.cache, entry: w.entry}, AnswerBody{Target: o.cache.self, PublicKey: o.key, Signature: *signature}, f, &changes)
+	deliveries, err := o.cache.completeLocked(SignWork{cache: o.cache, entry: w.entry}, AnswerBody{Mainnet: w.entry.mainnet, Target: o.cache.self, PublicKey: o.key, Signature: *signature}, f, &changes)
 	drainOwnedLocalAliasesLocked(o.calendar, &changes)
 	if err != nil {
 		retire()

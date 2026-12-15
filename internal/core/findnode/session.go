@@ -48,6 +48,7 @@ func (at Instant) plus(delta Instant) (Instant, error) {
 
 type Session struct{ state *sessionState }
 type sessionState struct {
+	mainnet                         bool
 	connID                          domain.ConnID
 	identity                        domain.PeerIdentity
 	identityProof                   sessionv2.ProvenIdentity
@@ -81,7 +82,7 @@ func PrepareSession(proven sessionv2.ProvenSession, local []domain.Capability) (
 	if !ok || !slices.Contains(local, domain.CapOverlayFindNodeV1) || !slices.Contains(peer.Intro.Capabilities, string(domain.CapOverlayFindNodeV1)) {
 		return SessionSeed{}, ErrUnauthenticated
 	}
-	return SessionSeed{state: &sessionSeedState{identity: peer.Identity, proof: proof, prepared: &sessionState{}}}, nil
+	return SessionSeed{state: &sessionSeedState{identity: peer.Identity, proof: proof, prepared: &sessionState{mainnet: peer.Intro.Network == domain.MainnetID}}}, nil
 }
 func (seed SessionSeed) Bind(connID domain.ConnID, group domain.SourceGroup, opened Instant) (Session, error) {
 	if seed.state == nil || seed.state.prepared == nil {
@@ -121,6 +122,17 @@ func (s Session) Identity() domain.PeerIdentity {
 	}
 	return s.state.identity
 }
+
+// Mainnet is fixed by the authenticated TLS session, never a later peer update.
+func (s Session) Mainnet() bool { return s.state != nil && s.state.mainnet }
+
+// Only an uninterrupted chain of mainnet sessions can carry v2.
+func (s Session) forwardRequest(request protocol.FindNodeRequest, id domain.FindNodeRequestID) protocol.FindNodeRequest {
+	request.ID = id
+	request.Mainnet = request.Mainnet && s.Mainnet()
+	return request
+}
+
 func (s Session) End() {
 	if s.state != nil {
 		s.state.closed.Store(true)
@@ -241,13 +253,14 @@ func (p PrioritySnapshot) Priority(s Session) (Priority, bool) {
 }
 
 type AnswerBody struct {
+	Mainnet   bool
 	Target    domain.PeerIdentity
 	PublicKey identity.PublicKey
 	Signature domain.FindNodeSignature
 }
 
 func (b AnswerBody) Answer(id domain.FindNodeRequestID) protocol.FindNodeAnswer {
-	return protocol.FindNodeAnswer{ID: id, Target: b.Target, PublicKey: b.PublicKey, Signature: b.Signature}
+	return protocol.FindNodeAnswer{Mainnet: b.Mainnet, ID: id, Target: b.Target, PublicKey: b.PublicKey, Signature: b.Signature}
 }
 
 type Delivery struct {

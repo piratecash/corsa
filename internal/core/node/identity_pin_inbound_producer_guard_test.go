@@ -530,6 +530,7 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 	expected["proofToken"]["find_node_owned_receive.go:recordOwnedFindNodeReceive"] = 1
 	expected["proofToken"]["find_node_owned_receive.go:takeOwnedFindNodeReceive"] = 1
 	expected["findnode"]["find_node_owned_receive.go:<package>"] = 1
+	expected["findnode"]["find_node_owned_receive.go:d2LocalLink"] = 1
 	expected["findnode"]["find_node_owned_receive.go:recordOwnedFindNodeReceive"] = 3
 	expected["findnode"]["find_node_owned_receive.go:takeOwnedFindNodeReceive"] = 5
 	expected["findnode"]["find_node_owned_receive.go:recordOwnedFindNodeLine"] = 2

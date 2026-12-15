@@ -25,18 +25,30 @@ import (
 // Build ./cmd/corsa-node and set CORSA_TEST_NODE_BINARY to its path. Every
 // daemon has its own data directory. Only R1 in the repair case is unpinned.
 func TestStockD2FourProcessLookup(t *testing.T) {
-	testStockD2Lookup(t, false, false)
+	testStockD2Lookup(t, false, false, "")
 }
 
 func TestStockD2RepairAfterRelayLoss(t *testing.T) {
-	testStockD2Lookup(t, true, false)
+	testStockD2Lookup(t, true, false, "")
 }
 
 func TestStockD2ColdStart(t *testing.T) {
-	testStockD2Lookup(t, false, true)
+	testStockD2Lookup(t, false, true, "")
 }
 
-func testStockD2Lookup(t *testing.T, repair, cold bool) {
+// Pin each position in turn to the released protocol 31 implementation.
+// In particular, A cannot infer the proof domain from its first hop alone.
+func TestStockD2MixedProtocolLookup(t *testing.T) {
+	if os.Getenv("CORSA_TEST_V31") == "" {
+		t.Skip("set CORSA_TEST_V31 to the v2.9.75 corsa-node binary")
+	}
+	for _, legacy := range []string{"A", "R1", "R2", "T"} {
+		t.Run(legacy, func(t *testing.T) { testStockD2Lookup(t, false, false, legacy) })
+	}
+	t.Run("replace_legacy_R2", func(t *testing.T) { testStockD2Lookup(t, true, false, "R2") })
+}
+
+func testStockD2Lookup(t *testing.T, repair, cold bool, legacy string) {
 	t.Helper()
 	binary := os.Getenv("CORSA_TEST_NODE_BINARY")
 	if binary == "" {
@@ -119,7 +131,14 @@ func testStockD2Lookup(t *testing.T, repair, cold bool) {
 		}
 		_, peerPort, _ := net.SplitHostPort(peer[i].Addr().String())
 		_, rpcPort, _ := net.SplitHostPort(control[i].Addr().String())
-		cmd := exec.CommandContext(t.Context(), binary)
+		exe := binary
+		if names[i] == legacy {
+			exe, err = filepath.Abs(os.Getenv("CORSA_TEST_V31"))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.CommandContext(t.Context(), exe)
 		cmd.Dir = dir
 		cmd.Env = []string{
 			"CORSA_DATA_DIR=" + dir, "CORSA_IDENTITY_PATH=" + path,
@@ -258,7 +277,14 @@ func testStockD2Lookup(t *testing.T, repair, cold bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := protocol.VerifyFindNodeAnswer(answer, request, "gazeta-devnet"); err != nil {
+		want := domain.NetworkID(domain.MainnetID)
+		if legacy != "" && (!lost || legacy != "R2") {
+			want = domain.LegacyMainnetID
+		}
+		if request.Mainnet != (legacy != "A" && legacy != "R1") || answer.SigningNetwork() != want {
+			t.Fatalf("legacy=%q: first hop mainnet=%t, answer network=%s", legacy, request.Mainnet, answer.SigningNetwork())
+		}
+		if err := protocol.VerifyFindNodeAnswer(answer, request, want); err != nil {
 			t.Fatalf("T signature for A's challenge: %v", err)
 		}
 		if err := checkChain(t.Context()); err != nil {
@@ -271,7 +297,7 @@ func testStockD2Lookup(t *testing.T, repair, cold bool) {
 		t.Log("verified T signature over A → R1 → R3 → T without any prior relay loss")
 		return
 	}
-	t.Log("verified T signature for A over A → R1 → R2 → T")
+	t.Logf("verified T signature for A over A → R1 → R2 → T (first hop mainnet=%t)", first.Mainnet)
 	if !repair {
 		return
 	}

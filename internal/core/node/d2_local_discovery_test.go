@@ -318,7 +318,7 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 		if res.Request.Target != ids[target] || res.Answer.PublicKey.Fingerprint() != keys[target].Address {
 			t.Fatal("wrong target or signer")
 		}
-		if err := protocol.VerifyFindNodeAnswer(res.Answer, res.Request, domain.NetworkID(networkName)); err != nil {
+		if err := protocol.VerifyFindNodeAnswer(res.Answer, res.Request, domain.MainnetID); err != nil {
 			t.Fatal(err)
 		}
 		return res
@@ -401,7 +401,7 @@ func testLocalD2DiscoversReplacement(t *testing.T, scenario d2RepairScenario) {
 	after := verify(r3)
 	replay := before.Answer
 	replay.ID = after.Request.ID
-	if before.Request.Challenge == after.Request.Challenge || protocol.VerifyFindNodeAnswer(replay, after.Request, domain.NetworkID(networkName)) == nil {
+	if before.Request.Challenge == after.Request.Challenge || protocol.VerifyFindNodeAnswer(replay, after.Request, domain.MainnetID) == nil {
 		t.Fatal("old signature reused")
 	}
 	if countAnswers(r2) != 1 || countAnswers(r3) != 1 || nodes[target].bridgeCapture.intake.ResourceSnapshot().Local.Local.Completed != 2 {
@@ -628,7 +628,7 @@ func testLocalD2Ranges(t *testing.T, retry bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result.Request.Target != ids[i] || protocol.VerifyFindNodeAnswer(result.Answer, result.Request, domain.NetworkID(networkName)) != nil {
+		if result.Request.Target != ids[i] || protocol.VerifyFindNodeAnswer(result.Answer, result.Request, domain.MainnetID) != nil {
 			t.Fatalf("invalid signed answer from replacement %d", i)
 		}
 	}

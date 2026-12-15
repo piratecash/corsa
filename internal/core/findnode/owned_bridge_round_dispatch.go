@@ -110,8 +110,7 @@ func (intake DormantIntake) CloseOwnedRound(cut OwnedCut) (OwnedRoundBatch, erro
 			return OwnedRoundBatch{batch: b}, ErrStaleWork
 		}
 		original := execution.plan.rows[execution.plan.order[ordinal]]
-		forwarded := original.request
-		forwarded.ID = receipt.forwarded
+		forwarded := original.target.forwardRequest(original.request, receipt.forwarded)
 		b.works[b.count] = OwnedForwardWork{work: &ownedForwardState{owner: owner, cut: cut.sealedCut, receipt: receipt, source: original.source, target: original.target, request: original.request, forwarded: forwarded}}
 		b.count++
 	}

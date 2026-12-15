@@ -53,6 +53,7 @@ const (
 )
 
 type targetEntry struct {
+	mainnet           bool
 	challenge         domain.FindNodeChallenge
 	ownerGroup        domain.SourceGroup
 	history           [MaxChallengeSessions]domain.ConnID
@@ -120,7 +121,7 @@ func (c *TargetCache) admitLocked(source Session, request protocol.FindNodeReque
 		c.counters.Refused++
 		return TargetResult{}, ErrUnauthenticated
 	}
-	if request.Target != c.self || signBy <= now || signBy-now > responderTimeout {
+	if (request.Mainnet && !source.Mainnet()) || request.Target != c.self || signBy <= now || signBy-now > responderTimeout {
 		c.counters.Refused++
 		return TargetResult{}, ErrInvalid
 	}
@@ -130,6 +131,11 @@ func (c *TargetCache) admitLocked(source Session, request protocol.FindNodeReque
 	}
 	entry := c.entries[request.Challenge]
 	if entry != nil {
+		// Never share work or a cached signature across proof domains.
+		if entry.mainnet != request.Mainnet {
+			c.counters.Refused++
+			return TargetResult{}, ErrInvalid
+		}
 		if entry.seen(source.ConnID()) {
 			c.counters.Refused++
 			return TargetResult{}, ErrDuplicateLink
@@ -157,7 +163,7 @@ func (c *TargetCache) admitLocked(source Session, request protocol.FindNodeReque
 		}
 		return TargetResult{Kind: TargetWaiting}, nil
 	}
-	entry = &targetEntry{challenge: request.Challenge, ownerGroup: source.state.group, recipients: map[Session]domain.FindNodeRequestID{source: request.ID}, received: now, expires: signBy, phase: targetReserved}
+	entry = &targetEntry{mainnet: request.Mainnet, challenge: request.Challenge, ownerGroup: source.state.group, recipients: map[Session]domain.FindNodeRequestID{source: request.ID}, received: now, expires: signBy, phase: targetReserved}
 	entry.remember(source.ConnID())
 	c.entries[request.Challenge] = entry
 	c.sessions[source]++
@@ -181,7 +187,7 @@ func (c *TargetCache) completeLocked(work SignWork, body AnswerBody, now Instant
 	if work.cache != c || work.entry == nil || c.entries[work.entry.challenge] != work.entry || work.entry.phase != targetReserved {
 		return nil, ErrStaleWork
 	}
-	if body.Target != c.self || len(body.PublicKey.Bytes()) != 32 || body.PublicKey.Fingerprint() != c.self.String() {
+	if body.Mainnet != work.entry.mainnet || body.Target != c.self || len(body.PublicKey.Bytes()) != 32 || body.PublicKey.Fingerprint() != c.self.String() {
 		return nil, ErrInvalid
 	}
 	expires, err := now.plus(cacheLifetime)

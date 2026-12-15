@@ -18,9 +18,9 @@ func findNodeLocalRoleSourceErrors(sources map[string][]byte) []string {
 		"find_node_local_role.go":          "783cd95a4c74a9e0461c5befef72da6b5ed33bc2ace1b9376d3d3df567d4b466",
 		"find_node_bridge_construction.go": "8aea4067463cb259a8829b41d6bd18e58c920927f90f84fb2a0187c5d03762be",
 		"find_node_ready_construction.go":  "9f7896557fae01bc33e7c211e9c1811f0e4b9cbb9f7bf5240de9be9c7510338e",
-		"service.go":                       "308ff91c8570a1807f68c255ff266da9ce13dab5e8d2e6fbd36f4003cab1b9a6",
+		"service.go":                       "66b8848df5361217a42b3b3b826e354d9d4c08db8bde35f4eea59215762305c8",
 		"capabilities.go":                  "26af846c8f946882eac01ce9e134c63ca0065f8cd060210f4714b62725691fbc",
-		"find_node_owned_receive.go":       "333162ee05661e8622fa934a5f16bf7e661e6d860d09bf0513c24b496ada9cb8",
+		"find_node_owned_receive.go":       "0bc5d02b63db7ed72fd2ab918c453f7329b571e3e6490205f6394e763d957fbc",
 		"find_node_resource_diagnostic.go": "e97c7f60a858b6380569d957646ab4338cc16a1bd638dcb25494924b66e91556",
 	}
 	pins["find_node_native_full_responder.go"] = "899ff68356f0fdca3d37905e634c1fe886f58f1e766d585a558b50f641bf30eb"

@@ -130,7 +130,7 @@ func TestLocalD2FourNodeLookup(t *testing.T) {
 	if err != nil || result.Answer.Target != ids[3] || result.Answer.PublicKey.Fingerprint() != ids[3].String() {
 		t.Fatalf("A lookup: target %s, err %v", result.Answer.Target, err)
 	}
-	if err := protocol.VerifyFindNodeAnswer(result.Answer, result.Request, domain.NetworkID(networkName)); err != nil {
+	if err := protocol.VerifyFindNodeAnswer(result.Answer, result.Request, domain.MainnetID); err != nil {
 		t.Fatalf("A could not verify T against original challenge: %v", err)
 	}
 	checkTopology()
@@ -251,7 +251,7 @@ func TestLocalD2XORNeighborReplacement(t *testing.T) {
 		if result.Request.Target != ids[target] || result.Answer.PublicKey.Fingerprint() != ids[target].String() {
 			t.Fatal("unexpected FIND_NODE target or signer")
 		}
-		if err := protocol.VerifyFindNodeAnswer(result.Answer, result.Request, domain.NetworkID(networkName)); err != nil {
+		if err := protocol.VerifyFindNodeAnswer(result.Answer, result.Request, domain.MainnetID); err != nil {
 			t.Fatalf("A rejected T signature: %v", err)
 		}
 		return result
@@ -282,7 +282,7 @@ func TestLocalD2XORNeighborReplacement(t *testing.T) {
 	after := lookup()
 	replay := before.Answer
 	replay.ID = after.Request.ID
-	if after.Request.Challenge == before.Request.Challenge || protocol.VerifyFindNodeAnswer(replay, after.Request, domain.NetworkID(networkName)) == nil {
+	if after.Request.Challenge == before.Request.Challenge || protocol.VerifyFindNodeAnswer(replay, after.Request, domain.MainnetID) == nil {
 		t.Fatal("A accepted the old proof for its new lookup")
 	}
 	if forwarded(r2) != 1 || forwarded(r3) != 1 || nodes[target].bridgeCapture.intake.ResourceSnapshot().Local.Local.Completed != 2 || !topology() {
@@ -311,6 +311,17 @@ func TestLocalD2RejectsUnboundAnswer(t *testing.T) {
 	if d.accept(&original, string(wire)) {
 		t.Fatal("accepted signature for previous challenge")
 	}
+	q.request = request
+	q.request.Mainnet = true
+	q.neighbor = target
+	if d.accept(&original, string(wire)) {
+		t.Fatal("direct target changed a v2 request to v1")
+	}
+	q.neighbor[0] ^= 1
+	if !d.accept(&original, string(wire)) {
+		t.Fatal("relay crossing a legacy hop lost a valid v1 answer")
+	}
+	<-q.reply
 	q.request = request
 	if !d.accept(&original, string(wire)) {
 		t.Fatal("original binding rejected")

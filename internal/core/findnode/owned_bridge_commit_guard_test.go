@@ -16,7 +16,7 @@ import (
 func ownedFinalCandidateSourceErrors(sources map[string][]byte) []string {
 	var failures []string
 	sum := sha256.Sum256(sources["owned_bridge_commit.go"])
-	if hex.EncodeToString(sum[:]) != "61dfd28229d06a03012b4a0276e1bf3961e7aa05a6aca80154ae672bd3be5255" {
+	if hex.EncodeToString(sum[:]) != "aa139baf23de22ffe139d5164e815ba58fec009d41053b18f2ae0dde43d5a3c3" {
 		failures = append(failures, "owned final exact raw file changed")
 	}
 	failures = append(failures, pendingFixedSourceErrors(sources)...)

@@ -105,6 +105,14 @@ type PublicSigningInput struct {
 	challenge domain.FindNodeChallenge
 }
 
+func (o *TargetCoordinator) signingInput(entry *targetEntry) PublicSigningInput {
+	network := o.network
+	if entry.mainnet {
+		network = domain.MainnetID
+	}
+	return PublicSigningInput{network: network, target: o.cache.self, challenge: entry.challenge}
+}
+
 func (in PublicSigningInput) Network() domain.NetworkID           { return in.network }
 func (in PublicSigningInput) Target() domain.PeerIdentity         { return in.target }
 func (in PublicSigningInput) Challenge() domain.FindNodeChallenge { return in.challenge }
@@ -247,7 +255,7 @@ func (o *TargetCoordinator) TakeSignWork(reservation LocalReservation, now Insta
 		return ConsumedSigningPermit{}, PublicSigningInput{}, err
 	}
 	o.counters.Consumed++
-	return ConsumedSigningPermit{owner: o, entry: entry}, PublicSigningInput{network: o.network, target: o.cache.self, challenge: entry.challenge}, nil
+	return ConsumedSigningPermit{owner: o, entry: entry}, o.signingInput(entry), nil
 }
 
 // CompleteSigned checks consumed local authority, not cryptographic validity of
@@ -266,7 +274,7 @@ func (o *TargetCoordinator) CompleteSigned(permit ConsumedSigningPermit, signatu
 		o.cache.mu.Unlock()
 		return nil, ErrStaleWork
 	}
-	deliveries, err := o.cache.completeLocked(SignWork{cache: o.cache, entry: entry}, AnswerBody{Target: o.cache.self, PublicKey: o.key, Signature: signature}, now, &changes)
+	deliveries, err := o.cache.completeLocked(SignWork{cache: o.cache, entry: entry}, AnswerBody{Mainnet: entry.mainnet, Target: o.cache.self, PublicKey: o.key, Signature: signature}, now, &changes)
 	o.cache.mu.Unlock()
 	changes.drain(o.calendar)
 	if err == nil {

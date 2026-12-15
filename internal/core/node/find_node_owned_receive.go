@@ -103,10 +103,26 @@ func (s *Service) takeOwnedFindNodeReceive(ctx context.Context, receipt ownedFin
 	if err != nil {
 		return ownedFindNodeIngress{}, err
 	}
-	if !found || source.ConnID() != cell.transport.id {
+	if !found || source.ConnID() != cell.transport.id || (request.Mainnet && !source.Mainnet()) {
 		return ownedFindNodeIngress{}, findnode.ErrUnauthenticated
 	}
 	return ownedFindNodeIngress{capture: cell.capture, transport: cell.transport, source: source, stamp: cell.stamp, received: cell.received, request: request, wire: cell.wire}, nil
+}
+
+// Resolve the writer and the signing domain of the same captured F1 session.
+func (s *Service) d2LocalLink(source findnode.Session) localD2Link {
+	id, connID := source.Identity(), source.ConnID()
+	if !s.localD2.permits(id) {
+		return localD2Link{}
+	}
+	s.peerMu.RLock()
+	defer s.peerMu.RUnlock()
+	entry := s.connEntryByIDLocked(connID)
+	info, ok := snapshotEntryLocked(connID, entry)
+	if !ok || info.identity != id || (!s.localD2.xorRelay && !d2Loopback(info.remoteAddr)) {
+		return localD2Link{}
+	}
+	return localD2Link{life: entry.common, core: entry.core, mainnet: source.Mainnet()}
 }
 
 // Called by the two ORIGINAL bounded read lanes before capture/parse/Node waits.
@@ -139,7 +155,7 @@ func (s *Service) dispatchOwnedFindNodeReceive(receipt ownedFindNodeReceive) err
 	}
 	var localSource localD2Link
 	if s.localD2 != nil {
-		localSource = s.d2LocalLink(ingress.source.Identity(), ingress.source.ConnID())
+		localSource = s.d2LocalLink(ingress.source)
 		if localSource.core == nil || localSource.life != ingress.transport.life {
 			return findnode.ErrUnauthenticated
 		}
@@ -182,7 +198,7 @@ func (s *Service) dispatchOwnedFindNodeReceive(receipt ownedFindNodeReceive) err
 	target := findnode.Session{}
 	for _, original := range observation.facts.allOriginal {
 		if original != ingress.source && original.Identity() == ingress.request.Target && (target == (findnode.Session{}) || original.ConnID() < target.ConnID()) {
-			if s.localD2 == nil || s.d2LocalLink(original.Identity(), original.ConnID()).core != nil {
+			if s.localD2 == nil || s.d2LocalLink(original).core != nil {
 				target = original
 			}
 		}

@@ -15,6 +15,11 @@ import (
 
 func provenFixture(t *testing.T, connID domain.ConnID, group domain.SourceGroup, opened Instant, remote ...*identity.Identity) (Session, *identity.Identity) {
 	t.Helper()
+	return provenNetworkFixture(t, connID, group, opened, false, remote...)
+}
+
+func provenNetworkFixture(t *testing.T, connID domain.ConnID, group domain.SourceGroup, opened Instant, mainnet bool, remote ...*identity.Identity) (Session, *identity.Identity) {
+	t.Helper()
 	a, err := identity.Generate()
 	if err != nil {
 		t.Fatal(err)
@@ -26,12 +31,17 @@ func provenFixture(t *testing.T, connID domain.ConnID, group domain.SourceGroup,
 	if len(remote) == 1 {
 		b = remote[0]
 	}
-	network := domain.NetworkID("gazeta-devnet")
-	al, err := sessionv2.NewLocal(a, network)
+	local := func(id *identity.Identity) (sessionv2.Local, error) {
+		if mainnet {
+			return sessionv2.NewMainnetLocal(id)
+		}
+		return sessionv2.NewLocal(id, domain.LegacyMainnetID)
+	}
+	al, err := local(a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bl, err := sessionv2.NewLocal(b, network)
+	bl, err := local(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +75,10 @@ func provenFixture(t *testing.T, connID domain.ConnID, group domain.SourceGroup,
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	intro := protocol.Frame{Version: 31, Capabilities: []string{string(domain.CapOverlayFindNodeV1)}}
+	if mainnet {
+		intro.Version = 32
+		intro.MinimumProtocolVersion = 31
+	}
 	type result struct {
 		s   sessionv2.ProvenSession
 		err error

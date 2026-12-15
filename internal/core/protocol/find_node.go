@@ -28,13 +28,17 @@ var (
 
 // These codecs do not install handlers or grant overlay rights. The caller
 // must establish the proven v2 session, negotiated capability and admission.
+// Mainnet requests v2 on this hop. Once a relay has to send v1,
+// all subsequent hops preserve v1, including the target's answer.
 type FindNodeRequest struct {
+	Mainnet   bool
 	ID        domain.FindNodeRequestID
 	Target    domain.PeerIdentity
 	Challenge domain.FindNodeChallenge
 }
 
 type FindNodeAnswer struct {
+	Mainnet   bool
 	ID        domain.FindNodeRequestID
 	Target    domain.PeerIdentity
 	PublicKey identity.PublicKey
@@ -58,41 +62,57 @@ type findNodeAnswerWire struct {
 	Signature string                   `json:"sig"`
 }
 
-func parseFindNodeFields(raw []byte, frameType string, names ...string) (map[string]json.RawMessage, error) {
+func findNodeVersion(mainnet bool) uint8 {
+	if mainnet {
+		return 2
+	}
+	return 1
+}
+
+// SigningNetwork identifies the one mainnet transcript to verify. The
+// signature binds this choice through the length-prefixed network ID.
+func (a FindNodeAnswer) SigningNetwork() domain.NetworkID {
+	if a.Mainnet {
+		return domain.MainnetID
+	}
+	return domain.LegacyMainnetID
+}
+
+func parseFindNodeFields(raw []byte, frameType string, names ...string) (map[string]json.RawMessage, bool, error) {
 	if len(raw) > MaxFindNodeFrameBytes {
-		return nil, fmt.Errorf("%w: size cap exceeded", ErrFindNodeMalformed)
+		return nil, false, fmt.Errorf("%w: size cap exceeded", ErrFindNodeMalformed)
 	}
 	if err := scanDuplicateJSONKeys(raw, 4); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrFindNodeMalformed, err)
+		return nil, false, fmt.Errorf("%w: %w", ErrFindNodeMalformed, err)
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrFindNodeMalformed, err)
+		return nil, false, fmt.Errorf("%w: %w", ErrFindNodeMalformed, err)
 	}
 	if len(fields) != len(names) {
-		return nil, fmt.Errorf("%w: closed field set", ErrFindNodeMalformed)
+		return nil, false, fmt.Errorf("%w: closed field set", ErrFindNodeMalformed)
 	}
 	for _, name := range names {
 		value, exists := fields[name]
 		if !exists || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return nil, fmt.Errorf("%w: required field %s", ErrFindNodeMalformed, name)
+			return nil, false, fmt.Errorf("%w: required field %s", ErrFindNodeMalformed, name)
 		}
 	}
 	typeName, err := findNodeField[string](fields, "type")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if typeName != frameType {
-		return nil, fmt.Errorf("%w: frame type", ErrFindNodeMalformed)
+		return nil, false, fmt.Errorf("%w: frame type", ErrFindNodeMalformed)
 	}
 	version, err := findNodeField[uint8](fields, "v")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if version != 1 {
-		return nil, ErrFindNodeVersionUnsupported
+	if version != 1 && version != 2 {
+		return nil, false, ErrFindNodeVersionUnsupported
 	}
-	return fields, nil
+	return fields, version == 2, nil
 }
 
 func findNodeField[T any](fields map[string]json.RawMessage, name string) (T, error) {
@@ -131,7 +151,7 @@ func decodeFindNodeBytes(fields map[string]json.RawMessage, name string, encodin
 }
 
 func ParseFindNodeRequest(raw []byte) (FindNodeRequest, error) {
-	fields, err := parseFindNodeFields(raw, FindNodeFrameType, "type", "v", "id", "target", "challenge")
+	fields, mainnet, err := parseFindNodeFields(raw, FindNodeFrameType, "type", "v", "id", "target", "challenge")
 	if err != nil {
 		return FindNodeRequest{}, err
 	}
@@ -143,11 +163,11 @@ func ParseFindNodeRequest(raw []byte) (FindNodeRequest, error) {
 	if err != nil {
 		return FindNodeRequest{}, err
 	}
-	return FindNodeRequest{ID: id, Target: target, Challenge: domain.FindNodeChallenge(challenge)}, nil
+	return FindNodeRequest{Mainnet: mainnet, ID: id, Target: target, Challenge: domain.FindNodeChallenge(challenge)}, nil
 }
 
 func ParseFindNodeAnswer(raw []byte) (FindNodeAnswer, error) {
-	fields, err := parseFindNodeFields(raw, FindNodeAnswerFrameType, "type", "v", "id", "target", "pubkey", "sig")
+	fields, mainnet, err := parseFindNodeFields(raw, FindNodeAnswerFrameType, "type", "v", "id", "target", "pubkey", "sig")
 	if err != nil {
 		return FindNodeAnswer{}, err
 	}
@@ -170,21 +190,21 @@ func ParseFindNodeAnswer(raw []byte) (FindNodeAnswer, error) {
 	if err != nil {
 		return FindNodeAnswer{}, err
 	}
-	return FindNodeAnswer{ID: id, Target: target, PublicKey: key, Signature: domain.FindNodeSignature(signature)}, nil
+	return FindNodeAnswer{Mainnet: mainnet, ID: id, Target: target, PublicKey: key, Signature: domain.FindNodeSignature(signature)}, nil
 }
 
 func MarshalFindNodeRequest(request FindNodeRequest) ([]byte, error) {
 	if request.Target.IsZero() {
 		return nil, fmt.Errorf("%w: absent target", ErrFindNodeMalformed)
 	}
-	return json.Marshal(findNodeRequestWire{Type: FindNodeFrameType, Version: 1, ID: request.ID, Target: request.Target, Challenge: base64.RawURLEncoding.EncodeToString(request.Challenge[:])})
+	return json.Marshal(findNodeRequestWire{Type: FindNodeFrameType, Version: findNodeVersion(request.Mainnet), ID: request.ID, Target: request.Target, Challenge: base64.RawURLEncoding.EncodeToString(request.Challenge[:])})
 }
 
 func MarshalFindNodeAnswer(answer FindNodeAnswer) ([]byte, error) {
 	if !validFindNodeAnswerKey(answer) {
 		return nil, ErrFindNodeKey
 	}
-	return json.Marshal(findNodeAnswerWire{Type: FindNodeAnswerFrameType, Version: 1, ID: answer.ID, Target: answer.Target, PublicKey: base64.StdEncoding.EncodeToString(answer.PublicKey.Bytes()), Signature: base64.RawURLEncoding.EncodeToString(answer.Signature[:])})
+	return json.Marshal(findNodeAnswerWire{Type: FindNodeAnswerFrameType, Version: findNodeVersion(answer.Mainnet), ID: answer.ID, Target: answer.Target, PublicKey: base64.StdEncoding.EncodeToString(answer.PublicKey.Bytes()), Signature: base64.RawURLEncoding.EncodeToString(answer.Signature[:])})
 }
 
 func validFindNodeAnswerKey(answer FindNodeAnswer) bool {
@@ -226,7 +246,7 @@ func BuildFindNodeAnswerTranscript(network domain.NetworkID, target domain.PeerI
 // VerifyFindNodeAnswer binds the answer to the retained request, not to a
 // challenge supplied by the reply. The caller also binds its original session.
 func VerifyFindNodeAnswer(answer FindNodeAnswer, request FindNodeRequest, network domain.NetworkID) error {
-	if answer.ID != request.ID || answer.Target != request.Target {
+	if answer.ID != request.ID || answer.Target != request.Target || (answer.Mainnet && !request.Mainnet) || answer.Mainnet != (network == domain.MainnetID) {
 		return ErrFindNodeAnswerBinding
 	}
 	if !validFindNodeAnswerKey(answer) {

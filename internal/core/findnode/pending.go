@@ -82,8 +82,7 @@ func (p *PendingTable) Reserve(source, target Session, request protocol.FindNode
 	if err != nil {
 		return Forward{}, err
 	}
-	forwarded := request
-	forwarded.ID = id
+	forwarded := target.forwardRequest(request, id)
 	entry := &pendingEntry{source: source, target: target, request: request, forwarded: forwarded, expires: expires}
 	p.bySource[key] = entry
 	p.byTarget[pendingKey{target, id}] = entry
@@ -100,7 +99,7 @@ func (p *PendingTable) Answer(target Session, answer protocol.FindNodeAnswer, no
 		return Delivery{}, err
 	}
 	entry := p.byTarget[pendingKey{target, answer.ID}]
-	if entry == nil || answer.Target != entry.request.Target || !target.valid() || !entry.source.valid() {
+	if entry == nil || answer.Target != entry.request.Target || entry.forwarded.Mainnet != answer.Mainnet || !target.valid() || !entry.source.valid() {
 		p.counters.Refused++
 		return Delivery{}, ErrUnmatchedAnswer
 	}

@@ -49,7 +49,7 @@ func (intake DormantIntake) MatchOwnedAnswer(input OwnedReceivedAnswer) (OwnedAn
 		return OwnedAnswerWork{}, err
 	}
 	entry := o.pending.targetEntryLocked(pendingKey{cell.target, cell.body.ID})
-	if entry == nil || entry.intake == nil || entry.request.Target != cell.body.Target || !entry.source.valid() || !cell.target.valid() || (entry.intake.phase != candidateDispatching && entry.intake.phase != candidateAwaitingAnswer) || entry.intake.calendar == nil {
+	if entry == nil || entry.intake == nil || entry.request.Target != cell.body.Target || entry.forwarded.Mainnet != cell.body.Mainnet || !entry.source.valid() || !cell.target.valid() || (entry.intake.phase != candidateDispatching && entry.intake.phase != candidateAwaitingAnswer) || entry.intake.calendar == nil {
 		return OwnedAnswerWork{}, ErrUnmatchedAnswer
 	}
 	source, target, request, forwarded, expires := entry.source, entry.target, entry.request, entry.forwarded, entry.expires

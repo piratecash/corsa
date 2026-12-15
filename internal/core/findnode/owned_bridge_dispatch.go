@@ -46,8 +46,7 @@ func ownedForwardOriginal(w *ownedForwardState) bool {
 		return false
 	}
 	row := e.plan.rows[e.plan.order[r.ordinal]]
-	forwarded := row.request
-	forwarded.ID = r.forwarded
+	forwarded := row.target.forwardRequest(row.request, r.forwarded)
 	return r.reservation == row.reservation && r.target == row.target && w.source == row.source && w.target == row.target && w.request == row.request && w.forwarded == forwarded
 }
 

@@ -291,8 +291,7 @@ func (attempt ownedAttempt) commitOwnedFinalLocked(r candidateReservation, calen
 		return ErrDuplicateID
 	}
 	slot.at, slot.latest = plan.slot.at, plan.slot.latest
-	forwarded := entry.request
-	forwarded.ID = id
+	forwarded := entry.target.forwardRequest(entry.request, id)
 	// LAST fallible ownership claim. Nothing below may fail or acquire a lock.
 	if source.fresh && !entry.source.state.sourceWindows.CompareAndSwap(nil, source.windows) {
 		return ErrStaleWork

@@ -366,7 +366,7 @@ func (s *Service) localD2ResponderLinkLocked(info connInfo, required domain.Capa
 	if (required == domain.CapOverlayDMV1 || required == domain.CapOverlayXORSampleV1 || required == domain.CapLocalD2SampleV1) && !slices.Contains(signedCaps, string(domain.CapOverlayXORRelayV1)) {
 		return localD2Link{}
 	}
-	return localD2Link{entry.common, entry.core}
+	return localD2Link{life: entry.common, core: entry.core}
 }
 
 // directDMV2ListenerLocked selects the listener-side authority. The caller

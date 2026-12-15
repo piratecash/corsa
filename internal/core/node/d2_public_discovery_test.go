@@ -150,7 +150,7 @@ func TestXORLookupIsolatedPublic(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := protocol.VerifyFindNodeAnswer(res.Answer, res.Request, domain.NetworkID(networkName)); err != nil {
+		if err := protocol.VerifyFindNodeAnswer(res.Answer, res.Request, domain.MainnetID); err != nil {
 			t.Fatal(err)
 		}
 	}

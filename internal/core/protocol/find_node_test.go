@@ -87,7 +87,7 @@ func TestFindNodeStrictParsing(t *testing.T) {
 			t.Fatalf("invalid answer accepted: %s", raw)
 		}
 	}
-	if _, err := ParseFindNodeRequest([]byte(strings.Replace(findNodeRequestVector, `"v":1`, `"v":2`, 1))); !errors.Is(err, ErrFindNodeVersionUnsupported) {
+	if _, err := ParseFindNodeRequest([]byte(strings.Replace(findNodeRequestVector, `"v":1`, `"v":3`, 1))); !errors.Is(err, ErrFindNodeVersionUnsupported) {
 		t.Fatalf("version error: %v", err)
 	}
 	for _, id := range []string{"0", "18446744073709551615"} {
@@ -205,4 +205,33 @@ func mustFindNodeAnswer(t *testing.T, answer FindNodeAnswer) []byte {
 		t.Fatal(err)
 	}
 	return raw
+}
+
+func TestFindNodeMainnetWireAndTranscript(t *testing.T) {
+	newRequest := strings.Replace(findNodeRequestVector, `"v":1`, `"v":2`, 1)
+	req, err := ParseFindNodeRequest([]byte(newRequest))
+	if err != nil || !req.Mainnet || string(mustFindNodeRequest(t, req)) != newRequest {
+		t.Fatalf("v2 request round trip: %v", err)
+	}
+	b, err := BuildFindNodeAnswerTranscript(domain.MainnetID, req.Target, req.Challenge)
+	sum := sha256.Sum256(b)
+	if err != nil || len(b) != 93 || hex.EncodeToString(sum[:]) != "da2bb2a284d6d571b9a9f875f32bdd532982dc34f976fc16df478f0281486408" {
+		t.Fatalf("mainnet transcript %x: %v", sum, err)
+	}
+	// A relay cannot turn the published v1 proof into a v2 proof.
+	relabelled := strings.Replace(findNodeAnswerVector, `"v":1`, `"v":2`, 1)
+	answer, err := ParseFindNodeAnswer([]byte(relabelled))
+	if err != nil || !answer.Mainnet || string(mustFindNodeAnswer(t, answer)) != relabelled {
+		t.Fatalf("v2 answer round trip: %v", err)
+	}
+	if err := VerifyFindNodeAnswer(answer, req, answer.SigningNetwork()); !errors.Is(err, ErrFindNodeSignature) {
+		t.Fatalf("relabelled v1 answer: %v", err)
+	}
+	if err := VerifyFindNodeAnswer(answer, req, domain.LegacyMainnetID); !errors.Is(err, ErrFindNodeAnswerBinding) {
+		t.Fatalf("wrong network accepted: %v", err)
+	}
+	req.Mainnet = false
+	if err := VerifyFindNodeAnswer(answer, req, domain.MainnetID); !errors.Is(err, ErrFindNodeAnswerBinding) {
+		t.Fatalf("v2 answer to v1 request: %v", err)
+	}
 }

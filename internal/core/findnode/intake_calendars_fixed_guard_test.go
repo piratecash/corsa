@@ -15,10 +15,10 @@ import (
 func candidateFixedCalendarsSourceErrors(sources map[string][]byte) []string {
 	failures := []string{}
 	rawPins := map[string]string{
-		"owned_bridge_commit.go": "61dfd28229d06a03012b4a0276e1bf3961e7aa05a6aca80154ae672bd3be5255",
-		"intake_owner.go":        "d46df9daabe08dd79f0fb8026c816f15e41694239b32eaed8522a678cb03dbbc",
+		"owned_bridge_commit.go": "aa139baf23de22ffe139d5164e815ba58fec009d41053b18f2ae0dde43d5a3c3",
+		"intake_owner.go":        "13318de52f6ea5aaec1f3d4474d497de3b103fccadc5843450bec51624a52344",
 		"budget.go":              "9a9b95192bd6928694d23cac19550dbb3a29ef9113151130d0d545f19d7fe4fa",
-		"pending.go":             "ecd63fca64c9d921e35bf4e990bdc9934918787b902ce298244884540500c9e0",
+		"pending.go":             "1d5cc0dee125ed75b1090622132200a7a9260ab881a5fcddbda35bf7964c57ee",
 	}
 	signatures := map[string]string{
 		"calendarLocked":      "func(o*intakeCoordinator)calendarLocked(targetdomain.PeerIdentity)*ForwardCalendar",

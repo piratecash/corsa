@@ -19,7 +19,7 @@ func ownedBridgeSourceErrors(sources map[string][]byte) []string {
 	pins := map[string]string{"owned_bridge_bootstrap.go": "2ee7f6b13d859326bbd2fb00e487c9530737a2f722359d762202710d1a1cd827",
 		"owned_bridge_round_execute.go": "dedd956801a9a14580f4e22634d3a5eb579ebe22520eb45eedce564209d7eec4",
 		"owned_bridge_round_plan.go":    "8948ec210326d25339c8475b8d7a2889c01ab15dbf3b320d9be4ab65c403cb51",
-		"owned_bridge_commit.go":        "61dfd28229d06a03012b4a0276e1bf3961e7aa05a6aca80154ae672bd3be5255", "owned_bridge.go": "b88656fb08a5dd33b0f2bdb7b9e52f636eb1b320291e1a390c2c9b683a593f57", "owned_bridge_cut.go": "ec58d8addd9e5f7509a9da3c827fbf0d7b5ffc15ab2d37512d1f2278795c97de", "owned_bridge_scratch.go": "4f2a750803e6118b187eae648f22825452a3dedab9de1da1d9e5ee77d25876a6"}
+		"owned_bridge_commit.go":        "aa139baf23de22ffe139d5164e815ba58fec009d41053b18f2ae0dde43d5a3c3", "owned_bridge.go": "b88656fb08a5dd33b0f2bdb7b9e52f636eb1b320291e1a390c2c9b683a593f57", "owned_bridge_cut.go": "ec58d8addd9e5f7509a9da3c827fbf0d7b5ffc15ab2d37512d1f2278795c97de", "owned_bridge_scratch.go": "4f2a750803e6118b187eae648f22825452a3dedab9de1da1d9e5ee77d25876a6"}
 	got := map[string]string{}
 	closedTypes := map[string]bool{"DormantIntakeProfile": true, "ObservedMember": true, "ObservedDegree": true, "DormantIntake": true, "ObservationSink": true, "OwnedCut": true, "dormantIntakeState": true, "ownedCutState": true}
 	functions := map[string]bool{"NewDormantIntake": true, "NewDormantFixtureIntake": true, "newDormantIntake": true, "newDormantIntakeAt": true, "Seal": true}

@@ -17,10 +17,10 @@ func ownedForwardAliasesSourceErrors(sources map[string][]byte) []string {
 	var failures []string
 	rawPins := map[string]string{
 		"owned_resources.go":     "7b3347cbe548e78ab4a92ebcf4c857545edd33d81d3a3af39c25a079b3aa036a",
-		"owned_bridge_commit.go": "61dfd28229d06a03012b4a0276e1bf3961e7aa05a6aca80154ae672bd3be5255",
+		"owned_bridge_commit.go": "aa139baf23de22ffe139d5164e815ba58fec009d41053b18f2ae0dde43d5a3c3",
 		"budget.go":              "9a9b95192bd6928694d23cac19550dbb3a29ef9113151130d0d545f19d7fe4fa",
-		"intake_owner.go":        "d46df9daabe08dd79f0fb8026c816f15e41694239b32eaed8522a678cb03dbbc",
-		"pending.go":             "ecd63fca64c9d921e35bf4e990bdc9934918787b902ce298244884540500c9e0",
+		"intake_owner.go":        "13318de52f6ea5aaec1f3d4474d497de3b103fccadc5843450bec51624a52344",
+		"pending.go":             "1d5cc0dee125ed75b1090622132200a7a9260ab881a5fcddbda35bf7964c57ee",
 	}
 	for path, want := range rawPins {
 		sum := sha256.Sum256(sources[path])
