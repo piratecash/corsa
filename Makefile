@@ -305,10 +305,12 @@ android-extra-jars: build-dirs
 	done
 	@echo "staged Android JNI jars in $(ANDROID_EXTRA_JARS_DIR)"
 
+# Incremental APK packaging can leave large gaps when libgio.so changes.
+# Clean the Gradle app outputs before each APK, keeping the AAR and Go caches.
 .PHONY: build-android
 build-android: build-dirs check-android-minsdk android-extra-jars
 	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(GOGIO) -target android -buildmode archive -minsdk $(ANDROID_MINSDK) -targetsdk $(ANDROID_TARGETSDK) -appid $(ANDROID_APPID) $(GOGIO_EXTRA_FLAGS) -o $(ANDROID_GIO_ARCHIVE) ./cmd/corsa-android
-	cd $(ANDROID_GRADLE_DIR) && env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(ANDROID_GRADLE) :app:assembleDebug $(ANDROID_GRADLE_ARGS)
+	cd $(ANDROID_GRADLE_DIR) && env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(ANDROID_GRADLE) :app:clean :app:assembleDebug $(ANDROID_GRADLE_ARGS)
 	cp $(ANDROID_GRADLE_DIR)/app/build/outputs/apk/debug/app-debug.apk $(DIST_DIR)/corsa-android.apk
 
 # build-android-debug is build-android with info-level logcat logging
@@ -318,7 +320,7 @@ build-android: build-dirs check-android-minsdk android-extra-jars
 .PHONY: build-android-debug
 build-android-debug: build-dirs check-android-minsdk android-extra-jars
 	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(GOGIO) -target android -buildmode archive -minsdk $(ANDROID_MINSDK) -targetsdk $(ANDROID_TARGETSDK) -appid $(ANDROID_APPID) -tags corsadebug $(GOGIO_EXTRA_FLAGS) -o $(ANDROID_GIO_ARCHIVE) ./cmd/corsa-android
-	cd $(ANDROID_GRADLE_DIR) && env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(ANDROID_GRADLE) :app:assembleDebug $(ANDROID_GRADLE_ARGS)
+	cd $(ANDROID_GRADLE_DIR) && env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(ANDROID_GRADLE) :app:clean :app:assembleDebug $(ANDROID_GRADLE_ARGS)
 	cp $(ANDROID_GRADLE_DIR)/app/build/outputs/apk/debug/app-debug.apk $(DIST_DIR)/corsa-android-debug.apk
 
 # build-android-release produces a release-signed APK: Gradle builds an
@@ -332,7 +334,7 @@ build-android-debug: build-dirs check-android-minsdk android-extra-jars
 .PHONY: build-android-release
 build-android-release: release-check build-dirs check-android-minsdk check-android-keystore android-extra-jars
 	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(GOGIO) -target android -buildmode archive -minsdk $(ANDROID_MINSDK) -targetsdk $(ANDROID_TARGETSDK) -appid $(ANDROID_APPID) $(GOGIO_EXTRA_FLAGS) -o $(ANDROID_GIO_ARCHIVE) ./cmd/corsa-android
-	cd $(ANDROID_GRADLE_DIR) && env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(ANDROID_GRADLE) :app:assembleRelease $(ANDROID_GRADLE_ARGS)
+	cd $(ANDROID_GRADLE_DIR) && env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(ANDROID_GRADLE) :app:clean :app:assembleRelease $(ANDROID_GRADLE_ARGS)
 	cp $(ANDROID_GRADLE_DIR)/app/build/outputs/apk/release/app-release-unsigned.apk $(DIST_DIR)/corsa-android-release.apk
 	@echo "re-signing APK with $(ANDROID_KEYSTORE) (apksigner, password via env)"
 	@pass="$$ANDROID_KEYSTORE_PASS"; \
