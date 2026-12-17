@@ -42,7 +42,8 @@ func (d *Dir) DurablePreflight() error {
 	if err := d.durableFailure(durablePreflight); err != nil {
 		return err
 	}
-	return d.durablePlatformPreflight()
+	// Probe the same directory flush required after rename and unlink.
+	return d.syncDurableDirectory()
 }
 
 // DurableWrite syncs an owner-only temp before replacement, then syncs the
@@ -64,13 +65,7 @@ func (d *Dir) DurableWrite(name string, raw []byte) (DurableCommit, error) {
 	if err := d.durableFailure(durableRename); err != nil {
 		return DurableNotCommitted, err
 	}
-	if err := d.root.Rename(temporary, name); err != nil {
-		return DurableNotCommitted, stripPath(err)
-	}
-	if err := d.syncDurableParent(); err != nil {
-		return DurableIndeterminate, err
-	}
-	return DurableCommitted, nil
+	return d.publishDurable(temporary, name)
 }
 
 func (d *Dir) writeDurableTemp(raw []byte) (string, error) {
@@ -129,15 +124,15 @@ func (d *Dir) DurableRemove(name string) (DurableCommit, error) {
 	if err := d.root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return DurableNotCommitted, stripPath(err)
 	}
-	if err := d.syncDurableParent(); err != nil {
+	return d.confirmDurableParent()
+}
+
+func (d *Dir) confirmDurableParent() (DurableCommit, error) {
+	if err := d.durableFailure(durableDirectorySync); err != nil {
+		return DurableIndeterminate, err
+	}
+	if err := d.syncDurableDirectory(); err != nil {
 		return DurableIndeterminate, err
 	}
 	return DurableCommitted, nil
-}
-
-func (d *Dir) syncDurableParent() error {
-	if err := d.durableFailure(durableDirectorySync); err != nil {
-		return err
-	}
-	return d.syncDurableDirectory()
 }

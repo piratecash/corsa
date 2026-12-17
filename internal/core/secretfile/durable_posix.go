@@ -3,14 +3,11 @@
 package secretfile
 
 import (
-	"golang.org/x/sys/unix"
 	"io/fs"
 	"os"
-)
 
-// Directory sync itself is the preflight: a filesystem unable to confirm its
-// namespace is rejected before any guard or main-file replacement.
-func (d *Dir) durablePlatformPreflight() error { return d.syncDurableDirectory() }
+	"golang.org/x/sys/unix"
+)
 
 func (d *Dir) syncDurableDirectory() error {
 	directory, err := d.root.Open(".")
@@ -47,4 +44,11 @@ func (d *Dir) openRegularForRead(name string) (*os.File, error) {
 		return nil, fs.ErrInvalid
 	}
 	return file, nil
+}
+
+func (d *Dir) publishDurable(temporary, name string) (DurableCommit, error) {
+	if err := d.root.Rename(temporary, name); err != nil {
+		return DurableNotCommitted, stripPath(err)
+	}
+	return d.confirmDurableParent()
 }

@@ -1,5 +1,3 @@
-//go:build !windows
-
 package secretfile
 
 import (
@@ -92,7 +90,8 @@ func TestDurableOperationsStayRelativeToThePinnedDirectory(t *testing.T) {
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	dir, err := Open(path)
+	// Opening via Sub allows the directory to be renamed on Windows too.
+	dir, err := openDir(t, parent).Sub("original")
 	if err != nil {
 		t.Fatal(err)
 	}

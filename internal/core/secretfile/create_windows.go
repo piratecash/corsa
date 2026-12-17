@@ -11,12 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// create_windows.go is the whole Windows story for this package, kept in one
-// file on purpose: it is the only code in the tree that talks to the NT API,
-// and it is the only code whose correctness cannot be established by the test
-// suite on a POSIX machine.
-//
-// Two properties are needed, and neither can be had from the os package:
+// Windows secret creation requires two properties that os alone cannot provide.
 //
 //   - The file must be born owner-only. On NTFS the mode passed to a create
 //     means nothing; permissions come from the parent's inheritable ACEs. If
@@ -163,42 +158,9 @@ func restrictDirectory(dir *Dir) error {
 		return fmt.Errorf("read owner-only dacl: %w", err)
 	}
 
-	directory, err := dir.root.Open(".")
+	handle, err := dir.reopenDirectory(windows.READ_CONTROL | windows.WRITE_DAC)
 	if err != nil {
-		return stripPath(err)
-	}
-	defer func() { _ = directory.Close() }()
-
-	// Empty name + RootDirectory == "the object RootDirectory refers to".
-	var sameObject windows.NTUnicodeString
-	attributes := &windows.OBJECT_ATTRIBUTES{
-		RootDirectory: windows.Handle(directory.Fd()),
-		ObjectName:    &sameObject,
-		Attributes:    windows.OBJ_CASE_INSENSITIVE,
-	}
-	attributes.Length = uint32(unsafe.Sizeof(*attributes))
-
-	var handle windows.Handle
-	var status windows.IO_STATUS_BLOCK
-	err = windows.NtCreateFile(
-		&handle,
-		windows.SYNCHRONIZE|windows.READ_CONTROL|windows.WRITE_DAC,
-		attributes,
-		&status,
-		nil,
-		0,
-		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
-		windows.FILE_OPEN,
-		windows.FILE_SYNCHRONOUS_IO_NONALERT|
-			windows.FILE_DIRECTORY_FILE|
-			windows.FILE_OPEN_FOR_BACKUP_INTENT,
-		0,
-		0,
-	)
-	runtime.KeepAlive(attributes)
-	runtime.KeepAlive(directory)
-	if err != nil {
-		return fmt.Errorf("reopen directory for dacl change: %w", ntStatusError(err))
+		return fmt.Errorf("reopen directory for dacl change: %w", err)
 	}
 	defer func() { _ = windows.CloseHandle(handle) }()
 
@@ -210,4 +172,49 @@ func restrictDirectory(dir *Dir) error {
 		return fmt.Errorf("apply owner-only dacl: %w", err)
 	}
 	return nil
+}
+
+// An empty NT name reopens the pinned object with the access needed for
+// this operation. No ambient path is resolved.
+func (dir *Dir) reopenDirectory(access uint32) (windows.Handle, error) {
+	return dir.openRelative(&windows.NTUnicodeString{}, access,
+		windows.FILE_DIRECTORY_FILE|windows.FILE_OPEN_FOR_BACKUP_INTENT)
+}
+
+// objectName is either empty or a single validated component.
+func (dir *Dir) openRelative(objectName *windows.NTUnicodeString, access, options uint32) (windows.Handle, error) {
+	directory, err := dir.root.Open(".")
+	if err != nil {
+		return 0, stripPath(err)
+	}
+	defer func() { _ = directory.Close() }()
+
+	attributes := &windows.OBJECT_ATTRIBUTES{
+		RootDirectory: windows.Handle(directory.Fd()),
+		ObjectName:    objectName,
+		Attributes:    windows.OBJ_CASE_INSENSITIVE,
+	}
+	attributes.Length = uint32(unsafe.Sizeof(*attributes))
+
+	var handle windows.Handle
+	var status windows.IO_STATUS_BLOCK
+	err = windows.NtCreateFile(
+		&handle,
+		windows.SYNCHRONIZE|access,
+		attributes,
+		&status,
+		nil,
+		0,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		windows.FILE_OPEN,
+		windows.FILE_SYNCHRONOUS_IO_NONALERT|options,
+		0,
+		0,
+	)
+	runtime.KeepAlive(attributes)
+	runtime.KeepAlive(directory)
+	if err != nil {
+		return 0, ntStatusError(err)
+	}
+	return handle, nil
 }

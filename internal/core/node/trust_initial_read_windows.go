@@ -2,6 +2,6 @@ package node
 
 import "os"
 
-// Preserve ordinary Windows startup. The strict nonblocking protected backend
-// is unavailable there, so these bytes can never earn confirmed K authority.
+// Preserve the legacy initial read. Local contact authority requires a
+// separate audited, handle-relative reread and durable confirmation.
 func readInitialTrustFile(path string) ([]byte, error) { return os.ReadFile(path) }

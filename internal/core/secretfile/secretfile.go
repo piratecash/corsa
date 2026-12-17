@@ -295,7 +295,7 @@ func WriteFile(path string, payload []byte) error {
 // operations are the primitive callers reach for once they have decided WHERE;
 // letting a separator through would quietly undo that decision.
 func checkSingleName(name string) error {
-	if name == "" || name != filepath.Base(name) || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+	if !filepath.IsLocal(name) || name != filepath.Base(name) || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
 		return fmt.Errorf("secretfile: %q is not a single file name", name)
 	}
 	return nil

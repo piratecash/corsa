@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -50,6 +51,33 @@ func TestDesktopDHTRole(t *testing.T) {
 			svc, err := create(cfg, id, nil)
 			if err != nil {
 				t.Fatal(err)
+			}
+			t.Cleanup(svc.WaitBackground)
+			if err := svc.StartupRefusal(); err != nil {
+				t.Fatal(err)
+			}
+			if tc.role == "" && tc.xor {
+				// Reopen the profile with its installed inbound journal. Both
+				// launches must keep the default XOR role and pass preflight.
+				svc.WaitBackground()
+				raw, err := os.ReadFile(cfg.SecureSessionStorePath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var pins struct {
+					Quota string `json:"inbound_pin_quota"`
+				}
+				if err := json.Unmarshal(raw, &pins); err != nil || pins.Quota == "" || svc.DHTStats().Role != "xor" {
+					t.Fatalf("first launch did not install the XOR journal: %v", err)
+				}
+				svc, err = create(cfg, id, nil)
+				if err != nil {
+					t.Fatalf("reopen profile: %v", err)
+				}
+				t.Cleanup(svc.WaitBackground)
+				if err := svc.StartupRefusal(); err != nil {
+					t.Fatal(err)
+				}
 			}
 			table := rpc.NewCommandTable()
 			rpc.RegisterAllCommands(table, svc, nil, nil, nil)
