@@ -157,6 +157,7 @@ func (s *Service) d4FileSession(conn net.Conn, peer domain.PeerIdentity, dialer 
 	}
 	d.files[peer] = conn
 	d.mu.Unlock()
+	s.presenceProber.deferDHTForFile()
 	defer func() {
 		d.mu.Lock()
 		delete(d.files, peer)

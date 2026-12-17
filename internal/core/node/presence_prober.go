@@ -5,6 +5,7 @@ import (
 	cryptorand "crypto/rand"
 	"crypto/sha256"
 	mathrand "math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -136,7 +137,9 @@ type presenceProbeAttempt struct {
 // Its mutex is a leaf and is never held across a send: the enqueue reaches into
 // the datagram pipeline, which takes locks of its own.
 type presenceProber struct {
-	svc *Service
+	svc      *Service
+	liveness *getIdentityHandler
+	nextDHT  presenceInstant
 
 	mu       sync.Mutex
 	attempts map[domain.PeerIdentity]presenceProbeAttempt
@@ -146,6 +149,7 @@ type presenceProber struct {
 func newPresenceProber(svc *Service) *presenceProber {
 	return &presenceProber{
 		svc:      svc,
+		liveness: newGetIdentityHandler(svc, domain.NetworkID(networkName), time.Now),
 		attempts: make(map[domain.PeerIdentity]presenceProbeAttempt),
 		nextDue:  make(map[domain.PeerIdentity]presenceInstant),
 	}
@@ -266,14 +270,24 @@ func (p *presenceProber) attemptForTargetLocked(target domain.PeerIdentity) (dom
 // probeDue sends probes for every contact whose turn it is.
 func (p *presenceProber) probeDue(ctx context.Context, now presenceInstant) {
 	layer := p.svc.datagramLayer()
-	if layer == nil || layer.pipeline == nil {
+	if (layer == nil || layer.pipeline == nil) && !p.svc.dhtPrimary() {
 		return
 	}
 
 	presence := p.svc.PresenceSnapshot()
 	inFlight := p.inFlightCount()
 
-	for _, contact := range sortedIdentities(p.svc.presenceContacts()) {
+	contacts := sortedIdentities(p.svc.presenceContacts())
+	if p.svc.dhtPrimary() {
+		// When several contacts have no mesh route, the oldest due
+		// probe gets the next background lookup, regardless of peer ID.
+		p.mu.Lock()
+		slices.SortStableFunc(contacts, func(a, b domain.PeerIdentity) int {
+			return p.nextDue[a].t.Compare(p.nextDue[b].t)
+		})
+		p.mu.Unlock()
+	}
+	for _, contact := range contacts {
 		if inFlight >= presenceProbeMaxInFlight {
 			return
 		}
@@ -292,6 +306,10 @@ func (p *presenceProber) probeDue(ctx context.Context, now presenceInstant) {
 			// and a probe they cannot answer would produce strikes and end
 			// as a false offline. They are served by the route fallback.
 			p.deferNext(contact, now)
+			continue
+		}
+		if p.svc.dhtPrimary() && !p.dhtProbeDue(now) && !p.svc.meshPresenceReachable(contact) {
+			// Leave this contact due for the next window.
 			continue
 		}
 		if p.sendProbe(ctx, contact, now) {
@@ -445,8 +463,16 @@ func (p *presenceProber) sendProbe(ctx context.Context, target domain.PeerIdenti
 	}
 	p.mu.Unlock()
 
+	if p.startDHTProbe(ctx, frame, now) {
+		return true
+	}
+	return p.sendMeshProbe(ctx, frame)
+}
+
+func (p *presenceProber) sendMeshProbe(ctx context.Context, frame protocol.DatagramFrame) bool {
+	label, target := frame.Src, frame.Dst
 	layer := p.svc.datagramLayer()
-	if layer == nil || layer.pipeline == nil {
+	if layer == nil || layer.pipeline == nil || ctx.Err() != nil || (p.svc.dhtPrimary() && (!p.ownsAttempt(label) || !p.svc.meshPresenceReachable(target))) {
 		p.dropAttempt(label)
 		return false
 	}
@@ -572,11 +598,12 @@ func (p *presenceProber) HandleAnswer(label datagram.Label, payload []byte) bool
 	// The answer is claimed — it is our label, so the resolver must not see
 	// it — but the attempt stays open until something proves the target
 	// answered. Losing the race to a forged reply must cost nothing.
-	layer := p.svc.datagramLayer()
-	if layer == nil {
+	network := p.svc.LayerNetwork()
+	if layer := p.svc.datagramLayer(); layer != nil {
+		network = layer.network
+	} else if !p.svc.dhtPrimary() {
 		return true
 	}
-	network := layer.network
 
 	parsed, err := protocol.ParsePostIdentityPayload(payload)
 	if err != nil {

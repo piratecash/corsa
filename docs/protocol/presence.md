@@ -148,11 +148,20 @@ The state of one contact is derived in this order. The order is the contract.
 
 ### 4. The liveness probe
 
-The probe is an ordinary `get_identity` datagram with `target_proof` set, and
-its answer is a `post_identity` carrying the signature. No new datagram type,
-no protocol version bump, no capability: a contact that has never heard of
-presence answers correctly, because it is answering the request it already
-implements.
+In `xor` and `light`, the prober first tries [D4](overlay_find_node.md). The target
+advertises `overlay_contact_v1` in the authenticated session. The `contact_presence_v1`
+request carries a fresh label and the sealed `get_identity` question with `target_proof`.
+The target matches the claimed contact to the TLS peer, checks reciprocity and replay
+across both transports, and returns a signed `post_identity` only on success.
+The lookup and TLS handshake alone cannot renew presence.
+
+Background probes share the FIND_NODE budget and start at most one lookup per node
+per 30 seconds. Opening a D4 file stream postpones background DHT probes for 30 seconds
+at both ends so the download can resume after an interruption. When there is no mesh route, overdue contacts wait their turn, oldest first.
+A busy or unsupported D4 path can fall back to the existing mesh datagram before
+the first application write. D4 has no per-probe wire witness. Silence does not count
+as an offline strike and the last proof expires normally. First-hop guards below
+apply to mesh probes.
 
 - **What a valid proof establishes.** The holder of the contact's secret key
   processed this attempt. It is bound to a fresh per-attempt label and to the
@@ -613,11 +622,21 @@ CONTACT any traffic concerned.
 
 ### 4. Liveness-проба
 
-Проба — обычная датаграмма `get_identity` с флагом `target_proof`, ответ —
-`post_identity` с подписью. Нового типа датаграммы нет, версия протокола не
-поднимается, capability не требуется: контакт, никогда не слышавший о
-присутствии, отвечает корректно, потому что отвечает на запрос, который уже
-умеет.
+В режимах `xor` и `light` узел сначала пробует [D4](overlay_find_node.md). Получатель
+объявляет `overlay_contact_v1` в защищённой сессии. Запрос `contact_presence_v1`
+содержит свежую метку и вопрос `get_identity` с запечатанной заявкой и флагом
+`target_proof`. Получатель сверяет автора заявки с участником TLS-сессии, проверяет
+взаимность контакта и повторы на обоих путях. Только после этого он отвечает подписанным
+`post_identity`. Успешный поиск и установка TLS-сессии сами по себе статус не продлевают.
+
+Фоновые пробы расходуют общий лимит FIND_NODE. Узел запускает для них не более одного
+поиска за 30 секунд. При открытии файлового потока D4 обе стороны откладывают фоновые
+проверки через DHT на 30 секунд, чтобы оставался резерв для возобновления загрузки. Контакты без маршрута mesh ждут своей очереди, начиная с самой
+давней просроченной проверки. Если D4 занят или недоступен, до первой попытки записи
+вопроса можно отправить обычную датаграмму через mesh. D4 не подтверждает выход каждой
+пробы в сеть, поэтому молчание не приближает переход в `offline`. Срок действия
+последнего доказательства истекает как обычно. Правила выбора первого узла ниже
+относятся к mesh.
 
 - **Что доказывает валидный proof.** Владелец секретного ключа контакта
   обработал именно эту попытку. Подпись привязана к свежему ярлыку попытки и к

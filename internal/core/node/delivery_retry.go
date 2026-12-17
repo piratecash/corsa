@@ -3521,7 +3521,11 @@ func (s *Service) dispatchEnvelopeRetry(envelope protocol.Envelope, dispatchedAt
 	// skips the pre-wire gate is how a message the author has just recalled
 	// still reaches the recipient, with the deletion recording it as never
 	// emitted and scheduling nothing.
-	s.executeGossipTargets(envelope, gossipTargets, deliveryDispatchRef{Envelope: envelope, DispatchedAt: dispatchedAt})
+	var dispatch deliveryDispatchRef
+	if envelope.Topic != protocol.TopicControlDM {
+		dispatch = deliveryDispatchRef{Envelope: envelope, DispatchedAt: dispatchedAt}
+	}
+	s.executeGossipTargets(envelope, gossipTargets, dispatch)
 
 	relayed := relaySendRefused
 	if decision.RelayNextHop != nil {

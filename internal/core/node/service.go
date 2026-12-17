@@ -7960,7 +7960,11 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 	// Keep transit, direct-only and synchronous provenance dispatches
 	// on their existing paths. A normal local DM must not start mesh
 	// discovery or gossip while its primary lookup is pending.
-	primary := routesStored && ownAuthored && msg.Via == "" && storeResult == StoreInserted && r2a == nil && s.d4Eligible(envelope)
+	localDispatch := routesStored && ownAuthored && msg.Via == "" && storeResult == StoreInserted && r2a == nil
+	if localDispatch && msg.Topic == protocol.TopicControlDM && s.startD4Control(envelope) {
+		return true, count, ""
+	}
+	primary := localDispatch && s.d4Eligible(envelope)
 	var decision RoutingDecision
 	if !primary {
 		decision = s.router.Route(envelope)

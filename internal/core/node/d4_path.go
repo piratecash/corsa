@@ -45,6 +45,7 @@ type d4Delivery struct {
 	// admit new ones, even after the corresponding TLS session closes.
 	issued         map[domain.FindNodeChallenge]d4Ticket
 	sending        messageIdentity
+	controlSending bool
 	files          map[domain.PeerIdentity]net.Conn
 	fileOpening    domain.PeerIdentity
 	nextFileLookup time.Time
@@ -287,6 +288,12 @@ func (s *Service) d4Session(parent context.Context, p *d4Path, use func(context.
 	var session sessionv2.ProvenSession
 	intro := protocol.Frame{Version: config.ProtocolVersion, MinimumProtocolVersion: config.MinimumProtocolVersion}
 	if p.down == nil {
+		// The signed inner introduction lets an origin fall back before
+		// sending a command that the destination cannot decode.
+		intro.Capabilities = []string{d4Contacts}
+		if s.datagramLayer() != nil {
+			intro.Capabilities = append(intro.Capabilities, d4Reactions)
+		}
 		session, err = sessionv2.Accept(ctx, wire, local, intro, s.secureSessions.certificates, sessionv2.DefaultTimeouts)
 	} else {
 		session, err = sessionv2.Dial(ctx, wire, local, intro, sessionv2.ExpectPeer(p.request.Target), sessionv2.DefaultTimeouts)

@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"slices"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -14,7 +16,8 @@ import (
 	"github.com/piratecash/corsa/internal/core/sessionv2"
 )
 
-// One fresh ticket per operation: key request, DM with receipt or a
+// One fresh ticket per operation: key request, DM with receipt,
+// contact operation or a
 // bounded exchange of signed file commands.
 type d4Message struct {
 	Secret  [32]byte                `json:"secret"`
@@ -156,7 +159,16 @@ func (s *Service) d4Accept(p *d4Path) {
 			s.d4AnswerKeys(conn)
 			return
 		}
-		if frame.Type != "send_message" || frame.Topic != "dm" || frame.Address != peer.Identity.String() || frame.Recipient != s.identity.Address ||
+		if frame.Type == d4Presence {
+			s.answerD4Presence(conn, peer.Identity, frame)
+			return
+		}
+		if frame.Type == d4Reactions {
+			s.acceptD4Reaction(ctx, conn, p, peer, frame.Body)
+			return
+		}
+		control := frame.Type == "send_control_message" && frame.Topic == protocol.TopicControlDM
+		if (!control && (frame.Type != "send_message" || frame.Topic != "dm")) || frame.Address != peer.Identity.String() || frame.Recipient != s.identity.Address ||
 			directmsg.HasV2EnvelopePrefix([]byte(frame.Body)) {
 			return
 		}
@@ -166,6 +178,14 @@ func (s *Service) d4Accept(p *d4Path) {
 		}
 		msg.SenderPubKey, msg.SenderBoxKey, msg.SenderBoxSig = peer.Intro.PubKey, peer.Intro.BoxKey, peer.Intro.BoxSig
 		msg.ViaIdentity = peer.Identity
+		if control {
+			// Control DMs belong to the application. No chat row,
+			// delivery receipt or sender-owned data retry is created.
+			if _, _, code := s.storeIncomingMessage(ctx, msg, true); code == "" {
+				_ = json.NewEncoder(conn).Encode(true)
+			}
+			return
+		}
 		reply := make(chan protocol.DeliveryReceipt, 1)
 		msg.d4Receipt = reply
 		if _, _, code := s.storeIncomingMessage(ctx, msg, true); code != "" {
@@ -187,4 +207,62 @@ func (s *Service) d4Reply(ctx context.Context, msg incomingMessage) {
 	if signed, ok := s.prepareOwnDeliveryReceipt(ctx, receipt, true); ok {
 		msg.d4Receipt <- signed
 	}
+}
+
+// One operation on a fresh, authenticated D4 path. Once a write might have
+// reached the target the caller must not send a parallel copy via mesh.
+func (s *Service) d4Contact(parent context.Context, target domain.PeerIdentity, frame protocol.Frame) (wrote bool, reply []byte) {
+	if !s.dhtPrimary() || s.runCtx == nil || target.IsZero() || s.isSelfIdentity(target) || !d4FrameFits(frame) {
+		return
+	}
+	timeout := d4Lifetime
+	if frame.Type == d4Reactions {
+		// Deleting a message waits for pending reaction sends to finish.
+		// Bound that wait even if the remote endpoint never acknowledges.
+		timeout = 3 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	stop := context.AfterFunc(s.runCtx, cancel)
+	defer stop()
+	capability := d4Contacts
+	attempts := 2
+	switch frame.Type {
+	case d4Presence:
+		attempts = 1
+	case d4Reactions:
+		capability = d4Reactions
+	case "send_control_message":
+	default:
+		return
+	}
+	result, first, secret, err := s.lookupD2Attempts(ctx, target, true, attempts)
+	if err != nil {
+		return
+	}
+	path := &d4Path{request: result.Request, down: first.core}
+	if !s.d4Reserve(path) {
+		return
+	}
+	s.d4Session(ctx, path, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer) {
+		if ctx.Err() != nil || peer.Identity != target || !slices.Contains(peer.Intro.Capabilities, capability) {
+			return
+		}
+		if frame.Type == d4Presence && !s.contactForPresence(target) {
+			return
+		}
+		packet, err := json.Marshal(d4Message{Secret: secret, Ticket: result.Answer, Message: frame})
+		if err != nil || len(packet) >= protocol.MaxFrameLine {
+			return
+		}
+		wrote = true
+		if _, err = conn.Write(append(packet, '\n')); err != nil {
+			return
+		}
+		raw, err := bufio.NewReaderSize(conn, protocol.MaxFrameLine).ReadSlice('\n')
+		if err == nil && ctx.Err() == nil {
+			reply = raw
+		}
+	})
+	return
 }

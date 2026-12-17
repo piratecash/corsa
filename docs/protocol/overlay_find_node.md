@@ -14,6 +14,15 @@ sequenceDiagram
     T-->>R2: v2 · Sign(T, corsa-mainnet, C)
     R2-->>R1: v2
     R1-->>A: v2
+    A->>T: D4 via R1 and R2 · TLS
+    T-->>A: Signed capabilities
+    alt Presence
+        A->>T: Sealed claim and fresh label
+        T-->>A: Signed proof for mutual contacts only
+    else Contact command or reaction
+        A->>T: Encrypted dm-control or signed dm_control datagram
+        T-->>A: Acceptance
+    end
 ```
 
 ## English
@@ -73,7 +82,7 @@ A node in `xor` or `light` mode tries DHT first for a locally authored data DM, 
 A busy circuit, exhausted budget, missing path or failed session setup allows mesh fallback
 before a write. Only one local DM lookup runs at a time. Once the sender attempts a write,
 a missing receipt leaves the next attempt to the outbox. There is no parallel mesh copy.
-The `off` and `responder` roles continue to use mesh. Control DMs and direct-only v2 frames retain their existing paths. Every participant
+The `off` and `responder` roles continue to use mesh. Direct-only v2 frames still require a direct connection. Every participant
 must have negotiated `overlay_dm_v1`. Each intermediate hop must also have signed
 `overlay_responder_v1` and `overlay_xor_relay_v1`. Relays that require those declarations
 from endpoints cannot carry light-client D4 traffic. Desktop accepts DMs by default. A receiving headless node
@@ -81,6 +90,16 @@ requires `CORSA_ACCEPT_DM=1`. Desktop uses the same retry queue, contact protect
 receipt verification. Android remains a light client. Relays see the target ID, D4 prefix, common
 challenge, traffic sizes and timing. While waiting for mesh, the queue normally checks again
 after 60 seconds. Repeated searches can reveal continued interest even in an unreachable target.
+
+In `xor` and `light`, each contact operation uses a fresh D4 ticket and the same lookup limits.
+T signs `overlay_contact_v1` in the inner TLS introduction for presence probes and encrypted
+`dm-control` commands. With the datagram layer enabled, T also advertises `contact_reactions_v1`
+for signed `dm_control` datagrams. Only T can consume them. The receiver checks the authenticated
+sender and local destination and applies the usual datagram admission and signature checks.
+A positive acknowledgement is internal to the operation. It creates no chat row or DM delivery
+receipt. If the path, budget or capability is unavailable, A can use mesh before attempting
+the application write. A missing reply after that write cannot trigger a parallel mesh send.
+See [presence](presence.md) for proof verification and scheduling.
 
 For a first message by ID, a sender in `xor` or `light` mode requests the signed record and public layer key
 together over DHT. If the pair cannot be verified it uses the usual live proof, stored record
@@ -112,7 +131,7 @@ for mesh. The sender also checks the final serialized packet before writing.
   cannot use that path. The path never enters the mesh routing table.
 * The endpoints run session v2 with the network field scoped to
   `<network>/overlay_dm_v1/<hex challenge>`. The initiator pins the requested identity. Inside TLS
-  a single JSON line carries the secret, signed answer and a key request, a file stream request or the original DM. The recipient checks
+  a single JSON line carries the secret, signed answer and a key request, file stream request, contact operation or data DM. The recipient checks
   the ticket and the authenticated author before ordinary message admission. The signed delivered
   receipt returns inside TLS and passes the usual verification, including the envelope digest
   for layered messages. When a message store is registered, even a legacy envelope needs a
@@ -272,8 +291,8 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 Если нет пути, исчерпан лимит, канал занят или сессию открыть не удалось, узел пробует mesh.
 Одновременно выполняется один локальный поиск для сообщений. После попытки записи повтором
 при потере квитанции управляет очередь. Параллельная копия в mesh не отправляется.
-Роли `off` и `responder` по-прежнему используют mesh. Управляющие сообщения и кадры только для
-прямой доставки v2 сохраняют прежние пути. Все участники должны согласовать `overlay_dm_v1`.
+Роли `off` и `responder` по-прежнему используют mesh. Для кадров прямой доставки v2 по-прежнему
+нужно прямое соединение. Все участники должны согласовать `overlay_dm_v1`.
 У каждого посредника также проверяются подписанные `overlay_responder_v1` и `overlay_xor_relay_v1`.
 Посредники, которые требуют эти признаки от конечного узла, не смогут передать данные D4 для `light`. Desktop принимает личные сообщения по умолчанию, на принимающем `corsa-node` требуется
 `CORSA_ACCEPT_DM=1`. Desktop использует обычную очередь повторов, правила защиты контакта и проверку
@@ -281,6 +300,17 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 Посредники видят цель, префикс D4, общий вызов, размеры и время передачи данных. В ожидании
 маршрута mesh очередь обычно повторяет проверку через 60 секунд. По повторным поискам можно
 заметить сохраняющийся интерес к адресату, даже если он недоступен.
+
+В режимах `xor` и `light` для каждой служебной операции нужен новый билет D4.
+Все операции расходуют общий лимит поиска. Во вложенной TLS-сессии T подписывает
+`overlay_contact_v1` для проверки присутствия и зашифрованных команд `dm-control`.
+Если включён обработчик датаграмм, T также объявляет `contact_reactions_v1` для подписанных
+датаграмм `dm_control`. Получатель сверяет отправителя с участником сессии, проверяет адресата,
+лимиты и подпись датаграммы. Внутреннее подтверждение приёма не создаёт запись чата или
+квитанцию доставки личного сообщения. Если нет пути, свободного лимита или поддержки операции,
+A может использовать mesh до первой попытки записи запроса. После неё отсутствие ответа
+не запускает параллельную отправку через mesh. Проверка подписи и расписание описаны
+в [протоколе присутствия](presence.md).
 
 При первой отправке по ID узел в роли `xor` или `light` запрашивает подписанную запись и открытый ключ
 вместе через DHT. Если получить проверенную пару не удалось, узел использует обычную
@@ -312,7 +342,7 @@ ID, подпись, разрешение на приём сообщений, п�
   не могут использовать этот путь. В таблицу mesh он не попадает.
 * Конечные узлы запускают сессию v2 с областью `<сеть>/overlay_dm_v1/<вызов в hex>` и проверкой
   ожидаемой идентичности цели. Внутри TLS одна строка JSON содержит секрет, подписанный ответ и
-  запрос ключей, запрос файловой сессии либо исходное сообщение. Получатель проверяет ответ и автора сессии, затем применяет обычные правила приёма.
+  запрос ключей, запрос файловой сессии, служебную операцию либо личное сообщение. Получатель проверяет ответ и автора сессии, затем применяет обычные правила приёма.
   Подписанная квитанция возвращается внутри TLS. Отправитель проверяет её штатным способом, включая
   отпечаток многослойного конверта. Если подключено хранилище, даже для старого конверта
   квитанция D4 требует успешной записи или подтверждения дубликата хранилищем. Копии mesh

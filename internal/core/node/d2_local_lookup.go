@@ -391,12 +391,16 @@ func (s *Service) LookupLocalD2(ctx context.Context, target domain.PeerIdentity)
 // Only the origin retries. Each attempt pays for its own start and uses
 // independent challenge material within the original caller's deadline.
 func (s *Service) lookupD2(ctx context.Context, target domain.PeerIdentity, delivery bool) (LocalD2Result, localD2Link, [32]byte, error) {
+	return s.lookupD2Attempts(ctx, target, delivery, 2)
+}
+
+func (s *Service) lookupD2Attempts(ctx context.Context, target domain.PeerIdentity, delivery bool, attempts int) (LocalD2Result, localD2Link, [32]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, peerRequestTimeout)
 	defer cancel()
 	started := time.Now()
 	var exclude domain.PeerIdentity
 	var last error
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := range attempts {
 		var secret [32]byte
 		rand.Read(secret[:])
 		request := protocol.FindNodeRequest{Target: target, Challenge: secret}
@@ -413,7 +417,7 @@ func (s *Service) lookupD2(ctx context.Context, target domain.PeerIdentity, deli
 		// Let a lone neighbor use the full deadline. Only split it
 		// when there is another eligible first hop to try.
 		window := peerRequestTimeout
-		if attempt == 0 && !s.d2Select(domain.PeerIdentity{}, target, q.neighbor, delivery).id.IsZero() {
+		if attempt+1 < attempts && !s.d2Select(domain.PeerIdentity{}, target, q.neighbor, delivery).id.IsZero() {
 			window /= 2
 		}
 		wait, stop := context.WithTimeout(ctx, window)

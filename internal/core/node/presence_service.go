@@ -552,43 +552,11 @@ func (s *Service) presenceRouteStateFor(identity domain.PeerIdentity) presenceRo
 	return presenceRouteSuppressed
 }
 
-// presenceContactIsProbeable reports whether a liveness probe to this contact
-// could be answered at all.
-//
-// Derived from what the contact DECLARED — the dtype set in their identity
-// record and the datagram layer's own reachability verdict — and never from
-// their silence. Silence from a build that predates the probe is
-// indistinguishable from silence from a node that is gone, and reading it as
-// the latter is the trap named in docs/protocol/presence.md §4: the contact would be declared offline
-// for being old.
-//
-// presenceContactIsProbeable reports whether a liveness probe to this contact
-// can be sent AND will be recognised as coming from a contact.
-//
-// Three things have to hold, and the third one is the correction of a real
-// hole. An earlier revision required only that the datagram layer could reach
-// them; a contact whose box key we lacked was still "probeable", the probe went
-// out WITHOUT the sealed claim, and the target answered it on the public path.
-// That is fail-open: the gate this stage exists for was bypassed by not having
-// a key, and — because the contact counted as probeable — they were also kept
-// out of the route fallback that is meant to cover exactly this case.
-//
-//  1. the datagram layer exists and says the type reaches them;
-//  2. the contact's box key is known, so the sealed reciprocity claim can be
-//     built. Derived from what they DECLARED (their identity record), never
-//     from their silence: silence from an old build is indistinguishable from
-//     silence from a dead one;
-//  3. — and when (2) is missing, a resolution is started, so the next pass has
-//     what it needs instead of this being a permanent state.
-//
-// A contact that fails any of these is not probed at all. They are shown from
-// the route fallback, which is honest about being an inference.
+// Both transports require the contact box key to seal the claim. DHT
+// negotiates support inside the authenticated circuit. Mesh additionally
+// needs a reachable get_identity handler. Never infer support from silence.
 func (s *Service) presenceContactIsProbeable(identity domain.PeerIdentity) bool {
-	if identity.IsZero() {
-		return false
-	}
-	layer := s.datagramLayer()
-	if layer == nil || layer.scheduler == nil {
+	if identity.IsZero() || (!s.dhtPrimary() && s.datagramLayer() == nil) {
 		return false
 	}
 	if s.trust == nil {
@@ -598,6 +566,14 @@ func (s *Service) presenceContactIsProbeable(identity domain.PeerIdentity) bool 
 		// No key, no claim, no probe. Ask for their record so this stops
 		// being true — the fallback covers them meanwhile.
 		s.startPresenceIdentityResolution(identity)
+		return false
+	}
+	return s.dhtPrimary() || s.meshPresenceReachable(identity)
+}
+
+func (s *Service) meshPresenceReachable(identity domain.PeerIdentity) bool {
+	layer := s.datagramLayer()
+	if layer == nil || layer.scheduler == nil {
 		return false
 	}
 	query, err := datagram.NewReachabilityQuery(datagram.ReachabilityQueryOpts{
@@ -728,14 +704,16 @@ func (s *Service) sealLivenessClaim(target, attemptLabel domain.PeerIdentity, at
 	if !known {
 		return nil, false
 	}
-	layer := s.datagramLayer()
-	if layer == nil {
+	network := s.LayerNetwork()
+	if layer := s.datagramLayer(); layer != nil {
+		network = layer.network
+	} else if !s.dhtPrimary() {
 		return nil, false
 	}
 	sealed, err := protocol.SealLivenessProbe(
 		// Wall(): the epoch this token is bound to is a wall-clock quantity by
 		// protocol — both sides derive it from their own calendars.
-		s.identity.BoxPrivateKey, layer.network, local, target, targetBoxKey, attemptLabel, at.Wall())
+		s.identity.BoxPrivateKey, network, local, target, targetBoxKey, attemptLabel, at.Wall())
 	if err != nil {
 		log.Debug().Err(err).Str("identity", target.String()).Msg("presence_probe_claim_unsealed")
 		return nil, false

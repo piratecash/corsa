@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/domain"
+	"github.com/piratecash/corsa/internal/core/ebus"
 	"github.com/piratecash/corsa/internal/core/findnode"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/netcore"
@@ -17,24 +18,34 @@ import (
 // Both endpoints dial R. Neither has a listener or a mesh DM path.
 func lightChain(t *testing.T) (*Service, *Service, *Service, *identity.Identity, *identity.Identity) {
 	t.Helper()
+	return lightChainWith(t, true, nil)
+}
+
+func lightChainWith(t *testing.T, datagrams bool, store ConversationControlStore) (*Service, *Service, *Service, *identity.Identity, *identity.Identity) {
+	t.Helper()
 	start := func(addr string) (*Service, *identity.Identity) {
 		cfg, id := readyTestInputs(t)
 		cfg.ListenAddress = freeAddress(t)
-		cfg.EnableDatagramV1, cfg.HoldDMUntilReachable = true, true
+		cfg.EnableDatagramV1, cfg.HoldDMUntilReachable = datagrams, true
+		bus := ebus.New()
+		t.Cleanup(bus.Shutdown)
 		cfg = deriveTestAdvertisePort(cfg)
 		var s *Service
 		var err error
 		if addr == "" {
-			s, err = NewXORLookupService(cfg, id, nil)
+			s, err = NewXORLookupService(cfg, id, bus)
 		} else {
 			cfg.Type = domain.NodeTypeClient
 			cfg.ConnectOnly, cfg.BootstrapPeers = addr, []string{addr}
-			s, err = NewLightDHTService(cfg, id, nil)
+			s, err = NewLightDHTService(cfg, id, bus)
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
 		s.router = d4NoMesh{}
+		if store != nil {
+			s.RegisterConversationControlStore(store)
+		}
 		if addr == "" {
 			s.connManager.config.MaxSlotsFn = func() int { return 0 }
 		} else if s.CanForward() || s.cfg.EffectiveListenerEnabled() || s.d2DiscoveryEnabled() || slices.Contains(s.Services(), "relay") || slices.Contains(s.localHandshakeCapabilities(), domain.CapMeshDatagramTransitV1) {

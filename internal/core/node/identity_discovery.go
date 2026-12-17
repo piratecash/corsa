@@ -62,7 +62,14 @@ const (
 func registerIdentityDiscoveryTypes(types *datagram.TypeRegistry, svc *Service, network domain.NetworkID) error {
 	clock := func() time.Time { return time.Now().UTC() }
 
-	getHandler := newGetIdentityHandler(svc, network, clock)
+	// One replay window across the mesh and D4 entry points.
+	var getHandler *getIdentityHandler
+	if svc != nil && svc.presenceProber != nil {
+		getHandler = svc.presenceProber.liveness
+	}
+	if getHandler == nil || getHandler.network != network {
+		getHandler = newGetIdentityHandler(svc, network, clock)
+	}
 	if err := types.Register(datagram.TypeRegistration{
 		DType:   domain.DTypeGetIdentity,
 		Modes:   []domain.DatagramMode{domain.DatagramModeRequest},
@@ -257,6 +264,10 @@ func (h *getIdentityHandler) Handle(_ context.Context, delivery datagram.Deliver
 // separated only in the log, and even there without the claimed name, so a log
 // reader is not handed a list of who is probing whom.
 func (h *getIdentityHandler) acceptLivenessClaim(sealed []byte, attemptLabel domain.PeerIdentity) bool {
+	return h.acceptClaimFrom(sealed, attemptLabel, domain.PeerIdentity{})
+}
+
+func (h *getIdentityHandler) acceptClaimFrom(sealed []byte, attemptLabel, sessionPeer domain.PeerIdentity) bool {
 	svc := h.svc
 	if svc == nil || svc.identity == nil || svc.trust == nil {
 		return false
@@ -277,6 +288,9 @@ func (h *getIdentityHandler) acceptLivenessClaim(sealed []byte, attemptLabel dom
 	// The contact's OWN stored box key, not the general knowledge cache: the
 	// question here is "is this one of my contacts", and a key from the cache
 	// would answer a wider question than the one being asked.
+	if !sessionPeer.IsZero() && claim.Asker != sessionPeer {
+		return false
+	}
 	askerBoxKey, known := svc.trust.contactBoxKey(claim.Asker)
 	if !known {
 		// Not a contact of ours. The gate exists for exactly this case, and
