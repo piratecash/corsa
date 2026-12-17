@@ -513,8 +513,8 @@ const (
 	// across releases so older peers continue to interpret the comparison
 	// correctly.
 	ClientVersionMajor = 3
-	ClientVersionMinor = 0
-	ClientVersionBuild = 76
+	ClientVersionMinor = 1
+	ClientVersionBuild = 77
 	// ProtocolVersion is the wire version advertised in hello and welcome.
 	// Version 32 negotiates the mainnet proof domain during TLS. Version
 	// 31 peers still use TLS 1.3 and exporter-bound identity proofs.
