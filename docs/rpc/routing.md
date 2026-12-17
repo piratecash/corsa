@@ -10,7 +10,7 @@ returning peer identities. Counters start at zero on each service start.
 
 | Fields | Meaning |
 |---|---|
-| `role` | Effective role. Full nodes default to `xor`. Explicit `off` and `responder` are respected. |
+| `role` | Full nodes default to `xor` and also support `responder` or `off`. Clients default to `light` and can select `off`. Android always uses `light`. Light endpoints do not relay traffic or count toward `xor_neighbors`. |
 | `started_at`, `read_at` | UTC timestamps. Only compare readings from the same start. |
 | `xor_neighbors` | Distinct connected identities with signed responder and `overlay_xor_relay_v1` capabilities. A relay may still be busy or lack the DM capability. |
 | `lookup_successes`, `lookup_failures` | Completed local FIND_NODE operations. A verified target signature counts as success. Both attempts together count once. No eligible neighbor, exhausted budget and timeout count as failures. Forwarded requests are excluded. |
@@ -676,7 +676,7 @@ All routing commands require `RoutingProvider`. When the provider is nil (e.g., 
 
 | Поля | Что показывают |
 |---|---|
-| `role` | Фактическая роль. Для полных узлов по умолчанию действует `xor`. Явные `off` и `responder` сохраняются. |
+| `role` | Полный узел по умолчанию использует `xor`, также доступны `responder` и `off`. Клиент по умолчанию использует `light`, можно выбрать `off`. На Android всегда действует `light`. Клиенты `light` не пересылают чужой трафик и не входят в `xor_neighbors`. |
 | `started_at`, `read_at` | Время запуска и чтения в UTC. Сравнивайте показания с одинаковым временем запуска. |
 | `xor_neighbors` | Число уникальных подключённых пиров с подписанными признаками responder и `overlay_xor_relay_v1`. Сосед может быть занят или не поддерживать пересылку сообщений. |
 | `lookup_successes`, `lookup_failures` | Завершённые локальные поиски FIND_NODE. Успех требует проверенной подписи цели. Две попытки считаются одним поиском. Отсутствие соседей, исчерпание лимита и таймаут считаются неудачами. Чужие запросы исключены. |

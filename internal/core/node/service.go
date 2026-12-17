@@ -4381,7 +4381,7 @@ func (s *Service) dispatchNetworkFrameOwned(connID domain.ConnID, wire string, o
 		return false
 	}
 
-	if frame.Type == d4Data && s.localD2 != nil && s.localD2.xorRelay {
+	if frame.Type == d4Data && s.dhtPrimary() {
 		s.d4Receive(connID, frame)
 		return true
 	}

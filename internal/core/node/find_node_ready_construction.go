@@ -143,17 +143,34 @@ func prepareFindNodeReadyConstruction(cfg config.Node, id *identity.Identity, pr
 	return r, nil
 }
 
-// One fixed inactive P0 preparation for both closed FullResponder entries.
+// Shared P0 timing and bounds for full responders and client endpoints.
 // This mints the same original Runtime/Ready before the first Service; no
 // product selection, alternate profile, test gate or construction callback.
 func prepareFindNodeReadyFullResponderConstruction(cfg config.Node, id *identity.Identity) (*findNodeReadyConstruction, error) {
-	profile := findNodeBridgeProfile{LocalRole: findNodeRoleResponder,
+	return prepareFindNodeReadyRole(cfg, id, findNodeRoleResponder)
+}
+
+func prepareFindNodeReadyRole(cfg config.Node, id *identity.Identity, role findNodeLocalRole) (*findNodeReadyConstruction, error) {
+	profile := findNodeBridgeProfile{LocalRole: role,
 		Capture: findNodeOwnedCaptureProfile{Degree: degreeProfile{MaxActive: 512}, Priority: findNodePriorityProfile{MaxMembers: 512, MaxRegistryVisits: 1024}},
 		Intake:  findnode.DormantIntakeProfile{Timing: findnode.TimingProfile{Target: 2 * time.Second, Network: 2 * time.Second, Runtime: time.Second}, Round: 100 * time.Millisecond, Slack: 100 * time.Millisecond, InitialTokens: 4},
 	}
 	return prepareFindNodeReadyConstruction(cfg, id, profile,
 		findnode.SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: 8},
 		findnode.OwnedTargetTimingProfile{ServiceBound: 2 * time.Second, RuntimeReserve: 500 * time.Millisecond})
+}
+
+// A light client signs only for its own identity. The target role rejects
+// transit before observation or ticket allocation, even on a hostile link.
+func newFindNodeLightClient(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*Service, error) {
+	if cfg.Type != config.NodeTypeClient {
+		return nil, findnode.ErrInvalid
+	}
+	r, err := prepareFindNodeReadyRole(cfg, id, findNodeRoleTarget)
+	if err != nil {
+		return nil, err
+	}
+	return r.build(cfg, id, bus, productionDatagramConstructor{})
 }
 
 // Closed production-shaped D1 entry. Unknown N-in startup is selected before

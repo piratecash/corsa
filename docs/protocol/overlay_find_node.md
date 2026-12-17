@@ -2,10 +2,12 @@
 
 ```mermaid
 sequenceDiagram
-    participant A as A (32)
-    participant R1 as R1 (32)
-    participant R2 as R2 (32)
-    participant T as T (32)
+    participant A as A (light, 32)
+    participant R1 as R1 (xor, 32)
+    participant R2 as R2 (xor, 32)
+    participant T as T (light, 32)
+    A->>R1: Connect
+    T->>R2: Connect
     A->>R1: FIND_NODE v2 · C
     R1->>R2: v2 · C
     R2->>T: v2 · C
@@ -17,10 +19,14 @@ sequenceDiagram
 ## English
 
 Full nodes in Desktop and `corsa-node` default to `CORSA_D1_ROLE=xor`. This includes relaying
-other nodes' requests and encrypted data. Clients default to `off`, and Android always uses `off`.
-Set `CORSA_D1_ROLE=off` and restart to opt out. Check the effective role and local counters with
+other nodes' requests and encrypted data. Desktop Client and headless clients default to `light`.
+Android always runs as a light client. A light endpoint uses established sessions, initiates
+lookups and signs answers only for its own ID. It advertises `overlay_find_node_v1` and
+`overlay_dm_v1`, with no responder, relay or sampling capability. It never dials extra
+DHT neighbors. Reaching it requires a path to a peer with a live session to it.
+On Desktop and headless nodes, set `CORSA_D1_ROLE=off` and restart to opt out. Check the effective role and local counters with
 [`getDHTStats`](../rpc/routing.md#getdhtstats). A full node in `responder` mode can answer
-FIND_NODE. In `xor` mode the headless `findNode` RPC starts a lookup, and a relay can forward a request
+FIND_NODE. Both `light` and `xor` support the headless `findNode` RPC. An XOR relay can forward a request
 over an authenticated session to a closer relay or directly to the target. An intermediate relay sees
 the target ID. A successful response proves possession of the target key at the time of signing.
 
@@ -63,18 +69,20 @@ The relay cannot tell which operation the encrypted session carried. A pair can 
 forwarding slots for one window, but uses that neighbor's entire minute. Local starts still
 have one reserved slot. Reconnecting the upstream does not reset its quota.
 
-A full `xor` node tries DHT first for a locally authored data DM, including retries.
+A node in `xor` or `light` mode tries DHT first for a locally authored data DM, including retries.
 A busy circuit, exhausted budget, missing path or failed session setup allows mesh fallback
 before a write. Only one local DM lookup runs at a time. Once the sender attempts a write,
 a missing receipt leaves the next attempt to the outbox. There is no parallel mesh copy.
 The `off` and `responder` roles continue to use mesh. Control DMs and direct-only v2 frames retain their existing paths. Every participant
-must have negotiated `overlay_dm_v1` and the XOR relay capability. Desktop accepts DMs by default. A receiving headless node
+must have negotiated `overlay_dm_v1`. Each intermediate hop must also have signed
+`overlay_responder_v1` and `overlay_xor_relay_v1`. Relays that require those declarations
+from endpoints cannot carry light-client D4 traffic. Desktop accepts DMs by default. A receiving headless node
 requires `CORSA_ACCEPT_DM=1`. Desktop uses the same retry queue, contact protection policy and
 receipt verification. Android remains a light client. Relays see the target ID, D4 prefix, common
 challenge, traffic sizes and timing. While waiting for mesh, the queue normally checks again
 after 60 seconds. Repeated searches can reveal continued interest even in an unreachable target.
 
-For a first message by ID, an XOR sender requests the signed record and public layer key
+For a first message by ID, a sender in `xor` or `light` mode requests the signed record and public layer key
 together over DHT. If the pair cannot be verified it uses the usual live proof, stored record
 and key material resolution within the original deadline. One fresh
 session carries `message.type=get_dm_keys_v1` inside the same authenticated request as a DM.
@@ -115,7 +123,7 @@ for mesh. The sender also checks the final serialized packet before writing.
 
 ### File downloads
 
-On a full `xor` node, starting or resuming an accepted download prefers DHT.
+In `xor` and `light` modes, starting or resuming an accepted download prefers DHT.
 Local file commands use the authenticated stream first. Both endpoints need the
 new file operation and each other's trusted contact keys. Intermediaries
 need only the existing D4 capabilities. They see the lookup target, traffic
@@ -208,12 +216,16 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 ## Русский
 
 В Desktop Full и полном `corsa-node` по умолчанию действует `CORSA_D1_ROLE=xor`.
-Узел также пересылает чужие запросы и зашифрованные данные. Для клиентов по умолчанию
-действует `off`, на Android DHT всегда выключена. Для отключения укажите `CORSA_D1_ROLE=off`
-и перезапустите узел. Проверить роль и счётчики можно через
+Узел также пересылает чужие запросы и зашифрованные данные. В режиме Client на Desktop и в `corsa-node`
+по умолчанию включена роль `light`. На Android она действует всегда. Лёгкий клиент
+запускает поиск по открытым соединениям и подписывает ответы только для собственного ID.
+Он объявляет `overlay_find_node_v1` и `overlay_dm_v1`, не объявляет роли посредника,
+не обменивается списками XOR-соседей и не открывает дополнительных соединений для DHT.
+Чтобы найти такой клиент, нужно дойти до узла, с которым у него есть живая сессия.
+Для отключения DHT на Desktop или в `corsa-node` укажите `CORSA_D1_ROLE=off` и перезапустите узел. Проверить роль и счётчики можно через
 [`getDHTStats`](../rpc/routing.md#getdhtstats-1). Полный узел в роли `responder`
 может ответить на FIND_NODE. В роли `xor` узел пересылает запрос по аутентифицированной сессии
-более близкому узлу или самой цели. В `corsa-node` начать поиск можно через локальный RPC `findNode`.
+более близкому узлу или самой цели. В `corsa-node` роли `light` и `xor` позволяют начать поиск через локальный RPC `findNode`.
 Посредник видит идентификатор цели. Подпись ответа доказывает владение ключом цели в момент подписи.
 
 ### Подбор XOR-соседей
@@ -256,20 +268,21 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 пересылки в одном окне и расходует весь минутный лимит соседа. Одно место остаётся для
 собственного поиска узла. Переподключение входящего соседа не сбрасывает его квоту.
 
-Полный узел `xor` сначала ищет путь через DHT для своего личного сообщения, включая повторы.
+В ролях `xor` и `light` узел сначала ищет путь через DHT для своего личного сообщения, включая повторы.
 Если нет пути, исчерпан лимит, канал занят или сессию открыть не удалось, узел пробует mesh.
 Одновременно выполняется один локальный поиск для сообщений. После попытки записи повтором
 при потере квитанции управляет очередь. Параллельная копия в mesh не отправляется.
 Роли `off` и `responder` по-прежнему используют mesh. Управляющие сообщения и кадры только для
-прямой доставки v2 сохраняют прежние пути. Все участники должны согласовать `overlay_dm_v1`
-и роль XOR. Desktop принимает личные сообщения по умолчанию, на принимающем `corsa-node` требуется
+прямой доставки v2 сохраняют прежние пути. Все участники должны согласовать `overlay_dm_v1`.
+У каждого посредника также проверяются подписанные `overlay_responder_v1` и `overlay_xor_relay_v1`.
+Посредники, которые требуют эти признаки от конечного узла, не смогут передать данные D4 для `light`. Desktop принимает личные сообщения по умолчанию, на принимающем `corsa-node` требуется
 `CORSA_ACCEPT_DM=1`. Desktop использует обычную очередь повторов, правила защиты контакта и проверку
 квитанций. Android остаётся лёгким клиентом.
 Посредники видят цель, префикс D4, общий вызов, размеры и время передачи данных. В ожидании
 маршрута mesh очередь обычно повторяет проверку через 60 секунд. По повторным поискам можно
 заметить сохраняющийся интерес к адресату, даже если он недоступен.
 
-При первой отправке по ID узел `xor` запрашивает подписанную запись и открытый ключ
+При первой отправке по ID узел в роли `xor` или `light` запрашивает подписанную запись и открытый ключ
 вместе через DHT. Если получить проверенную пару не удалось, узел использует обычную
 проверку живого ответа, сохранённой записи и ключа в пределах исходного срока.
 В отдельной защищённой сессии он передаёт `message.type=get_dm_keys_v1`. Получатель отвечает
@@ -309,7 +322,7 @@ ID, подпись, разрешение на приём сообщений, п�
 
 ### Скачивание файлов
 
-При начале и возобновлении принятой загрузки полный узел `xor` сначала ищет отправителя
+При начале и возобновлении принятой загрузки узел в роли `xor` или `light` сначала ищет отправителя
 через DHT. Локальные команды идут в первую очередь по защищённому потоку. Конечным
 узлам нужны поддержка файловой операции и ключи друг друга в доверенных
 контактах. Посредникам достаточно прежней поддержки D4. Они видят цель

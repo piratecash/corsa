@@ -22,7 +22,7 @@ const (
 )
 
 func (s *Service) fileOverlay(peer domain.PeerIdentity) net.Conn {
-	if s.localD2 == nil || !s.localD2.xorRelay {
+	if !s.dhtPrimary() {
 		return nil
 	}
 	d := &s.localD2.delivery

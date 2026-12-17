@@ -223,9 +223,17 @@ func newHeadlessApp(options node.ObservationOptions, role string) (*App, error) 
 		role = config.D1RoleFromEnv(cfg.Node.NormalizedType())
 	}
 	switch role {
-	case "off", "responder", "xor":
+	case "off":
+	case "light":
+		if !cfg.Node.NormalizedType().IsClient() {
+			return nil, fmt.Errorf("CORSA_D1_ROLE=light requires a client node")
+		}
+	case "responder", "xor":
+		if cfg.Node.NormalizedType().IsClient() {
+			return nil, fmt.Errorf("CORSA_D1_ROLE must be light or off for client")
+		}
 	default:
-		return nil, fmt.Errorf("CORSA_D1_ROLE must be off, responder or xor")
+		return nil, fmt.Errorf("CORSA_D1_ROLE must be off, light, responder or xor")
 	}
 	// Headless override: the shared config zero value keeps DMs enabled
 	// for the desktop client, but a console node has no user reading
@@ -246,6 +254,8 @@ func newHeadlessApp(options node.ObservationOptions, role string) (*App, error) 
 	var service *node.Service
 	var readouts node.ObservationReadouts
 	switch role {
+	case "light":
+		service, err = node.NewLightDHTService(cfg.Node, id, bus)
 	case "xor":
 		service, err = node.NewXORLookupService(cfg.Node, id, bus)
 	case "responder":
@@ -258,7 +268,7 @@ func newHeadlessApp(options node.ObservationOptions, role string) (*App, error) 
 		return nil, err
 	}
 	return &App{
-		cfg: cfg, service: service, xorLookup: role == "xor",
+		cfg: cfg, service: service, xorLookup: role == "xor" || role == "light",
 		advertisedConnectionObservation: readouts.AdvertisedConnections,
 		rawPinMembershipObservation:     readouts.RawPinMembership,
 		registeredProvenV2Observation:   readouts.RegisteredProvenV2,

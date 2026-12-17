@@ -150,7 +150,9 @@ func (s *Service) localHandshakeCapabilities() []domain.Capability {
 	if s.localFindNodeRole == findNodeRoleResponder {
 		caps = append(caps, domain.CapOverlayResponderV1)
 	}
-	if s.localD2 != nil && s.localD2.xorRelay {
+	if s.lightDHT() {
+		caps = append(caps, domain.CapOverlayDMV1)
+	} else if s.localD2 != nil && s.localD2.xorRelay {
 		caps = append(caps, domain.CapOverlayXORRelayV1, domain.CapOverlayDMV1)
 		if s.d2DiscoveryEnabled() {
 			caps = append(caps, s.d2SamplingCapability())

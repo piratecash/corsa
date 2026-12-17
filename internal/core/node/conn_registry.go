@@ -328,19 +328,9 @@ func (s *Service) connEntryByIDLocked(id domain.ConnID) *connEntry {
 	return s.conns[id]
 }
 
-// localD2ResponderLinkLocked captures the writer and lifetime together. The
-// caller holds peerMu from the registry snapshot through this proof check.
-func (s *Service) localD2ResponderLinkLocked(info connInfo, required domain.Capability) localD2Link {
-	entry := s.connEntryByIDLocked(info.id)
-	if entry == nil || entry.common == nil || !s.signedOverlayResponderLocked(info, required) {
-		return localD2Link{}
-	}
-	return localD2Link{life: entry.common, core: entry.core}
-}
-
 // A client can check a neighbor's signed role without binding its own
 // FIND_NODE reader or advertising any overlay capability. Caller holds peerMu.
-func (s *Service) signedOverlayResponderLocked(info connInfo, required domain.Capability) bool {
+func (s *Service) signedOverlayLocked(info connInfo, required domain.Capability, extra ...domain.Capability) bool {
 	entry := s.connEntryByIDLocked(info.id)
 	if entry == nil || entry.core == nil {
 		return false
@@ -369,12 +359,13 @@ func (s *Service) signedOverlayResponderLocked(info connInfo, required domain.Ca
 		signedCaps = auth.Hello.Capabilities
 	}
 	id, ok := proof.Identity()
-	if !proven || !ok || id != info.identity || !slices.Contains(signedCaps, string(domain.CapOverlayResponderV1)) || !slices.Contains(signedCaps, string(required)) {
+	if !proven || !ok || id != info.identity || !slices.Contains(signedCaps, string(required)) {
 		return false
 	}
-	// A sampling opt-in never substitutes for the signed relay role.
-	if (required == domain.CapOverlayDMV1 || required == domain.CapOverlayXORSampleV1 || required == domain.CapLocalD2SampleV1) && !slices.Contains(signedCaps, string(domain.CapOverlayXORRelayV1)) {
-		return false
+	for _, cap := range extra {
+		if !slices.Contains(signedCaps, string(cap)) {
+			return false
+		}
 	}
 	return true
 }

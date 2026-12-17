@@ -259,17 +259,16 @@ func (s *Service) d2DiscoveryNeighbor(info connInfo, now time.Time, sampling boo
 	if !s.d2AddressAllowed(info.remoteAddr) {
 		return localD2Link{}, false
 	}
-	required := domain.CapOverlayResponderV1
-	if s.localD2.xorRelay {
-		required = domain.CapOverlayXORRelayV1
-		if sampling {
-			if !info.HasCapability(domain.CapOverlayXORRelayV1) {
-				return localD2Link{}, false
-			}
-			required = s.d2SamplingCapability()
-		}
+	if !s.localD2.xorRelay {
+		return s.d2Neighbor(info, now, domain.CapOverlayResponderV1)
 	}
-	return s.d2Neighbor(info, now, required)
+	if !sampling {
+		return s.d2Neighbor(info, now, domain.CapOverlayXORRelayV1, domain.CapOverlayResponderV1)
+	}
+	if !info.HasCapability(domain.CapOverlayXORRelayV1) {
+		return localD2Link{}, false
+	}
+	return s.d2Neighbor(info, now, s.d2SamplingCapability(), domain.CapOverlayResponderV1, domain.CapOverlayXORRelayV1)
 }
 
 // Connections and egress policy may have changed while this range waited.

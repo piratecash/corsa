@@ -25,3 +25,7 @@ func (role findNodeLocalRole) validFor(kind domain.NodeType) bool {
 		return false
 	}
 }
+
+func (s *Service) lightDHT() bool {
+	return s.localD2 != nil && s.localFindNodeRole == findNodeRoleTarget
+}

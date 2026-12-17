@@ -65,7 +65,9 @@ func (s *Service) DHTStats() domain.DHTStats {
 		DeliveredDHT: c.deliveredDHT.Load(), DeliveredMesh: c.deliveredMesh.Load(),
 		DeliveredUnknown: c.deliveredUnknown.Load(), MeshFallbacks: c.fallbacks.Load(),
 	}
-	if s.dhtPrimary() {
+	if s.lightDHT() {
+		stats.Role = "light"
+	} else if s.dhtPrimary() {
 		stats.Role = "xor"
 	} else if slices.Contains(s.localHandshakeCapabilities(), domain.CapOverlayResponderV1) {
 		stats.Role = "responder"
@@ -83,7 +85,7 @@ func (s *Service) DHTStats() domain.DHTStats {
 	neighbors := make(map[domain.PeerIdentity]struct{})
 	s.peerMu.RLock()
 	s.forEachConnLocked(func(info connInfo) bool {
-		if !info.identity.IsZero() && s.signedOverlayResponderLocked(info, domain.CapOverlayXORRelayV1) {
+		if !info.identity.IsZero() && s.signedOverlayLocked(info, domain.CapOverlayResponderV1, domain.CapOverlayXORRelayV1) {
 			neighbors[info.identity] = struct{}{}
 		}
 		return true

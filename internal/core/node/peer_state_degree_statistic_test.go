@@ -529,7 +529,7 @@ func TestDegreeStatisticConstructorGraphCannotEscapeBeforeOwner(t *testing.T) {
 }
 func degreeStatisticConstructionPins() map[string]string {
 	return map[string]string{
-		"internal/core/node/find_node_ready_construction.go": "af325446e388f3dd1025cac817aabe411cbe33ede9b07a882dfcaf985407d23b", "internal/core/findnode/owned_bridge_bootstrap.go": "2ee7f6b13d859326bbd2fb00e487c9530737a2f722359d762202710d1a1cd827", "internal/core/findnode/owned_bridge.go": "b88656fb08a5dd33b0f2bdb7b9e52f636eb1b320291e1a390c2c9b683a593f57",
+		"internal/core/node/find_node_ready_construction.go": "d1921ad4fae20eb4048effa7bccf40f11512002a7510b2408823b672698dddbd", "internal/core/findnode/owned_bridge_bootstrap.go": "2ee7f6b13d859326bbd2fb00e487c9530737a2f722359d762202710d1a1cd827", "internal/core/findnode/owned_bridge.go": "b88656fb08a5dd33b0f2bdb7b9e52f636eb1b320291e1a390c2c9b683a593f57",
 		"internal/core/findnode/session.go":                         "1baa870060724dee6e459d3dd02467f1861570b8639f619677da00ff571c1342",
 		"internal/core/node/find_node_connection.go":                "38304b96fa0839f33efb9d8f06540ceecf83322a2a8246140f4df006e8807f00",
 		"internal/core/findnodebridge/clock.go":                     "d948de0986c528473672deee23aef2735793fbf1e6d4f70f7ac5768005ee2558",
@@ -540,7 +540,7 @@ func degreeStatisticConstructionPins() map[string]string {
 		"internal/core/node/identity_pin_membership_observation.go": "216e90b8efd36d9f718a81a821cc80b46942e44d7b403c2ff04f0bf33d758f40",
 		"internal/core/node/find_node_degree_terminal_bridge.go":    "e6c1022489eb1de4969683cecba0c40590fe5a3ffef14e272e5464b722677ef8",
 		"internal/core/node/find_node_bridge_construction.go":       "8aea4067463cb259a8829b41d6bd18e58c920927f90f84fb2a0187c5d03762be",
-		"internal/core/node/service.go":                             "3f5db2a2d8d47c3f0cd82e2175f498983e9c0e6e04cb6c9772125c036ac7a349",
+		"internal/core/node/service.go":                             "94f6f1407b86f211ca2107a67d91704e43782a26180d9d77ac714857cf04bd8e",
 		"internal/core/node/advertised_connection_observation.go":   "bb2338c2c968b0066f3e6a70e2d894981b5a105f3ea8b71e2a4f36d8efcb625e",
 		"internal/core/node/find_node_degree.go":                    "5fd8c8fd9700cb63fd238bd9fb3255c7e434081258e4448d3febb89f4e0e35ea",
 		"internal/core/node/datagram_runtime_state.go":              "62817ed3c561f3eedbaa8baca6ded4c3696b8595a5c3a5345e35faada9ebcf64",

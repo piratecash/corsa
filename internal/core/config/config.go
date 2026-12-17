@@ -1506,8 +1506,11 @@ func D1RoleFromEnv(kind NodeType) string {
 	if role := strings.ToLower(strings.TrimSpace(os.Getenv("CORSA_D1_ROLE"))); role != "" {
 		return role
 	}
-	if kind == NodeTypeFull {
+	switch kind {
+	case NodeTypeFull:
 		return "xor"
+	case NodeTypeClient:
+		return "light"
 	}
 	return "off"
 }

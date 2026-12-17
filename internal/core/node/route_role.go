@@ -14,7 +14,7 @@ import (
 // Route choice is per service. Keeping a full mesh table on an XOR
 // bridge does not make mesh its first choice for a local operation.
 func (s *Service) primaryRoutePlane() routing.RoutePlane {
-	if s.localD2 != nil && s.localD2.xorRelay {
+	if s.localD2 != nil && (s.localD2.xorRelay || s.lightDHT()) {
 		return routing.RoutePlaneOverlay
 	}
 	return routing.DefaultRoutePlane
@@ -80,7 +80,7 @@ func (s *Service) allNeighborsSupportEdge() bool {
 	check := func(info connInfo) bool {
 		if info.identity.IsZero() || !sessionHasAllCapabilities(info.capabilities, []domain.Capability{
 			domain.CapMeshRoutingV1, domain.CapMeshRelayV1, domain.CapMeshRoutingV2, domain.CapMeshRouteQueryV1}) ||
-			!s.signedOverlayResponderLocked(info, domain.CapOverlayDMV1) {
+			!s.signedOverlayLocked(info, domain.CapOverlayResponderV1, domain.CapOverlayXORRelayV1, domain.CapOverlayDMV1) {
 			return false
 		}
 		seen[info.identity]++

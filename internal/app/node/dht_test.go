@@ -7,7 +7,12 @@ func TestHeadlessDHTRole(t *testing.T) {
 		{"full", "", "xor"},
 		{"full", " OFF ", "off"},
 		{"full", "responder", "responder"},
-		{"client", "", "off"},
+		{"client", "", "light"},
+		{"client", "off", "off"},
+		{"client", "light", "light"},
+		{"client", "xor", ""},
+		{"client", "responder", ""},
+		{"full", "light", ""},
 		{"full", "invalid", ""},
 	} {
 		t.Run(tc.kind+"/"+tc.role, func(t *testing.T) {
@@ -26,7 +31,7 @@ func TestHeadlessDHTRole(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(a.service.WaitBackground)
-			if got := a.service.DHTStats().Role; got != tc.want || a.xorLookup != (tc.want == "xor") || !a.cfg.Node.DisableDirectMessages {
+			if got := a.service.DHTStats().Role; got != tc.want || a.xorLookup != (tc.want == "xor" || tc.want == "light") || !a.cfg.Node.DisableDirectMessages {
 				t.Fatalf("got %q, findNode=%v, disabled DM=%v", got, a.xorLookup, a.cfg.Node.DisableDirectMessages)
 			}
 		})

@@ -615,7 +615,8 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 	expected["proofTransportLifetime"]["find_node_membership_checkpoint.go:<package>"] = 1
 	expected["findNode"]["find_node_membership_checkpoint.go:CheckpointForService"] = 3
 	expected["findnode"]["find_node_membership_checkpoint.go:CheckpointForService"] = 8
-	expected["findnode"]["find_node_ready_construction.go:prepareFindNodeReadyFullResponderConstruction"] = 4
+	expected["findnode"]["find_node_ready_construction.go:prepareFindNodeReadyRole"] = 4
+	expected["findnode"]["find_node_ready_construction.go:newFindNodeLightClient"] = 1
 	expected["proofTransportLifetime"]["d2_local_lookup.go:<package>"] = 1
 	expected["proofTransportLifetime"]["d2_local_lookup.go:accept"] = 1
 	expected["findNode"]["find_node_raw_admission.go:admitOwnedFindNodeRaw"] = 4

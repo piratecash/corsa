@@ -51,7 +51,11 @@ func (n *gatedNode) start() {
 		n.t.Fatalf("open the state database: %v", err)
 	}
 	bus := ebus.New()
-	n.svc, err = node.NewXORLookupService(n.cfg, n.id, bus)
+	if n.cfg.Type == config.NodeTypeClient {
+		n.svc, err = node.NewLightDHTService(n.cfg, n.id, bus)
+	} else {
+		n.svc, err = node.NewXORLookupService(n.cfg, n.id, bus)
+	}
 	if err != nil {
 		n.t.Fatal(err)
 	}
@@ -153,16 +157,19 @@ func requireProtection(t *testing.T, who string, got domain.MessageProtection, l
 }
 
 func TestDesktopDHTPrimary(t *testing.T) {
-	t.Run("mesh_and_datagrams_available", func(t *testing.T) { testDesktopDHTPrimary(t, true) })
-	t.Run("new_contact_without_datagrams", func(t *testing.T) { testDesktopDHTPrimary(t, false) })
+	t.Run("mesh_and_datagrams_available", func(t *testing.T) { testDesktopDHTPrimary(t, true, config.NodeTypeFull) })
+	t.Run("new_contact_without_datagrams", func(t *testing.T) { testDesktopDHTPrimary(t, false, config.NodeTypeFull) })
+	t.Run("light_new_contact_without_datagrams", func(t *testing.T) { testDesktopDHTPrimary(t, false, config.NodeTypeClient) })
 }
 
-func testDesktopDHTPrimary(t *testing.T, datagrams bool) {
+func testDesktopDHTPrimary(t *testing.T, datagrams bool, endpoint config.NodeType) {
 	start := func(relay string) *gatedNode {
 		t.Helper()
 		cfg := node.RestartableNodeConfigForInterop(t.TempDir(), node.FreeAddressForInterop(t))
 		cfg.EnableDatagramV1, cfg.HoldDMUntilReachable, cfg.AllowPrivatePeers = datagrams, true, true
 		if relay != "" {
+			cfg.Type = endpoint
+			cfg.ListenerEnabled = endpoint == config.NodeTypeFull
 			cfg.ConnectOnly, cfg.BootstrapPeers = relay, []string{relay}
 		}
 		id, err := identity.Generate()

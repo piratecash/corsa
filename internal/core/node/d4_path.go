@@ -80,7 +80,7 @@ func (f *d4Flow) charge(n int) bool {
 }
 
 func (s *Service) d4Source(link localD2Link) bool {
-	if link.core == nil || s.localD2 == nil || !s.localD2.xorRelay {
+	if link.core == nil || !s.dhtPrimary() {
 		return false
 	}
 	s.peerMu.RLock()
@@ -89,7 +89,7 @@ func (s *Service) d4Source(link localD2Link) bool {
 	if !ok {
 		return false
 	}
-	live, ok := s.d2Neighbor(info, time.Now(), domain.CapOverlayDMV1)
+	live, ok := s.d2Neighbor(info, time.Now(), domain.CapOverlayDMV1, domain.CapOverlayFindNodeV1)
 	return ok && live == link
 }
 
@@ -97,6 +97,9 @@ func (s *Service) d4Source(link localD2Link) bool {
 // exhaust the local origin's allowance. Never replace a live ticket.
 func (s *Service) d4Reserve(path *d4Path) bool {
 	req, up, down := path.request, path.up, path.down
+	if up != nil && down != nil && !s.localD2.xorRelay {
+		return false
+	}
 	d := &s.localD2.delivery
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -180,7 +183,7 @@ func d4Send(dst *netcore.NetCore, id, encoded string) bool {
 }
 
 func (s *Service) d4Receive(source domain.ConnID, frame protocol.Frame) {
-	if s.localD2 == nil || !s.localD2.xorRelay || len(frame.ID) != 64 || len(frame.Ciphertext) > base64.StdEncoding.EncodedLen(d4Chunk) {
+	if !s.dhtPrimary() || len(frame.ID) != 64 || len(frame.Ciphertext) > base64.StdEncoding.EncodedLen(d4Chunk) {
 		return
 	}
 	d := &s.localD2.delivery

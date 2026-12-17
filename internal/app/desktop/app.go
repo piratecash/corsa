@@ -27,13 +27,16 @@ type desktopNodeFactory func(config.Node, *identity.Identity, *ebus.Bus) (*node.
 // always a light client and must never advertise an overlay relay.
 func desktopNodeFromEnvironment(kind config.NodeType, mobile bool) (desktopNodeFactory, error) {
 	role := config.D1RoleFromEnv(kind)
-	if mobile || role == "off" {
+	if mobile || (kind == config.NodeTypeClient && role == "light") {
+		return node.NewLightDHTService, nil
+	}
+	if role == "off" {
 		return func(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*node.Service, error) {
 			return node.NewService(cfg, id, bus), nil
 		}, nil
 	}
 	if kind != config.NodeTypeFull {
-		return nil, fmt.Errorf("CORSA_D1_ROLE requires CORSA_NODE_TYPE=full on Desktop")
+		return nil, fmt.Errorf("CORSA_D1_ROLE must be light or off for client")
 	}
 	switch role {
 	case "xor":
@@ -41,7 +44,7 @@ func desktopNodeFromEnvironment(kind config.NodeType, mobile bool) (desktopNodeF
 	case "responder":
 		return node.NewD1ResponderService, nil
 	default:
-		return nil, fmt.Errorf("CORSA_D1_ROLE must be off, responder or xor")
+		return nil, fmt.Errorf("CORSA_D1_ROLE must be off, responder or xor for full")
 	}
 }
 
@@ -59,6 +62,17 @@ func Run() error {
 	if err := cfg.RPC.ValidateAuth(); err != nil {
 		return fmt.Errorf("rpc config invalid: %w", err)
 	}
+	// Mobile runs as a light client, always: config.Default falls back
+	// to NodeTypeFull (there is no practical way to set CORSA_NODE_TYPE
+	// on Android), which would advertise the "relay" service and open
+	// the inbound listener — transit traffic burns battery/data, and the
+	// advertised port is unreachable behind mobile NAT anyway. Client
+	// mode drops "relay" from ServiceList and disables the listener via
+	// EffectiveListenerEnabled.
+	if isAndroid {
+		cfg.Node.Type = config.NodeTypeClient
+	}
+
 	newNode, err := desktopNodeFromEnvironment(cfg.Node.Type, isAndroid)
 	if err != nil {
 		return err
@@ -85,17 +99,6 @@ func Run() error {
 		}
 		cancelNode()
 	}()
-
-	// Mobile runs as a light client, always: config.Default falls back
-	// to NodeTypeFull (there is no practical way to set CORSA_NODE_TYPE
-	// on Android), which would advertise the "relay" service and open
-	// the inbound listener — transit traffic burns battery/data, and the
-	// advertised port is unreachable behind mobile NAT anyway. Client
-	// mode drops "relay" from ServiceList and disables the listener via
-	// EffectiveListenerEnabled.
-	if isAndroid {
-		cfg.Node.Type = config.NodeTypeClient
-	}
 
 	// A corsa: link on the command line, on a desktop that answers a
 	// clicked link by starting the program AGAIN (X11 and Wayland always,

@@ -130,22 +130,21 @@ func (b *d2BucketPeers) offer(peer d2Peer, self domain.PeerIdentity) {
 }
 
 // peerMu is held throughout the selection. A registry row alone does not
-// establish eligibility: require the published original and its signed R bit.
-func (s *Service) d2Neighbor(info connInfo, now time.Time, required domain.Capability) (localD2Link, bool) {
-	if (!s.localD2.xorRelay && !d2Loopback(info.remoteAddr)) || !s.localD2.permits(info.identity) || !info.HasCapability(required) ||
+// establish eligibility: require the published original and signed peer capabilities.
+func (s *Service) d2Neighbor(info connInfo, now time.Time, negotiated domain.Capability, signed ...domain.Capability) (localD2Link, bool) {
+	if (!s.dhtPrimary() && !d2Loopback(info.remoteAddr)) || !s.localD2.permits(info.identity) || !info.HasCapability(negotiated) ||
 		!s.peerHealthAcceptsOutboundFramesLocked(s.health[s.resolveHealthAddress(info.address)], now) {
 		return localD2Link{}, false
 	}
-	link := s.localD2ResponderLinkLocked(info, required)
-	if link.core == nil {
+	entry := s.connEntryByIDLocked(info.id)
+	if entry == nil || entry.common == nil || !s.signedOverlayLocked(info, negotiated, signed...) {
 		return localD2Link{}, false
 	}
 	member, ok, err := s.collectOwnedFindNodeRawMemberLocked(s.runCtx, info.id)
 	if err != nil || !ok || member.Identity() != info.identity {
 		return localD2Link{}, false
 	}
-	link.mainnet = member.Mainnet()
-	return link, true
+	return localD2Link{life: entry.common, core: entry.core, mainnet: member.Mainnet()}, true
 }
 
 // Build the occupied buckets from current links on demand. Losing a connection
@@ -156,6 +155,20 @@ func (s *Service) d2NextHop(from, target domain.PeerIdentity) d2Peer {
 
 func (s *Service) d2Select(from, target, exclude domain.PeerIdentity, delivery bool) d2Peer {
 	self := domain.PeerIdentityFromWire(s.identity.Address)
+	// F1 and DM are symmetric. A light origin checks the next hop's
+	// signed relay role without advertising that role itself.
+	negotiated := domain.CapOverlayFindNodeV1
+	var endpointCaps, relayCaps []domain.Capability
+	if !s.dhtPrimary() {
+		negotiated = domain.CapOverlayResponderV1
+	} else {
+		relayCaps = []domain.Capability{domain.CapOverlayResponderV1, domain.CapOverlayXORRelayV1}
+		if delivery {
+			negotiated = domain.CapOverlayDMV1
+			endpointCaps = []domain.Capability{domain.CapOverlayFindNodeV1}
+			relayCaps = append(relayCaps, endpointCaps...)
+		}
+	}
 	buckets := make(map[int]d2BucketPeers)
 	var exact d2Peer
 	s.peerMu.RLock()
@@ -166,14 +179,11 @@ func (s *Service) d2Select(from, target, exclude domain.PeerIdentity, delivery b
 		if index < 0 || info.identity == exclude {
 			return true
 		}
-		required := domain.CapOverlayResponderV1
-		if s.localD2.xorRelay && info.identity != target {
-			required = domain.CapOverlayXORRelayV1
+		signed := relayCaps
+		if info.identity == target {
+			signed = endpointCaps
 		}
-		if delivery {
-			required = domain.CapOverlayDMV1
-		}
-		link, ok := s.d2Neighbor(info, now, required)
+		link, ok := s.d2Neighbor(info, now, negotiated, signed...)
 		if !ok {
 			return true
 		}
@@ -261,6 +271,9 @@ func (s *Service) startLocalD2(ctx context.Context, from domain.PeerIdentity, re
 }
 
 func (s *Service) startD2Via(ctx context.Context, from domain.PeerIdentity, request protocol.FindNodeRequest, exclude domain.PeerIdentity, delivery bool) (*localD2Request, error) {
+	if !from.IsZero() && s.lightDHT() {
+		return nil, errD2NoNeighbor
+	}
 	neighbor := s.d2Select(from, request.Target, exclude, delivery)
 	if neighbor.id.IsZero() {
 		return nil, errD2NoNeighbor

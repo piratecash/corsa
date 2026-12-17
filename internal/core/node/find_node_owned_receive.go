@@ -119,7 +119,7 @@ func (s *Service) d2LocalLink(source findnode.Session) localD2Link {
 	defer s.peerMu.RUnlock()
 	entry := s.connEntryByIDLocked(connID)
 	info, ok := snapshotEntryLocked(connID, entry)
-	if !ok || info.identity != id || (!s.localD2.xorRelay && !d2Loopback(info.remoteAddr)) {
+	if !ok || info.identity != id || (!s.dhtPrimary() && !d2Loopback(info.remoteAddr)) {
 		return localD2Link{}
 	}
 	return localD2Link{life: entry.common, core: entry.core, mainnet: source.Mainnet()}

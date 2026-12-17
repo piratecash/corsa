@@ -16,8 +16,8 @@ import (
 
 func TestNativeFullResponderTaggedFactorySourceClosure(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	pins := map[string]string{"internal/core/node/find_node_ready_construction.go": "af325446e388f3dd1025cac817aabe411cbe33ede9b07a882dfcaf985407d23b",
-		"internal/core/node/service.go":                                        "3f5db2a2d8d47c3f0cd82e2175f498983e9c0e6e04cb6c9772125c036ac7a349",
+	pins := map[string]string{"internal/core/node/find_node_ready_construction.go": "d1921ad4fae20eb4048effa7bccf40f11512002a7510b2408823b672698dddbd",
+		"internal/core/node/service.go":                                        "94f6f1407b86f211ca2107a67d91704e43782a26180d9d77ac714857cf04bd8e",
 		"internal/core/node/find_node_connection.go":                           "38304b96fa0839f33efb9d8f06540ceecf83322a2a8246140f4df006e8807f00",
 		"internal/core/node/find_node_native_full_responder.go":                "899ff68356f0fdca3d37905e634c1fe886f58f1e766d585a558b50f641bf30eb",
 		"internal/testutil/loadstand/fullnode/main.go":                         "7bebd79ba4f3cad76487f694d3b392122c94aa141622943d576967c6b7fe5eec",

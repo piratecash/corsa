@@ -15,12 +15,12 @@ import (
 // no unlisted typed role reference, setter, alias or reflection-name escape.
 func findNodeLocalRoleSourceErrors(sources map[string][]byte) []string {
 	pins := map[string]string{
-		"find_node_local_role.go":          "783cd95a4c74a9e0461c5befef72da6b5ed33bc2ace1b9376d3d3df567d4b466",
+		"find_node_local_role.go":          "2224c777b5b6632bdb2e5c7b02926f6072ade27d0585162eef76e42b90d54caa",
 		"find_node_bridge_construction.go": "8aea4067463cb259a8829b41d6bd18e58c920927f90f84fb2a0187c5d03762be",
-		"find_node_ready_construction.go":  "af325446e388f3dd1025cac817aabe411cbe33ede9b07a882dfcaf985407d23b",
-		"service.go":                       "3f5db2a2d8d47c3f0cd82e2175f498983e9c0e6e04cb6c9772125c036ac7a349",
-		"capabilities.go":                  "26af846c8f946882eac01ce9e134c63ca0065f8cd060210f4714b62725691fbc",
-		"find_node_owned_receive.go":       "d04cda556d476697c4a2c45e9db4575a48b17f67a73b35aeb754f2028bedc7b8",
+		"find_node_ready_construction.go":  "d1921ad4fae20eb4048effa7bccf40f11512002a7510b2408823b672698dddbd",
+		"service.go":                       "94f6f1407b86f211ca2107a67d91704e43782a26180d9d77ac714857cf04bd8e",
+		"capabilities.go":                  "1a2fda78e1f56f430d359d467e24ed15c29cbaf1f725fb92e518756a84863518",
+		"find_node_owned_receive.go":       "acbf255862a9b04bbb88cee25100e878fae1d04e4706e6b6bf68522848f10546",
 		"find_node_resource_diagnostic.go": "e97c7f60a858b6380569d957646ab4338cc16a1bd638dcb25494924b66e91556",
 	}
 	pins["find_node_native_full_responder.go"] = "899ff68356f0fdca3d37905e634c1fe886f58f1e766d585a558b50f641bf30eb"
