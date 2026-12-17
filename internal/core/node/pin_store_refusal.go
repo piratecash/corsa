@@ -231,17 +231,6 @@ func refuseSecureSessionUnavailable(cause error) *PinStoreRefusalError {
 	}
 }
 
-// refuseLegacyOnlyBuild is a build that speaks v1 only — a rollback to a
-// build without the secure session — over a pin store or marker on disk.
-func refuseLegacyOnlyBuild(file string) *PinStoreRefusalError {
-	return &PinStoreRefusalError{
-		Reason:  domain.PinStoreRefusalLegacyOnlyBuild,
-		File:    file,
-		problem: "this build speaks v1 only and cannot enforce the pins this node kept; " + lossConsequence,
-		fix:     "run a build with the secure session. Only to give the pins up for good, move the pin store aside (keep it) and remove its marker",
-	}
-}
-
 // processAccount names the account the node runs as, the way the fixes need
 // it: the numeric user and group on POSIX (a container's user has no name on
 // the host), the current user on Windows, where os.Geteuid is -1.

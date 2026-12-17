@@ -82,7 +82,7 @@ func recordFramesAfterV2Intro(ln net.Listener, responder *identity.Identity, int
 
 // acceptSecureTestWire completes a real handshake before reading test traffic.
 func acceptSecureTestWire(conn net.Conn, responder *identity.Identity, intro protocol.Frame) (net.Conn, error) {
-	local, err := sessionv2.NewLocal(responder, domain.NetworkID(networkName))
+	local, err := sessionv2.NewMainnetLocal(responder)
 	if err != nil {
 		return nil, err
 	}
@@ -111,32 +111,16 @@ func v2IntroBelowFloor() protocol.Frame {
 	}
 }
 
-func awaitNothingAfterV2Intro(t *testing.T, done <-chan recordedDial) {
-	t.Helper()
-	select {
-	case got := <-done:
-		if got.err != nil {
-			t.Fatalf("v2 listener: %v", got.err)
-		}
-		if len(got.received) != 0 {
-			t.Fatalf("the listener received %v inside the proven session, want nothing", got.received)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the dial did not end")
-	}
-}
-
-// The secure listener sees EOF after the dialler recognizes its own proven
-// identity, because the dialler ends the exchange before sending its proof.
-func awaitSelfDialRefusal(t *testing.T, done <-chan recordedDial) {
+// The dialler ends the exchange before sending its own proof.
+func awaitIntroRefusal(t *testing.T, done <-chan recordedDial) {
 	t.Helper()
 	select {
 	case got := <-done:
 		if !errors.Is(got.err, sessionv2.ErrIntro) || len(got.received) != 0 {
-			t.Fatalf("self dial: %+v, want EOF before application frames", got)
+			t.Fatalf("refused dial: %+v, want EOF before application frames", got)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("self dial did not stop")
+		t.Fatal("dial did not stop")
 	}
 }
 
@@ -160,7 +144,7 @@ func TestSyncPeer_V2IntroBelowFloor_SendsNothingAndPaces(t *testing.T) {
 	if imported := svc.syncPeer(ctx, address, true); imported != 0 {
 		t.Fatalf("syncPeer imported %d contacts from a listener below the floor", imported)
 	}
-	awaitNothingAfterV2Intro(t, done)
+	awaitIntroRefusal(t, done)
 	assertOnlyPaced(t, svc, address)
 	assertNotRecordedAsOutboundSuccess(t, svc, address)
 }
@@ -172,7 +156,7 @@ func TestSendNoticeToPeer_V2IntroBelowFloor_WritesNothingAndPaces(t *testing.T) 
 	done := serveV2Intro(ln, newDialWelcomeResponder(t), v2IntroBelowFloor())
 
 	svc.sendNoticeToPeer(address, time.Minute, "gated-notice-ciphertext")
-	awaitNothingAfterV2Intro(t, done)
+	awaitIntroRefusal(t, done)
 	assertOnlyPaced(t, svc, address)
 	assertNotRecordedAsOutboundSuccess(t, svc, address)
 }

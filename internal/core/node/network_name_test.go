@@ -8,14 +8,6 @@ import (
 	"github.com/piratecash/corsa/internal/core/protocol"
 )
 
-// The public name changes independently from the node's storage and v31 ID.
-func TestNodeSpeaksTheConfiguredNetwork(t *testing.T) {
-	t.Parallel()
-	if got := config.CompatibilityNetworkID(config.Default().App.Network); got != networkName {
-		t.Fatalf("compatibility ID %q, node network %q", got, networkName)
-	}
-}
-
 func TestLocalNetworkNameByClientVersion(t *testing.T) {
 	id, err := identity.Generate()
 	if err != nil {
@@ -27,13 +19,15 @@ func TestLocalNetworkNameByClientVersion(t *testing.T) {
 		version        int
 		network        string
 	}{
-		{"ping", "pong", 0, config.DefaultNetworkID},
-		{"ping", "pong", 31, config.DefaultNetworkID},
-		{"hello", "welcome", 31, config.DefaultNetworkID},
+		{"ping", "pong", 0, config.DefaultNetwork},
+		{"hello", "error", 31, ""},
 		{"ping", "pong", 32, config.DefaultNetwork},
 		{"hello", "welcome", 32, config.DefaultNetwork},
 	} {
 		got := svc.HandleLocalFrame(protocol.Frame{Type: tc.command, Version: tc.version})
+		if tc.reply == "error" && (got.Code != protocol.ErrCodeIncompatibleProtocol || got.MinimumProtocolVersion != 32) {
+			t.Fatalf("protocol 31 was not refused at floor 32: %+v", got)
+		}
 		if got.Type != tc.reply || got.Network != tc.network {
 			t.Fatalf("%s v%d returned %s for %q", tc.command, tc.version, got.Type, got.Network)
 		}

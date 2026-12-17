@@ -268,7 +268,7 @@ func TestK3RegisteredActualOwners(t *testing.T) {
 		oldInbound.inbound.end()
 		k3SamePrefix(t, stable, k3ActualSnapshot(t, s, 2, 1), false)
 	})
-	t.Run("legacy-claimed-v31-unverified-and-hidden-proof-mismatch-excluded", func(t *testing.T) {
+	t.Run("legacy-claimed-v32-unverified-and-hidden-proof-mismatch-excluded", func(t *testing.T) {
 		clock := newK3ActualClock()
 		request := k3ActualRequest(clock, 8, 64)
 		s := k3ActualService(t, &request)
@@ -280,10 +280,10 @@ func TestK3RegisteredActualOwners(t *testing.T) {
 			t.Fatal("missing genuine proof")
 		}
 		hello := actual.Hello
-		hello.Version = 31
+		hello.Version = 32
 		legacy := &connauth.State{Hello: hello, Verified: true}
 		if _, ok := legacy.ProvenIdentity(); ok {
-			t.Fatal("Verified/claimedv31 fabricated v2")
+			t.Fatal("Verified/claimedv32 fabricated v2")
 		}
 		s.setConnAuthStateByID(f.inbound.id, legacy)
 		zero := k3ActualSnapshot(t, s, 0, 0)

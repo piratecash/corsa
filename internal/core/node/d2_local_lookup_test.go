@@ -318,10 +318,9 @@ func TestLocalD2RejectsUnboundAnswer(t *testing.T) {
 		t.Fatal("direct target changed a v2 request to v1")
 	}
 	q.neighbor[0] ^= 1
-	if !d.accept(&original, string(wire)) {
-		t.Fatal("relay crossing a legacy hop lost a valid v1 answer")
+	if d.accept(&original, string(wire)) {
+		t.Fatal("relay changed a v2 request to v1")
 	}
-	<-q.reply
 	q.request = request
 	if !d.accept(&original, string(wire)) {
 		t.Fatal("original binding rejected")

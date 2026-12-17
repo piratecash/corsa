@@ -266,8 +266,12 @@ func (s *Service) startD2Via(ctx context.Context, from domain.PeerIdentity, requ
 		return nil, errD2NoNeighbor
 	}
 	next := neighbor.link
-	// A v1 origin or any legacy link fixes v1 for the rest of the route.
-	request.Mainnet = next.mainnet && (from.IsZero() || request.Mainnet)
+	if !next.mainnet {
+		return nil, errD2NoNeighbor
+	}
+	if from.IsZero() {
+		request.Mainnet = true
+	}
 	// A fresh envelope ID at every hop. The challenge and target stay intact.
 	var alias [8]byte
 	if _, err := rand.Read(alias[:]); err != nil {
@@ -318,11 +322,6 @@ func (d *localD2Lookup) accept(life *proofTransportLifetime, wire string) bool {
 	}
 	q := d.pending[answer.ID]
 	if q == nil || q.next.life != life {
-		return false
-	}
-	// A relay can encounter a legacy hop downstream. A direct target
-	// must always answer in exactly the requested domain.
-	if q.neighbor == q.request.Target && q.request.Mainnet != answer.Mainnet {
 		return false
 	}
 	if protocol.VerifyFindNodeAnswer(answer, q.request, answer.SigningNetwork()) != nil {

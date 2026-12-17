@@ -19,12 +19,10 @@ import (
 )
 
 func TestK1DesktopManualLinkPersistsExplicitLocalFact(t *testing.T) {
-	for _, configured := range []string{config.DefaultNetwork, config.DefaultNetworkID} {
-		for _, network := range []domain.NetworkID{domain.LegacyMainnetID, domain.MainnetID} {
-			t.Run(configured+"/"+network.String(), func(t *testing.T) {
-				testDesktopManualLink(t, configured, network)
-			})
-		}
+	for _, network := range []domain.NetworkID{domain.LegacyMainnetID, domain.MainnetID} {
+		t.Run(network.String(), func(t *testing.T) {
+			testDesktopManualLink(t, config.DefaultNetwork, network)
+		})
 	}
 }
 
@@ -100,8 +98,8 @@ func TestK1DesktopLinkThenActualNetworkProofConfirmsK(t *testing.T) {
 	remoteCfg = configtest.WithTempDataDirs(t, remoteCfg)
 	local := node.NewService(cfg, owner, ebus.New())
 	remote := node.NewService(remoteCfg, peer, ebus.New())
-	client := NewDesktopClient(config.App{Network: "gazeta-devnet"}, cfg, owner, local, nil)
-	link, err := contactlink.Build(peer, domain.NetworkID("gazeta-devnet"))
+	client := NewDesktopClient(config.App{Network: config.DefaultNetwork}, cfg, owner, local, nil)
+	link, err := contactlink.Build(peer, domain.MainnetID)
 	if err != nil {
 		t.Fatal(err)
 	}

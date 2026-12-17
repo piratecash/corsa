@@ -191,164 +191,95 @@ func TestRelayDedupeFromTwoNeighbors(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Integration test: mixed network with one legacy node (no capabilities).
-//
-//	Sender ─→ FullNode ─→ LegacyNode
-//	              └──→ FullNode2
-//
-// The legacy node should still receive the DM via gossip (not relay).
-// ---------------------------------------------------------------------------
-
-func TestMixedNetworkLegacyNodeReceivesViaGossip(t *testing.T) {
+func TestGlobalGossipForRegisteredSender(t *testing.T) {
 	t.Parallel()
 
-	addrFull := freeAddress(t)
-	addrLegacy := freeAddress(t)
-
-	// Full node with relay capability.
-	nodeFull, stopFull := startTestNode(t, config.Node{
-		ListenAddress:  addrFull,
-		BootstrapPeers: []string{normalizeAddress(addrLegacy)},
-		Type:           config.NodeTypeFull,
-	})
-	defer stopFull()
-
-	// "Legacy" node — still a full node (it gets relay capability from
-	// localCapabilities), but we verify that gossip (not relay) is the
-	// delivery mechanism when the recipient happens to be local.
-	nodeLegacy, stopLegacy := startTestNode(t, config.Node{
-		ListenAddress:  addrLegacy,
-		BootstrapPeers: []string{normalizeAddress(addrFull)},
-		Type:           config.NodeTypeFull,
-	})
-	defer stopLegacy()
-
-	// Wait for nodeFull to have an outbound session — gossip targets require
-	// health.Connected which is set only after initPeerSession completes.
-	// Peers() >= 1 is insufficient: it only checks the bootstrap list.
-	waitForConditionMsg(t, 10*time.Second, "nodeFull never established outbound session", func() bool {
-		return hasOutboundSession(nodeFull)
-	})
-
-	// Store a global message on nodeFull via local RPC (send_message requires auth on TCP).
-	ts := time.Now().UTC().Format(time.RFC3339)
-	storeReply := nodeFull.HandleLocalFrame(sendMessageFrame("global", "mixed-msg-1", nodeFull.Address(), "*",
-		"immutable", ts, 0, "hello-from-full"))
-	if storeReply.Type != "message_stored" {
-		t.Fatalf("unexpected store response: %#v", storeReply)
-	}
-
-	// Verify gossip delivers the message to the legacy node.
-	// fetch_messages is a data-only command (Stage 7) — use HandleLocalFrame.
-	waitForConditionMsg(t, 10*time.Second, "gossip did not deliver message to legacy node", func() bool {
-		reply := nodeLegacy.HandleLocalFrame(protocol.Frame{Type: "fetch_messages", Topic: "global"})
-		return reply.Type == "messages" && len(reply.Messages) == 1 &&
-			reply.Messages[0].ID == "mixed-msg-1"
-	})
-}
-
-// ---------------------------------------------------------------------------
-// Mixed-version test: new node sends to old node via legacy gossip path.
-// Old node without relay capability still receives DMs.
-// ---------------------------------------------------------------------------
-
-func TestMixedVersionNewToOldFallsBackToGossip(t *testing.T) {
-	t.Parallel()
-
-	addrNew := freeAddress(t)
-	addrOld := freeAddress(t)
+	addrSender := freeAddress(t)
+	addrReceiver := freeAddress(t)
 
 	senderID, err := identity.Generate()
 	if err != nil {
 		t.Fatalf("generate sender: %v", err)
 	}
 
-	// "New" full node with relay.
-	nodeNew, stopNew := startTestNode(t, config.Node{
-		ListenAddress:  addrNew,
-		BootstrapPeers: []string{normalizeAddress(addrOld)},
+	nodeSender, stopSender := startTestNode(t, config.Node{
+		ListenAddress:  addrSender,
+		BootstrapPeers: []string{normalizeAddress(addrReceiver)},
 		Type:           config.NodeTypeFull,
 	})
-	defer stopNew()
+	defer stopSender()
 
-	// "Old" full node (still has relay capability in tests, but we
-	// use a global topic to test pure gossip delivery without DM encryption).
-	nodeOld, stopOld := startTestNode(t, config.Node{
-		ListenAddress:  addrOld,
-		BootstrapPeers: []string{normalizeAddress(addrNew)},
+	nodeReceiver, stopReceiver := startTestNode(t, config.Node{
+		ListenAddress:  addrReceiver,
+		BootstrapPeers: []string{normalizeAddress(addrSender)},
 		Type:           config.NodeTypeFull,
 	})
-	defer stopOld()
+	defer stopReceiver()
 
-	registerContact(t, nodeNew, senderID)
-	registerContact(t, nodeOld, senderID)
+	registerContact(t, nodeSender, senderID)
+	registerContact(t, nodeReceiver, senderID)
 
-	// Wait for nodeNew to have an outbound session — gossip targets require
+	// Wait for nodeSender to have an outbound session — gossip targets require
 	// health.Connected, not just a bootstrap entry in Peers().
-	waitForConditionMsg(t, 10*time.Second, "nodeNew never established outbound session", func() bool {
-		return hasOutboundSession(nodeNew)
+	waitForConditionMsg(t, 10*time.Second, "nodeSender never established outbound session", func() bool {
+		return hasOutboundSession(nodeSender)
 	})
 
-	// Store a global message on the new node via local RPC (send_message requires auth on TCP).
+	// Store a global message on the sender via local RPC (send_message requires auth on TCP).
 	ts := time.Now().UTC().Format(time.RFC3339)
-	storeReply := nodeNew.HandleLocalFrame(sendMessageFrame("global", "compat-msg-1", senderID.Address, "*",
+	storeReply := nodeSender.HandleLocalFrame(sendMessageFrame("global", "global-registered-1", senderID.Address, "*",
 		"immutable", ts, 0, "gossip-works"))
 	if storeReply.Type != "message_stored" {
 		t.Fatalf("store failed: %#v", storeReply)
 	}
 
-	// Old node receives via gossip.
 	// fetch_messages is a data-only command (Stage 7) — use HandleLocalFrame.
-	waitForConditionMsg(t, 10*time.Second, "gossip did not deliver message to old node", func() bool {
-		reply := nodeOld.HandleLocalFrame(protocol.Frame{Type: "fetch_messages", Topic: "global"})
-		return reply.Type == "messages" && len(reply.Messages) == 1
+	waitForConditionMsg(t, 10*time.Second, "gossip did not deliver message to receiver", func() bool {
+		reply := nodeReceiver.HandleLocalFrame(protocol.Frame{Type: "fetch_messages", Topic: "global"})
+		return reply.Type == "messages" && len(reply.Messages) == 1 && reply.Messages[0].ID == "global-registered-1"
 	})
 }
 
 // ---------------------------------------------------------------------------
-// Mixed-version test: old node sends, new node receives. Gossip path works
-// regardless of relay capabilities.
-// ---------------------------------------------------------------------------
-
-func TestMixedVersionOldToNewContinuesToWork(t *testing.T) {
+func TestGlobalGossipForLocalSender(t *testing.T) {
 	t.Parallel()
 
-	addrOld := freeAddress(t)
-	addrNew := freeAddress(t)
+	addrSender := freeAddress(t)
+	addrReceiver := freeAddress(t)
 
-	nodeOld, stopOld := startTestNode(t, config.Node{
-		ListenAddress:  addrOld,
-		BootstrapPeers: []string{normalizeAddress(addrNew)},
+	nodeSender, stopSender := startTestNode(t, config.Node{
+		ListenAddress:  addrSender,
+		BootstrapPeers: []string{normalizeAddress(addrReceiver)},
 		Type:           config.NodeTypeFull,
 	})
-	defer stopOld()
+	defer stopSender()
 
-	nodeNew, stopNew := startTestNode(t, config.Node{
-		ListenAddress:  addrNew,
-		BootstrapPeers: []string{normalizeAddress(addrOld)},
+	nodeReceiver, stopReceiver := startTestNode(t, config.Node{
+		ListenAddress:  addrReceiver,
+		BootstrapPeers: []string{normalizeAddress(addrSender)},
 		Type:           config.NodeTypeFull,
 	})
-	defer stopNew()
+	defer stopReceiver()
 
-	// Wait for nodeOld to have an outbound session — gossip targets require
+	// Wait for nodeSender to have an outbound session — gossip targets require
 	// health.Connected, not just a bootstrap entry in Peers().
 	// Global topic gossip is fire-once at store time; without an active session
 	// the message has no targets and is never retried.
-	waitForConditionMsg(t, 10*time.Second, "nodeOld never established outbound session", func() bool {
-		return hasOutboundSession(nodeOld)
+	waitForConditionMsg(t, 10*time.Second, "nodeSender never established outbound session", func() bool {
+		return hasOutboundSession(nodeSender)
 	})
 
 	ts := time.Now().UTC().Format(time.RFC3339)
-	storeReply := nodeOld.HandleLocalFrame(sendMessageFrame("global", "reverse-compat-1", nodeOld.Address(), "*",
-		"immutable", ts, 0, "from-old-node"))
+	storeReply := nodeSender.HandleLocalFrame(sendMessageFrame("global", "global-local-1", nodeSender.Address(), "*",
+		"immutable", ts, 0, "from-sender"))
 	if storeReply.Type != "message_stored" {
 		t.Fatalf("store failed: %#v", storeReply)
 	}
 
 	// fetch_messages is a data-only command (Stage 7) — use HandleLocalFrame.
-	waitForConditionMsg(t, 10*time.Second, "gossip did not deliver message from old to new node", func() bool {
-		reply := nodeNew.HandleLocalFrame(protocol.Frame{Type: "fetch_messages", Topic: "global"})
-		return reply.Type == "messages" && len(reply.Messages) == 1
+	waitForConditionMsg(t, 10*time.Second, "gossip did not deliver message to receiver", func() bool {
+		reply := nodeReceiver.HandleLocalFrame(protocol.Frame{Type: "fetch_messages", Topic: "global"})
+		return reply.Type == "messages" && len(reply.Messages) == 1 && reply.Messages[0].ID == "global-local-1"
 	})
 }
 

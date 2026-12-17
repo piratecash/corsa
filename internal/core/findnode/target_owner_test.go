@@ -633,28 +633,29 @@ func TestTargetCleanupBatchBoundAndZeroing(t *testing.T) {
 
 func TestTargetCoordinatorSeparatesFindNodeNetworks(t *testing.T) {
 	current, _ := provenNetworkFixture(t, 10001, domain.SourceGroupLoopback, 0, true)
-	legacy, _ := provenFixture(t, 10002, "192.0.0.0/16", 0)
+	private, _ := provenNetworkFixture(t, 10002, "192.0.0.0/16", 0, false)
 	o, self := targetOwnerFixture(t, 2, 0)
 	deadline := Instant(time.Second)
 	req := targetOwnerRequest(o, 11, 1)
 	req.Mainnet = true
-	if !current.Mainnet() || legacy.Mainnet() {
+	if !current.Mainnet() || private.Mainnet() {
 		t.Fatal("wrong negotiated network")
 	}
 	refuse := func(r protocol.FindNodeRequest) {
 		t.Helper()
-		_, err := o.ReserveLocalTarget(legacy, r, viewFor(t, o.cache.self, 0, current, legacy), 0, deadline)
+		_, err := o.ReserveLocalTarget(private, r, viewFor(t, o.cache.self, 0, current, private), 0, deadline)
 		if !errors.Is(err, ErrInvalid) {
 			t.Fatalf("unexpected cross-domain admission: %v", err)
 		}
 	}
 	refuse(req)
 	result := targetOwnerReserve(t, o, current, req, 0, deadline)
-	old := legacy.forwardRequest(req, 12)
-	if old.Mainnet || current.forwardRequest(old, 13).Mainnet {
-		t.Fatal("legacy hop was upgraded")
+	forwarded := current.forwardRequest(req, 12)
+	if !forwarded.Mainnet || forwarded.ID != 12 {
+		t.Fatal("forwarding changed the proof domain or retained the hop ID")
 	}
-	refuse(old)
+	forwarded.Mainnet = false
+	refuse(forwarded)
 	permit, input := targetOwnerTake(t, o, result.Reservation, 0)
 	if input.Network() != domain.MainnetID {
 		t.Fatalf("signing network %s", input.Network())
@@ -667,8 +668,9 @@ func TestTargetCoordinatorSeparatesFindNodeNetworks(t *testing.T) {
 	if !answer.Mainnet || protocol.VerifyFindNodeAnswer(answer, req, domain.MainnetID) != nil {
 		t.Fatal("missing mainnet signature")
 	}
-	refuse(old)
+	refuse(forwarded)
 	answer.Mainnet = false
+	req.Mainnet = false
 	if err := protocol.VerifyFindNodeAnswer(answer, req, domain.LegacyMainnetID); !errors.Is(err, protocol.ErrFindNodeSignature) {
 		t.Fatalf("relabelled signature: %v", err)
 	}

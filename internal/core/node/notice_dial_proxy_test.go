@@ -429,14 +429,7 @@ func TestANoticeThroughTheProxyRefusesABelowFloorPeer(t *testing.T) {
 	dials := spyOnPeerDials(svc)
 
 	svc.sendNoticeToPeer(overlayNoticeAddress, time.Minute, "below-floor-notice")
-	select {
-	case result := <-peerDone:
-		if result.err != nil || len(result.received) != 0 {
-			t.Fatalf("refused TLS peer read notice traffic: %+v", result)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the below-floor TLS peer did not finish")
-	}
+	awaitIntroRefusal(t, peerDone)
 	connects := proxy.connectRequests()
 	if len(connects) != 1 || connects[0].addressType != 0x03 || connects[0].host != testV3Onion || connects[0].port != 64646 {
 		t.Fatalf("want exactly one CONNECT by name, got %+v", connects)

@@ -1,10 +1,8 @@
 package node
 
 import (
-	"bufio"
 	"context"
 	"errors"
-	"io"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -20,25 +18,12 @@ import (
 )
 
 // session_secure_test.go pins how two nodes pick their session kind:
-// v2 between new nodes, v1 with an old one in either direction, and no way
-// back to v1 for an address that spoke v2.
+// mainnet TLS between supported nodes, no plaintext fallback.
 
 // asOldNode makes a test node behave like a build before v2: it neither
 // accepts nor dials v2 and serves every connection as v1.
 func asOldNode(svc *Service) {
 	svc.secureSessions = &secureSessions{mode: sessionv2.ModeLegacyOnly, marks: newSessionAddressMarks(time.Now)}
-}
-
-// asLegacyOnlyDialler makes svc dial v1 directly, as a build without v2
-// does, for a test whose peer is a hand-written v1 server. Such a server
-// answers a v1 hello at once, and it can answer neither a TLS attempt nor the
-// identity-less probe the way a released old node does; the test's subject is
-// the v1 exchange after the welcome, not how the session kind is chosen.
-// That choice — TLS, then the probe, then v1 on the probe's connection — is
-// pinned by session_dial_choice_test.go and run against an emulated old
-// release by TestDiallingAnOldReleaseGoesTLSThenProbeThenLegacy.
-func asLegacyOnlyDialler(svc *Service) {
-	asOldNode(svc)
 }
 
 // authenticatedInbound reports, for each authenticated inbound connection of
@@ -100,66 +85,24 @@ func TestTwoNewNodesConnectOverV2(t *testing.T) {
 	}
 }
 
-// v2.5.71 with TLS-first disabled still needs the identity-less probe
-// to redirect it to a fresh TLS connection on first contact.
-func TestFloor31ProbeRedirectsWithoutServingPlaintext(t *testing.T) {
-	t.Parallel()
-	listener, address, stop := listenerNode(t, nil)
-	defer stop()
-	probe, err := legacyProbeLineForVersion(config.ProtocolVersionSecureSession)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := net.DialTimeout("tcp", address, handshakeTimeout)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close() }()
-	if err := conn.SetDeadline(time.Now().Add(handshakeTimeout)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Write(probe); err != nil {
-		t.Fatal(err)
-	}
-	reader := bufio.NewReader(conn)
-	line, err := readFrameLine(reader, protocol.MaxFrameLine)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hint, err := protocol.ParseFrameLine(line)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if hint.Type != "welcome" || hint.Version < 31 || hint.Network != networkName || hint.Challenge != "" {
-		t.Fatalf("unexpected TLS hint: %+v", hint)
-	}
-	if hint.MinimumProtocolVersion != 31 || hint.Address != "" || hint.PubKey != "" {
-		t.Fatalf("unexpected protocol hint: %+v", hint)
-	}
-	if _, err := reader.ReadByte(); !errors.Is(err, io.EOF) {
-		t.Fatalf("probe connection remained open: %v", err)
-	}
-	if v2, v1 := authenticatedInbound(listener); v2 != 0 || v1 != 0 {
-		t.Fatalf("probe registered a session, v2=%d v1=%d", v2, v1)
-	}
-}
-
-func TestFloor31RefusesObsoleteProbeAndFullHello(t *testing.T) {
+func TestFloor32RefusesPlaintextProbeAndFullHello(t *testing.T) {
 	t.Parallel()
 	_, address, stop := listenerNode(t, nil)
 	defer stop()
-	oldProbe, err := legacyProbeLineForVersion(config.ProtocolVersionSecureSession - 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fullHello, err := protocol.MarshalFrameLineBytes(protocol.Frame{
-		Type: "hello", Version: config.ProtocolVersionSecureSession, Client: "node",
-		Network: networkName, Address: "presented-identity",
+	probe, err := protocol.MarshalFrameLineBytes(protocol.Frame{
+		Type: "hello", Version: 31, Client: "node", Network: domain.LegacyMainnetID,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range [][]byte{oldProbe, fullHello} {
+	fullHello, err := protocol.MarshalFrameLineBytes(protocol.Frame{
+		Type: "hello", Version: config.ProtocolVersion, Client: "node",
+		Network: config.DefaultNetwork, Address: "presented-identity",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range [][]byte{probe, fullHello} {
 		conn, err := net.DialTimeout("tcp", address, handshakeTimeout)
 		if err != nil {
 			t.Fatal(err)
@@ -180,13 +123,13 @@ func TestFloor31RefusesObsoleteProbeAndFullHello(t *testing.T) {
 	}
 }
 
-func TestFloor31RefusesOldVersionOverTLSBeforePin(t *testing.T) {
+func TestFloor32RefusesOldVersionOverTLSBeforePin(t *testing.T) {
 	t.Parallel()
 	listener, address, stop := listenerNode(t, nil)
 	defer stop()
 	dialer := newTestService(t, config.NodeTypeFull)
 	hello := dialer.nodeHelloFrame()
-	hello.Version, hello.MinimumProtocolVersion = 30, 30
+	hello.Version, hello.MinimumProtocolVersion = 31, 31
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	raw, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)

@@ -63,7 +63,7 @@ func ownedOriginalSession(t *testing.T, id domain.ConnID, opened Instant) Sessio
 	result := make(chan error, 1)
 	// Registered before dispatch; both sockets close before the exact job join.
 	t.Cleanup(func() { cancel(); _ = client.Close(); _ = server.Close(); <-joined })
-	intro := protocol.Frame{Version: 31, Capabilities: []string{string(domain.CapOverlayFindNodeV1)}}
+	intro := protocol.Frame{Version: 32, Capabilities: []string{string(domain.CapOverlayFindNodeV1)}}
 	go func() {
 		defer close(joined)
 		_, err := sessionv2.Accept(ctx, server, bl, intro, certificates, sessionv2.DefaultTimeouts)

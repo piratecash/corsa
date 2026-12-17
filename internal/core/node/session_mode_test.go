@@ -7,7 +7,7 @@ import (
 )
 
 // TestTheConfiguredSessionModeIsWired ties the announced floor to the TLS-only
-// listener and dialler, including the protocol-31 probe hint.
+// listener and dialler.
 func TestTheConfiguredSessionModeIsWired(t *testing.T) {
 	mode, err := configuredSessionMode()
 	if err != nil {

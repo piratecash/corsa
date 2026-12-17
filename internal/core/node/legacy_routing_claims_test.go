@@ -42,7 +42,7 @@ type routingTwins struct {
 func pinIdentity(t *testing.T, svc *Service, id domain.PeerIdentity) {
 	t.Helper()
 	svc.secureSessions = &secureSessions{
-		mode:  sessionv2.ModeTransition,
+		mode:  sessionv2.ModeV2Only,
 		store: loadSecureSessionStore("", trustedclock.NewSystem()),
 		marks: newSessionAddressMarks(time.Now),
 	}
@@ -205,17 +205,6 @@ func TestUnprovenClaimQueryResponseCannotRewriteRoutesOfAV2Identity(t *testing.T
 	}
 }
 
-// RT-8 (compatibility): an identity nobody proved over v2 keeps the legacy
-// right to its routing plane — its legacy session's frames apply as before.
-func TestUnprovenClaimOfAnUnpinnedIdentityKeepsItsRoutingRights(t *testing.T) {
-	svc := newLegacyPenaltyService(t)
-	legacy := legacyOutboundSession(legacyAttackerAddress, idPeerB)
-	svc.dispatchPeerSessionFrame(legacy.address, legacy, legacyBaselineFrame(legacy.peerIdentity, idTargetX))
-	if !routeLearnedVia(svc, idTargetX, idPeerB) {
-		t.Fatal("a legacy session of an identity that never proved v2 lost its routing rights")
-	}
-}
-
 // RT-6: what an impostor's legacy session wrote about X BEFORE X proved
 // itself — a withdrawal with the largest SeqNo, a black-hole cooldown, a far
 // higher v3 epoch — is forgotten at the proof, so X's own announcements are
@@ -223,7 +212,7 @@ func TestUnprovenClaimOfAnUnpinnedIdentityKeepsItsRoutingRights(t *testing.T) {
 func TestAV2ProofForgetsWhatALegacyClaimWroteBeforeIt(t *testing.T) {
 	svc := newLegacyPenaltyService(t)
 	svc.secureSessions = &secureSessions{
-		mode:  sessionv2.ModeTransition,
+		mode:  sessionv2.ModeV2Only,
 		store: loadSecureSessionStore("", trustedclock.NewSystem()),
 		marks: newSessionAddressMarks(time.Now),
 	}

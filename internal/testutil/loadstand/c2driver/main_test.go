@@ -163,7 +163,7 @@ func TestIntentionalCloseAndUnexpectedEOF(t *testing.T) {
 					server <- errRefused
 					return
 				}
-				reply := "{\"type\":\"pong\",\"network\":\"gazeta-devnet\"}\n"
+				reply := "{\"type\":\"pong\",\"network\":\"corsa-mainnet\"}\n"
 				if want == "get_peers" {
 					reply = "{\"type\":\"peers\"}\n"
 				}
@@ -217,7 +217,7 @@ func TestSingleOutstandingUsefulExchange(t *testing.T) {
 				served <- errRefused
 				return
 			}
-			reply := "{\"type\":\"pong\",\"network\":\"gazeta-devnet\"}\n"
+			reply := "{\"type\":\"pong\",\"network\":\"corsa-mainnet\"}\n"
 			if want == "get_peers" {
 				reply = "{\"type\":\"peers\"}\n"
 			}
@@ -256,11 +256,11 @@ func TestProductionProofRejectsWrongIdentity(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	localServer, e := sessionv2.NewLocal(listener, domain.NetworkID(networkName))
+	localServer, e := sessionv2.NewMainnetLocal(listener)
 	if e != nil {
 		t.Fatal(e)
 	}
-	localClient, e := sessionv2.NewLocal(dialer, domain.NetworkID(networkName))
+	localClient, e := sessionv2.NewMainnetLocal(dialer)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -316,7 +316,7 @@ func TestProductionProofRejectsWrongIdentity(t *testing.T) {
 
 // Upstream source semantics, not an additional runtime/API permission mechanism.
 func TestStockSourceClosure(t *testing.T) {
-	pins := map[string]string{"internal/core/node/service.go": "3feadf15148136b613fd95ffdfbdf90c0f33ab5201dfae018deca68fd2f95ecc", "internal/core/node/datagram_integration.go": "7ce9232db3c11f7754549fe00b412e7eb815352bacd4fe678e5309b5528c4704", "internal/core/node/network_consumer.go": "289a9c30ad1ca42e1f9e481910723616025c13a993c1e4714fd785363c8daac2", "internal/core/node/loopback_inbound.go": "776c4a0237cdecba7974ead826a413c0935c7f3aef6660790b06d59ef1504be6", "internal/core/rpc/routing_commands.go": "80026b9f14082a6fef738aecdebca5a7475f7f8b543fe0176f8c0562b983da85", "internal/app/node/app.go": "5027f201efe80ad6d20e69fa4adeb99c2728c78ed3c097dd4430ab4b484fb447", "internal/core/node/peer_management.go": "704643ef4f149115547258f90bc7639c639d1293910a8e289078e39715b8b5dc", "internal/core/netcore/net_core.go": "4af631e1dae7af6d3ed574149d0d13f62ac438e85691533b2ac9b6d88e517449", "internal/core/node/s6_handshake_construction.go": "a9a411fedcafa9fc55636d028c56eec33f7ce10946b5661d25454881aeb80cd8", "internal/core/node/s6_connection_total_construction.go": "8318d3a63423f05f5764806cd494137c661f9d90ff668a61541ee403b7c9b711"} // Pinned stock source; the default headless role is Off.
+	pins := map[string]string{"internal/core/node/service.go": "3f5db2a2d8d47c3f0cd82e2175f498983e9c0e6e04cb6c9772125c036ac7a349", "internal/core/node/datagram_integration.go": "7ce9232db3c11f7754549fe00b412e7eb815352bacd4fe678e5309b5528c4704", "internal/core/node/network_consumer.go": "289a9c30ad1ca42e1f9e481910723616025c13a993c1e4714fd785363c8daac2", "internal/core/node/loopback_inbound.go": "776c4a0237cdecba7974ead826a413c0935c7f3aef6660790b06d59ef1504be6", "internal/core/rpc/routing_commands.go": "80026b9f14082a6fef738aecdebca5a7475f7f8b543fe0176f8c0562b983da85", "internal/app/node/app.go": "5027f201efe80ad6d20e69fa4adeb99c2728c78ed3c097dd4430ab4b484fb447", "internal/core/node/peer_management.go": "27802e72c9146c897477ffffebbee975e716a1797db4188c8047f3f041b78942", "internal/core/netcore/net_core.go": "4af631e1dae7af6d3ed574149d0d13f62ac438e85691533b2ac9b6d88e517449", "internal/core/node/s6_handshake_construction.go": "a9a411fedcafa9fc55636d028c56eec33f7ce10946b5661d25454881aeb80cd8", "internal/core/node/s6_connection_total_construction.go": "8318d3a63423f05f5764806cd494137c661f9d90ff668a61541ee403b7c9b711"} // Pinned stock source; the default headless role is Off.
 	if len(pins) != 10 {
 		t.Fatal("inert unbound source closure")
 	}
@@ -330,13 +330,7 @@ func TestStockSourceClosure(t *testing.T) {
 			t.Fatal("upstream source changed", name)
 		}
 	}
-	raw, e := os.ReadFile(filepath.Join("..", "..", "..", "..", "internal", "core", "node", "service.go"))
-	if e != nil {
-		t.Fatal(e)
-	}
-	if !bytes.Contains(raw, []byte(`networkName = config.DefaultNetworkID`)) {
-		t.Fatal("stock network changed")
-	}
+
 }
 
 func TestInstantActiveAndCachedCensusSeparation(t *testing.T) {

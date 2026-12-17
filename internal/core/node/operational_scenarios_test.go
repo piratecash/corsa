@@ -27,8 +27,6 @@ import (
 //     next sync cycle;
 //   - loss of all connections: once aggregate drops out of healthy, the
 //     recovery path regains access to get_peers;
-//   - mixed-version: already proven by the Step 7 compatibility suite —
-//     see the comment on TestScenario_MixedVersion_CoveredByCompatSuite.
 //
 // The tests deliberately exercise the full syncPeerSession happy path
 // (over net.Pipe + mockResponder) rather than shouldRequestPeers() alone,
@@ -392,36 +390,4 @@ func TestScenario_IntermediateStates_KeepPeerExchangeEnabled(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestScenario_MixedVersion_CoveredByCompatSuite is a pointer test: it
-// does not exercise additional behaviour itself, but it documents the
-// mixed-version cross-link required by Step 8. The actual coverage lives
-// in compatibility_get_peers_test.go and the tests named below:
-//
-//   - TestSyncPeer_V2IntroBelowFloor_SendsNothingAndPaces and
-//     TestSendNoticeToPeer_V2IntroBelowFloor_WritesNothingAndPaces
-//     (service_dial_welcome_gate_test.go: new initiator → responder below
-//     MinimumProtocolVersion, refused at the welcome on both one-shot dials)
-//   - TestFloor31RefusesObsoleteProbeAndFullHello
-//     (obsolete plaintext attempts refused)
-//   - TestV31PeerExchangeWithoutCapabilities (service_test.go)
-//     (secure peer exchange without routing capabilities)
-//
-// Duplicating the wire-level assertions here would add maintenance cost
-// without adding coverage; keeping a single pointer test guarantees that
-// a future split of the compatibility suite still surfaces in the
-// operational scenario list.
-func TestScenario_MixedVersion_CoveredByCompatSuite(t *testing.T) {
-	t.Parallel()
-
-	// Sanity-check that the compatibility tests referenced above still
-	// exist as package-level test symbols. If someone deletes or renames
-	// them, this test fails and forces the scenario list to be updated.
-	// We do this by name via reflection-free means: the test binary
-	// only links if the symbols are valid identifiers in this package.
-	_ = TestSyncPeer_V2IntroBelowFloor_SendsNothingAndPaces
-	_ = TestSendNoticeToPeer_V2IntroBelowFloor_WritesNothingAndPaces
-	_ = TestFloor31RefusesObsoleteProbeAndFullHello
-	_ = TestV31PeerExchangeWithoutCapabilities
 }

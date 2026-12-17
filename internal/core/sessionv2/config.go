@@ -1,10 +1,6 @@
 package sessionv2
 
-import (
-	"crypto/tls"
-
-	"github.com/piratecash/corsa/internal/core/config"
-)
+import "crypto/tls"
 
 // config.go builds the TLS parameters of the v2 session
 // (docs/protocol/session_v2.md, "TLS parameters"). A config is built per
@@ -14,14 +10,19 @@ import (
 // ALPN is the original v2 protocol, also used by purpose-bound D4 sessions.
 const ALPN = "corsa/2"
 
-// Only ordinary mainnet sessions offer both protocols. The listener proves
-// first, so the two ends must agree on the proof domain before hello/welcome.
+// Mainnet peers use a distinct ALPN. The nested D4 handshake and
+// private networks retain their purpose-bound proof domains.
 const mainnetALPN = "corsa/2/mainnet"
 
-func (l Local) configureTLS(cfg *tls.Config, version int) *tls.Config {
-	if l.mainnet && version >= config.ProtocolVersionMainnet {
-		cfg.NextProtos = []string{mainnetALPN, ALPN}
+func (l Local) alpn() string {
+	if l.mainnet {
+		return mainnetALPN
 	}
+	return ALPN
+}
+
+func (l Local) configureTLS(cfg *tls.Config) *tls.Config {
+	cfg.NextProtos = []string{l.alpn()}
 	return cfg
 }
 

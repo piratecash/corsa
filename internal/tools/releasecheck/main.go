@@ -35,12 +35,8 @@ func checkRelease(dir, tag string) error {
 	if want := "v" + version.String(); tag != want {
 		return fmt.Errorf("tag %q does not match the build version, expected %q", tag, want)
 	}
-	mode, err := sessionv2.ModeFor(config.ProtocolVersion, config.MinimumProtocolVersion, config.ProtocolVersionSecureSession)
-	if err != nil {
+	if _, err := sessionv2.ModeFor(config.ProtocolVersion, config.MinimumProtocolVersion); err != nil {
 		return err
-	}
-	if mode == sessionv2.ModeLegacyOnly {
-		return fmt.Errorf("protocol version %d does not support secure sessions", config.ProtocolVersion)
 	}
 	path := filepath.Join(dir, "RELEASE-"+tag+".md")
 	info, err := os.Lstat(path)

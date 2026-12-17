@@ -10,7 +10,6 @@ import (
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/protocol"
-	"github.com/piratecash/corsa/internal/core/sessionv2"
 )
 
 type d4NoMesh struct{}
@@ -38,19 +37,18 @@ func (s *d4PauseStore) StoreMessage(ctx context.Context, _ protocol.Envelope, _ 
 }
 
 func TestD4Delivery(t *testing.T) {
-	t.Run("classic", func(t *testing.T) { testD4(t, false, false, nil) })
-	t.Run("legacy_second_relay", func(t *testing.T) { testD4(t, false, true, nil) })
-	t.Run("layered_after_disconnect", func(t *testing.T) { testD4(t, true, false, nil) })
+	t.Run("classic", func(t *testing.T) { testD4(t, false, nil) })
+	t.Run("layered_after_disconnect", func(t *testing.T) { testD4(t, true, nil) })
 	t.Run("lost_receipt", func(t *testing.T) {
-		testD4(t, false, false, &d4PauseStore{arrived: make(chan struct{}, 1), resume: make(chan struct{})})
+		testD4(t, false, &d4PauseStore{arrived: make(chan struct{}, 1), resume: make(chan struct{})})
 	})
 }
-func d4TestChain(t *testing.T, legacyRelay bool, pause *d4PauseStore, maxHops int) ([4]*Service, [4]*identity.Identity, [4]domain.PeerIdentity) {
+func d4TestChain(t *testing.T, pause *d4PauseStore, maxHops int) ([4]*Service, [4]*identity.Identity, [4]domain.PeerIdentity) {
 	t.Helper()
-	return dhtTestChain(t, legacyRelay, pause, maxHops, false)
+	return dhtTestChain(t, pause, maxHops, false)
 }
 
-func dhtTestChain(t *testing.T, legacyRelay bool, pause *d4PauseStore, maxHops int, mesh bool) ([4]*Service, [4]*identity.Identity, [4]domain.PeerIdentity) {
+func dhtTestChain(t *testing.T, pause *d4PauseStore, maxHops int, mesh bool) ([4]*Service, [4]*identity.Identity, [4]domain.PeerIdentity) {
 	t.Helper()
 	var nodes [4]*Service
 	var keys [4]*identity.Identity
@@ -81,13 +79,6 @@ func dhtTestChain(t *testing.T, legacyRelay bool, pause *d4PauseStore, maxHops i
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Exercise a v2 start followed by legacy TLS on both links of R2.
-		if legacyRelay && i == 2 {
-			s.secureSessions.local, err = sessionv2.NewLocal(keys[i], domain.LegacyMainnetID)
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
 		if !mesh {
 			s.router = d4NoMesh{}
 		} else if i == 0 {
@@ -115,15 +106,15 @@ func dhtTestChain(t *testing.T, legacyRelay bool, pause *d4PauseStore, maxHops i
 	})
 	for i := 0; i < 3; i++ {
 		hop := nodes[i].d2Select(domain.PeerIdentity{}, ids[i+1], domain.PeerIdentity{}, true)
-		if hop.link.mainnet != (i == 0 || !legacyRelay) {
+		if !hop.link.mainnet {
 			t.Fatalf("unexpected session domain on link %d", i)
 		}
 	}
 	return nodes, keys, ids
 }
 
-func testD4(t *testing.T, cut, legacyRelay bool, pause *d4PauseStore) {
-	nodes, keys, ids := d4TestChain(t, legacyRelay, pause, 0)
+func testD4(t *testing.T, cut bool, pause *d4PauseStore) {
+	nodes, keys, ids := d4TestChain(t, pause, 0)
 	a, target := nodes[0], nodes[3]
 	// The dead end dials A, so the first hop is inbound at A. It has
 	// no path to T. Losing that exact link must retry via R1 and R2.

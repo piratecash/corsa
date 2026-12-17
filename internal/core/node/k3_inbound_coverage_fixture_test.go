@@ -34,7 +34,7 @@ func k3AddInboundCoverageOwner(t *testing.T, s *Service) (domain.ConnID, protoco
 	s.registerInboundConnLocked(meter, core, meter, nil)
 	s.peerMu.Unlock()
 	t.Cleanup(func() { core.Close(); registryUnregister(s, meter) })
-	hello := protocol.Frame{Address: idPeerB.String(), Version: 31}
+	hello := protocol.Frame{Address: idPeerB.String(), Version: 32}
 	s.setConnAuthStateByID(id, &connauth.State{Hello: hello})
 	s.rememberConnPeerAddr(id, hello, "192.0.2.9:5001")
 	return id, hello

@@ -363,7 +363,7 @@ func recordMinSessionField(fields map[string]json.RawMessage) (domain.IdentityRe
 // Verification
 // ---------------------------------------------------------------------------
 
-// Protocol 31 forwards the signed body verbatim. Keep the second signature
+// The outer signature covers the entire v32 body. Keep the second signature
 // inside it so no relay can strip the capability. The suffix is canonical
 // and last. Recover the exact original bytes without re-marshalling JSON.
 const mainnetRecordSuffix = `,"mainnet_sig":"`
@@ -449,7 +449,7 @@ func VerifyIdentityRecord(record SignedIdentityRecord, network domain.NetworkID,
 // IdentityRecordSpec is what the owner states when issuing a record; keys
 // and address come from the identity itself.
 type IdentityRecordSpec struct {
-	// Mainnet adds a protocol 32 signature inside the protocol 31 body.
+	// Mainnet adds the mainnet signature inside the outer signed body.
 	Mainnet bool
 	// DTypes is the declared handler set (docs/protocol/datagram.md §6.1
 	// mechanism 2). Absent when the datagram plane is disabled; explicitly

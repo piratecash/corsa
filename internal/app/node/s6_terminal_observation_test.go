@@ -108,8 +108,8 @@ func TestAppTerminalObservationActualRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const network = domain.NetworkID("gazeta-devnet")
-	local, err := sessionv2.NewLocal(keys, network)
+	const network = domain.NetworkID(domain.MainnetID)
+	local, err := sessionv2.NewMainnetLocal(keys)
 	if err != nil {
 		t.Fatal(err)
 	}

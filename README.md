@@ -4,7 +4,7 @@
 
 **CORSA** is a decentralized messenger and a communication layer for decentralized exchanges (DEXs). Full nodes use [DHT](docs/protocol/overlay_find_node.md) by default to find contact keys and deliver encrypted direct messages. If lookup or session setup fails, they can fall back to mesh. Clients use mesh.
 
-The app and SDK default to `corsa-mainnet`. Existing contact links still work. When sharing with someone on protocol 31, select **For protocol 31** on the contact card before they scan the QR code or you copy the link. The setting resets when the card closes.
+Peer connections require protocol 32 or later. New contact links and QR codes use `corsa-mainnet`. You can still import saved links.
 
 Current repository status:
 
@@ -256,7 +256,7 @@ Source: [pirate.cash/en/donate](https://pirate.cash/en/donate/)
 
 **CORSA** — децентрализованный мессенджер и средство связи для децентрализованных бирж (DEX). Полные узлы по умолчанию используют [DHT](docs/protocol/overlay_find_node.md) для поиска ключей и доставки зашифрованных личных сообщений. Если найти маршрут или открыть сессию не удалось, доступен резервный путь через mesh. Клиенты используют mesh.
 
-Приложение и SDK по умолчанию используют `corsa-mainnet`. Старые ссылки на контакты продолжают работать. Если у собеседника протокол 31, в карточке контакта включите **Для протокола 31**, прежде чем показать QR-код или скопировать ссылку. При закрытии карточки настройка сбрасывается.
+Для соединения с пиром нужен протокол 32 или выше. Новые ссылки и QR-коды контактов используют `corsa-mainnet`. Сохранённые ссылки можно импортировать.
 
 Текущее состояние репозитория:
 

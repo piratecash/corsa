@@ -38,7 +38,7 @@ func pendingFixedSourceErrors(sources map[string][]byte) []string {
 		"owned_bridge_scratch.go":        "4f2a750803e6118b187eae648f22825452a3dedab9de1da1d9e5ee77d25876a6",
 		"owned_originals.go":             "24fd02310c47a8346113a3c21c4aace02d3c8b646d2e3cdc91edf1d3d61a53b4",
 		"pending.go":                     "1d5cc0dee125ed75b1090622132200a7a9260ab881a5fcddbda35bf7964c57ee",
-		"session.go":                     "2d1334e54cc9c3632d6f7bbc9a973a2205b148e185fa0fa8d9220da2d0a973cf",
+		"session.go":                     "1baa870060724dee6e459d3dd02467f1861570b8639f619677da00ff571c1342",
 		"signing.go":                     "c0389bb2c6e127ff266860eaf0eb24a429c7c1cee9081fad0844483a7938b40b",
 		"target.go":                      "e389b10d95767f67ed39fb1d5e01a6030d008ddd43062b54e633e8cff4e71ae9",
 		"target_owner.go":                "7fe3451c26590bf54aac9bd328ee6b8cb185640a633208fa340c6f16f1d69510",

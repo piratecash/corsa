@@ -181,7 +181,7 @@ func isDeliveryGateSessionPong(call *ast.CallExpr) bool {
 	}
 	var frame bytes.Buffer
 	return format.Node(&frame, token.NewFileSet(), call.Args[2]) == nil &&
-		frame.String() == `protocol.Frame{Type: "pong", Node: nodeName, Network: networkName}`
+		frame.String() == `protocol.Frame{Type: "pong", Node: nodeName, Network: config.DefaultNetwork}`
 }
 
 func TestDeliveryGateSessionPongRequiresAControlOnlyFrame(t *testing.T) {
@@ -190,9 +190,9 @@ func TestDeliveryGateSessionPongRequiresAControlOnlyFrame(t *testing.T) {
 		frame string
 		want  bool
 	}{
-		{`protocol.Frame{Type: "pong", Node: nodeName, Network: networkName}`, true},
-		{`protocol.Frame{Type: "pong", Node: nodeName, Network: networkName, Topic: topic}`, false},
-		{`protocol.Frame{Type: kind, Node: nodeName, Network: networkName}`, false},
+		{`protocol.Frame{Type: "pong", Node: nodeName, Network: config.DefaultNetwork}`, true},
+		{`protocol.Frame{Type: "pong", Node: nodeName, Network: config.DefaultNetwork, Topic: topic}`, false},
+		{`protocol.Frame{Type: kind, Node: nodeName, Network: config.DefaultNetwork}`, false},
 		{`frame`, false},
 	} {
 		expr, err := parser.ParseExpr("send(ctx, session, " + tc.frame + ")")

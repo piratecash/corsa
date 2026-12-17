@@ -18,7 +18,7 @@ Related documentation:
 - [encryption.md](../encryption.md) — cryptographic primitives
 - [mesh.md](../mesh.md) — mesh network topology, peer scoring, gossip
 - [presence.md](presence.md) — per-contact presence: the four states, what each rests on, the liveness probe, the first-hop guard set, and the `fetch_presence` / `fetch_first_hop_guards` commands
-- [session_v2.md](session_v2.md) — the secure session v2: TLS 1.3 plus an Ed25519 identity proof over the connection's exporter, which stops a relayed `auth_session` proof. Used between nodes from protocol version 31; an old node is served over v1
+- [session_v2.md](session_v2.md) — Secure peer sessions require TLS 1.3, the `corsa-mainnet` proof and protocol 32 or later.
 - [layered-encryption.md](layered-encryption.md) — layered encryption: layer kinds, profiles, the post-quantum layer key derived from the identity seed, the ciphertext context `H` and the `lp1.` blob, how a node admits a profile-1 direct message, the `layer_rejected` notice, sending under the protection gate, the queue of pending messages, terminal statuses and the interface (§19–§21)
 - [overlay_role.md](overlay_role.md) — the overlay role classification `Q(NodeID)`: hash, canonical input, extracted bit and test vectors. ⚠️ Contract only — the mechanism using it is **not accepted**, and computing `Q` is classification, never authentication
 - [debug.md](../debug.md) — log levels and protocol tracing
@@ -187,7 +187,7 @@ Push and gossip are independent mechanisms that run in parallel. Push optimises 
 - [encryption.md](../encryption.md) — криптографические примитивы
 - [mesh.md](../mesh.md) — топология mesh-сети, scoring пиров, gossip
 - [presence.md](presence.md) — присутствие контакта: четыре состояния, на чём каждое стоит, liveness-проба, набор guard-ов первого хопа и команды `fetch_presence` / `fetch_first_hop_guards`
-- [session_v2.md](session_v2.md) — защищённая сессия v2: TLS 1.3 и доказательство identity Ed25519 над экспортёром соединения, которое не даёт переслать доказательство `auth_session`. Узлы используют её с версии протокола 31; со старым узлом — v1
+- [session_v2.md](session_v2.md) — Для защищённых соединений с пирами требуются TLS 1.3, доказательство с ID `corsa-mainnet` и протокол 32 или выше.
 - [layered-encryption.md](layered-encryption.md) — послойное шифрование: kind слоёв, профили, постквантовый ключ слоя из зерна идентичности, контекст шифротекста `H`, блоб `lp1.`, приём узлом личного сообщения профиля 1, уведомление `layer_rejected`, отправка через шлюз защиты, очередь ожидающих сообщений, конечные статусы и интерфейс (§19–§21)
 - [overlay_role.md](overlay_role.md) — классификация ролей оверлея `Q(NodeID)`: хеш, каноническая форма входа, извлекаемый бит и тестовые векторы. ⚠️ Только контракт — механизм, который её использует, **не принят**, а вычисление `Q` есть классификация, а не аутентификация
 - [debug.md](../debug.md) — уровни логирования и трассировка протокола

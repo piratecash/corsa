@@ -2,15 +2,14 @@
 
 ## English
 
-For current peer sessions see [TLS and the protocol 32 mainnet transition](session_v2.md).
-The protocol 31 examples below show the compatibility ID. Two upgraded
-peers use `corsa-mainnet` in the negotiated mainnet handshake.
+Current peer sessions require [TLS, protocol 32 or later and `corsa-mainnet`](session_v2.md).
+The plaintext handshake examples below document the retired transport. Current listeners close plaintext connections.
 
 ### Overview
 
 The handshake commands establish peer connections, negotiate protocol version compatibility, authenticate peers, and maintain liveness. All frames are plain JSON-over-TCP. Authentication confirms peer identity but does not change the transport layer.
 
-> ⚠️ **The `auth_session` proof can be relayed.** It signs `corsa-session-auth-v1|<challenge>|<own address>`, which names neither the verifier nor the connection: a man in the middle that holds a connection to each of two peers can carry one peer's signature to the other and be taken for it. The fix is the secure session v2 — TLS 1.3 with an identity proof over the connection's exporter, [session_v2.md](session_v2.md). From protocol version 31 two new nodes use it instead of this handshake on every connection; this handshake remains for old nodes, and is refused for an identity or endpoint that already proved v2.
+> ⚠️ **The `auth_session` proof can be relayed.** It signs `corsa-session-auth-v1|<challenge>|<own address>`, which names neither the verifier nor the connection: a man in the middle that holds a connection to each of two peers can carry one peer's signature to the other and be taken for it. The fix is the secure session v2 — TLS 1.3 with an identity proof over the connection's exporter, [session_v2.md](session_v2.md).
 
 **Commands:**
 - `hello` — initiator announces capabilities and requests connection
@@ -565,15 +564,14 @@ stateDiagram-v2
 
 ## Русский
 
-Для действующих соединений см. [TLS и переход на протокол 32](session_v2.md).
-Примеры протокола 31 ниже содержат прежний ID для совместимости. Два
-обновлённых узла основной сети согласуют `corsa-mainnet` при рукопожатии.
+Для соединения с пиром нужны [TLS, протокол 32 или выше и `corsa-mainnet`](session_v2.md).
+Примеры ниже описывают прежнее открытое рукопожатие. Сейчас узел закрывает такие соединения.
 
 ### Обзор
 
 Команды handshake устанавливают peer-соединения, согласуют совместимость версий протокола, аутентифицируют пиры и поддерживают liveness. Все фреймы передаются по plain JSON-over-TCP. Аутентификация подтверждает identity пира, но не изменяет транспортный уровень.
 
-> ⚠️ **Доказательство `auth_session` можно переслать.** Оно подписывает `corsa-session-auth-v1|<challenge>|<свой адрес>`, где не названы ни проверяющий, ни соединение: посредник с соединением к каждому из двух пиров переносит подпись одного к другому, и его принимают за первого. Исправление — защищённая сессия v2: TLS 1.3 и доказательство identity над экспортёром соединения, [session_v2.md](session_v2.md). С версии протокола 31 два новых узла используют её вместо этого рукопожатия на всех соединениях; это рукопожатие остаётся для старых узлов и отвергается для identity или адреса, уже доказавших v2.
+> ⚠️ **Доказательство `auth_session` можно переслать.** Оно подписывает `corsa-session-auth-v1|<challenge>|<свой адрес>`, где не названы ни проверяющий, ни соединение: посредник с соединением к каждому из двух пиров переносит подпись одного к другому, и его принимают за первого. Исправление — защищённая сессия v2: TLS 1.3 и доказательство identity над экспортёром соединения, [session_v2.md](session_v2.md).
 
 **Команды:**
 - `hello` — инициатор объявляет возможности и запрашивает соединение

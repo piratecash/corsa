@@ -672,8 +672,8 @@ func validateWireName(s string, maxLen int) error {
 // two drift.
 type NetworkID string
 
-// Protocol 31 and 32 are two proof domains of the same deployment. They
-// remain distinct inputs to signature, HPKE and storage-key derivation.
+// MainnetID identifies peer sessions. Deployed v32 key records, HPKE,
+// datagrams, D4 and stores still bind LegacyMainnetID byte for byte.
 const (
 	LegacyMainnetID = "gazeta-devnet"
 	MainnetID       = "corsa-mainnet"

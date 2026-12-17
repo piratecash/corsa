@@ -207,7 +207,7 @@ func seenTransportRound(t *testing.T, ctx context.Context, sender, receiver seen
 		}
 	})
 
-	local, err := sessionv2.NewLocal(localID, domain.NetworkID("gazeta-devnet"))
+	local, err := sessionv2.NewMainnetLocal(localID)
 	if err != nil {
 		t.Fatal(err)
 	}

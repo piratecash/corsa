@@ -27,7 +27,7 @@ func TestCancellingRunReleasesAStalledLoopbackTLSHandshake(t *testing.T) {
 	}
 
 	// The existing helper sends a complete record from a real TLS 1.3 client
-	// offering corsa/2, then sends nothing further. It registers client.Close
+	// offering corsa/2/mainnet, then sends nothing further. It registers client.Close
 	// only for test cleanup, so no peer close releases ownership before stop.
 	stalledHandshake(t, listener.cfg.ListenAddress, clientHelloRecord(t))
 	waitForConditionMsg(t, 5*time.Second, "the genuine loopback TLS handshake never held all admission owners", func() bool {

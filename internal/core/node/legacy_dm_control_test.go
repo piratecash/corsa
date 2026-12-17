@@ -187,14 +187,12 @@ func TestALegacyConnectionCannotMakeAV2IdentityUnableToTakeReactions(t *testing.
 	}
 }
 
-// DC-3 (legacy-only identity): its only live connection declares no
-// dm_control — confirmed absent, for as long as that connection lives. Once it
-// is gone nothing is known; a new connection that declares the type is read
-// at once, with no hour-long belief in between.
-func TestALegacyOnlyIdentitysSupportFollowsItsLiveConnection(t *testing.T) {
+func TestReactionsSupportFollowsTheLiveSecureConnection(t *testing.T) {
 	f := newReactionsFixture(t)
-	x := idPeerB
-	closeOld := f.accepted(x, legacyAuthFor(x), true, false)
+	peer, _ := sessionv2test.NewProvenPeer(t)
+	x := peer.Identity
+	pinIdentity(t, f.svc, x)
+	closeOld := f.accepted(x, provenInboundAuth(t, peer), true, false)
 	if got := f.svc.ReactionsSupportOf(x); got != domain.ReactionsSupportAbsent {
 		t.Fatalf("support = %s, want absent while the connection that declared nothing lives", got)
 	}
@@ -202,7 +200,7 @@ func TestALegacyOnlyIdentitysSupportFollowsItsLiveConnection(t *testing.T) {
 	if got := f.svc.ReactionsSupportOf(x); got != domain.ReactionsSupportUnknown {
 		t.Fatalf("support = %s after the connection closed, want unknown", got)
 	}
-	f.accepted(x, legacyAuthFor(x), true, true)
+	f.accepted(x, provenInboundAuth(t, peer), true, true)
 	if got := f.svc.ReactionsSupportOf(x); got != domain.ReactionsSupportDeclared {
 		t.Fatalf("support = %s with a connection that declares the type, want declared", got)
 	}

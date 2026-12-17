@@ -39,7 +39,7 @@ func oldReleaseWelcome(t *testing.T, id *identity.Identity, version int) protoco
 		Version:                version,
 		MinimumProtocolVersion: 26,
 		Node:                   nodeName,
-		Network:                networkName,
+		Network:                domain.MainnetID,
 		Listener:               "1",
 		AdvertisePort:          64646,
 		NodeType:               "full",

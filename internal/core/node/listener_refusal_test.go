@@ -626,14 +626,14 @@ func (c *steppedClock) Advance(d time.Duration) {
 }
 
 // clientHelloRecord is a whole first record of a real TLS 1.3 dial offering
-// corsa/2: what a dialler sends before it waits for the ServerHello.
+// corsa/2/mainnet: what a dialler sends before it waits for the ServerHello.
 func clientHelloRecord(t *testing.T) []byte {
 	t.Helper()
 	dialler, listener := net.Pipe()
 	defer func() { _ = listener.Close() }()
 	go func() {
 		defer func() { _ = dialler.Close() }()
-		_ = tls.Client(dialler, &tls.Config{ServerName: "corsa.invalid", NextProtos: []string{"corsa/2"}, MinVersion: tls.VersionTLS13}).Handshake()
+		_ = tls.Client(dialler, &tls.Config{ServerName: "corsa.invalid", NextProtos: []string{"corsa/2/mainnet"}, MinVersion: tls.VersionTLS13}).Handshake()
 	}()
 	header := make([]byte, 5)
 	if _, err := io.ReadFull(listener, header); err != nil {

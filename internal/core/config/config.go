@@ -515,39 +515,30 @@ const (
 	ClientVersionMajor = 3
 	ClientVersionMinor = 1
 	ClientVersionBuild = 77
-	// ProtocolVersion is the wire version advertised in hello and welcome.
-	// Version 32 negotiates the mainnet proof domain during TLS. Version
-	// 31 peers still use TLS 1.3 and exporter-bound identity proofs.
+	// Mainnet peers must support the dedicated TLS proof domain.
 	ProtocolVersion        = 32
-	MinimumProtocolVersion = 31
-	ProtocolVersionMainnet = 32
-	// ProtocolVersionSecureSession is the first version with the secure
-	// session and remains the compatibility anchor for the v2.5.71 probe.
-	ProtocolVersionSecureSession = 31
-	DefaultOutgoingPeers         = 8
-	DefaultPeerPort              = "64646"
-	// MainnetID is the proof domain for negotiated protocol 32 sessions.
+	MinimumProtocolVersion = 32
+	DefaultOutgoingPeers   = 8
+	DefaultPeerPort        = "64646"
+	// MainnetID is the only outer peer session proof domain.
 	MainnetID = domain.MainnetID
 	// DefaultNetwork is the public configuration and contact export default.
 	DefaultNetwork = MainnetID
-	// DefaultNetworkID is the stable ID for protocol 31, existing stores
-	// and unversioned formats that travel across mixed routes.
-	DefaultNetworkID = domain.LegacyMainnetID
 )
 
 // NetworkDisplayName keeps presentation separate from protocol inputs.
 func NetworkDisplayName(id string) string {
-	if id == DefaultNetworkID {
+	if id == domain.LegacyMainnetID {
 		return DefaultNetwork
 	}
 	return id
 }
 
-// CompatibilityNetworkID selects the existing store and v31 ID from an
+// CompatibilityNetworkID selects the v32 format and store ID from an
 // application setting. Never normalize a received signature domain.
 func CompatibilityNetworkID(name string) string {
 	if name == DefaultNetwork {
-		return DefaultNetworkID
+		return domain.LegacyMainnetID
 	}
 	return name
 }

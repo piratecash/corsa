@@ -109,8 +109,6 @@ type Window struct {
 	identityPanelPeer        domain.PeerIdentity
 	identityPanelQRImage     widget.Image
 	identityPanelContactLink string
-	identityPanelLink31      string
-	identityPanelUse31       widget.Bool
 	identityPanelFeedback    string
 	identityPanelGeneration  uint64
 	identityPanelList        layout.List
@@ -7169,11 +7167,7 @@ func (w *Window) identityPanelItems() []event.Tag {
 	if w.identityPanelContactLink == "" {
 		return []event.Tag{&w.identityPanelClose, &w.copyIdentityButton}
 	}
-	items := []event.Tag{&w.identityPanelClose, &w.copyIdentityButton}
-	if w.identityPanelLink31 != "" {
-		items = append(items, &w.identityPanelUse31)
-	}
-	return append(items, &w.shareContactButton)
+	return []event.Tag{&w.identityPanelClose, &w.copyIdentityButton, &w.shareContactButton}
 }
 
 func (w *Window) layoutIdentityPanelList(gtx layout.Context) layout.Dimensions {
@@ -7231,14 +7225,6 @@ func (w *Window) layoutIdentityPanelFooter(gtx layout.Context) layout.Dimensions
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return w.kit().ModalActionFooter(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if w.identityPanelLink31 == "" {
-							return layout.Dimensions{}
-						}
-						check := material.CheckBox(w.theme, &w.identityPanelUse31, w.t("chat.contact_protocol_31"))
-						check.TextSize = unit.Sp(14)
-						return layout.Center.Layout(gtx, check.Layout)
-					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if hasLink {
 							label := "chat.copy_contact_link"

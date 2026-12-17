@@ -10,7 +10,6 @@ import (
 	"gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
-	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -211,22 +210,15 @@ func TestPeerContactModalCopiesTheCredentialItShows(t *testing.T) {
 	}
 }
 
-func TestContactPanelProtocol31QRAndClipboard(t *testing.T) {
+func TestContactPanelMainnetQRAndClipboard(t *testing.T) {
 	owner, err := identity.Generate()
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := domain.PeerIdentityFromWire(owner.Address)
-	build := func(network domain.NetworkID) string {
-		link, err := contactlink.Build(owner, network)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return link
-	}
-	current, legacy := build(domain.MainnetID), build(domain.LegacyMainnetID)
-	if protocol31ContactLink(build("private")) != "" || protocol31ContactLink(peer.String()) != "" {
-		t.Fatal("offered protocol 31 for a different network or a bare address")
+	current, err := contactlink.Build(owner, domain.MainnetID)
+	if err != nil {
+		t.Fatal(err)
 	}
 	w := newIdentityLayoutTestWindow(t)
 	_, qr, err := peerIdentityPanelPayload(peer, current)
@@ -246,48 +238,19 @@ func TestContactPanelProtocol31QRAndClipboard(t *testing.T) {
 		router.Frame(gtx.Ops)
 	}
 	frame()
-	toggle := func() {
-		t.Helper()
-		for _, node := range router.AppendSemantics(nil) {
-			if node.Desc.Class != semantic.CheckBox {
-				continue
-			}
-			center := node.Desc.Bounds.Min.Add(node.Desc.Bounds.Size().Div(2))
-			pos := f32.Pt(float32(center.X), float32(center.Y))
-			router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Touch, Buttons: pointer.ButtonPrimary, Position: pos})
-			frame()
-			router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Touch, Position: pos})
-			frame()
-			return
-		}
-		t.Fatal("protocol 31 checkbox missing")
+	w.shareContactButton.Click()
+	frame()
+	if _, got, ok := router.WriteClipboard(); !ok || string(got) != current || w.identityPanelQRImage.Src != qr.Src {
+		t.Fatal("clipboard and QR must use the current mainnet contact")
 	}
-	checkCopy := func(want string) {
-		t.Helper()
-		w.shareContactButton.Click()
-		frame()
-		if _, got, ok := router.WriteClipboard(); !ok || string(got) != want {
-			t.Fatalf("clipboard did not match selected format (protocol 31=%t)", w.identityPanelUse31.Value)
-		}
-	}
-	checkCopy(current)
-	toggle()
-	if w.identityPanelQRImage.Src == qr.Src {
-		t.Fatal("QR did not update")
-	}
-	checkCopy(legacy)
-	toggle()
-	checkCopy(current)
-	toggle()
 	w.updatePeerContactLink(peer, "")
-	if w.selectedContactLink() != "" || w.identityPanelUse31.Value || w.identityPanelLink31 != "" {
+	if w.identityPanelContactLink != "" {
 		t.Fatal("lost credential remained available")
 	}
 	w.updatePeerContactLink(peer, current)
-	toggle()
 	w.closeIdentityPanel()
 	w.openIdentityPanel(current, qr)
-	if w.selectedContactLink() != current || w.identityPanelLink31 != legacy {
+	if w.identityPanelContactLink != current {
 		t.Fatal("own card did not default to mainnet on reopen")
 	}
 }

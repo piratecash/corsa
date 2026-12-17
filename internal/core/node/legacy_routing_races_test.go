@@ -24,7 +24,7 @@ func unpinnedRoutingNode(t *testing.T) (*Service, sessionv2.Peer, *peerSession) 
 	t.Helper()
 	svc := newLegacyPenaltyService(t)
 	svc.secureSessions = &secureSessions{
-		mode:  sessionv2.ModeTransition,
+		mode:  sessionv2.ModeV2Only,
 		store: loadSecureSessionStore("", trustedclock.NewSystem()),
 		marks: newSessionAddressMarks(time.Now),
 	}
@@ -289,11 +289,7 @@ func TestAHopTimeoutIsChargedToTheConnectionTheAttemptUsed(t *testing.T) {
 	}
 }
 
-// P3, the other side: the attempt's own connection IS charged. A timeout of
-// an attempt that went over X's v2 session, or over a legacy session of an
-// identity nobody proved (legacy rights are kept), cools the route via X
-// down. An attempt no connection carried — the frame was only queued locally —
-// is charged to nobody: there is no connection it could be attributed to.
+// Only attempts sent over the peer connection count toward route cooldown.
 func TestAHopTimeoutChargesTheConnectionTheAttemptUsed(t *testing.T) {
 	relayOver := func(t *testing.T, svc *Service, address domain.PeerAddress, id string) relayForwardState {
 		t.Helper()
@@ -336,17 +332,6 @@ func TestAHopTimeoutChargesTheConnectionTheAttemptUsed(t *testing.T) {
 		timeOut(svc, relayOver(t, svc, genuine.address, "via-v2"))
 		if len(svc.routingTable.Lookup(idTargetX)) != 0 {
 			t.Fatal("hop failures over X's own v2 session were not charged to the route via X")
-		}
-	})
-
-	t.Run("over a legacy session of an identity nobody proved", func(t *testing.T) {
-		svc, peer, impostor := unpinnedRoutingNode(t)
-		svc.relayStates = newRelayStateStore()
-		install(svc, impostor)
-		upsertRouteViaForTest(t, svc, idTargetX, peer.Identity)
-		timeOut(svc, relayOver(t, svc, impostor.address, "via-legacy-only"))
-		if len(svc.routingTable.Lookup(idTargetX)) != 0 {
-			t.Fatal("hop failures over a legacy-only identity's session were not charged: legacy routing rights were cut")
 		}
 	})
 

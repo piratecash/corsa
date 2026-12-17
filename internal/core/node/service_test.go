@@ -2618,7 +2618,7 @@ func dialTestTLSClientWithPeer(t *testing.T, address string, capabilities []stri
 
 func dialTestTLSClientAs(t *testing.T, address string, id *identity.Identity, capabilities []string) (net.Conn, sessionv2.Peer) {
 	t.Helper()
-	local, err := sessionv2.NewLocal(id, domain.NetworkID(networkName))
+	local, err := sessionv2.NewMainnetLocal(id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -7789,7 +7789,7 @@ func TestCapabilityExchangeBetweenTwoNodes(t *testing.T) {
 	}
 }
 
-func TestV31PeerExchangeWithoutCapabilities(t *testing.T) {
+func TestPeerExchangeWithoutCapabilities(t *testing.T) {
 	t.Parallel()
 
 	_, address, stop := listenerNode(t, nil)

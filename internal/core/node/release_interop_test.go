@@ -33,11 +33,10 @@ import (
 
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
-	"github.com/piratecash/corsa/internal/core/protocol"
 )
 
 // release_interop_test.go runs a node of this build (in process) against the
-// released corsa-node binaries on either side of the minimum protocol.
+// released corsa-node binaries below the minimum protocol.
 // The older binaries exercise refusal over actual loopback connections.
 //
 // A released binary is run only in isolation, and every rule below is a
@@ -73,8 +72,8 @@ import (
 //   - the run must hold the machine-wide heavy-job lock (scripts/heavy-run.sh),
 //     so it never overlaps a heavy measurement.
 //
-// How to build the binaries and run it: docs/protocol/session_v2.md, "Running
-// the compatibility check against released builds".
+// How to build the binaries and run it: docs/protocol/session_v2.md, "Checking
+// refusal of retired protocols".
 
 // interopBinaryEnv names the environment variable that lists the released
 // binaries of one legacy ProtocolVersion, separated like PATH.
@@ -178,7 +177,7 @@ func interopBinaries(t *testing.T, version int) []string {
 }
 
 // Retired release fixtures cover every previous supported protocol.
-var retiredReleaseVersions = [...]int{28, 29, 30}
+var retiredReleaseVersions = [...]int{28, 29, 30, 31}
 
 // --- the network fuse --------------------------------------------------------
 
@@ -609,7 +608,6 @@ type releasedNode struct {
 	rpcHost     string
 	rpcPort     string
 	rpcPassword string
-	probeFirst  bool
 	// home is the old node's HOME; dataDir is the data directory a release
 	// derives from it, created in advance.
 	home       string
@@ -721,9 +719,6 @@ func (n *releasedNode) environment(peer string) []string {
 		"CORSA_RPC_PASSWORD=" + n.rpcPassword,
 		"CORSA_ACCEPT_DM=true",
 		"CORSA_LOG_LEVEL=debug",
-	}
-	if n.probeFirst {
-		env = append(env, "CORSA_V2_TLS_FIRST=off")
 	}
 	return env
 }
@@ -1110,15 +1105,6 @@ func checkBelowFloorRelease(t *testing.T, fuse networkFuse, release releaseUnder
 			t.Fatalf("below-floor protocol %d got a welcome or changed the pin store", release.protocol)
 		}
 	})
-}
-
-func newMessageID(t *testing.T) string {
-	t.Helper()
-	id, err := protocol.NewMessageID()
-	if err != nil {
-		t.Fatalf("generate message ID: %v", err)
-	}
-	return string(id)
 }
 
 // The watchdog and the log scan are the fuse's second line: a socket name or

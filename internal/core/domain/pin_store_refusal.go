@@ -53,8 +53,4 @@ const (
 	// the identity's proof or the certificate source failed). Running on v1
 	// alone would not enforce a single pin.
 	PinStoreRefusalSecureSessionUnavailable PinStoreRefusalReason = "secure_session_unavailable"
-	// PinStoreRefusalLegacyOnlyBuild: the build speaks v1 only — a rollback
-	// to a build without the secure session — and a pin store or its marker
-	// is on disk: the pins it holds would not be enforced.
-	PinStoreRefusalLegacyOnlyBuild PinStoreRefusalReason = "legacy_only_build"
 )

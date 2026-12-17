@@ -313,7 +313,7 @@ func handshakeConstructionHello(t *testing.T, end time.Time) []byte {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = tls.Client(client, &tls.Config{ServerName: "corsa.invalid", NextProtos: []string{"corsa/2"}, MinVersion: tls.VersionTLS13}).Handshake()
+		_ = tls.Client(client, &tls.Config{ServerName: "corsa.invalid", NextProtos: []string{"corsa/2/mainnet"}, MinVersion: tls.VersionTLS13}).Handshake()
 	}()
 	defer func() {
 		_ = client.Close()

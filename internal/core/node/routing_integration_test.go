@@ -3997,7 +3997,7 @@ func TestSendNoticeToPeer_SelfIdentityWelcome_AppliesCooldown(t *testing.T) {
 	peerAddr := domain.PeerAddress(ln.Addr().String())
 	svc.sendNoticeToPeer(peerAddr, time.Minute, "self-welcome-ciphertext")
 
-	awaitSelfDialRefusal(t, peerDone)
+	awaitIntroRefusal(t, peerDone)
 
 	svc.peerMu.RLock()
 	health, ok := svc.health[peerAddr]

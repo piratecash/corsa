@@ -10,7 +10,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/identity"
 )
 
-const testNetwork = domain.NetworkID("gazeta-devnet")
+const testNetwork = domain.NetworkID(domain.MainnetID)
 
 func newLinkOwner(t *testing.T) *identity.Identity {
 	t.Helper()
@@ -116,7 +116,7 @@ func TestContactLinkRejects(t *testing.T) {
 	})
 
 	t.Run("missing net", func(t *testing.T) {
-		netless := strings.Replace(link, "&net=gazeta-devnet", "", 1)
+		netless := strings.Replace(link, "&net="+testNetwork.String(), "", 1)
 		if _, err := Parse(netless, testNetwork); !errors.Is(err, ErrLinkMalformed) {
 			t.Errorf("err = %v, want ErrLinkMalformed", err)
 		}

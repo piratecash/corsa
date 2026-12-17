@@ -113,21 +113,18 @@ func TestAnOutboundSuccessResetsTheOldVersionDelay(t *testing.T) {
 	}
 }
 
-// A node that fell back to v1-only (its identity or certificate source was
-// unusable) is held by the delay all the same: the dial is refused before
-// any socket, and the address is not a candidate meanwhile.
-func TestTheOldVersionDelayHoldsAV1OnlyNodeToo(t *testing.T) {
+// A delayed endpoint must stay out of the dial candidates.
+func TestOldVersionDelayExcludesEndpointBeforeDial(t *testing.T) {
 	t.Parallel()
 	const endpoint = "1.2.3.4:64646"
 	svc := newServiceWithBootstrapPeers(t, publicCandidatesOnly, endpoint)
-	asOldNode(svc)
 	refusal := incompatibleVersionOf(oldReleaseBelowFloor(t), versionClaimed, errors.New("below the floor"))
 	svc.onCMDialFailed(endpoint, refusal, true)
 	if !svc.dialHeld(endpoint) {
-		t.Fatal("a v1-only node does not hold an endpoint that claimed an old version")
+		t.Fatal("node does not hold an endpoint that claimed an old version")
 	}
 	if candidatesContain(svc, endpoint) {
-		t.Fatal("the delayed endpoint stayed a candidate on a v1-only node")
+		t.Fatal("the delayed endpoint stayed a candidate")
 	}
 	peer := newScriptedPeer(answerClientHello(v1ErrorLine))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -221,7 +218,7 @@ func TestARetryByHandKeepsTheOldVersionCount(t *testing.T) {
 
 // Only a correct answer starts the delay: a welcome whose identity binds but
 // whose version is missing, or that names another network, is no claim of an
-// old version — on a v1-only node too, where no probe validated it first.
+// old version.
 func TestOnlyACorrectWelcomeClaimsAnOldVersion(t *testing.T) {
 	t.Parallel()
 	for name, broken := range map[string]func(*protocol.Frame){
@@ -231,7 +228,6 @@ func TestOnlyACorrectWelcomeClaimsAnOldVersion(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			svc := newDialChoiceService(t)
-			asOldNode(svc)
 			welcome := oldReleaseBelowFloor(t)
 			welcome.Challenge = "a challenge"
 			broken(&welcome)

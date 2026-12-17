@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/sessionv2"
 )
@@ -140,10 +139,7 @@ func TestATLSAttemptEndedBeforeAProofWhereV1IsRuledOutOnlyPacesTheAddress(t *tes
 	}
 }
 
-// A TLS handshake that completed but whose identity proof does not verify —
-// here a proof made for another network — ends the attempt: no probe, no v1,
-// not charged, one step.
-func TestACompletedTLSHandshakeWithAProofThatDoesNotVerifyOnlyPacesTheAddress(t *testing.T) {
+func TestAnIncompatibleALPNOnlyPacesTheAddress(t *testing.T) {
 	t.Parallel()
 	svc := newDialChoiceService(t)
 	stranger := generateProbeIdentity(t)
@@ -155,7 +151,7 @@ func TestACompletedTLSHandshakeWithAProofThatDoesNotVerifyOnlyPacesTheAddress(t 
 	if err != nil {
 		t.Fatalf("certificates: %v", err)
 	}
-	welcome := oldReleaseWelcome(t, stranger, config.ProtocolVersionSecureSession)
+	welcome := currentSecureIntro()
 	peer := newScriptedPeer(func(conn net.Conn, _ *bufio.Reader) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

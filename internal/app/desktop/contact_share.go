@@ -61,48 +61,16 @@ func (w *Window) handleIdentityPanelActions(gtx layout.Context) {
 		return
 	}
 	w.refreshPeerIdentityPanel()
-	if w.identityPanelLink31 != "" && w.identityPanelUse31.Update(gtx) {
-		qr, err := contactLinkQRImage(w.selectedContactLink())
-		if err != nil {
-			w.identityPanelUse31.Value = !w.identityPanelUse31.Value
-			w.identityPanelFeedback = w.t("status.contact_share_failed", err.Error())
-			return
-		}
-		w.identityPanelQRImage = qr
-		w.identityPanelFeedback = ""
-	}
 	if w.copyIdentityButton.Clicked(gtx) {
 		w.copyIdentityPanelValue(gtx, w.identityPanelAddress().String(), "status.identity_copied")
 	}
 	if w.shareContactButton.Clicked(gtx) {
-		if link, ok := contactLinkForClipboard(w.selectedContactLink()); ok {
+		if link, ok := contactLinkForClipboard(w.identityPanelContactLink); ok {
 			w.copyIdentityPanelValue(gtx, link, "status.contact_link_copied")
 		} else if w.identityPanelPeer.IsZero() {
 			w.router.SetSendStatus(w.t("status.contact_share_unavailable"))
 		}
 	}
-}
-
-// Protocol 31 readers require the old label. Only offer this alternative
-// for a verified mainnet contact, never for a bare ID or another network.
-func protocol31ContactLink(link string) string {
-	contact, err := contactlink.Parse(link, domain.MainnetID)
-	if err != nil {
-		return ""
-	}
-	contact.Network = domain.LegacyMainnetID
-	legacy, err := contactlink.BuildVerified(contact)
-	if err != nil {
-		return ""
-	}
-	return legacy
-}
-
-func (w *Window) selectedContactLink() string {
-	if w.identityPanelUse31.Value {
-		return w.identityPanelLink31
-	}
-	return w.identityPanelContactLink
 }
 
 func (w *Window) openIdentityPanel(link string, qrImage widget.Image) {
@@ -112,8 +80,6 @@ func (w *Window) openIdentityPanel(link string, qrImage widget.Image) {
 func (w *Window) showIdentityPanel(trigger event.Tag, peer domain.PeerIdentity, link string, qrImage widget.Image) {
 	w.identityPanelPeer = peer
 	w.identityPanelContactLink = link
-	w.identityPanelLink31 = protocol31ContactLink(link)
-	w.identityPanelUse31.Value = false
 	w.identityPanelQRImage = qrImage
 	w.identityPanelFeedback = ""
 	w.identityPanelGeneration = w.snap.Generation
@@ -133,8 +99,6 @@ func (w *Window) closeIdentityPanel() {
 	w.identityPanelVisible = false
 	w.identityPanelPeer = domain.PeerIdentity{}
 	w.identityPanelContactLink = ""
-	w.identityPanelLink31 = ""
-	w.identityPanelUse31.Value = false
 	w.identityPanelQRImage = widget.Image{}
 	w.identityPanelFeedback = ""
 	if w.window != nil {
@@ -186,22 +150,12 @@ func (w *Window) refreshPeerIdentityPanel() {
 }
 
 func (w *Window) updatePeerContactLink(peer domain.PeerIdentity, link string) {
-	legacy := protocol31ContactLink(link)
-	selected := link
-	if w.identityPanelUse31.Value && legacy != "" {
-		selected = legacy
-	}
-	payload, qr, err := peerIdentityPanelPayload(peer, selected)
+	payload, qr, err := peerIdentityPanelPayload(peer, link)
 	if err != nil {
 		w.closeIdentityPanel()
 		return
 	}
-	if payload == "" {
-		link, legacy = "", ""
-	}
-	w.identityPanelContactLink = link
-	w.identityPanelLink31 = legacy
-	w.identityPanelUse31.Value = w.identityPanelUse31.Value && legacy != ""
+	w.identityPanelContactLink = payload
 	w.identityPanelQRImage = qr
 	w.identityPanelFeedback = ""
 }

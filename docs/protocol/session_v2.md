@@ -8,46 +8,23 @@ The [measurement scope](../operations/d1-release-decision-proposal.md#measuremen
 
 ## English
 
-### Mainnet transition in protocol 32
+### Protocol 32 on mainnet
 
-Ordinary peer sessions on protocol 32 offer `corsa/2/mainnet` first and
-`corsa/2` second. TLS 1.3 selects one ALPN before the listener sends
-`welcome`. Each endpoint uses the selected network ID for both introductions
-and both exporter-bound signatures on this connection.
+Ordinary peer sessions require TLS 1.3 and offer only `corsa/2/mainnet`.
+The two introductions and exporter-bound proofs use `corsa-mainnet`.
+Each side rejects an introduction with a version below 32 before trusting
+the peer. A peer running 32 may still advertise a lower minimum.
+Plaintext probes receive no reply. A failed proof ends the connection.
 
-| Selected ALPN | Network ID | Peers |
-|---|---|---|
-| `corsa/2/mainnet` | `corsa-mainnet` | Both must announce version 32 or later |
-| `corsa/2` | `gazeta-devnet` | Includes a protocol 31 peer in either direction |
+Nested D4 sessions keep their own proof domain and `corsa/2` ALPN.
+[Key records](identity-lookup.md), [messages and receipts](layered-encryption.md)
+and [FIND_NODE](overlay_find_node.md) have independent format versions.
+Saved links remain importable. New QR codes, clipboard links and local
+`hello` and `ping` replies use `corsa-mainnet`.
 
-A missing or unknown ALPN, a mismatched introduction or an invalid proof
-closes the connection. Neither endpoint retries verification under another
-ID. The advertised version is a peer capability, not a way to select an ID.
-Private sessions and nested D4 connections keep their explicit proof domains.
+**Pin capacity.** The 20,000 permanent pins keep their existing protections. Once 16,000 places are used, an ordinary peer with a new identity can connect to a public relay with verified TLS for the lifetime of that connection. This does not create a pin, bind or replace an endpoint owner, or grant a feature that requires a pin incarnation. The node can reserve permanent pins for exact, locally approved identities via `CORSA_RESERVED_PIN_PEERS` or SDK `NodeConfig.ReservedPinPeers`. Their identity proof still has to verify. Once all 20,000 places are occupied, a new approved peer requiring a pin receives `pin_store_full`. The startup refusal over unsafe or unreadable storage still applies.
 
-[Signed records](identity-lookup.md) advertise the recipient's support for
-[mainnet messages and receipts](layered-encryption.md) independently of TLS.
-[FIND_NODE](overlay_find_node.md) uses the new ID across upgraded links and
-keeps v1 proofs on mixed routes. Contact import accepts
-both labels. The app and SDK use `corsa-mainnet` as the default network
-name. New links use that name unless **For protocol 31** is selected.
-Local `hello` and `ping` replies use the new name for requests with version
-32 or later. Version 31 requests and versionless pings retain the old ID.
-This local convention does not select the peer proof domain.
-
-**Protocol floor 31.** Current peer sessions require TLS and the session proof. Outbound dials never fall back to plaintext. The listener still redirects v2.5.71’s identity-less protocol-31 probe to TLS, without opening a peer session. Descriptions of legacy admission below apply to the historical transition period. The stored identity and endpoint protections still apply.
-
-**Pin capacity on protocol 31.** The 20,000 permanent pins keep their existing protections. Once 16,000 places are used, an ordinary peer with a new identity can connect to a public relay with verified TLS for the lifetime of that connection. This does not create a pin, bind or replace an endpoint owner, or grant a feature that requires a pin incarnation. The node can reserve permanent pins for exact, locally approved identities via `CORSA_RESERVED_PIN_PEERS` or SDK `NodeConfig.ReservedPinPeers`. Their identity proof still has to verify. Once all 20,000 places are occupied, a new approved peer requiring a pin receives `pin_store_full`. The startup refusal over unsafe or unreadable storage still applies.
-
-An ephemeral-only identity has no persistent downgrade protection to take to a build from the legacy transition. Where that matters, keep protocol 31 as the minimum on the rollback target. Existing pins are retained.
-
-
-### Status during the historical transition
-
-**Nodes use v2.** From protocol version 31 two new nodes connect over v2, and a new node and an old one over v1, in either direction:
-
-- **accepting:** a first byte `0x16` makes the connection v2: the handshake runs before the connection is registered, and the peer's `hello` is applied only once its proof verified. Any other first byte is a v1 connection, as before. A connection the listener refuses gets a TLS alert, not a silent close ("Listener refusals");
-- **dialling** — every path that opens a connection to a node (the connection manager's long-lived sessions, the one-shot `syncPeer` recovery dial and the `sendNoticeToPeer` fallback): TLS first. A failed TLS attempt never leads to v1 by itself: v1 follows only a correct old-protocol answer to a separate identity-less probe, on that probe's connection, and never where v2 is required ("Choosing the session kind on dial"). Every one of these sockets is opened the same way: a name in an overlay top-level domain (`.onion`, `.i2p`, any case, trailing dot ignored) is never dialled or resolved locally — a valid one goes only through the SOCKS5 proxy (`CORSA_PROXY`), with the name handed to the proxy, and an invalid one is refused before any socket; a proxy that cannot be reached, or no proxy at all, ends the attempt with an error and never turns it into a direct connection. The socket of a one-shot dial counts against the shared connection limit, and a cancelled dial — the proxy handshake included — closes it and returns its share at once.
+The notes about v1 admission below describe the historical transition only.
 
 ### Downgrade protection
 
@@ -118,7 +95,7 @@ What a start does with what it finds:
 
 The first start of this build on a node that already has a store is the second row: the pins are kept and the marker is written. A store moved by the operator to the path the node now uses loads, and the marker follows it.
 
-**Refusal to start.** A node whose store or marker sits in an unsafe location (`location_unsafe`) or one the audit could not inspect (`location_unverifiable`), whose marker says a store was kept that is not there (`store_missing`), whose store cannot be read (`store_unreadable`), whose marker cannot be written for an existing store (`marker_unwritable`) or whose marker records a path that still holds another store (`two_stores`) does not start. Neither does a node that could not enforce its pins: a build with the secure session whose v2 state cannot be built — the session mode, the identity's proof or the certificate source failed — refuses with `secure_session_unavailable` instead of falling back to v1, and a build that speaks v1 only (a rollback) refuses with `legacy_only_build` while a pin store or a marker is on disk. `NewService` finds it; `Service.StartupRefusal` reports it, `Run` returns it before the node's listener, and the headless node, the desktop and the SDK check it before their own RPC and pprof listeners — the node is never reachable. The error matches `errors.Is(err, domain.ErrPinStoreRefused)`; a location refusal also matches `secretfile.ErrUnsafeLocation`. It names the file's path, the violation with the component's owner and mode, the user and group the process runs as, and the fix — for Docker as well. The path goes only to the process that starts the node — its output, the desktop's startup notice (a message box on Windows, the terminal elsewhere) — never into an RPC answer; the store's own log line, `pin_store_refused`, carries the reason and, for a location, the component by role, the violation code (`symlink`, `not_regular_file`, `file_not_owner_only`, `foreign_owner`, `writable_by_others`, `sticky_child_not_owned`), the owner and the mode, never a path. The node changes no permissions, removes no pin and falls back neither to v1 nor to a temporary store; meanwhile the refused store treats every peer as pinned and writes nothing. The node does not re-issue its own identity record either ("The minimum session version in the record"). `fetchRouteSummary.secure_sessions.pin_store_unsafe` and `store_unreadable` are therefore never true on a running node ([rpc/routing.md](../rpc/routing.md)).
+**Refusal to start.** A node whose store or marker sits in an unsafe location (`location_unsafe`) or one the audit could not inspect (`location_unverifiable`), whose marker says a store was kept that is not there (`store_missing`), whose store cannot be read (`store_unreadable`), whose marker cannot be written for an existing store (`marker_unwritable`) or whose marker records a path that still holds another store (`two_stores`) does not start. The node reports `secure_session_unavailable` if it cannot initialize its session mode, identity proof or certificate source. `NewService` finds it; `Service.StartupRefusal` reports it, `Run` returns it before the node's listener, and the headless node, the desktop and the SDK check it before their own RPC and pprof listeners — the node is never reachable. The error matches `errors.Is(err, domain.ErrPinStoreRefused)`; a location refusal also matches `secretfile.ErrUnsafeLocation`. It names the file's path, the violation with the component's owner and mode, the user and group the process runs as, and the fix — for Docker as well. The path goes only to the process that starts the node — its output, the desktop's startup notice (a message box on Windows, the terminal elsewhere) — never into an RPC answer; the store's own log line, `pin_store_refused`, carries the reason and, for a location, the component by role, the violation code (`symlink`, `not_regular_file`, `file_not_owner_only`, `foreign_owner`, `writable_by_others`, `sticky_child_not_owned`), the owner and the mode, never a path. The node changes no permissions, removes no pin and falls back neither to v1 nor to a temporary store; meanwhile the refused store treats every peer as pinned and writes nothing. The node does not re-issue its own identity record either. `fetchRouteSummary.secure_sessions.pin_store_unsafe` and `store_unreadable` are therefore never true on a running node ([rpc/routing.md](../rpc/routing.md)).
 
 The way out is the operator's: restore the store from a backup; after a changed `CORSA_SECURE_SESSION_STORE_PATH` or data directory — or a changed port with an explicit `CORSA_IDENTITY_PATH` — move the store to the path the refusal names (or point the variable at the old one); with two stores, keep the current one and move the other aside. Only if the store is lost for good, remove the marker: the node then starts with no pins, and every peer may be taken back to v1 once more — a choice made knowingly, not by default. For an unsafe location: make the file `0600` and the node's user's, and every directory above it changeable only by that user or root. **Docker:** do not mount a `0777` volume — `chown` the volume to the container's user (the image runs as `uid 10001`), or, for a volume other users must write, make it sticky (`chmod 1777`) and give the node its own subdirectory owned by its user with mode `0700`, pointing `CORSA_DATA_DIR` at it. A directory the node cannot write into at all — a root-owned `0755` data directory for a non-root node — is not an unsafe location; its first write fails with `pin_store_directory_not_writable`, naming the directory's owner and mode, and the session that needed the write is not established.
 
@@ -211,92 +188,11 @@ A demoted binding is ordinary from the confirmation on. Its term is 30 days from
 
 **What v2 does not claim.** A node keeps accepting v1 from builds that do not speak v2 (legacy compatibility), so the v1 weakness remains for those connections. v2 protects a connection only when both ends use it.
 
-### Choosing the session kind on dial
+### Outbound sessions
 
-Every dial path — the connection manager, `syncPeer`, `sendNoticeToPeer`; the idle legacy session path speaks v1 only and opens it only through the probe — chooses the session kind for one address the same way.
-
-**Where v2 is required, nothing leads to v1.** v2 is required for an endpoint bound to v2 in the store, for an address on which an outbound v2 session was proven within the last 7 days (`v2_strong`), for a dial "to X", and on a v2-only node. There no probe is sent: a v1 line answering the TLS attempt is a refused downgrade, and silence, a reset, a timeout or a TLS error are ordinary v2 failures. Everywhere, an error in checking the identity, its signature or its binding to the TLS session ends the attempt without fall back, and the mandatory fields of v2 are checked strictly — a missing one is a failure, not a sign of an old version.
-
-**Otherwise:**
-
-1. **TLS first** — always, also to an address marked `legacy_observed` (skipping the TLS attempt is a separate mode the operator switches on by hand: "Switching TLS-first off" below). The dialler sends a ClientHello; a proven session sets `v2_strong`. A v2 attempt this node cannot even start — its own identity unusable — is a local failure: no probe, no mark, not charged.
-2. **What answered a failed TLS attempt** decides what may follow:
-
-| First answer | Hint | What follows |
-|---|---|---|
-| `0x16`, then a failure (certificate, identity, proof) | `v2_hint` | no probe; the next v2 attempt waits for the v2 retry backoff; not charged |
-| another identity than the dial's X proved itself | — | no probe; the v2 retry backoff; not charged |
-| `0x15` — an alert, the listener's refusal included | `v2_hint` | no probe — unless the address is `legacy_observed` or a further alert meets that hint; not charged, the next v2 attempt paced (a listener's refusal with a jitter) |
-| `{` (a v1 line), a reset, EOF, a timeout, other bytes | none | the probe, on a separate connection |
-
-Before the probe and again before v1 is admitted on its connection, the plan is read afresh: the TLS attempt and the probe take seconds, and meanwhile a parallel dial may have proven v2 at the address (`v2_strong`), bound it, or started a hold. If v2 is now required or the fall back is held, v1 is refused there — not counted, not charged. A dial this node aborted itself learns nothing: an aborted probe forgets no mark and paces nothing.
-
-3. **The probe** is a `hello` with `type`, `version`, `client` and `network` and nothing else: it names no identity and no address of the dialler. An old release answers it with a `welcome` without a challenge.
-4. **A correct old-protocol answer** — a `welcome` of this network, of a version from the floor (28) up to below 31, without a challenge, whose address is the fingerprint of its key and whose box key is signed by that key — allows v1 **on the probe's own connection**. First the identity it names is checked against the pins: a pinned identity, or one with a live v2 connection, is refused there, before this node's identity is on the wire (the refusal is counted and held like any refused v1 answer). Otherwise the address is marked `legacy_observed`, and the full `hello` with this node's identity follows on the same connection; the `welcome` with the challenge that answers it must name the same identity and the same version as the probe's answer, or the connection is closed before anything is signed.
-5. **A v2 answer to the probe** — a `welcome` of version 31 or above, or a TLS alert — closes the connection: `v2_hint`, and the next v2 attempt is paced, not charged. An answer below the floor is an incompatible version that is only **claimed**: if the answer is correct — a welcome of this network that names a version, its identity binding — the endpoint gets its old-version delay (below), and a broken one only moves the v2 retry backoff; nothing else happens — no score, no ban of the address or its IP, no version lockout, no update reporter ([network_security.md](network_security.md) §14, "Only a proven version is penalised"). No answer in time is paced and not charged. Anything else — an error frame, a `welcome` with a challenge, identity fields that do not bind, an answer cut off before its line ended — allows nothing; every one of these forgets `legacy_observed` and is not charged to the address, only paces the next dial ("A failure before authentication is not a failure of the address either").
-
-**The marks** are per address and in memory only (at most 16 384 addresses):
-
-| Mark | Term | Set by | Effect |
-|---|---|---|---|
-| `v2_hint` | 1 h | a TLS answer or alert, a v2 answer to the probe | the next dial starts with TLS; it never forbids v1 |
-| `legacy_observed` | 24 h | a correct old-protocol answer to the probe | the TLS attempt still comes first; a first alert then lets the probe follow at once, and the probe decides afresh |
-| `v2_strong` | 7 days | a proven **outbound** v2 session, and nothing else | the address requires v2 |
-
-`v2_hint` and `legacy_observed` are unproven — a man in the middle can forge the answer behind either — so the later of the two replaces the other, and neither creates a proven identity or a pin.
-
-**Residual risk at a first contact.** For an address and an identity this node has never met over v2, a man in the middle who breaks TLS and answers the probe with a correct old `welcome` — an old release's, replayed — gets a v1 session: the transition cannot tell such an answer from an old node's. The pin and the endpoint binding close this from the first proven v2 session on; until then the v1 weakness of the old protocol applies. This risk is accepted for the transition and is not claimed to be closed.
-
-**An endpoint that claims an old version.** A **correct** answer — the probe's, or a v1 welcome: a welcome of this network that names a version, its address the fingerprint of its key, its box key signed by that key; a v1-only node, which reads the welcome without a probe, holds it to the same — that claims a version below this node's minimum delays that endpoint alone: 30 s, doubled per further such answer, at most 6 h, one step per attempt. No IP, no identity, no score and no other address is touched. A timeout, a broken answer (identity fields that do not bind), a TLS error and a full pin store are not this reason. The delay is reset only by a successful outbound connection to the same endpoint over a protocol it may use, the pin respected (v2 proven, or v1 after `auth_ok`); an inbound session of the same identity does not reset it. The operator may end the current wait of one endpoint by hand after the peer was upgraded (`retryEndpointDial`, loopback-only with authentication): one more attempt, not a reset — the count stays, so a peer that still claims an old version is delayed longer. It dials nothing itself and lifts nothing else — not the v2 retry backoff, not the connection manager's cooldown, no pin — so it permits no downgrade. The operator sees each delay with its reason, the claimed version and the next attempt (`listEndpointDialDelays`, [rpc/secure_session.md](../rpc/secure_session.md)). **The claim proves nothing:** an old version in an answer does not show that the node is old, and a man in the middle who substitutes such an answer can hold the endpoint off for up to 6 h. That is the accepted price for not redialling a really old node every few seconds — not evidence against the peer.
-
-**A node that speaks v1 only.** A build selected as ModeLegacyOnly uses the legacy dial path, subject to the startup pin-store checks above. A v2-capable build whose identity, session mode or certificate source is unusable refuses startup with secure_session_unavailable. The legacy-only dial path runs no TLS attempt and no probe, and keeps every delay above: the old-version delay, and the v2 retry backoff a claimed version moves, are checked before any socket and keep the address out of the candidates, whatever the node speaks.
-
-**After a restart.** The marks live in memory only. What still requires v2 after a restart is the store: the identity's pin and the endpoint's binding. A proven session does not always leave a binding — the daily quota of its source group, a full ordinary tier, an address without a canonical form — and then, once `v2_strong` is gone with the restart, the address is a first contact again for any identity that is not pinned, with the residual risk above.
-
-**Timeouts.** Direct addresses: the TLS attempt 5 s for TLS and 3 s for the proof, the probe 2 s for the hello and its answer. Overlay addresses (onion, i2p, cjdns), whose first connection may cross a cold circuit, have their own: 20 s, 10 s and 15 s. All of them are placeholder values, to be chosen from the first-connection latency measured against real old releases and over Tor; none is approved yet.
-
-#### Switching TLS-first off
-
-The operator may switch TLS-first off by hand. It is the way back from TLS-first that keeps v2: a rollback to a build without v2 is not one, since every peer that pinned this node would refuse it v1. It is a manual measure, not an automatic rollback, and there is no RPC to flip it at run time.
-
-- **Where the value comes from.** Headless: `config.Node.DisableV2TLSFirst`, set by `CORSA_V2_TLS_FIRST` — TLS-first stays on unless the variable is explicitly falsey (`0`, `false`, `no`, `off`). SDK: `sdk.NodeConfig.V2TLSFirst` (`*bool`, `nil` = on); the SDK reads no environment.
-- **What changes.** Only the preliminary ClientHello, and only on a dial where v1 is not ruled out — an unpinned identity at an endpoint nothing binds. Such a dial opens with the identity-less probe (step 3), and the probe's answer is judged as in steps 4–5. A correct old-protocol answer of a supported old version (28 up to below 31) lets v1 in on the probe's connection — no ClientHello reaches an old node at all. A correct `welcome` of version 31 or above requires v2 from then on: the same dial goes on with a TLS attempt on a new connection, and if that attempt fails — silence, a reset, a v1 line, a TLS error, an alert — nothing in this dial leads to v1: no second probe, no full `hello` (a v1 line there is counted and held as a refused downgrade). A TLS alert to the probe ends the dial and is read as the listener's refusal of a TLS attempt: not charged, paced with a jitter. A v1 line on the TLS attempt after a v2 welcome is counted on its own (`v1_refusals_after_v2_welcome`). After an alert or a v2 welcome to the probe the next dial to the address waits for the v2 retry backoff, and so does it after any probe answer that admitted nothing, a probe the far end closed without an answer included.
-- **Recorded marks do not bring the ClientHello back.** `v2_hint` — whether a handshake record, an alert or a v2 welcome to an earlier probe left it — and `legacy_observed` are unproven answers of the past: with the switch off a dial at such an address still opens with the probe, and the mark stays as it was until the probe's own answer is judged (steps 4–5). Only a **live** answer moves a dial to TLS: a correct `welcome` of version 31 or above to that dial's own probe. `v2_strong` is not a hint but a requirement, and neither is the hold of the fall back to v1 (both below).
-- **Protocol 31-only listener.** The listener answers the exact identity-less protocol 31 probe with a challenge-less `welcome` advertising protocol and minimum 31, then closes the connection. A v2.5.71 node configured for probe-first opens a new TLS connection. The probe earns no session or identity state.
-- **What it is not.** The mode is not a way around a block of TLS to a node of v31 or later: such a node is still reached over v2 or not at all. It only spares an old node, and the path to it, the ClientHello it cannot answer.
-- **What does not change.** Where v2 is required — an endpoint bound to v2, `v2_strong`, a dial "to X", a v2-only node — the dial still opens with TLS, no probe runs and no answer leads to v1. A pinned identity, or one with a live v2 connection, named in the probe's answer is refused there before this node's identity is on the wire, and the hold that refusal starts makes the next dial to the address open with TLS. The listener keeps accepting v2.
-- **While the fall back to v1 is held.** After a refused v1 answer the fall back to v1 at that address is held (5 minutes, doubled per further refusal, at most 6 hours). While it is held, a dial there opens with TLS even with the switch off — the probe could offer nothing, since v1 is forbidden there — and only once the address's v2 retry backoff lets a dial through at all. No failure of that TLS attempt — silence, a reset, a v1 line, a TLS error, an alert — leads to v1. The hold is not evidence that the address speaks v2: it creates no pin, no binding, no `v2_strong`, no proven identity, and it charges neither the address's IP nor an identity. Once it has ended and nothing else requires v2, the switch decides again: the dial opens with the probe.
-- **Visibility.** A Warn line `secure_session_v2_tls_first_disabled` at start, with the session mode; `fetchRouteSummary.secure_sessions.v2_tls_first_disabled` and the counter `dials_opened_by_probe` ([rpc/routing.md](../rpc/routing.md)); `v2_tls_first` in `fetchAggregateStatus` ([rpc/network.md](../rpc/network.md)). On a node that speaks v1 only the switch is reported as set and changes no dial.
-
-### Transition from v1
-
-The session mode of a build follows from its version constants alone (`sessionv2.ModeFor`, `config.ProtocolVersionSecureSession = 31`):
-
-| Constants | Mode | Behaviour |
-|---|---|---|
-| `ProtocolVersion < 31` | `legacy_only` | v1 only — builds before v31 |
-| `ProtocolVersion ≥ 31`, `MinimumProtocolVersion < 31` | `transition` | TLS first; v1 only after a correct old-protocol answer to the identity-less probe, and never where v2 is required ("Choosing the session kind on dial") |
-| `MinimumProtocolVersion ≥ 31` | `v2_only` — **this build** | TLS for every session. The listener can redirect a protocol 31 probe to a new TLS connection. The dialer never probes or goes legacy. |
-
-The downgrade to legacy is a temporary allowance of the transition. Raising `MinimumProtocolVersion` to 31 closes the relay hole for the whole network. It is closed by switching the legacy **path** off, not by checking a version number: the version in a v1 `hello` is unsigned, and a man in the middle would simply write 31 into it.
-
-A build cannot select a mode its accept and dial paths do not implement: `TestTheConfiguredSessionModeIsWired` fails on such a version bump. `legacy_only` and `transition` are wired; `v2_only` waits for the legacy path to be removed.
-
-#### The minimum session version in the record
-
-A node states in its own signed identity record ([identity-lookup.md](identity-lookup.md)) the lowest session version it accepts: `"min_session": 2` in `transition` and `v2_only` — the listener of such a build always takes v2, whatever it still allows for peers that never proved v2 — and no field at all in `legacy_only`, where a minimum the build cannot meet would tell every neighbour to refuse the only session it can make. The session mode of the build is the only source of the value (`selfRecordMinSession`). A change of the statement — the activation upgrade from a build before protocol 31 — re-issues the record under the next `seq`; a restart of the same build re-issues nothing, and neither does a start that is refused ("Refusal to start"): such a start keeps the stored record as it is, so a v2 build whose v2 state could not be built — and which therefore runs a legacy-only stand-in until it stops — never drops the field from its record.
-
-The record reaches every neighbour in the initial `push_identity` right after authentication, in both directions and on a v2 and a legacy session alike: a neighbour still on legacy is exactly the one the statement is for. The neighbour keeps the bytes the owner signed, and this build reads the field from them. It does not yet act on a received `min_session`: a v2 requirement still comes only from a pin or an endpoint binding, never from a record. Nor does a record lower anything: `min_session: 1`, an absent field, or a newer record that dropped it removes no pin and no endpoint binding.
-
-**Compatibility.** The field is additive. Releases with the identity record (v2.0.65 and later, protocol 28–30) ignore fields they do not know, and the signature covers the body bytes verbatim, so the record verifies on them unchanged and is stored and forwarded as it is. A release without the identity record does not take `push_identity` and is skipped. A rollback to a build that predates the field does not compare it: such a build re-issues the record only when something it knows changed, so after the rollback the record may keep stating `min_session: 2` — one more reason a rollback goes only to a build that speaks v2.
-
-#### Measuring the legacy share
-
-When to raise `MinimumProtocolVersion` to 31 is decided by measurement, not by a date. Every node counts its authenticated sessions by kind — v2 or legacy — and by direction, served by `fetchRouteSummary` in `session_kinds` ([rpc/routing.md](../rpc/routing.md)). A session is counted once, when its peer's identity is authenticated: inbound when the accept-side handshake verifies, outbound when the ConnectionManager session is published (its setup succeeded and the pin let it through; a dialled session that fails setup, loses its slot during setup or is refused by the pin is not counted). The dialling side counts its peer sessions only, not the one-shot recovery and notice dials.
-
-A legacy session is split by what the peer announced, which is unsigned and therefore a claim: below 31 (`hellos_below_secure_version` / `welcomes_below_secure_version`) it is an old peer; at or above 31 (`legacy_at_claimed_v2`) a secure handshake was expected and did not happen — a `corsa/2` ALPN stripped by DPI, or a man in the middle — and raising the minimum would cut it off despite the claim.
-
-**The cumulative counts count sessions, not peers, and are gameable:** one peer opening many sessions runs them up. So `session_kinds` also carries `live`, a point-in-time gauge of the sessions live now by kind and direction with the DISTINCT identities behind each — bounded by the connection count, so a peer cannot inflate it by reconnecting. The decision rests on `live`, on `legacy_at_claimed_v2`, and on out-of-band data about which releases the network has taken — never on the cumulative counts alone. Nothing on the wire depends on any of this.
+Every peer dial starts with TLS. A failed attempt never opens a plaintext socket.
+The signed identity record declares `min_session = 2` for the secure transport.
+The session version, frame versions and peer protocol number are independent.
 
 ### Scheme
 
@@ -318,7 +214,7 @@ A man in the middle runs two TLS sessions and therefore holds two different `E`.
 sequenceDiagram
     participant D as D (dialer, TLS client)
     participant L as L (listener, TLS server)
-    D->>L: ClientHello (ALPN corsa/2/mainnet or corsa/2)
+    D->>L: ClientHello (ALPN corsa/2/mainnet)
     L->>D: ServerHello … Certificate (cached, proves nothing) … Finished
     D->>L: Finished
     L->>D: [TLS] welcome v2
@@ -329,7 +225,7 @@ sequenceDiagram
     Note over L: verify D: session proven
 ```
 
-*The v2 handshake: TLS 1.3, then the listener proves, then the dialer. Used by nodes from protocol version 31.*
+*The v2 handshake: TLS 1.3, then the listener proves, then the dialer.*
 
 The listener proves first. The dialer verifies it before it signs anything, so a dialer never hands a signature to a listener that has not proven itself.
 
@@ -369,7 +265,7 @@ All refusals are errors of the handshake. A v2 failure never falls back to v1 on
 | Parameter | Value |
 |---|---|
 | versions | TLS 1.3 only |
-| ALPN | `corsa/2/mainnet` for upgraded mainnet sessions or `corsa/2`, checked explicitly on both sides |
+| ALPN | `corsa/2/mainnet` for peer connections, checked explicitly on both sides |
 | server certificate | self-signed Ed25519, cached and rotated every hour, served through `GetCertificate`; never stored in `tls.Config.Certificates` |
 | client certificate, SNI | none |
 | verification of the server certificate | skipped by design: identity is proven by `session_proof`. Allowed in `sessionv2` only (guard test) |
@@ -489,30 +385,16 @@ Each of these must verify `false`:
 - **Guards:** TLS parameters, certificate caching and rotation, secret leakage.
 - **What answered a failed dial:** a TLS handshake record, an alert, a v1 line and nothing at all are told apart and never overlap.
 
-`internal/core/node` pins the dial choice (`session_dial_choice_test.go`): the terms of the marks and that only `v2_strong` requires v2; no evidence → the probe on a second connection; a TLS failure → a hint without a probe; a repeated alert → the probe; no probe at all, whatever the answer, where v2 is required; the probe carries no identity; a pinned identity in the probe's answer stops the dial before the full hello; a full welcome unlike the probe's answer ends the dial; the retry backoff grows and resets per endpoint, an inbound session resets nothing, `pin_store_full` is not charged; a proof made by a parallel dial between the steps stops v1; a probe timeout, a local failure and an attempt aborted by this node are not charged, and one attempt steps the backoff once; and, against an emulated old release of versions 28–30, TLS → failure → probe → legacy, while a node of this build is reached over TLS at once. `unproven_version_test.go` pins that a forged low version — in the probe's answer, a v1 welcome before `auth_ok` or an inbound hello — only paces the address: no IP ban, no lockout, no reporter, while an honest release below the floor is still refused.
+#### Checking refusal of retired protocols
 
-#### Running the compatibility check against released builds
-
-The released binaries are started under the loopback-only macOS network fuse. The tests check refusal in both directions for protocols 28–30 and TLS interoperability with v2.5.71 on protocol 31. The v2.5.71 cases cover probe-first discovery, ordinary message delivery, and receipt transport. Use binaries built from the listed release tags.
+Optional macOS loopback checks verify rejection in both directions for versions 28–31.
 
 ```bash
 CORSA_INTEROP_BIN_V28=/path/to/corsa-node-v1.0.64:/path/to/corsa-node-v2.1.67 \
 CORSA_INTEROP_BIN_V29=/path/to/corsa-node-v2.2.68 \
 CORSA_INTEROP_BIN_V30=/path/to/corsa-node-v2.3.69:/path/to/corsa-node-v2.4.70 \
 CORSA_INTEROP_BIN_V31=/path/to/corsa-node-v2.5.71 \
-scripts/heavy-run.sh floor31-interop go test -tags interop -count=1 -v \
-  -run '^Test(ReleasedBuildsBelowMinimumAreRefused|Floor31(AcceptsV2571ProbeFirst|DeliversToV2571)|ReceiptLifecycleAcrossSecureReleaseRelay|RelayReceiptCapabilityAcrossSecureRelease)$' \
-  ./internal/core/node
-```
-
-v2.6.72 is on protocol 31 as well and is the last release before the layered direct message of [layered-encryption.md](layered-encryption.md) was read. Its checks are pinned to it and run in a second invocation, because each protocol-31 test above is pinned to v2.5.71: the release as the only relay between two nodes of this build carries `key_material`, an `lp1.` message and its signed receipts, and as the recipient it stores an `lp1.` message it cannot read and answers with an unsigned `delivered` that the author refuses. It also takes an own record with the `layer_keys` field over `push_identity` without closing the session, stores it byte for byte, and carries a lookup answer with it to a third node unchanged ([layered-encryption.md](layered-encryption.md) §9, §17). The same invocation runs the protection gate of this build against it, and against the build of rollout step 3 named by `CORSA_INTEROP_BIN_LAYER_STEP3` — a `corsa-node` built from commit `9c5fe0d` (`git archive 9c5fe0d`, then `go build ./cmd/corsa-node`), which publishes `layer_keys` and sends classic; it runs under the same isolation, and the tests that need it skip without it ([layered-encryption.md](layered-encryption.md) §9).
-
-```bash
-CORSA_INTEROP_BIN_V31=/path/to/corsa-node-v2.6.72 \
-CORSA_INTEROP_BIN_LAYER_STEP3=/path/to/corsa-node-9c5fe0d \
-scripts/heavy-run.sh layered-dm-interop go test -tags interop -count=1 -v \
-  -run '^Test(LayeredDM(AcrossReleasedRelay|ToReleasedRecipient|ToReleasedRecipientSettlesNoSignedReceipt|ToReleasedRecipientOverItsInboundSessionSignsDelivered)|LayerKeysRecord(ThroughReleasedNode|AcrossReleasedRelay)|LayerRecordLiveAnswerOfReleasedNode|Gated(SendToReleasedRecipientIsClassic|LayeredDMAcrossReleasedRelay|ClassicMarkSendsHeldMessageToReleasedRecipient|LayeredDMToStepThreeRecipient|ClassicDMFromStepThreeSenderAndLayeredReply|SendAfterStepThreeContactRolledBackToRelease))$' \
-  ./internal/core/node
+scripts/heavy-run.sh floor32-refusal go test -tags interop -count=1 -run ^TestReleasedBuildsBelowMinimumAreRefused$ ./internal/core/node
 ```
 
 ## Address aging
@@ -546,46 +428,23 @@ Local business ports are implemented and tested separately. Public confirm and v
 
 ## Русский
 
-### Переход на основной сети в протоколе 32
+### Протокол 32 в основной сети
 
-Для обычных соединений с пирами узел протокола 32 предлагает сначала
-`corsa/2/mainnet`, затем `corsa/2`. TLS 1.3 выбирает один вариант ALPN
-до отправки `welcome`. Обе стороны используют выбранный ID в `hello`,
-`welcome` и обеих подписях с привязкой к TLS-экспортёру этого соединения.
+Пиры устанавливают TLS 1.3 и предлагают только `corsa/2/mainnet`.
+Обе стороны используют `corsa-mainnet` в приветствиях и доказательствах,
+привязанных к TLS. Узел отклоняет версию ниже 32 до установления доверия.
+Пир с версией 32 может объявлять меньший минимум. Открытые пробы остаются
+без ответа. При ошибке проверки узел закрывает соединение.
 
-| Выбранный ALPN | ID сети | Участники |
-|---|---|---|
-| `corsa/2/mainnet` | `corsa-mainnet` | Оба должны объявить версию 32 или выше |
-| `corsa/2` | `gazeta-devnet` | В том числе соединения с узлом версии 31 в любом направлении |
+У вложенной сессии D4 собственная область подписи и ALPN `corsa/2`.
+[Записи ключей](identity-lookup.md), [сообщения и квитанции](layered-encryption.md)
+и [FIND_NODE](overlay_find_node.md) используют свои версии форматов.
+Сохранённые ссылки можно импортировать. Новые QR-коды, копируемые ссылки
+и локальные ответы на `hello` и `ping` используют `corsa-mainnet`.
 
-Если ALPN отсутствует или неизвестен, ID не совпадает либо подпись неверна,
-узел закрывает соединение. Повторной проверки с другим ID нет. Номер версии
-сообщает о возможностях пира. ID выбирается при согласовании TLS.
-Частные сети и вложенные соединения D4 сохраняют явно заданные области подписи.
+**Ёмкость pin store.** Общий лимит постоянных pins составляет 20 000. Начиная с 16 000 занятых мест, обычный пир с новой identity может пользоваться публичным реле до завершения проверенной TLS-сессии. Такая сессия не создаёт pin, не назначает владельца endpoint и не открывает функции, которым нужен экземпляр постоянного pin. В `CORSA_RESERVED_PIN_PEERS` или SDK `NodeConfig.ReservedPinPeers` оператор может перечислить точные identity для допуска в резерв после успешного TLS proof. При общем заполнении новая одобренная identity получает `pin_store_full`. Отказ запуска при небезопасном или нечитаемом хранилище сохраняется.
 
-Поддержку [новых сообщений и квитанций](layered-encryption.md) получатель
-подтверждает [подписанной записью](identity-lookup.md) независимо от TLS.
-Для [FIND_NODE](overlay_find_node.md) обновлённые узлы используют новый ID,
-на смешанных маршрутах сохраняется подпись v1. Импорт контактов принимает
-обе метки сети. Приложение и SDK по умолчанию используют `corsa-mainnet`.
-Новые ссылки содержат это имя, если не включён режим **Для протокола 31**.
-В локальных ответах на `hello` и `ping` для запросов версии 32 и выше
-возвращается новое имя. Для версии 31 и `ping` без версии сохраняется
-прежний ID. Выбор области подписи пиринговой сессии от этого не зависит.
-
-**Минимум протокола 31.** Для каждой пиринговой сессии требуются TLS и доказательство identity. При исходящем дозвоне возврата к plaintext нет. Слушатель всё ещё перенаправляет безымянную пробу v2.5.71 с версией 31 на TLS без открытия пиринговой сессии. Описания допуска legacy ниже относятся к переходному периоду. Сохранённые защиты identity и адресов продолжают действовать.
-
-**Ёмкость pin store при протоколе 31.** Общий лимит постоянных pins составляет 20 000. Начиная с 16 000 занятых мест, обычный пир с новой identity может пользоваться публичным реле до завершения проверенной TLS-сессии. Такая сессия не создаёт pin, не назначает владельца endpoint и не открывает функции, которым нужен экземпляр постоянного pin. В `CORSA_RESERVED_PIN_PEERS` или SDK `NodeConfig.ReservedPinPeers` оператор может перечислить точные identity для допуска в резерв после успешного TLS proof. При общем заполнении новая одобренная identity получает `pin_store_full`. Отказ запуска при небезопасном или нечитаемом хранилище сохраняется.
-
-Сессия без pin не создаёт постоянной защиты identity для отката на сборку переходного периода. Если нужна эта гарантия, используйте для отката сборку с минимальной версией протокола 31. Ранее записанные pins сохраняются.
-
-
-### Статус
-
-**Узлы используют v2.** С версии протокола 31 два новых узла соединяются по v2, а со старым узлом — по v1, в обе стороны:
-
-- **приём:** первый байт `0x16` — соединение v2: рукопожатие идёт до регистрации соединения, и `hello` собеседника применяется только после проверки его доказательства. Любой другой первый байт — соединение v1, как раньше. Отвергнутое слушателем соединение получает TLS alert, а не молчаливое закрытие («Отказы слушателя»);
-- **дозвон** — все пути, открывающие соединение с узлом (долгоживущие сессии менеджера соединений, разовый дозвон восстановления `syncPeer`, запасной путь `sendNoticeToPeer`): сначала TLS. Неудачная попытка TLS сама к v1 не ведёт никогда: v1 следует только за корректным ответом старого протокола на отдельную пробу без identity, на соединении этой пробы, и никогда там, где требуется v2 («Выбор вида сессии при дозвоне»). Каждый из этих сокетов открывается одинаково: имя в overlay-домене верхнего уровня (`.onion`, `.i2p`, без учёта регистра, завершающая точка отбрасывается) никогда не набирается и не разрешается локально — корректное идёт только через прокси SOCKS5 (`CORSA_PROXY`), и имя передаётся прокси, а некорректное отвергается до открытия сокета; недоступный прокси или его отсутствие завершают попытку ошибкой и никогда не превращают её в прямое подключение. Сокет разового дозвона учитывается в общем лимите соединений, а отменённый дозвон — включая рукопожатие с прокси — закрывает его и сразу возвращает свою долю лимита.
+Упоминания допуска v1 ниже относятся к завершённому переходному периоду.
 
 ### Защита от понижения
 
@@ -656,7 +515,7 @@ v1-дозвон, чей полный `hello` не получил `welcome` во�
 
 Первый старт этой сборки на узле, у которого хранилище уже есть, — вторая строка: pin сохраняются, маркер записывается. Хранилище, перенесённое оператором на путь, который узел использует теперь, загружается, и маркер следует за ним.
 
-**Отказ старта.** Узел не стартует, если хранилище или маркер лежат в небезопасном месте (`location_unsafe`) или в месте, которое не удалось проверить (`location_unverifiable`), если маркер говорит о хранилище, которого нет (`store_missing`), если хранилище не читается (`store_unreadable`), если для существующего хранилища не удаётся записать маркер (`marker_unwritable`) или если маркер записан на путь, где лежит другое хранилище (`two_stores`). Не стартует и узел, который не смог бы применить свои pin: сборка с защищённой сессией, у которой не удалось построить состояние v2 — режим сессии, доказательство identity или источник сертификата дали ошибку, — отказывает с `secure_session_unavailable` вместо отката на v1, а сборка, говорящая только на v1 (откат), отказывает с `legacy_only_build`, пока на диске есть хранилище pin или маркер. Это находит `NewService`; сообщает `Service.StartupRefusal`, `Run` возвращает до слушателя узла, а headless-узел, desktop и SDK проверяют до своих слушателей RPC и pprof — узел вообще недостижим. Ошибка проходит `errors.Is(err, domain.ErrPinStoreRefused)`; отказ по месту — ещё и `secretfile.ErrUnsafeLocation`. Она называет путь файла, нарушение с владельцем и режимом компонента, пользователя и группу процесса и способ исправления — в том числе для Docker. Путь уходит только процессу, запускающему узел, — в его вывод, в стартовое сообщение desktop (окно сообщения на Windows, терминал на остальных) — и никогда в ответ RPC; собственная строка журнала хранилища, `pin_store_refused`, несёт причину, а для места — компонент по роли, код нарушения (`symlink`, `not_regular_file`, `file_not_owner_only`, `foreign_owner`, `writable_by_others`, `sticky_child_not_owned`), владельца и режим, но не путь. Узел не меняет права, не удаляет pin и не переходит ни на v1, ни на временное хранилище; отказанное хранилище тем временем считает закреплёнными всех и ничего не пишет. Собственную identity-запись узел тоже не перевыпускает («Минимальная версия сессии в записи»). Поэтому `fetchRouteSummary.secure_sessions.pin_store_unsafe` и `store_unreadable` на работающем узле никогда не истинны ([rpc/routing.md](../rpc/routing.md)).
+**Отказ старта.** Узел не стартует, если хранилище или маркер лежат в небезопасном месте (`location_unsafe`) или в месте, которое не удалось проверить (`location_unverifiable`), если маркер говорит о хранилище, которого нет (`store_missing`), если хранилище не читается (`store_unreadable`), если для существующего хранилища не удаётся записать маркер (`marker_unwritable`) или если маркер записан на путь, где лежит другое хранилище (`two_stores`). Если узел не может подготовить режим сессии, доказательство идентичности или источник сертификата, он возвращает `secure_session_unavailable`. Это находит `NewService`; сообщает `Service.StartupRefusal`, `Run` возвращает до слушателя узла, а headless-узел, desktop и SDK проверяют до своих слушателей RPC и pprof — узел вообще недостижим. Ошибка проходит `errors.Is(err, domain.ErrPinStoreRefused)`; отказ по месту — ещё и `secretfile.ErrUnsafeLocation`. Она называет путь файла, нарушение с владельцем и режимом компонента, пользователя и группу процесса и способ исправления — в том числе для Docker. Путь уходит только процессу, запускающему узел, — в его вывод, в стартовое сообщение desktop (окно сообщения на Windows, терминал на остальных) — и никогда в ответ RPC; собственная строка журнала хранилища, `pin_store_refused`, несёт причину, а для места — компонент по роли, код нарушения (`symlink`, `not_regular_file`, `file_not_owner_only`, `foreign_owner`, `writable_by_others`, `sticky_child_not_owned`), владельца и режим, но не путь. Узел не меняет права, не удаляет pin и не переходит ни на v1, ни на временное хранилище; отказанное хранилище тем временем считает закреплёнными всех и ничего не пишет. Собственную identity-запись узел тоже не перевыпускает. Поэтому `fetchRouteSummary.secure_sessions.pin_store_unsafe` и `store_unreadable` на работающем узле никогда не истинны ([rpc/routing.md](../rpc/routing.md)).
 
 Выход — за оператором: восстановить хранилище из резервной копии; после смены `CORSA_SECURE_SESSION_STORE_PATH` или каталога данных — либо порта при явном `CORSA_IDENTITY_PATH` — перенести хранилище на путь, названный в отказе (или направить переменную на старый); при двух хранилищах — оставить текущее, а второе убрать в сторону. Только если хранилище утрачено безвозвратно — удалить маркер: узел стартует без pin, и любой пир снова может быть понижен до v1, — осознанный выбор, а не поведение по умолчанию. Для небезопасного места: файл — `0600` и пользователя узла, каждый каталог над ним может менять только этот пользователь или root. **Docker:** не монтируйте том `0777` — сделайте `chown` тома на пользователя контейнера (образ работает от `uid 10001`) или, если в том должны писать другие пользователи, сделайте его sticky (`chmod 1777`) и выделите узлу собственный подкаталог, принадлежащий его пользователю, с режимом `0700`, указав на него `CORSA_DATA_DIR`. Каталог, в который узел писать не может вовсе, — каталог данных root `0755` у узла не от root, — небезопасным местом не считается; его первая запись завершается ошибкой `pin_store_directory_not_writable` с владельцем и режимом каталога, и сессия, которой эта запись была нужна, не устанавливается.
 
@@ -749,92 +608,12 @@ v1-дозвон, чей полный `hello` не получил `welcome` во�
 
 **Чего v2 не утверждает.** Узел продолжает принимать v1 от сборок, не умеющих v2 (legacy-совместимость), и для таких соединений слабость v1 остаётся. v2 защищает соединение, только когда его используют обе стороны.
 
-### Выбор вида сессии при дозвоне
+### Исходящие соединения
 
-Каждый путь дозвона — менеджер соединений, `syncPeer`, `sendNoticeToPeer`; бездействующий путь legacy-сессии говорит только на v1 и открывает его только через пробу — выбирает вид сессии для одного адреса одинаково.
-
-**Где требуется v2, ничто не ведёт к v1.** v2 требуется для адреса, привязанного к v2 в хранилище, для адреса, на котором за последние 7 суток доказана исходящая сессия v2 (`v2_strong`), для дозвона «к X» и на узле только-v2. Там проба не посылается: строка v1 в ответ на попытку TLS — отвергнутое понижение, а молчание, сброс, таймаут или ошибка TLS — обычные неудачи v2. Везде ошибка проверки identity, её подписи или её привязки к сессии TLS завершает попытку без отката, а обязательные поля v2 проверяются строго — отсутствие поля — неудача, а не признак старой версии.
-
-**Иначе:**
-
-1. **Сначала TLS** — всегда, в том числе к адресу с отметкой `legacy_observed` (пропуск попытки TLS — отдельный режим, который оператор включает вручную: «Выключение TLS-первым» ниже). Дозвонившийся шлёт ClientHello; доказанная сессия ставит `v2_strong`. Попытка v2, которую этот узел не может даже начать — его собственная identity непригодна, — локальная неудача: без пробы, без отметок, в счёт не идёт.
-2. **Что ответило на неудачную попытку TLS**, решает, что может последовать:
-
-| Первый ответ | Подсказка | Что дальше |
-|---|---|---|
-| `0x16`, затем неудача (сертификат, identity, доказательство) | `v2_hint` | пробы нет; следующая попытка v2 ждёт отступа повторов v2; в счёт не идёт |
-| доказала себя другая identity, чем X дозвона | — | пробы нет; отступ повторов v2; в счёт не идёт |
-| `0x15` — alert, в том числе отказ слушателя | `v2_hint` | пробы нет — если адрес не отмечен `legacy_observed` и alert не встретил такую же подсказку; в счёт не идёт, следующая попытка v2 отложена (отказ слушателя — с джиттером) |
-| `{` (строка v1), сброс, EOF, таймаут, другие байты | нет | проба, на отдельном соединении |
-
-Перед пробой и ещё раз перед допуском v1 на её соединении план читается заново: попытка TLS и проба занимают секунды, и за это время параллельный дозвон мог доказать v2 на адресе (`v2_strong`), привязать его или запустить задержку отката. Если теперь требуется v2 или откат задержан, v1 там отвергается — без учёта и без счёта адресу. Дозвон, прерванный самим узлом, ничего не узнаёт: прерванная проба не снимает отметок и ничего не откладывает.
-
-3. **Проба** — `hello` с `type`, `version`, `client` и `network` и ничем больше: в ней нет ни identity, ни адреса дозвонившегося. Старый выпуск отвечает на неё `welcome` без challenge.
-4. **Корректный ответ старого протокола** — `welcome` этой сети, версии от нижней границы (28) и ниже 31, без challenge, чей адрес — отпечаток его ключа, а box-ключ подписан этим ключом, — разрешает v1 **на собственном соединении пробы**. Сначала названная в нём identity сверяется с закреплениями: закреплённая identity или identity с живым соединением v2 отвергается здесь, до того как identity этого узла попала на провод (отказ учитывается и задерживает откат, как любой отвергнутый ответ v1). Иначе адрес помечается `legacy_observed`, и полный `hello` с identity этого узла идёт по тому же соединению; `welcome` с challenge, который на него отвечает, обязан назвать ту же identity и ту же версию, что и ответ пробы, иначе соединение закрывается до того, как что-либо подписано.
-5. **Ответ v2 на пробу** — `welcome` версии 31 и выше или TLS alert — закрывает соединение: `v2_hint`, и следующая попытка v2 откладывается, в счёт не идя. Ответ ниже нижней границы — несовместимая версия, которая лишь **заявлена**: если ответ корректен — welcome этой сети с указанной версией и связанными полями identity, — адрес получает задержку за старую версию (ниже), а повреждённый только двигает отступ повторов v2; больше ничего — ни score, ни бана адреса или его IP, ни version lockout, ни репортёра обновления ([network_security.md](network_security.md) §14, «Штрафуется только доказанная версия»). Отсутствие ответа в срок откладывает следующую попытку и в счёт не идёт. Всё прочее — кадр ошибки, `welcome` с challenge, не связанные между собой поля identity, ответ, оборванный до конца строки, — ничего не разрешает; каждый из этих исходов забывает `legacy_observed` и адресу в счёт не идёт, а лишь откладывает следующий дозвон («Неудача до аутентификации — тоже не неудача адреса»).
-
-**Отметки** — на каждый адрес, только в памяти (не больше 16 384 адресов):
-
-| Отметка | Срок | Ставится | Действие |
-|---|---|---|---|
-| `v2_hint` | 1 ч | ответ TLS или alert, ответ v2 на пробу | следующий дозвон начинается с TLS; v1 не запрещает никогда |
-| `legacy_observed` | 24 ч | корректный ответ старого протокола на пробу | попытка TLS по-прежнему первая; первый alert тогда сразу разрешает пробу, и проба решает заново |
-| `v2_strong` | 7 суток | доказанная **исходящая** сессия v2, и ничто другое | адрес требует v2 |
-
-`v2_hint` и `legacy_observed` не доказаны — ответ под каждой может подделать посредник, — поэтому более поздняя из двух заменяет другую, и ни одна не создаёт доказанной identity или pin.
-
-**Остаточный риск при первом контакте.** Для адреса и identity, с которыми этот узел ни разу не встречался по v2, посредник, который ломает TLS и отвечает на пробу корректным старым `welcome` — повторённым ответом старого выпуска, — получает сессию v1: переходный режим не отличает такой ответ от ответа старого узла. Закрепление и привязка адреса закрывают это начиная с первой доказанной сессии v2; до неё действует слабость v1 старого протокола. Этот риск принят на переходный период и закрытым не объявляется.
-
-**Адрес, заявивший старую версию.** **Корректный** ответ — на пробу или v1-welcome: welcome этой сети с указанной версией, его адрес — отпечаток его ключа, его box-ключ подписан этим ключом; узел v1-only, читающий welcome без пробы, требует от него того же, — заявивший версию ниже минимума этого узла, задерживает только этот адрес: 30 с, удвоение на каждый следующий такой ответ, не больше 6 ч, один шаг на попытку. Ни IP, ни identity, ни рейтинг, ни другие адреса не затрагиваются. Таймаут, повреждённый ответ (не связанные между собой поля identity), ошибка TLS и заполненное хранилище pin к этой причине не относятся. Сбрасывает задержку только успешное исходящее подключение к тому же адресу по допустимому протоколу с соблюдением pin (доказанная v2 или v1 после `auth_ok`); входящая сессия той же identity её не сбрасывает. Оператор может закончить текущее ожидание одного адреса вручную после обновления пира (`retryEndpointDial`, только loopback с аутентификацией): это ещё одна попытка, а не сброс — счёт сохраняется, поэтому пир, всё ещё заявляющий старую версию, задерживается дольше. Сама команда ничего не набирает и больше ничего не снимает — ни отступ повторов v2, ни охлаждение менеджера соединений, ни pin, — поэтому понижения не разрешает. Оператор видит каждую задержку с причиной, заявленной версией и временем следующей попытки (`listEndpointDialDelays`, [rpc/secure_session.md](../rpc/secure_session.md)). **Заявление ничего не доказывает:** старая версия в ответе не показывает, что узел старый, и посредник, подменивший такой ответ, может задержать повтор к адресу до 6 ч. Это принимаемая цена за то, чтобы не перезванивать действительно старому узлу каждые несколько секунд, а не доказательство вины пира.
-
-**Узел, говорящий только на v1.** Сборка с режимом ModeLegacyOnly использует legacy-дозвон с описанными выше проверками pin store при запуске. Сборка с поддержкой v2 отказывает в запуске с secure_session_unavailable, если её identity, режим сессии или источник сертификатов непригодны. Legacy-дозвон не делает ни попытки TLS, ни пробы и сохраняет все задержки выше: задержка за старую версию и отступ повторов v2, который двигает заявленная версия, проверяются до открытия сокета и не дают адресу стать кандидатом, на чём бы узел ни говорил.
-
-**После перезапуска.** Отметки живут только в памяти. После перезапуска v2 требует хранилище: pin identity и привязка адреса. Доказанная сессия оставляет привязку не всегда — суточная квота её группы источника, заполненный обычный ярус, адрес без канонической формы, — и тогда, когда `v2_strong` ушла вместе с перезапуском, адрес снова первый контакт для любой незакреплённой identity, с остаточным риском, названным выше.
-
-**Таймауты.** Прямые адреса: попытка TLS — 5 с на TLS и 3 с на доказательство, проба — 2 с на hello и ответ. У overlay-адресов (onion, i2p, cjdns), чьё первое подключение может идти через холодную цепочку, свои: 20 с, 10 с и 15 с. Все они временные; их выбирают по задержке первого подключения, измеренной на настоящих старых выпусках и через Tor; утверждённого значения пока нет.
-
-#### Выключение TLS-первым
-
-Оператор может вручную выключить «TLS-первым». Это откат от «TLS-первым», сохраняющий v2: откат на сборку без v2 им не является, потому что каждый пир, закрепивший этот узел, откажет ему в v1. Это ручная мера, а не автоматический откат; RPC для переключения во время работы нет.
-
-- **Откуда значение.** Headless: `config.Node.DisableV2TLSFirst`, задаётся `CORSA_V2_TLS_FIRST` — «TLS-первым» остаётся включённым, пока переменная явно не ложна (`0`, `false`, `no`, `off`). SDK: `sdk.NodeConfig.V2TLSFirst` (`*bool`, `nil` — включено); SDK окружение не читает.
-- **Что меняется.** Только предварительный ClientHello и только в дозвоне, где v1 не исключён, — непрошитая identity на адресе, который ничем не привязан. Такой дозвон начинается с пробы без identity (шаг 3), и ответ на неё оценивается как в шагах 4–5. Корректный ответ поддерживаемого старого протокола (версии от 28 до 31, не включая) открывает v1 на соединении пробы — старый узел ClientHello не получает вовсе. Корректный `welcome` версии 31 и выше требует v2 дальше: тот же дозвон продолжается попыткой TLS на новом соединении, и если она неудачна — молчание, сброс, строка v1, ошибка TLS, alert, — ничто в этом дозвоне не ведёт к v1: ни второй пробы, ни полного `hello` (строка v1 там учитывается и удерживается как отвергнутое понижение). TLS-alert в ответ на пробу завершает дозвон и читается как отказ слушателя на попытку TLS: в счёт не идёт, отступ — со случайной прибавкой. Строка v1 на попытке TLS после welcome v2 считается отдельно (`v1_refusals_after_v2_welcome`). После alert или welcome v2 на пробу следующий дозвон к адресу ждёт отступа повторов v2, как и после пробы, на которую дальний конец закрыл соединение без ответа.
-- **Записанные метки ClientHello не возвращают.** `v2_hint` — оставил ли его рекорд рукопожатия, alert или v2-welcome на прежнюю пробу — и `legacy_observed` — недоказанные ответы прошлого: при выключенном переключателе дозвон на такой адрес всё равно начинается с пробы, а метка остаётся как была, пока не оценён ответ на саму эту пробу (шаги 4–5). Перевести дозвон на TLS может только **живой** ответ: корректный `welcome` версии 31 и выше на пробу этого же дозвона. `v2_strong` — не подсказка, а требование, как и удержание отката на v1 (оба ниже).
-- **Слушатель с минимумом 31.** Он отвечает на точную пробу протокола 31 без identity фреймом `welcome` без challenge, сообщает версию и минимум 31 и закрывает соединение. v2.5.71 в режиме probe-first открывает новое соединение с TLS. Проба не создаёт сессию и ничего не записывает об identity.
-- **Чем режим не является.** Режим не обходит блокировку TLS к узлу v31 и новее: такой узел по-прежнему достигается по v2 или никак. Он лишь избавляет старый узел и путь до него от ClientHello, на который тот не может ответить.
-- **Что не меняется.** Где требуется v2 — адрес, привязанный к v2, `v2_strong`, дозвон «к X», узел только-v2, — дозвон по-прежнему начинается с TLS, проба не посылается, и никакой ответ не ведёт к v1. Закреплённая identity или identity с живым соединением v2, названная в ответе на пробу, отвергается там же, до того как identity этого узла попадёт на провод, а удержание, которое начинает этот отказ, заставляет следующий дозвон к адресу начаться с TLS. Слушатель продолжает принимать v2.
-- **Пока откат на v1 удержан.** После отвергнутого ответа v1 откат на v1 на этом адресе удерживается (5 минут, удвоение после каждого следующего отказа, не больше 6 часов). Пока он удержан, дозвон туда начинается с TLS даже при выключенном переключателе — проба ничего не могла бы предложить, ведь v1 там запрещён, — и только когда отступ повторов v2 этого адреса вообще пропускает дозвон. Никакая неудача этой попытки TLS — молчание, сброс, строка v1, ошибка TLS, alert — к v1 не ведёт. Удержание не доказывает, что адрес говорит на v2: оно не создаёт ни pin, ни привязки, ни `v2_strong`, ни доказанной identity и не штрафует ни IP адреса, ни identity. Когда оно закончилось и ничто другое не требует v2, снова решает переключатель: дозвон начинается с пробы.
-- **Видимость.** Строка Warn `secure_session_v2_tls_first_disabled` на старте с режимом сессий; `fetchRouteSummary.secure_sessions.v2_tls_first_disabled` и счётчик `dials_opened_by_probe` ([rpc/routing.md](../rpc/routing.md)); `v2_tls_first` в `fetchAggregateStatus` ([rpc/network.md](../rpc/network.md)). На узле, говорящем только на v1, переключатель показывается как заданный и ни одного дозвона не меняет.
-
-### Переход с v1
-
-Режим сессии сборки выводится только из её констант версий (`sessionv2.ModeFor`, `config.ProtocolVersionSecureSession = 31`):
-
-| Константы | Режим | Поведение |
-|---|---|---|
-| `ProtocolVersion < 31` | `legacy_only` | только v1 — сборки до v31 |
-| `ProtocolVersion ≥ 31`, `MinimumProtocolVersion < 31` | `transition` | сначала TLS; v1 — только после корректного ответа старого протокола на пробу без identity и никогда там, где требуется v2 («Выбор вида сессии при дозвоне») |
-| `MinimumProtocolVersion ≥ 31` | `v2_only` — **эта сборка** | для каждой сессии нужен TLS. Слушатель может перенаправить пробу протокола 31 на новое соединение с TLS. Исходящие соединения не используют пробу и legacy. |
-
-Понижение до legacy — временное допущение переходного периода. Подъём `MinimumProtocolVersion` до 31 закрывает дыру с пересылкой для всей сети. Закрывает её выключение legacy-**пути**, а не проверка номера версии: версия в `hello` v1 не подписана, и посредник просто впишет туда 31.
-
-Сборка не может выбрать режим, который её пути приёма и дозвона не реализуют: на таком подъёме версии падает `TestTheConfiguredSessionModeIsWired`. Реализованы `legacy_only` и `transition`; `v2_only` ждёт удаления legacy-пути.
-
-#### Минимальная версия сессии в записи
-
-Узел заявляет в своей подписанной identity-записи ([identity-lookup.md](identity-lookup.md)) наименьшую версию сессии, которую принимает: `"min_session": 2` в `transition` и `v2_only` — слушатель такой сборки всегда принимает v2, что бы он ещё ни допускал для пиров, не доказавших v2, — и никакого поля в `legacy_only`, где минимум, которого сборка не может выполнить, велел бы каждому соседу отвергать единственную сессию, которую она умеет. Единственный источник значения — режим сессии сборки (`selfRecordMinSession`). Смена заявления — обновление с активацией со сборки до протокола 31 — перевыпускает запись со следующим `seq`; перезапуск той же сборки не перевыпускает ничего, как и старт, которому отказано («Отказ старта»): такой старт оставляет сохранённую запись как есть, поэтому v2-сборка, у которой не построилось состояние v2 и которая до остановки работает на legacy-only заглушке, никогда не убирает поле из своей записи.
-
-Запись доходит до каждого соседа в начальном `push_identity` сразу после аутентификации, в обе стороны и одинаково на v2- и на legacy-сессии: сосед, ещё сидящий на legacy, — ровно тот, кому заявление адресовано. Сосед хранит байты, подписанные владельцем, и эта сборка читает из них поле. Действовать по полученному `min_session` она пока не умеет: требование v2 по-прежнему возникает только из pin или привязки endpoint, но не из записи. И запись ничего не понижает: `min_session: 1`, отсутствие поля или более новая запись без него не снимают ни pin, ни привязку endpoint.
-
-**Совместимость.** Поле аддитивно. Выпуски с identity-записью (v2.0.65 и новее, протокол 28–30) игнорируют незнакомые поля, а подпись накрывает байты body как есть, поэтому запись проверяется у них без изменений и хранится и пересылается как есть. Выпуск без identity-записи `push_identity` не принимает и пропускается. Откат на сборку, которая старше поля, его не сравнивает: такая сборка перевыпускает запись, только когда изменилось что-то известное ей, поэтому после отката запись может продолжать заявлять `min_session: 2` — ещё одна причина, по которой откат допустим только на сборку, умеющую v2.
-
-#### Измерение доли legacy
-
-Когда поднимать `MinimumProtocolVersion` до 31, решается по измерению, а не по календарю. Каждый узел считает свои аутентифицированные сессии по виду — v2 или legacy — и по направлению; их отдаёт `fetchRouteSummary` в разделе `session_kinds` ([rpc/routing.md](../rpc/routing.md)). Сессия учитывается один раз, когда identity пира аутентифицирована: входящая — когда проходит рукопожатие на приёме, исходящая — когда сессия менеджера соединений публикуется (её настройка прошла и pin её пропустил; исходящая сессия, чья настройка упала, чей слот вытеснен во время настройки или которую отверг pin, не учитывается). Дозванивающаяся сторона считает только свои сессии с пирами, без одноразовых recovery- и notice-дозвонов.
-
-Legacy-сессия делится по тому, что пир объявил, а объявление не подписано и потому является заявлением: ниже 31 (`hellos_below_secure_version` / `welcomes_below_secure_version`) это старый пир; 31 и выше (`legacy_at_claimed_v2`) ожидалось защищённое рукопожатие, но его не было — ALPN `corsa/2`, срезанный DPI, или посредник, — и подъём минимума отрежет такую сессию, несмотря на заявление.
-
-**Накопительные счётчики считают сессии, а не пиров, и накручиваются:** один пир, открывающий много сессий, их поднимает. Поэтому `session_kinds` несёт ещё и `live` — мгновенный срез живых сейчас сессий по виду и направлению с РАЗЛИЧНЫМИ identity за каждой, ограниченными числом соединений, так что переподключениями его не раздуть. Решение опирается на `live`, на `legacy_at_claimed_v2` и на внешние данные о том, какие релизы приняла сеть, — но не на накопительные счётчики сами по себе. Ничто на проводе от всего этого не зависит.
+Каждая попытка соединения с пиром начинается с TLS. После отказа узел
+не открывает новое соединение в открытом виде. В подписанной записи
+идентичности узел указывает `min_session = 2`. У защищённой сессии,
+кадров и протокола соединения независимая нумерация версий.
 
 ### Схема
 
@@ -856,7 +635,7 @@ sig  = Ed25519_identity(P)
 sequenceDiagram
     participant D as D (дозвонившийся, TLS-клиент)
     participant L as L (слушатель, TLS-сервер)
-    D->>L: ClientHello (ALPN corsa/2/mainnet или corsa/2)
+    D->>L: ClientHello (ALPN corsa/2/mainnet)
     L->>D: ServerHello … Certificate (кешированный, ничего не доказывает) … Finished
     D->>L: Finished
     L->>D: [TLS] welcome v2
@@ -867,7 +646,7 @@ sequenceDiagram
     Note over L: проверить D: сессия доказана
 ```
 
-*Рукопожатие v2: TLS 1.3, затем доказывает слушатель, затем дозвонившийся. Узлы используют его с версии протокола 31.*
+*Рукопожатие v2: TLS 1.3, затем доказывает слушатель, затем дозвонившийся.*
 
 Слушатель доказывает себя первым. Дозвонившийся проверяет его, прежде чем что-либо подписать, поэтому подпись никогда не уходит слушателю, который себя не доказал.
 
@@ -907,7 +686,7 @@ sequenceDiagram
 | Параметр | Значение |
 |---|---|
 | версии | только TLS 1.3 |
-| ALPN | `corsa/2/mainnet` для обновлённых узлов основной сети или `corsa/2`, обе стороны проверяют результат |
+| ALPN | `corsa/2/mainnet` для соединений с пирами, обе стороны проверяют результат |
 | сертификат сервера | самоподписанный Ed25519, кешируется и ротируется раз в час, отдаётся через `GetCertificate`; в `tls.Config.Certificates` не кладётся |
 | клиентский сертификат, SNI | нет |
 | проверка сертификата сервера | пропускается намеренно: identity доказывает `session_proof`. Разрешено только в `sessionv2` (тест-сторож) |
@@ -1028,30 +807,16 @@ sig D      = 914a3f9ae1cf2b98e50fd76ece8d65eb528a0d497b94e56deb1dd12c89cb612e9d8
 - **Сторожа:** параметры TLS, кеширование и ротация сертификата, утечка секретов.
 - **Что ответило на неудачный дозвон:** запись рукопожатия TLS, alert, строка v1 и отсутствие ответа различаются и не пересекаются.
 
-`internal/core/node` закрепляет выбор вида сессии (`session_dial_choice_test.go`): сроки отметок и то, что v2 требует только `v2_strong`; нет свидетельства → проба на втором соединении; ошибка TLS → подсказка без пробы; повторный alert → проба; никакой пробы, каков бы ни был ответ, там, где требуется v2; в пробе нет identity; закреплённая identity в ответе пробы останавливает дозвон до полного hello; полный welcome, не совпадающий с ответом пробы, завершает дозвон; отступ повторов растёт и сбрасывается по адресу, входящая сессия ничего не сбрасывает, `pin_store_full` в счёт не идёт; на эмуляции старого выпуска версий 28–30 — TLS → неудача → проба → legacy, а узел этой сборки достигается сразу по TLS; доказательство, сделанное параллельным дозвоном между шагами, останавливает v1; таймаут пробы, локальная неудача и попытка, прерванная самим узлом, в счёт не идут, а одна попытка делает один шаг отступа. `unproven_version_test.go` закрепляет, что поддельная низкая версия — в ответе пробы, в v1-welcome до `auth_ok` или во входящем hello — только откладывает попытки к адресу: ни бана IP, ни lockout, ни репортёра, а честный выпуск ниже нижней границы по-прежнему отвергается.
+#### Проверка отказа для снятых с поддержки протоколов
 
-#### Как прогнать проверку совместимости с выпусками
-
-Релизные бинарники запускаются на macOS в изоляции с сетью только на loopback. Проверки подтверждают отказ в обе стороны на протоколах 28–30 и работу по TLS с v2.5.71 на протоколе 31. Для v2.5.71 проверяются обнаружение с probe-first, обычная доставка и передача квитанций. Соберите бинарники из указанных релизных тегов.
+Дополнительная локальная проверка на macOS подтверждает отказ в обоих направлениях для версий 28–31.
 
 ```bash
 CORSA_INTEROP_BIN_V28=/path/to/corsa-node-v1.0.64:/path/to/corsa-node-v2.1.67 \
 CORSA_INTEROP_BIN_V29=/path/to/corsa-node-v2.2.68 \
 CORSA_INTEROP_BIN_V30=/path/to/corsa-node-v2.3.69:/path/to/corsa-node-v2.4.70 \
 CORSA_INTEROP_BIN_V31=/path/to/corsa-node-v2.5.71 \
-scripts/heavy-run.sh floor31-interop go test -tags interop -count=1 -v \
-  -run '^Test(ReleasedBuildsBelowMinimumAreRefused|Floor31(AcceptsV2571ProbeFirst|DeliversToV2571)|ReceiptLifecycleAcrossSecureReleaseRelay|RelayReceiptCapabilityAcrossSecureRelease)$' \
-  ./internal/core/node
-```
-
-v2.6.72 тоже на протоколе 31 и последний выпуск до того, как стали читаться послойные личные сообщения из [layered-encryption.md](layered-encryption.md). Его проверки привязаны к нему и запускаются вторым вызовом, потому что каждый тест протокола 31 выше привязан к v2.5.71: выпуск как единственный ретранслятор между двумя узлами этой сборки переносит `key_material`, сообщение `lp1.` и его подписанные квитанции, а как получатель сохраняет сообщение `lp1.`, которое не может прочитать, и отвечает неподписанным `delivered`, который автор отвергает. Собственную запись с полем `layer_keys` он принимает через `push_identity`, не закрывая сессию, хранит байт в байт и доносит ответ на поиск с ней до третьего узла без изменений ([layered-encryption.md](layered-encryption.md) §9, §17). Тот же вызов гоняет шлюз защиты этой сборки против него и против сборки шага 3, названной `CORSA_INTEROP_BIN_LAYER_STEP3`, — `corsa-node`, собранного из коммита `9c5fe0d` (`git archive 9c5fe0d`, затем `go build ./cmd/corsa-node`), который публикует `layer_keys` и отправляет классикой; он запускается в той же изоляции, а тесты, которым он нужен, без него пропускаются ([layered-encryption.md](layered-encryption.md) §9).
-
-```bash
-CORSA_INTEROP_BIN_V31=/path/to/corsa-node-v2.6.72 \
-CORSA_INTEROP_BIN_LAYER_STEP3=/path/to/corsa-node-9c5fe0d \
-scripts/heavy-run.sh layered-dm-interop go test -tags interop -count=1 -v \
-  -run '^Test(LayeredDM(AcrossReleasedRelay|ToReleasedRecipient|ToReleasedRecipientSettlesNoSignedReceipt|ToReleasedRecipientOverItsInboundSessionSignsDelivered)|LayerKeysRecord(ThroughReleasedNode|AcrossReleasedRelay)|LayerRecordLiveAnswerOfReleasedNode|Gated(SendToReleasedRecipientIsClassic|LayeredDMAcrossReleasedRelay|ClassicMarkSendsHeldMessageToReleasedRecipient|LayeredDMToStepThreeRecipient|ClassicDMFromStepThreeSenderAndLayeredReply|SendAfterStepThreeContactRolledBackToRelease))$' \
-  ./internal/core/node
+scripts/heavy-run.sh floor32-refusal go test -tags interop -count=1 -run ^TestReleasedBuildsBelowMinimumAreRefused$ ./internal/core/node
 ```
 
 ## Старение адресов

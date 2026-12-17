@@ -234,7 +234,7 @@ func TestTheOutboundProofMarkExpires(t *testing.T) {
 // --- what a failed TLS attempt allows ---
 
 // No unauthenticated answer to TLS starts a second connection.
-func TestFloor31UnprovenTLSFailureNeverOpensAnotherSocket(t *testing.T) {
+func TestUnprovenTLSFailureNeverOpensAnotherSocket(t *testing.T) {
 	t.Parallel()
 	for name, attempt := range map[string]socketScript{
 		"a v1 line": answerClientHello(v1ErrorLine),

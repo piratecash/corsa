@@ -530,7 +530,7 @@ func TestDegreeStatisticConstructorGraphCannotEscapeBeforeOwner(t *testing.T) {
 func degreeStatisticConstructionPins() map[string]string {
 	return map[string]string{
 		"internal/core/node/find_node_ready_construction.go": "af325446e388f3dd1025cac817aabe411cbe33ede9b07a882dfcaf985407d23b", "internal/core/findnode/owned_bridge_bootstrap.go": "2ee7f6b13d859326bbd2fb00e487c9530737a2f722359d762202710d1a1cd827", "internal/core/findnode/owned_bridge.go": "b88656fb08a5dd33b0f2bdb7b9e52f636eb1b320291e1a390c2c9b683a593f57",
-		"internal/core/findnode/session.go":                         "2d1334e54cc9c3632d6f7bbc9a973a2205b148e185fa0fa8d9220da2d0a973cf",
+		"internal/core/findnode/session.go":                         "1baa870060724dee6e459d3dd02467f1861570b8639f619677da00ff571c1342",
 		"internal/core/node/find_node_connection.go":                "38304b96fa0839f33efb9d8f06540ceecf83322a2a8246140f4df006e8807f00",
 		"internal/core/findnodebridge/clock.go":                     "d948de0986c528473672deee23aef2735793fbf1e6d4f70f7ac5768005ee2558",
 		"internal/core/findnodebridge/domain.go":                    "65baaa7284945055fb4a2967035baaa3f1567a2b9e4e5310029b877350d22a24",
@@ -540,7 +540,7 @@ func degreeStatisticConstructionPins() map[string]string {
 		"internal/core/node/identity_pin_membership_observation.go": "216e90b8efd36d9f718a81a821cc80b46942e44d7b403c2ff04f0bf33d758f40",
 		"internal/core/node/find_node_degree_terminal_bridge.go":    "e6c1022489eb1de4969683cecba0c40590fe5a3ffef14e272e5464b722677ef8",
 		"internal/core/node/find_node_bridge_construction.go":       "8aea4067463cb259a8829b41d6bd18e58c920927f90f84fb2a0187c5d03762be",
-		"internal/core/node/service.go":                             "3feadf15148136b613fd95ffdfbdf90c0f33ab5201dfae018deca68fd2f95ecc",
+		"internal/core/node/service.go":                             "3f5db2a2d8d47c3f0cd82e2175f498983e9c0e6e04cb6c9772125c036ac7a349",
 		"internal/core/node/advertised_connection_observation.go":   "bb2338c2c968b0066f3e6a70e2d894981b5a105f3ea8b71e2a4f36d8efcb625e",
 		"internal/core/node/find_node_degree.go":                    "5fd8c8fd9700cb63fd238bd9fb3255c7e434081258e4448d3febb89f4e0e35ea",
 		"internal/core/node/datagram_runtime_state.go":              "62817ed3c561f3eedbaa8baca6ded4c3696b8595a5c3a5345e35faada9ebcf64",
@@ -560,7 +560,7 @@ func degreeStatisticConstructionPins() map[string]string {
 		"internal/core/node/routing_probe_loop.go":                  "0f2d686591241ea8a0dbae14df106a88178636f02f6edbb02419bc611f676fa0",
 		"internal/core/node/first_hop_guards.go":                    "2a5e84542d445dcbec23cd4656413cac866c4c6d431041e76ca54546bfa5d46b",
 		"internal/core/node/traffic_capture_bridge.go":              "934c4b72164cf2c8ea075feb5ddcc103f8591f2fedd9b38dbf35f07f93de7025",
-		"internal/core/node/session_secure.go":                      "a5207ee57f21a322d6b3266c3026fffb400cd5be6febbfdb000272d144cb7bca",
+		"internal/core/node/session_secure.go":                      "ea19b2c01beec9cacb71a364adf49523064d74f347d32743a5089d9ea800b268",
 		"internal/core/node/proof_transport_lifetime.go":            "5b12ec684cb095751c62c9b90e64593da266ed3a5e0ea50fc6801624c1939119",
 		"internal/core/node/datagram_integration.go":                "7ce9232db3c11f7754549fe00b412e7eb815352bacd4fe678e5309b5528c4704",
 		"internal/core/capture/manager.go":                          "e3c91e512ef6dc6279ad52512f442db12c010d24a416b59819fb0917672f2ceb",

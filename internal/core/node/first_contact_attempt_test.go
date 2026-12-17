@@ -95,14 +95,14 @@ func TestFirstContactTLSTimeoutLogsPhaseAndDialOutcome(t *testing.T) {
 	const connID = 101
 	const budget = 5 * time.Second
 	synctest.Test(t, func(t *testing.T) {
-		local, err := sessionv2.NewLocal(generateProbeIdentity(t), "gazeta-devnet")
+		local, err := sessionv2.NewMainnetLocal(generateProbeIdentity(t))
 		if err != nil {
 			t.Fatal(err)
 		}
 		wire, peer := net.Pipe()
 		t.Cleanup(func() { _ = wire.Close(); _ = peer.Close() })
 		ctx := beginFirstContactAttempt(context.Background())
-		_, err = dialSessionV2(ctx, connID, wire, local, protocol.Frame{Version: 31}, sessionv2.AnyPeer(),
+		_, err = dialSessionV2(ctx, connID, wire, local, protocol.Frame{Version: 32}, sessionv2.AnyPeer(),
 			sessionv2.Timeouts{TLS: budget, Proof: time.Second})
 		if !errors.Is(err, sessionv2.ErrNotV2) {
 			t.Fatalf("dial error = %v, want ErrNotV2", err)

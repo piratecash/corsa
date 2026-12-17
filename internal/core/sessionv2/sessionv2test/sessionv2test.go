@@ -12,13 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/protocol"
 	"github.com/piratecash/corsa/internal/core/sessionv2"
 )
-
-const network = domain.NetworkID("gazeta-devnet")
 
 var timeouts = sessionv2.Timeouts{TLS: 5 * time.Second, Proof: 5 * time.Second}
 
@@ -46,10 +43,10 @@ func ProvenPeer(t testing.TB, owner *identity.Identity) sessionv2.Peer {
 	}
 	done := make(chan result, 1)
 	go func() {
-		session, err := sessionv2.Accept(ctx, accepted, listenerLocal, protocol.Frame{Version: 31}, certificates, timeouts)
+		session, err := sessionv2.Accept(ctx, accepted, listenerLocal, protocol.Frame{Version: 32}, certificates, timeouts)
 		done <- result{session, err}
 	}()
-	if _, err := sessionv2.Dial(ctx, dialed, dialerLocal, protocol.Frame{Version: 31}, sessionv2.AnyPeer(), timeouts); err != nil {
+	if _, err := sessionv2.Dial(ctx, dialed, dialerLocal, protocol.Frame{Version: 32}, sessionv2.AnyPeer(), timeouts); err != nil {
 		t.Fatalf("sessionv2test: dial: %v", err)
 	}
 	got := <-done
@@ -87,7 +84,7 @@ func Proof(t testing.TB, peer sessionv2.Peer) sessionv2.ProvenIdentity {
 
 func local(t testing.TB, id *identity.Identity) sessionv2.Local {
 	t.Helper()
-	l, err := sessionv2.NewLocal(id, network)
+	l, err := sessionv2.NewMainnetLocal(id)
 	if err != nil {
 		t.Fatalf("sessionv2test: local: %v", err)
 	}

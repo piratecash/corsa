@@ -349,7 +349,7 @@ func TestEncodeDecodeRoundtrip(t *testing.T) {
 // TestEncodeContactLinkSizeBand: the real link lands in the §4.8 band —
 // version ~10–11 at level M (57–61 modules).
 func TestEncodeContactLinkSizeBand(t *testing.T) {
-	link := "corsa:aabbccddeeff00112233445566778899aabbccdd?v=1&net=gazeta-devnet" +
+	link := "corsa:aabbccddeeff00112233445566778899aabbccdd?v=1&net=corsa-mainnet" +
 		"&pk=" + strings.Repeat("A", 43) + "&bk=" + strings.Repeat("B", 43) + "&bs=" + strings.Repeat("C", 86)
 	matrix, err := Encode([]byte(link))
 	if err != nil {

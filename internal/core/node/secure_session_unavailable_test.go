@@ -2,7 +2,6 @@ package node
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -12,11 +11,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/sessionv2"
 )
 
-// secure_session_unavailable_test.go pins that a node never falls back to v1
-// silently over pins it cannot enforce: a build with the secure session whose
-// v2 state cannot be built refuses to start, and a v1-only build refuses to
-// start over a pin store or marker left on disk.
-
+// A node that cannot construct a secure session must refuse startup.
 var errInjectedCertificates = errors.New("injected: certificate source unusable")
 
 func sessionsOptionsIn(dir string) secureSessionsOptions {
@@ -88,34 +83,7 @@ func TestAnIdentityThatCannotProveIsARefusalNotV1(t *testing.T) {
 	}
 }
 
-// A v1-only build (a rollback, or version constants below the activation)
-// cannot enforce pins; over a store or a marker it refuses to start.
-func TestAV1OnlyBuildOverAPinStoreIsARefusal(t *testing.T) {
-	t.Parallel()
-	for name, file := range map[string]func(secureSessionsOptions) string{
-		"store":  func(opts secureSessionsOptions) string { return opts.storePath },
-		"marker": func(opts secureSessionsOptions) string { return opts.markerPath },
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			opts := sessionsOptionsIn(t.TempDir())
-			if err := os.WriteFile(file(opts), []byte(`{}`), 0o600); err != nil {
-				t.Fatalf("write: %v", err)
-			}
-			builders := productionSecureSessionBuilders()
-			builders.mode = modeAlways(sessionv2.ModeLegacyOnly)
-			sessions := buildSecureSessions(generatedIdentity(t), opts, builders)
-			if reason := refusalOfSessions(t, sessions); reason != domain.PinStoreRefusalLegacyOnlyBuild {
-				t.Fatalf("reason = %s, want %s", reason, domain.PinStoreRefusalLegacyOnlyBuild)
-			}
-			if _, err := os.Stat(file(opts)); err != nil {
-				t.Fatalf("the refusal touched the %s: %v", name, err)
-			}
-		})
-	}
-}
-
-func TestFloor31RefusesAnUnsupportedSessionModeWithoutPinStore(t *testing.T) {
+func TestRefusesAnUnsupportedSessionModeWithoutPinStore(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []sessionv2.Mode{sessionv2.ModeLegacyOnly, sessionv2.ModeTransition} {
 		builders := productionSecureSessionBuilders()

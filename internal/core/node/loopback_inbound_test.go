@@ -41,7 +41,7 @@ func proveLoopbackFixtureConn(t *testing.T, raw net.Conn) net.Conn {
 		_ = raw.Close()
 		t.Fatal(err)
 	}
-	local, err := sessionv2.NewLocal(id, domain.NetworkID(networkName))
+	local, err := sessionv2.NewMainnetLocal(id)
 	if err != nil {
 		_ = raw.Close()
 		t.Fatal(err)

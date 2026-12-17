@@ -126,10 +126,9 @@ func (s Session) Identity() domain.PeerIdentity {
 // Mainnet is fixed by the authenticated TLS session, never a later peer update.
 func (s Session) Mainnet() bool { return s.state != nil && s.state.mainnet }
 
-// Only an uninterrupted chain of mainnet sessions can carry v2.
+// A relay may replace the hop ID but never the proof domain.
 func (s Session) forwardRequest(request protocol.FindNodeRequest, id domain.FindNodeRequestID) protocol.FindNodeRequest {
 	request.ID = id
-	request.Mainnet = request.Mainnet && s.Mainnet()
 	return request
 }
 

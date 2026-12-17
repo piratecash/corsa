@@ -348,19 +348,19 @@ func TestDatagramWireConstants(t *testing.T) {
 }
 
 func TestParseNetworkID(t *testing.T) {
-	got, err := ParseNetworkID("gazeta-devnet")
+	got, err := ParseNetworkID("corsa-mainnet")
 	if err != nil {
 		t.Fatalf("ParseNetworkID: %v", err)
 	}
-	if got.String() != "gazeta-devnet" {
-		t.Fatalf("String() = %q, want %q", got.String(), "gazeta-devnet")
+	if got.String() != "corsa-mainnet" {
+		t.Fatalf("String() = %q, want %q", got.String(), "corsa-mainnet")
 	}
 	// docs/protocol/datagram.md §3.2 signs the network as UTF-8 without a BOM:
 	// an empty id makes every network sign alike, a BOM makes one network sign
 	// two ways.
 	for name, input := range map[string]string{
 		"empty":        "",
-		"bom":          "\ufeffgazeta-devnet",
+		"bom":          "\ufeffcorsa-mainnet",
 		"invalid utf8": string([]byte{0xff, 0xfe}),
 	} {
 		if _, err := ParseNetworkID(input); !errors.Is(err, ErrInvalidNetworkID) {

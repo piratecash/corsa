@@ -14,7 +14,6 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/connauth"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/findnodebridge"
@@ -91,12 +90,6 @@ func buildSecureSessions(id *identity.Identity, opts secureSessionsOptions, buil
 	if err != nil {
 		return unavailableSessions(opts, fmt.Errorf("session mode: %w", err))
 	}
-	if mode == sessionv2.ModeLegacyOnly {
-		sessions := legacyOnlyBuildSessions(opts)
-		if sessions.refusal != nil {
-			return sessions
-		}
-	}
 	if mode != sessionv2.ModeV2Only {
 		return unavailableSessions(opts, fmt.Errorf("unsupported session mode: %s", mode))
 	}
@@ -136,19 +129,6 @@ func buildSecureSessions(id *identity.Identity, opts secureSessionsOptions, buil
 // legacyOnlySessions provides the inert state used by startup refusals.
 func legacyOnlySessions(opts secureSessionsOptions) *secureSessions {
 	return &secureSessions{mode: sessionv2.ModeLegacyOnly, marks: newSessionAddressMarks(opts.clock)}
-}
-
-// legacyOnlyBuildSessions is the state of a build whose version constants
-// speak v1 only — a rollback to a build without the secure session. It
-// enforces no pin, so a pin store or a marker on disk is a refusal: the
-// pins would be ignored, not kept.
-func legacyOnlyBuildSessions(opts secureSessionsOptions) *secureSessions {
-	sessions := legacyOnlySessions(opts)
-	if found, present := pinStoreFileOnDisk(opts.storePath, opts.markerPath); present {
-		sessions.refusal = refuseLegacyOnlyBuild(found)
-		logSessionsRefusal(sessions.refusal)
-	}
-	return sessions
 }
 
 // unavailableSessions is the state of a build with the secure session whose
@@ -198,15 +178,7 @@ func (s *Service) sessionMode() sessionv2.Mode {
 // A plaintext protocol response cannot establish a peer session.
 var errV1RefusedV2Only = errors.New("secure session: a v1 connection on a v2-only node")
 
-// openInboundTransport decides the kind of an accepted connection and, for
-// v2, completes the handshake. It returns the connection the session's
-// frames travel on, a reader positioned at the first frame after the
-// handshake, and the proven peer for v2 (nil for v1). Nothing is registered
-// or applied here: a failed handshake leaves no trace.
-//
-// source is the read side of metered every byte is read through — the
-// handshake's and, for v1, the frames' directly, for v2 under TLS — so the
-// read loop's frame bound sees the socket's bytes and not TLS's records.
+// openInboundTransport completes TLS and verifies the peer before registration.
 func (s *Service) openInboundTransport(metered *netcore.MeteredConn, source io.Reader) (net.Conn, *bufio.Reader, *sessionv2.Peer, error) {
 	reader := bufio.NewReader(source)
 	if err := metered.SetReadDeadline(time.Now().Add(s.sessionLiveness().inboundIdle(false))); err != nil {
@@ -226,9 +198,6 @@ func (s *Service) openInboundTransport(metered *netcore.MeteredConn, source io.R
 		return nil, nil, nil, err
 	}
 	if first[0] != sessionv2.TLSRecordHandshake {
-		if first[0] == '{' {
-			s.answerProtocol31Probe(metered, reader)
-		}
 		return nil, nil, nil, errV1RefusedV2Only
 	}
 
@@ -248,34 +217,6 @@ func (s *Service) openInboundTransport(metered *netcore.MeteredConn, source io.R
 	}
 	s.publishDegreeInbound(conn)
 	return conn, bufio.NewReader(conn), &peer, nil
-}
-
-// answerProtocol31Probe redirects a stock v2.5.71 probe-first dial to TLS.
-// It recognizes only the identity-less probe and never registers a session.
-func (s *Service) answerProtocol31Probe(conn *netcore.MeteredConn, reader *bufio.Reader) {
-	source := handshakeSourceOf(conn.RemoteAddr(), !s.disableRateLimiting)
-	leave, err := s.inboundHandshakes.admitSource(source)
-	if err != nil {
-		return
-	}
-	defer leave()
-	probe, err := legacyProbeLineForVersion(config.ProtocolVersionSecureSession)
-	if err != nil || conn.SetDeadline(time.Now().Add(handshakeTimeout)) != nil {
-		return
-	}
-	stopWaiting := context.AfterFunc(s.runCtx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })
-	defer stopWaiting()
-	line, err := readFrameLine(reader, len(probe))
-	if err != nil || line != string(probe) {
-		return
-	}
-	hint, err := protocol.MarshalFrameLineBytes(protocol.Frame{
-		Type: "welcome", Version: config.ProtocolVersion,
-		MinimumProtocolVersion: config.MinimumProtocolVersion, Network: networkName,
-	})
-	if err == nil {
-		_, _ = conn.Write(hint)
-	}
 }
 
 // acceptSecureInbound runs the listener side of a v2 handshake on a

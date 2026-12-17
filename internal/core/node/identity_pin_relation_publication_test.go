@@ -13,7 +13,7 @@ import (
 // protection evidence is its real signed record and exact target proof.
 func TestRelationPinPublicationDrainsLegacyWriterAndRejectsSupersededCap(t *testing.T) {
 	svc := newLegacyPenaltyService(t)
-	svc.secureSessions = &secureSessions{mode: sessionv2.ModeTransition, store: loadSecureSessionStore("", newStoreClock().trusted()), marks: newSessionAddressMarks(time.Now)}
+	svc.secureSessions = &secureSessions{mode: sessionv2.ModeV2Only, store: loadSecureSessionStore("", newStoreClock().trusted()), marks: newSessionAddressMarks(time.Now)}
 	f := signedRelationFixture(t)
 	id := f.question.target
 	store := svc.secureSessions.store
@@ -58,7 +58,7 @@ func TestRelationPinPublicationDrainsLegacyWriterAndRejectsSupersededCap(t *test
 
 func TestRelationPinPublicationWaitsForLegacyInput(t *testing.T) {
 	svc := newLegacyPenaltyService(t)
-	svc.secureSessions = &secureSessions{mode: sessionv2.ModeTransition, store: loadSecureSessionStore("", newStoreClock().trusted()), marks: newSessionAddressMarks(time.Now)}
+	svc.secureSessions = &secureSessions{mode: sessionv2.ModeV2Only, store: loadSecureSessionStore("", newStoreClock().trusted()), marks: newSessionAddressMarks(time.Now)}
 	f := signedRelationFixture(t)
 	store := svc.secureSessions.store
 	stage, err := store.stageRelationRecord(t.Context(), captureRelationOwner(t, store, f.question.target), f.verified(t))

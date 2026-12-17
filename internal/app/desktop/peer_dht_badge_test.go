@@ -20,13 +20,13 @@ func TestPeerDHTBadgeFollowsLiveDeclaration(t *testing.T) {
 		version               string
 		want                  bool
 	}{
-		{"xor relay", true, true, "2.7.73", true},
-		{"ordinary peer on same build", true, false, "2.7.73", false},
-		{"disconnected relay", false, true, "2.7.73", false},
+		{"xor relay", true, true, "3.0.76", true},
+		{"ordinary peer on same build", true, false, "3.0.76", false},
+		{"disconnected relay", false, true, "3.0.76", false},
 		{"relay without version", true, true, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			peer := service.PeerHealth{Connected: tc.connected, DHTRelay: tc.advertised, ClientVersion: tc.version, ProtocolVersion: 31}
+			peer := service.PeerHealth{Connected: tc.connected, DHTRelay: tc.advertised, ClientVersion: tc.version, ProtocolVersion: 32}
 			var router input.Router
 			gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Constraints{Max: image.Pt(500, 100)}}
 			c.layoutPeerVersion(gtx, peer, &peerCardSelectables{})

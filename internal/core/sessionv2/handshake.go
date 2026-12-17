@@ -120,7 +120,7 @@ type Local struct {
 // stays strictly bound to its single supplied ID, even for private networks
 // with the same spelling and for the nested D4 handshake.
 func NewMainnetLocal(id *identity.Identity) (Local, error) {
-	local, err := NewLocal(id, config.DefaultNetworkID)
+	local, err := NewLocal(id, config.MainnetID)
 	if err != nil {
 		return Local{}, err
 	}
@@ -259,7 +259,7 @@ func Dial(ctx context.Context, raw net.Conn, local Local, hello protocol.Frame, 
 		return ProvenSession{}, err
 	}
 	first := &firstByteConn{Conn: raw}
-	conn := tls.Client(first, local.configureTLS(dialerConfig(), intro.Version))
+	conn := tls.Client(first, local.configureTLS(dialerConfig()))
 	session, err := establish(ctx, conn, local, intro, RoleDialer, expect, timeouts, collectHooks(options))
 	switch {
 	case err == nil:
@@ -334,7 +334,7 @@ func Accept(ctx context.Context, raw net.Conn, local Local, welcome protocol.Fra
 		_ = raw.Close()
 		return ProvenSession{}, err
 	}
-	conn := tls.Server(raw, local.configureTLS(listenerConfig(certificates), intro.Version))
+	conn := tls.Server(raw, local.configureTLS(listenerConfig(certificates)))
 	return establish(ctx, conn, local, intro, RoleListener, AnyPeer(), timeouts, collectHooks(options))
 }
 
@@ -384,21 +384,7 @@ func runHandshake(ctx context.Context, conn *tls.Conn, deadlines *handshakeDeadl
 		return ProvenSession{}, fmt.Errorf("%w: %v", ErrNotV2, err)
 	}
 	state := conn.ConnectionState()
-	if state.Version != tls.VersionTLS13 {
-		return ProvenSession{}, ErrNotV2
-	}
-	switch state.NegotiatedProtocol {
-	case mainnetALPN:
-		if !local.mainnet || intro.Version < config.ProtocolVersionMainnet {
-			return ProvenSession{}, ErrNotV2
-		}
-		// Both values are per-handshake copies. Never retry a failed proof
-		// with a different network, or change the shared Local.
-		local.network = config.MainnetID
-		intro.Network = local.network.String()
-	case ALPN:
-		// Use the original domain, including any D4 purpose and challenge.
-	default:
+	if state.Version != tls.VersionTLS13 || state.NegotiatedProtocol != local.alpn() {
 		return ProvenSession{}, ErrNotV2
 	}
 	exporter, err := state.ExportKeyingMaterial(ExporterLabel, nil, ExporterLength)
@@ -530,8 +516,8 @@ func receiveProvenPeer(conn *tls.Conn, local Local, role Role, expect ExpectedPe
 		return Peer{}, fmt.Errorf("%w: %v", ErrIntro, err)
 	}
 	peerRole := role.peer()
-	if local.mainnet && local.network == config.MainnetID && intro.Version < config.ProtocolVersionMainnet {
-		return Peer{}, fmt.Errorf("%w: mainnet session requires protocol %d", ErrIntro, config.ProtocolVersionMainnet)
+	if intro.Version < config.MinimumProtocolVersion {
+		return Peer{}, fmt.Errorf("%w: peer session requires protocol >= %d", ErrIntro, config.MinimumProtocolVersion)
 	}
 	key, peerID, err := checkIntro(intro, introType[peerRole], local.network)
 	if err != nil {

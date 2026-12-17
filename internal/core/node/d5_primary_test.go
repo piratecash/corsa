@@ -26,7 +26,7 @@ func (p *d5MeshProbe) Route(e protocol.Envelope) RoutingDecision {
 
 func d5Chain(t *testing.T) ([4]*Service, [4]*identity.Identity, [4]domain.PeerIdentity) {
 	t.Helper()
-	nodes, keys, ids := dhtTestChain(t, false, nil, 0, true)
+	nodes, keys, ids := dhtTestChain(t, nil, 0, true)
 	a, target := nodes[0], nodes[3]
 	waitFor(t, 10*time.Second, "bidirectional mesh alongside XOR", func() bool {
 		// Transit files and datagrams use published snapshots. A fresh

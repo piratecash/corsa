@@ -28,8 +28,7 @@ var (
 
 // These codecs do not install handlers or grant overlay rights. The caller
 // must establish the proven v2 session, negotiated capability and admission.
-// Mainnet requests v2 on this hop. Once a relay has to send v1,
-// all subsequent hops preserve v1, including the target's answer.
+// Mainnet selects the v2 transcript. Relays preserve it end to end.
 type FindNodeRequest struct {
 	Mainnet   bool
 	ID        domain.FindNodeRequestID
@@ -246,7 +245,7 @@ func BuildFindNodeAnswerTranscript(network domain.NetworkID, target domain.PeerI
 // VerifyFindNodeAnswer binds the answer to the retained request, not to a
 // challenge supplied by the reply. The caller also binds its original session.
 func VerifyFindNodeAnswer(answer FindNodeAnswer, request FindNodeRequest, network domain.NetworkID) error {
-	if answer.ID != request.ID || answer.Target != request.Target || (answer.Mainnet && !request.Mainnet) || answer.Mainnet != (network == domain.MainnetID) {
+	if answer.ID != request.ID || answer.Target != request.Target || answer.Mainnet != request.Mainnet || answer.Mainnet != (network == domain.MainnetID) {
 		return ErrFindNodeAnswerBinding
 	}
 	if !validFindNodeAnswerKey(answer) {

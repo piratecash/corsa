@@ -4,18 +4,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/netcore"
 )
 
-// Session kinds: how many of this node's sessions are secure sessions v2 and
-// how many are legacy, per direction, and how many legacy peers announce a
-// version from before v2. The legacy path is switched off by raising
-// MinimumProtocolVersion to the version that brought v2, and that is decided
-// by these numbers together with out-of-band release-adoption data, not by a
-// date (docs/protocol/session_v2.md).
-//
+// The historical counter split records when TLS v2 was introduced.
+// It is independent of the current admission floor.
+const firstSecureSessionVersion = 31
+
 // The cumulative counts count SESSIONS, not peers, so one peer opening many
 // sessions can run them up: they are gameable and are a lower bound on
 // activity, never a count of distinct nodes. The reading that resists that is
@@ -77,7 +73,7 @@ func (d sessionKindDirection) note(proven bool, announced domain.ProtocolVersion
 		return
 	}
 	d.legacy.Add(1)
-	if int(announced) < config.ProtocolVersionSecureSession {
+	if int(announced) < firstSecureSessionVersion {
 		d.belowSecureVersion.Add(1)
 	} else {
 		d.legacyClaimedV2.Add(1)

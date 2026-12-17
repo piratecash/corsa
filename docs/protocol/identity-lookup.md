@@ -8,8 +8,7 @@ A mainnet issuer first builds the ordinary v1 body B. It signs the existing
 record transcript over the exact bytes of B with network `corsa-mainnet`.
 Replace only the final `}` of B with `,"mainnet_sig":"S"}`, where S is the
 unpadded base64url Ed25519 signature. The outer v1 signature covers this
-extended body with network `gazeta-devnet`. Protocol 31 can verify and
-forward it unchanged. The issuer advances the sequence once on upgrade
+extended body with network `gazeta-devnet`. The issuer advances the sequence once on upgrade
 and retains the same layer key announcement.
 
 After verifying the outer signature, a protocol 32 reader that finds
@@ -876,10 +875,7 @@ corsa:<address>?v=1&net=<network_id>&pk=<b64url ed25519>&bk=<b64url x25519>&bs=<
 During the protocol 32 transition, the default mainnet client imports v1
 links labelled `gazeta-devnet` or `corsa-mainnet`. Both require the complete
 key checks and use the same local contact store under `gazeta-devnet`.
-Own and verified peer links default to `corsa-mainnet`. **For protocol 31**
-switches both the QR and clipboard to `gazeta-devnet` for the open card.
-Protocol 31 readers accept only this older label. The keys and box signature
-stay identical. This exception applies only to offline link labels.
+Own and verified peer links use `corsa-mainnet` for QR codes and clipboard export.
 Signed records still require their exact ID.
 
 Import is the same verify-then-import (fingerprint, box binding), fully
@@ -917,7 +913,7 @@ by kind. See [../deeplinks.md](../deeplinks.md).
 по прежней схеме с ID `corsa-mainnet`. Затем заменяет только последнюю
 скобку `}` на `,"mainnet_sig":"S"}`, где S — подпись Ed25519 в base64url
 без дополнения. Внешняя подпись v1 охватывает всё расширенное тело с ID
-`gazeta-devnet`. Узел на 31 может проверить и переслать запись без изменений.
+`gazeta-devnet`.
 При обновлении автор один раз увеличивает номер записи и сохраняет ключ слоя.
 
 После проверки внешней подписи узел на 32 при наличии `mainnet_sig`
@@ -1755,10 +1751,7 @@ corsa:<address>?v=1&net=<network_id>&pk=<b64url ed25519>&bk=<b64url x25519>&bs=<
 При переходе на протокол 32 клиент основной сети импортирует ссылки v1
 с метками `gazeta-devnet` и `corsa-mainnet`. Обе проходят полную проверку
 ключей и попадают в одно хранилище контактов под ID `gazeta-devnet`.
-Свои и проверенные чужие контакты по умолчанию экспортируются с меткой
-`corsa-mainnet`. Переключатель **Для протокола 31** меняет метку в QR-коде
-и копируемой ссылке на `gazeta-devnet` до закрытия карточки. Клиенты на 31
-принимают только эту метку. Ключи и подпись привязки остаются прежними.
+Для своих и проверенных чужих контактов QR-код и копируемая ссылка используют `corsa-mainnet`.
 Исключение действует только для метки в ссылке. Подписанные записи требуют
 точного совпадения ID.
 

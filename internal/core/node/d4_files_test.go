@@ -15,7 +15,7 @@ import (
 func TestD4FileDownloadWithoutMesh(t *testing.T) {
 	// Limit RIBs to direct hops. The pre-existing offer is registered offline:
 	// neither a DM nor an earlier lookup can supply the missing route.
-	nodes, keys, ids := d4TestChain(t, true, nil, 1)
+	nodes, keys, ids := d4TestChain(t, nil, 1)
 	a, target := nodes[0], nodes[3]
 	addLocalContact(t, a, keys[3])
 	addLocalContact(t, target, keys[0])

@@ -285,7 +285,7 @@ func TestDefaultConfigSpeaksTheBuildNetwork(t *testing.T) {
 		t.Fatalf("sdk default network %q", cfg.App.Network)
 	}
 	for name, want := range map[string]string{
-		"": coreconfig.DefaultNetwork, coreconfig.DefaultNetworkID: coreconfig.DefaultNetwork,
+		"":                        coreconfig.DefaultNetwork,
 		coreconfig.DefaultNetwork: coreconfig.DefaultNetwork, "private-test": "private-test",
 	} {
 		cfg.App.Network = name

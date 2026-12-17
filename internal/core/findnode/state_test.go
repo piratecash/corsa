@@ -15,7 +15,7 @@ import (
 
 func provenFixture(t *testing.T, connID domain.ConnID, group domain.SourceGroup, opened Instant, remote ...*identity.Identity) (Session, *identity.Identity) {
 	t.Helper()
-	return provenNetworkFixture(t, connID, group, opened, false, remote...)
+	return provenNetworkFixture(t, connID, group, opened, true, remote...)
 }
 
 func provenNetworkFixture(t *testing.T, connID domain.ConnID, group domain.SourceGroup, opened Instant, mainnet bool, remote ...*identity.Identity) (Session, *identity.Identity) {
@@ -35,7 +35,7 @@ func provenNetworkFixture(t *testing.T, connID domain.ConnID, group domain.Sourc
 		if mainnet {
 			return sessionv2.NewMainnetLocal(id)
 		}
-		return sessionv2.NewLocal(id, domain.LegacyMainnetID)
+		return sessionv2.NewLocal(id, "private-fixture")
 	}
 	al, err := local(a)
 	if err != nil {
@@ -74,10 +74,9 @@ func provenNetworkFixture(t *testing.T, connID domain.ConnID, group domain.Sourc
 	t.Cleanup(func() { _ = dial.Close(); _ = other.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	intro := protocol.Frame{Version: 31, Capabilities: []string{string(domain.CapOverlayFindNodeV1)}}
+	intro := protocol.Frame{Version: 32, Capabilities: []string{string(domain.CapOverlayFindNodeV1)}}
 	if mainnet {
-		intro.Version = 32
-		intro.MinimumProtocolVersion = 31
+		intro.MinimumProtocolVersion = 32
 	}
 	type result struct {
 		s   sessionv2.ProvenSession

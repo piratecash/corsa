@@ -1985,7 +1985,7 @@ const (
 	// frames. Versioned proofs select their own domain independently of
 	// the public App.Network name.
 	nodeName    = "corsa"
-	networkName = config.DefaultNetworkID
+	networkName = domain.LegacyMainnetID
 )
 
 type incomingMessage struct {
@@ -4332,7 +4332,7 @@ func (s *Service) dispatchNetworkFrameOwned(connID domain.ConnID, wire string, o
 	switch frame.Type {
 	case "ping":
 		s.markInboundPeerRead(connID, core, frame.Type)
-		pongFrame := protocol.Frame{Type: "pong", Node: nodeName, Network: networkName}
+		pongFrame := protocol.Frame{Type: "pong", Node: nodeName, Network: config.DefaultNetwork}
 		// All async reply-writes inside dispatchNetworkFrame go through
 		// sendFrameViaNetwork so the injected netcore.Network (live
 		// registry or a test backend wired via NewServiceWithNetwork)
@@ -4931,15 +4931,6 @@ func (s *Service) HandleLocalFrame(frame protocol.Frame) protocol.Frame {
 	return resp
 }
 
-// Local probes have no TLS negotiation. Keep versionless pings and v31
-// clients on the compatibility ID. Peer proofs never use this selector.
-func localReplyNetwork(version int) string {
-	if version >= config.ProtocolVersionMainnet {
-		return config.DefaultNetwork
-	}
-	return networkName
-}
-
 func (s *Service) handleLocalFrameDispatch(frame protocol.Frame) protocol.Frame {
 	switch frame.Type {
 	case "hello":
@@ -4952,11 +4943,9 @@ func (s *Service) handleLocalFrameDispatch(frame protocol.Frame) protocol.Frame 
 				MinimumProtocolVersion: config.MinimumProtocolVersion,
 			}
 		}
-		welcome := s.welcomeFrame("", "")
-		welcome.Network = localReplyNetwork(frame.Version)
-		return welcome
+		return s.welcomeFrame("", "")
 	case "ping":
-		return protocol.Frame{Type: "pong", Node: nodeName, Network: localReplyNetwork(frame.Version)}
+		return protocol.Frame{Type: "pong", Node: nodeName, Network: config.DefaultNetwork}
 	case "get_peers":
 		// Local RPC: unfiltered merge of active CM slots + PeerProvider
 		// candidates, no network group filtering.
@@ -5666,7 +5655,7 @@ func (s *Service) welcomeFrame(challenge string, observedAddr string) protocol.F
 		Version:                config.ProtocolVersion,
 		MinimumProtocolVersion: config.MinimumProtocolVersion,
 		Node:                   nodeName,
-		Network:                networkName,
+		Network:                config.DefaultNetwork,
 		Listener:               listenerFlag(s.cfg.EffectiveListenerEnabled()),
 		AdvertisePort:          advertisePort,
 		NodeType:               string(s.NodeType()),

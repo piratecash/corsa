@@ -89,44 +89,13 @@ func recordArrivalPaths(t *testing.T, svc *Service) (pushesAccepted, lookupAnswe
 	return pushesAccepted, lookupAnswers
 }
 
-// The record gate: min_session is stated from the session mode of the build,
-// never before the build speaks the secure session — a legacy-only build
-// that claimed it would tell every neighbour to refuse the only session it
-// can make.
-func TestSelfRecordMinSessionFollowsTheSessionMode(t *testing.T) {
-	t.Parallel()
-	cases := map[sessionv2.Mode]domain.IdentityRecordMinSession{
-		sessionv2.ModeLegacyOnly: domain.AbsentMinSession(),
-		sessionv2.ModeTransition: domain.DeclaredMinSession(domain.SessionVersionSecure),
-		sessionv2.ModeV2Only:     domain.DeclaredMinSession(domain.SessionVersionSecure),
-		sessionv2.Mode(0):        domain.AbsentMinSession(),
-	}
-	for mode, want := range cases {
-		if got := selfRecordMinSession(mode); got != want {
-			t.Errorf("%s: min_session %+v, want %+v", mode, got, want)
-		}
-	}
-}
-
-// The node NewService builds from this build's version constants states
-// min_session 2 once the build speaks the secure session and nothing before
-// — read from the constants themselves, so the gate is checked against the
-// build rather than against itself.
 func TestTheConfiguredBuildIssuesMinSession(t *testing.T) {
 	t.Parallel()
 	svc := newTestService(t, config.NodeTypeFull)
 	_, body := svc.SelfIdentityRecord()
 	version, declared := body.MinSession.Version()
-	if config.ProtocolVersion < config.ProtocolVersionSecureSession {
-		if declared {
-			t.Fatalf("protocol %d below the activation %d states min_session %d",
-				config.ProtocolVersion, config.ProtocolVersionSecureSession, version)
-		}
-		return
-	}
-	if !declared || version != 2 {
-		t.Fatalf("protocol %d (activation %d): the issued record states (%d, %v), want (2, true)",
-			config.ProtocolVersion, config.ProtocolVersionSecureSession, version, declared)
+	if !declared || version != domain.SessionVersionSecure {
+		t.Fatalf("issued min_session (%d, %v), want secure sessions", version, declared)
 	}
 }
 
@@ -280,42 +249,5 @@ func TestAnUnbuildableSecureSessionKeepsTheStoredMinSession(t *testing.T) {
 	ondisk := selfRecordOnDisk(t, path, owner)
 	if ondisk.Seq != before.Seq || ondisk.MinSession != before.MinSession {
 		t.Fatalf("on disk after the refusal: seq %d %+v, want seq %d %+v", ondisk.Seq, ondisk.MinSession, before.Seq, before.MinSession)
-	}
-}
-
-// A fixture demoted before Run must issue the statement of a real legacy-only
-// build, rather than offering its peer a reason to close its only transport.
-func legacySelfRecordFixture(t *testing.T) func(*Service) {
-	t.Helper()
-	return func(svc *Service) {
-		asLegacyOnlyDialler(svc)
-		_, previous := svc.SelfIdentityRecord()
-		record, body, err := ensureSelfIdentityRecord(svc.trust, svc.identity, selfRecordSpec{
-			network:    testRecordStoreNetwork,
-			dm:         previous.DM,
-			dtypes:     previous.DTypes,
-			minSession: selfRecordMinSession(svc.sessionMode()),
-			layerKeys:  selfRecordLayerKeys(),
-		}, time.Now())
-		if err != nil {
-			t.Fatalf("reissue legacy fixture self record before Run: %v", err)
-		}
-		svc.selfRecord, svc.selfRecordBody = record, body
-	}
-}
-
-func TestLegacySelfRecordFixtureMatchesSessionModeBeforeRun(t *testing.T) {
-	svc := newDatagramLayerServiceOfType(t, config.NodeTypeFull)
-	legacySelfRecordFixture(t)(svc)
-	if svc.sessionMode() != sessionv2.ModeLegacyOnly {
-		t.Fatal("fixture is not legacy-only")
-	}
-	record, body := svc.SelfIdentityRecord()
-	if version, declared := body.MinSession.Version(); declared {
-		t.Fatalf("legacy-only fixture claims min_session %d, which it cannot serve", version)
-	}
-	stored, storedBody, exists := svc.trust.recordFor(testRecordStoreNetwork, domain.PeerIdentityFromWire(svc.Address()))
-	if !exists || !bytes.Equal(stored.Body, record.Body) || storedBody.MinSession != body.MinSession {
-		t.Fatal("published fixture statement differs from its persisted record")
 	}
 }

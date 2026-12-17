@@ -30,7 +30,7 @@ func TestK1DesktopPasteRetainsLiveContactWhenDurableIntentUnavailable(t *testing
 			// is unavailable. No application, network or node Run is started.
 			svc := node.NewService(cfg, owner, nil)
 			t.Cleanup(svc.WaitBackground)
-			client := service.NewDesktopClient(config.App{Network: "gazeta-devnet"}, cfg, owner, svc, nil)
+			client := service.NewDesktopClient(config.App{Network: config.DefaultNetwork}, cfg, owner, svc, nil)
 			router := newRouterForTest(t, client, service.DMRouterOpts{})
 			t.Cleanup(func() {
 				if !router.ShutdownDrain(time.Second) {
@@ -40,7 +40,7 @@ func TestK1DesktopPasteRetainsLiveContactWhenDurableIntentUnavailable(t *testing
 			w := newIdentityLayoutTestWindow(t)
 			w.language = language
 			w.router = router
-			link, err := contactlink.Build(peer, domain.NetworkID("gazeta-devnet"))
+			link, err := contactlink.Build(peer, domain.MainnetID)
 			if err != nil {
 				t.Fatal(err)
 			}

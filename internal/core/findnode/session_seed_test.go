@@ -61,7 +61,7 @@ func seedProof(t *testing.T, caps []string) sessionv2.ProvenSession {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
-	intro := protocol.Frame{Version: 31, Capabilities: caps}
+	intro := protocol.Frame{Version: 32, Capabilities: caps}
 	go func() { _, e := sessionv2.Accept(ctx, server, bl, intro, certs, sessionv2.DefaultTimeouts); done <- e }()
 	p, err := sessionv2.Dial(ctx, client, al, intro, sessionv2.AnyPeer(), sessionv2.DefaultTimeouts)
 	if err != nil {

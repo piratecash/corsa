@@ -4,20 +4,13 @@
 sequenceDiagram
     participant A as A (32)
     participant R1 as R1 (32)
-    participant R2 as R2 (31)
-    participant R3 as R3 (32)
+    participant R2 as R2 (32)
     participant T as T (32)
-    A->>R1: FIND_NODE v2 · C1
-    R1->>R2: v1 · C1
-    R2->>T: v1 · C1
-    T-->>R2: v1 · Sign(T, gazeta-devnet, C1)
-    R2-->>R1: v1
-    R1-->>A: v1
-    A->>R1: FIND_NODE v2 · C2
-    R1->>R3: v2 · C2
-    R3->>T: v2 · C2
-    T-->>R3: v2 · Sign(T, corsa-mainnet, C2)
-    R3-->>R1: v2
+    A->>R1: FIND_NODE v2 · C
+    R1->>R2: v2 · C
+    R2->>T: v2 · C
+    T-->>R2: v2 · Sign(T, corsa-mainnet, C)
+    R2-->>R1: v2
     R1-->>A: v2
 ```
 
@@ -142,27 +135,14 @@ decryption and file hash checks still apply. Loss of the path parks an
 unfinished download if mesh is still absent. The periodic sweep can open
 a fresh session and resume from the validated partial file.
 
-### Protocol 32 and mixed routes
+### Protocol 32
 
-The authenticated outer session selects the highest FIND_NODE frame version on each
-link. An origin sends v2 over `corsa-mainnet` and v1 over `gazeta-devnet`.
-A relay sends v2 only when both the incoming request and the next session support it.
-Once the request becomes v1 it stays v1 through T. There is no second lookup to
-negotiate a version. The same budgets, challenge and target apply.
-
-| Route | Request versions from A to T | Signed answer on every return hop |
-| --- | --- | --- |
-| A (32) → R1 (32) → R2 (32) → T (32) | 2 → 2 → 2 | v2 · `corsa-mainnet` |
-| A (32) → R1 (32) → R2 (31) → T (32) | 2 → 1 → 1 | v1 · `gazeta-devnet` |
-| A (32) → R1 (32) → R2 (32) → T (31) | 2 → 2 → 1 | v1 · `gazeta-devnet` |
-
-T signs for the version it receives. The same challenge cannot join pending or
-cached work for the other domain. A relay restores only the hop ID on the way back.
-A direct target must match the request version. A transit peer can return v1
-for a v2 request when a later hop needs it. A v1 request never accepts v2.
-In the local `findNode` RPC, `request.v` describes the first link and `answer.v`
-selects exactly one verification domain. A failed signature never triggers another
-domain check. The signature proves possession of T's key. It cannot identify the relays.
+Peer sessions require protocol 32 or later. A local lookup sends FIND_NODE v2 over
+`corsa-mainnet`. Each relay preserves the request version, target and challenge.
+It restores the hop ID on the way back. At each hop `answer.v` must equal
+`request.v`. Verification uses one domain and proves possession of T's key.
+The v1 frame format remains distinct from v2 even for the same challenge.
+Frame versions are independent of peer protocol numbers.
 
 The D4 target checks the ticket against the version of the reserved request.
 D4 secret hashing and inner TLS retain the `gazeta-devnet` base for compatibility.
@@ -350,28 +330,14 @@ ID, подпись, разрешение на приём сообщений, п�
 загрузку на паузу. При следующей успешной попытке она продолжается
 с проверенного смещения в частичном файле.
 
-### Протокол 32 и смешанные маршруты
+### Протокол 32
 
-Максимальную версию кадра FIND_NODE на каждом участке задаёт проверенная внешняя
-сессия. Инициатор отправляет v2 через `corsa-mainnet` и v1 через `gazeta-devnet`.
-Посредник передаёт v2, только если и входящий запрос, и следующая сессия допускают
-эту версию. После перехода на v1 запрос сохраняет её до T. Дополнительного поиска
-для согласования версии нет. Лимиты, цель и challenge сохраняются.
-
-| Маршрут | Версии запроса от A до T | Подписанный ответ на всём обратном пути |
-| --- | --- | --- |
-| A (32) → R1 (32) → R2 (32) → T (32) | 2 → 2 → 2 | v2 · `corsa-mainnet` |
-| A (32) → R1 (32) → R2 (31) → T (32) | 2 → 1 → 1 | v1 · `gazeta-devnet` |
-| A (32) → R1 (32) → R2 (32) → T (31) | 2 → 2 → 1 | v1 · `gazeta-devnet` |
-
-T подписывает ответ для полученной версии. Для одного challenge нельзя использовать
-незавершённое задание или кэш подписи из другой сети. На обратном пути посредники
-меняют только локальный ID. От самой цели принимается только версия запроса.
-Посредник может вернуть v1 на запрос v2 при старом участке дальше по пути.
-Ответ v2 на запрос v1 запрещён. В локальном RPC `findNode` поле `request.v`
-относится к первому соединению, а `answer.v` однозначно задаёт ID сети для проверки.
-После ошибки подписи повтор с другим ID запрещён. По подписи можно проверить
-владение ключом T. Установить по ней состав маршрута нельзя.
+Для соединения нужен протокол 32 или выше. Локальный поиск отправляет FIND_NODE v2
+через `corsa-mainnet`. Посредник сохраняет версию, цель и challenge запроса.
+На обратном пути он восстанавливает локальный ID. На каждом участке `answer.v`
+должно совпадать с `request.v`. Подпись проверяется в одной области и подтверждает
+владение ключом T. Даже при одинаковом challenge задания v1 и v2 разделены.
+У кадров и протокола соединения своя нумерация версий.
 
 В D4 цель проверяет версию билета по сохранённому запросу. Для совместимости
 хеш секрета и вложенная сессия TLS сохраняют базовый ID `gazeta-devnet`.

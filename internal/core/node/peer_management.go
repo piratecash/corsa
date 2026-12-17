@@ -3065,7 +3065,7 @@ func (s *Service) peerSessionRequestAt(session *peerSession, frame protocol.Fram
 				// has been reaped or was never populated.
 				// writerLoop applies its own per-write deadline based on
 				// Direction, so no manual SetWriteDeadline is needed.
-				_ = s.sendSessionFrameViaNetwork(s.runCtx, session, protocol.Frame{Type: "pong", Node: nodeName, Network: networkName})
+				_ = s.sendSessionFrameViaNetwork(s.runCtx, session, protocol.Frame{Type: "pong", Node: nodeName, Network: config.DefaultNetwork})
 				continue
 			}
 			// Unsolicited traffic FIRST — before the reply match. The
@@ -3866,7 +3866,7 @@ func (s *Service) dispatchPeerSessionFrame(address domain.PeerAddress, session *
 	// Pings are not "useful" application traffic, only keep-alive.
 	if frame.Type == "ping" {
 		if session != nil {
-			pongFrame := protocol.Frame{Type: "pong", Node: nodeName, Network: networkName}
+			pongFrame := protocol.Frame{Type: "pong", Node: nodeName, Network: config.DefaultNetwork}
 			// Route through the injected Network surface; helper falls back
 			// to session.netCore on ErrUnknownConn so live sessions with
 			// reaped or absent (tests) registry entries still get the pong
@@ -6368,7 +6368,7 @@ func (s *Service) inboundHeartbeatOwned(id domain.ConnID, address domain.PeerAdd
 				return
 			default:
 			}
-			pingFrame := protocol.Frame{Type: "ping", Node: nodeName, Network: networkName}
+			pingFrame := protocol.Frame{Type: "ping", Node: nodeName, Network: config.DefaultNetwork}
 			// inboundHeartbeat is a long-lived goroutine: loop
 			// termination is driven by <-stop, so the ctx handed to the
 			// Network helper is Service lifecycle (s.runCtx) rather than

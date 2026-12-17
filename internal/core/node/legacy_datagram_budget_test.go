@@ -165,27 +165,3 @@ func TestLegacyDatagramKeyIsTheHostOrTheLoopbackConnection(t *testing.T) {
 		t.Fatal("an authenticated legacy connection must stay billable")
 	}
 }
-
-// DG-4 (compatibility): no type this node registers requires a proven
-// neighbour, so moving legacy connections out of the proven namespace makes
-// none of them unavailable to old nodes.
-func TestNoRegisteredDatagramTypeRequiresAProvenNeighbour(t *testing.T) {
-	svc := newDatagramLayerService(t, true)
-	registered := 0
-	for _, dtype := range []domain.DType{
-		domain.DTypeGetIdentity, domain.DTypePostIdentity, domain.DTypePushIdentity, domain.DTypeDMControl,
-		domain.DTypeKeyMaterial,
-	} {
-		entry, ok := svc.datagramLayer().types.Lookup(dtype)
-		if !ok {
-			t.Fatalf("%s is not registered", dtype)
-		}
-		registered++
-		if entry.RequiresProvenPeer() {
-			t.Fatalf("%s requires a proven neighbour: legacy nodes would lose it", dtype)
-		}
-	}
-	if got := len(svc.datagramLayer().types.DTypes()); got != registered {
-		t.Fatalf("%d types registered, this list knows %d: review the new one against legacy availability", got, registered)
-	}
-}

@@ -122,21 +122,6 @@ func readPinStoreMarker(path string) pinStoreMarker {
 	return pinStoreMarker{state: markerIntact, store: &file.Store}
 }
 
-// pinStoreFileOnDisk reports the first of paths ("" skipped) that names an
-// entry on disk. An entry that cannot be inspected counts as present: the
-// question is asked to refuse, and a refusal is the safe answer.
-func pinStoreFileOnDisk(paths ...string) (string, bool) {
-	for _, path := range paths {
-		if path == "" {
-			continue
-		}
-		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-			return path, true
-		}
-	}
-	return "", false
-}
-
 // anotherStoreRemains reports whether recorded — the path the marker vouched
 // for — still holds a store other than the one at current: a copy rather
 // than a move. One file under two spellings of its path is not another

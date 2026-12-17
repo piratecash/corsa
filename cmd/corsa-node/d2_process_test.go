@@ -25,30 +25,18 @@ import (
 // Build ./cmd/corsa-node and set CORSA_TEST_NODE_BINARY to its path. Every
 // daemon has its own data directory. Only R1 in the repair case is unpinned.
 func TestStockD2FourProcessLookup(t *testing.T) {
-	testStockD2Lookup(t, false, false, "")
+	testStockD2Lookup(t, false, false)
 }
 
 func TestStockD2RepairAfterRelayLoss(t *testing.T) {
-	testStockD2Lookup(t, true, false, "")
+	testStockD2Lookup(t, true, false)
 }
 
 func TestStockD2ColdStart(t *testing.T) {
-	testStockD2Lookup(t, false, true, "")
+	testStockD2Lookup(t, false, true)
 }
 
-// Pin each position in turn to the released protocol 31 implementation.
-// In particular, A cannot infer the proof domain from its first hop alone.
-func TestStockD2MixedProtocolLookup(t *testing.T) {
-	if os.Getenv("CORSA_TEST_V31") == "" {
-		t.Skip("set CORSA_TEST_V31 to the v2.9.75 corsa-node binary")
-	}
-	for _, legacy := range []string{"A", "R1", "R2", "T"} {
-		t.Run(legacy, func(t *testing.T) { testStockD2Lookup(t, false, false, legacy) })
-	}
-	t.Run("replace_legacy_R2", func(t *testing.T) { testStockD2Lookup(t, true, false, "R2") })
-}
-
-func testStockD2Lookup(t *testing.T, repair, cold bool, legacy string) {
+func testStockD2Lookup(t *testing.T, repair, cold bool) {
 	t.Helper()
 	binary := os.Getenv("CORSA_TEST_NODE_BINARY")
 	if binary == "" {
@@ -127,14 +115,7 @@ func testStockD2Lookup(t *testing.T, repair, cold bool, legacy string) {
 		}
 		_, peerPort, _ := net.SplitHostPort(peer[i].Addr().String())
 		_, rpcPort, _ := net.SplitHostPort(control[i].Addr().String())
-		exe := binary
-		if names[i] == legacy {
-			exe, err = filepath.Abs(os.Getenv("CORSA_TEST_V31"))
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		cmd := exec.CommandContext(t.Context(), exe)
+		cmd := exec.CommandContext(t.Context(), binary)
 		cmd.Dir = dir
 		cmd.Env = []string{
 			"CORSA_DATA_DIR=" + dir, "CORSA_IDENTITY_PATH=" + path,
@@ -147,8 +128,6 @@ func testStockD2Lookup(t *testing.T, repair, cold bool, legacy string) {
 		// Current full nodes must initiate and relay with no role override.
 		if i == target {
 			cmd.Env = append(cmd.Env, "CORSA_D1_ROLE=responder")
-		} else if names[i] == legacy {
-			cmd.Env = append(cmd.Env, "CORSA_D1_ROLE=xor")
 		}
 		var diagnostic bytes.Buffer
 		cmd.Stderr = &diagnostic
@@ -280,11 +259,8 @@ func testStockD2Lookup(t *testing.T, repair, cold bool, legacy string) {
 			t.Fatal(err)
 		}
 		want := domain.NetworkID(domain.MainnetID)
-		if legacy != "" && (!lost || legacy != "R2") {
-			want = domain.LegacyMainnetID
-		}
-		if request.Mainnet != (legacy != "A" && legacy != "R1") || answer.SigningNetwork() != want {
-			t.Fatalf("legacy=%q: first hop mainnet=%t, answer network=%s", legacy, request.Mainnet, answer.SigningNetwork())
+		if !request.Mainnet || answer.SigningNetwork() != want {
+			t.Fatalf("first hop mainnet=%t, answer network=%s", request.Mainnet, answer.SigningNetwork())
 		}
 		if err := protocol.VerifyFindNodeAnswer(answer, request, want); err != nil {
 			t.Fatalf("T signature for A's challenge: %v", err)
@@ -295,7 +271,7 @@ func testStockD2Lookup(t *testing.T, repair, cold bool, legacy string) {
 		return request
 	}
 	first := lookup()
-	if legacy == "" && !repair && !cold {
+	if !repair && !cold {
 		for _, i := range []int{a, r1, r2, target} {
 			var stats domain.DHTStats
 			if err := call(t.Context(), i, "getDHTStats", nil, http.StatusOK, &stats); err != nil {

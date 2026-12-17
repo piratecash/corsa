@@ -323,7 +323,7 @@ func TestSyncPeer_SelfIdentityWelcome_AppliesCooldown(t *testing.T) {
 	if got := svc.syncPeer(ctx, peerAddr, true); got != 0 {
 		t.Fatalf("syncPeer(self-identity welcome) imported %d; expected 0 on early abort", got)
 	}
-	awaitSelfDialRefusal(t, done)
+	awaitIntroRefusal(t, done)
 
 	svc.peerMu.RLock()
 	health, ok := svc.health[peerAddr]

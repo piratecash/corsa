@@ -25,7 +25,7 @@ import (
 // connections, including the attack it exists to stop (A1): a man in the
 // middle carrying an identity proof from one connection into another.
 
-const testNetwork = domain.NetworkID("gazeta-devnet")
+const testNetwork = domain.NetworkID("private-fixture")
 
 var testTimeouts = Timeouts{TLS: 5 * time.Second, Proof: 5 * time.Second}
 
@@ -38,7 +38,7 @@ type node struct {
 
 // testIntro is the metadata a node puts into its hello or welcome; the
 // identity fields are stamped by the package.
-func testIntro() protocol.Frame { return protocol.Frame{Version: 31} }
+func testIntro() protocol.Frame { return protocol.Frame{Version: 32} }
 
 func newNode(t *testing.T) node {
 	t.Helper()
@@ -164,9 +164,9 @@ func TestMainnetNegotiatesOneProofDomainPerSession(t *testing.T) {
 		want   string
 	}{
 		{"32-32", d32, l32, 32, 32, "corsa-mainnet"},
-		{"32-31", d32, listener.local, 32, 31, "gazeta-devnet"},
-		{"31-32", dialer.local, l32, 31, 32, "gazeta-devnet"},
-		{"31-only-intro", d32, l32, 31, 32, "gazeta-devnet"},
+		{"31-only-intro", d32, l32, 31, 32, ""},
+		{"32-old-alpn", d32, listener.local, 32, 32, ""},
+		{"old-alpn-32", dialer.local, l32, 32, 32, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dc, lc := connPair(t)
@@ -177,6 +177,16 @@ func TestMainnetNegotiatesOneProofDomainPerSession(t *testing.T) {
 			}()
 			session, err := Dial(t.Context(), dc, tc.d, protocol.Frame{Version: tc.dv}, ExpectPeer(listener.peer), testTimeouts)
 			got := <-done
+			if tc.want == "" {
+				if tc.d.mainnet && tc.l.mainnet {
+					if !errors.Is(got.err, ErrIntro) {
+						t.Fatalf("listener accepted obsolete intro or failed for another reason: %v", got.err)
+					}
+				} else if err == nil || got.err == nil {
+					t.Fatalf("legacy ALPN succeeded: dial %v, accept %v", err, got.err)
+				}
+				return
+			}
 			if err != nil || got.err != nil {
 				t.Fatalf("dial %v, accept %v", err, got.err)
 			}
@@ -220,8 +230,12 @@ func TestMainnetRejectsLegacyIntroOrProofAfterNegotiation(t *testing.T) {
 			}
 			welcome := welcomeOf(t, listener)
 			welcome.Network, welcome.Version = tc.network, tc.version
-			// A genuine proof for the same exporter but the protocol 31 ID.
-			writeLines(server, frameLine(t, welcome), proofLine(t, listener.id.PrivateKey, RoleListener, exporterOf(t, server)))
+			// The exporter is correct, the proof domain is not.
+			proof, err := marshalProofFrame(ed25519.Sign(listener.id.PrivateKey, proofPayload(domain.LegacyMainnetID, RoleListener, exporterOf(t, server))))
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeLines(server, frameLine(t, welcome), proof)
 			if err := <-done; !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
@@ -416,7 +430,7 @@ func TestDialRejectsInconsistentVersionRange(t *testing.T) {
 		_ = serverConn.Close()
 	})
 	welcome := welcomeOf(t, listener)
-	welcome.Version = 20
+	welcome.Version = 32
 	welcome.MinimumProtocolVersion = 99
 	line := frameLine(t, welcome)
 	fakeListener(t, serverConn, listener.certs, func(conn *tls.Conn, exporter []byte) {
