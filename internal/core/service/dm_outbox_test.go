@@ -197,6 +197,7 @@ func TestHeldMessageLeavesNoPlaintextOnDiskAndIsReplacedInPlace(t *testing.T) {
 		t.Fatalf("pending message reads as %q / %q", shown.Body, shown.ReceiptStatus)
 	}
 
+	awaitNoLayerLookup(t, g)
 	online.Store(true)
 	g.liftLookupPause()
 	if got := r.drainPendingTo(ctx, outboxDrainRequest{peer: g.peer()}); got != outboxDrained {
@@ -234,6 +235,7 @@ func TestMessageBehindAPendingOneWaitsToo(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitPendingRows(t, g, 1)
+	awaitNoLayerLookup(t, g)
 	online.Store(true)
 	g.liftLookupPause()
 	if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: "second"}); err != nil {
@@ -292,6 +294,7 @@ func TestHeadThatDoesNotOpenIsSettledAndTheQueueMovesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	awaitNoLayerLookup(t, g)
 	online.Store(true)
 	g.liftLookupPause()
 	if got := r.drainPendingTo(ctx, outboxDrainRequest{peer: g.peer()}); got != outboxDrained {
@@ -375,6 +378,7 @@ func TestDeletingAPendingMessageAsksThePeerNothing(t *testing.T) {
 		t.Fatalf("delete intents = %d, %v; the peer must not be asked", intents, err)
 	}
 
+	awaitNoLayerLookup(t, g)
 	online.Store(true)
 	g.liftLookupPause()
 	if got := r.drainPendingTo(ctx, outboxDrainRequest{peer: g.peer()}); got != outboxDrained {
@@ -403,6 +407,7 @@ func TestReplacementOfAVanishedRowIsDiscarded(t *testing.T) {
 	if _, err := g.db.ExecContext(ctx, `DELETE FROM messages WHERE id = ?`, held.ID); err != nil {
 		t.Fatal(err)
 	}
+	awaitNoLayerLookup(t, g)
 	online.Store(true)
 	g.liftLookupPause()
 	if answer := g.client.dm.awaitLayerLookup(ctx, g.peer()); answer != layerLookupFinished {
@@ -458,6 +463,7 @@ func TestQueueUnderLoad(t *testing.T) {
 			t.Fatalf("queue position %d holds the message sent as %d", i, slices.Index(composed, domain.MessageID(row.ID)))
 		}
 	}
+	awaitNoLayerLookup(t, g)
 	online.Store(true)
 	g.liftLookupPause()
 

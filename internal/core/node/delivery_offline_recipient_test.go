@@ -1121,6 +1121,14 @@ func TestReturningRecipientResetsTheBackoff(t *testing.T) {
 		t.Fatalf("expected the waiting message, got %q", pushed.Item.ID)
 	}
 
+	// Reading the frame can precede the writer's confirmation. Until
+	// that confirmation the entry still carries the hold poll interval.
+	waitFor(t, 3*time.Second, "push confirmation", func() bool {
+		svc.deliveryMu.RLock()
+		defer svc.deliveryMu.RUnlock()
+		return entry.Hold == holdNone && entry.Attempts == 1
+	})
+
 	// The next attempt is the FIRST backoff step, not the ninth — and
 	// literally the first: deliveryRetryBackoffAfter(1) is 30s, where the
 	// old backoff(1) was a minute, which is what "reset to the first

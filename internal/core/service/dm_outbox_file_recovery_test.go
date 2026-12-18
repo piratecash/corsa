@@ -135,6 +135,7 @@ func TestHeldFileAnnounceWaitsBehindTheQueueAndIsServedOnceItLeaves(t *testing.T
 		t.Fatal(err)
 	}
 	awaitPendingRows(t, f.g, 1)
+	awaitNoLayerLookup(t, f.g)
 	f.online.Store(true)
 	f.g.liftLookupPause()
 	if answer := f.g.client.dm.awaitLayerLookup(context.Background(), f.g.peer()); answer != layerLookupFinished {
@@ -187,6 +188,7 @@ func TestHeldFileAnnounceWithoutItsBlobSettlesFileMissing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	awaitNoLayerLookup(t, f.g)
 	f.online.Store(true)
 	f.g.liftLookupPause()
 
@@ -312,6 +314,7 @@ func TestRecoveryResendJoinsTheQueueByTheOriginalsTime(t *testing.T) {
 		t.Fatalf("intent kept = %v (%v) after the re-send joined the queue", intact, err)
 	}
 
+	awaitNoLayerLookup(t, g)
 	online.Store(true)
 	g.liftLookupPause()
 	if got := r.drainPendingTo(context.Background(), outboxDrainRequest{peer: g.peer()}); got != outboxDrained {

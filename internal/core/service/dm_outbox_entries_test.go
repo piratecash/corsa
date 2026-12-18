@@ -177,6 +177,9 @@ func assertQueueKeepsOrder(t *testing.T, g gatedClient, r *DMRouter, online inte
 	if first.ReceiptStatus != string(domain.DeliveryStatusAwaitingKey) {
 		t.Fatalf("m1 = %s, want awaiting_key", first.ReceiptStatus)
 	}
+	// Let the offline lookup finish before lifting its pause. Otherwise
+	// awaitLayerLookup can join that same unsuccessful request.
+	awaitNoLayerLookup(t, g)
 	online.Store(true)
 	g.liftLookupPause()
 	if answer := g.client.dm.awaitLayerLookup(context.Background(), g.peer()); answer != layerLookupFinished {
