@@ -295,6 +295,7 @@ const (
 // deliveryRetryEntry tracks one locally-sent DM awaiting its delivered/seen
 // receipt. Owned by s.deliveryMu.
 type deliveryRetryEntry struct {
+	waitingD4     bool   // waiting for a first hop or local lookup capacity
 	directWakeSeq uint64 // deliveryMu
 	// outgoingProvenance is nil on every ordinary/reseed path; deliveryMu owns it.
 	outgoingProvenance *r2aOwnSendStamp
@@ -1446,6 +1447,7 @@ type dueCandidate struct {
 // sink, and must come back from the thaw due exactly when it was, not a
 // poll interval later for a decision its recipient had no part in.
 type dueDispatch struct {
+	waitingD4     bool
 	directWakeSeq uint64
 	env           protocol.Envelope
 	parkedAt      time.Time
@@ -1553,9 +1555,14 @@ func (s *Service) measureRecipientReachability() recipientReachability {
 	}
 	probes := make(map[string]struct{})
 	direct := make(map[string]bool)
+	var waiting *deliveryRetryEntry
 	s.deliveryMu.RLock()
 	for _, entry := range s.awaitingDelivered {
 		probes[entry.Envelope.Recipient] = struct{}{}
+		if entry.waitingD4 && entry.Hold == holdUnreachable && !s.deliveryFrozenLocked(messageIdentityOf(entry.Envelope)) &&
+			(waiting == nil || deliveryQueueOrder(entry, waiting)) {
+			waiting = entry
+		}
 		if directmsg.HasV2EnvelopePrefix(entry.Envelope.Payload) {
 			direct[entry.Envelope.Recipient] = false
 		}
@@ -1572,7 +1579,14 @@ func (s *Service) measureRecipientReachability() recipientReachability {
 		presence[recipient] = s.recipientPassState[recipient].presence
 	}
 	wakeSeq := s.directDMV2WakeSeq
+	var resume messageIdentity
+	if waiting != nil {
+		resume = messageIdentityOf(waiting.Envelope)
+	}
 	s.deliveryMu.RUnlock()
+	if waiting != nil && !s.d4ReadyForRetry(resume.Recipient) {
+		resume = messageIdentity{}
+	}
 	measured := make(map[string]bool, len(probes))
 	departures := make(map[string]uint64, len(probes))
 	for recipient := range probes {
@@ -1584,7 +1598,7 @@ func (s *Service) measureRecipientReachability() recipientReachability {
 	for recipient := range direct {
 		direct[recipient] = s.directDMV2RetryWriter(recipient) != nil
 	}
-	return recipientReachability{measured: measured, directDMV2: direct, directWakeSeq: wakeSeq, seenUpTo: seenUpTo, presence: presence, departures: departures, gateOff: gateOff}
+	return recipientReachability{resumeD4: resume, measured: measured, directDMV2: direct, directWakeSeq: wakeSeq, seenUpTo: seenUpTo, presence: presence, departures: departures, gateOff: gateOff}
 }
 
 // recipientHasPath is the reachability question asked WITHOUT sending
@@ -1674,6 +1688,8 @@ type recipientPassRecord struct {
 // missing key in a bare map reads as false, which would hold every message
 // on a node that has the gate turned off.
 type recipientReachability struct {
+	// A relay can carry a lookup without proving the recipient online.
+	resumeD4      messageIdentity
 	directWakeSeq uint64
 	directDMV2    map[string]bool
 	measured      map[string]bool
@@ -2189,6 +2205,12 @@ func (s *Service) planDueDeliveries(now time.Time, reachable recipientReachabili
 	s.deliveryMu.Lock()
 	log.Trace().Str("site", "planDueDeliveries").Str("phase", "lock_held").Msg("delivery_mu_writer")
 	for id, entry := range s.awaitingDelivered {
+		if id == reachable.resumeD4 && entry.waitingD4 && entry.Hold == holdUnreachable && entry.Seq <= reachable.seenUpTo && !s.deliveryFrozenLocked(id) {
+			entry.waitingD4 = false
+			if retry := earliestRetry(entry, now); retry.Before(entry.NextAttemptAt) {
+				entry.NextAttemptAt = retry
+			}
+		}
 		s.applyReachabilityReturnLocked(entry, reachable, now)
 		if terminal, ok := s.classifyAbandonedLocked(id, entry, now); ok {
 			delete(s.awaitingDelivered, id)
@@ -2390,6 +2412,7 @@ func (s *Service) armDueDeliveries(candidates []dueCandidate, reachable recipien
 			// as well as for one that has finished — see emissionInFlight.
 			continue
 		}
+		entry.waitingD4 = false
 		canSend, _ := reachable.canReach(c.env.Recipient)
 		isDirect := directmsg.HasV2EnvelopePrefix(c.env.Payload)
 		if isDirect {
@@ -2497,6 +2520,7 @@ func (s *Service) emitDueDelivery(due dueDispatch, now time.Time) {
 		if s.startD4(due) {
 			return
 		}
+		due.waitingD4 = true
 		s.dht.fallbacks.Add(1)
 	}
 	s.emitMeshDueDelivery(due, now)
@@ -2507,7 +2531,7 @@ func (s *Service) emitMeshDueDelivery(due dueDispatch, now time.Time) {
 	// A failed lookup is not a write. Keep the durable never-emitted
 	// claim intact when neither transport can currently take this DM.
 	if s.d4Eligible(envelope) && s.cfg.HoldDMUntilReachable && !s.recipientHasPath(envelope.Recipient) {
-		s.holdDeliveryRetry(messageIdentityOf(envelope), now, holdUnreachable, due.wokenBefore, emissionClaimRollback{})
+		s.holdDeliveryRetry(due, now, holdUnreachable, emissionClaimRollback{})
 		s.triggerRouteQueryAsync(domain.PeerIdentityFromWire(envelope.Recipient))
 		return
 	}
@@ -2532,7 +2556,7 @@ func (s *Service) emitMeshDueDelivery(due dueDispatch, now time.Time) {
 		// about their reachability. A freeze also gives the schedule back:
 		// this node paused itself, and a thawed message must go out when
 		// it was due rather than pay for the pause.
-		s.holdDeliveryRetry(messageIdentityOf(envelope), due.parkedAt, holdUnconfirmed, due.wokenBefore, emissionClaimRollback{})
+		s.holdDeliveryRetry(due, due.parkedAt, holdUnconfirmed, emissionClaimRollback{})
 		return
 	}
 	if !s.dispatchEnvelopeRetry(envelope, now) {
@@ -2541,7 +2565,7 @@ func (s *Service) emitMeshDueDelivery(due dueDispatch, now time.Time) {
 		// unreachable and a returning peer resets the backoff.
 		// The claim this dispatch took goes back with the schedule: no
 		// frame was written, so nothing is in flight.
-		s.holdDeliveryRetry(messageIdentityOf(envelope), now, holdUnreachable, due.wokenBefore,
+		s.holdDeliveryRetry(due, now, holdUnreachable,
 			emissionClaimRollback{wrote: wroteClaim, restore: due.claimedAt,
 				checkDirectWake: directmsg.HasV2EnvelopePrefix(envelope.Payload), directWakeSeq: due.directWakeSeq})
 		return
@@ -3109,12 +3133,14 @@ func (s *Service) runRetryDispatchBarrier() {
 // only what was displaced, never a bare true, keeps an entry that nobody
 // woke unmarked; and because the mark is only ever raised here, a wake-up
 // that arrived in the unlocked gap survives too.
-func (s *Service) holdDeliveryRetry(id messageIdentity, from time.Time, reason deliveryHoldReason, wokenBefore bool, claim emissionClaimRollback) {
+func (s *Service) holdDeliveryRetry(due dueDispatch, from time.Time, reason deliveryHoldReason, claim emissionClaimRollback) {
+	id := messageIdentityOf(due.env)
 	s.deliveryMu.Lock()
 	if entry, awaiting := s.awaitingDelivered[id]; awaiting {
 		entry.Hold = reason
+		entry.waitingD4 = due.waitingD4 && reason == holdUnreachable
 		claim.undo(entry)
-		if wokenBefore {
+		if due.wokenBefore {
 			entry.WokenSinceLastDispatch = true
 		}
 		if s.deliveryFrozenLocked(id) || (claim.checkDirectWake && entry.directWakeSeq > claim.directWakeSeq) {

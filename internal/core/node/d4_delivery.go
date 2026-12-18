@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"slices"
 	"time"
@@ -37,6 +38,23 @@ func d4FrameFits(frame protocol.Frame) bool {
 	const header = len(`{"secret":[],"ticket":,"message":}`) + 4*32 + protocol.MaxFindNodeFrameBytes
 	encoded, err := json.Marshal(frame)
 	return err == nil && len(encoded)+header < protocol.MaxFrameLine
+}
+
+// Check only the oldest blocked row once per retry pass. This does no
+// I/O and spends no starts. The actual lookup still enforces both limits.
+func (s *Service) d4ReadyForRetry(recipient string) bool {
+	if !s.dhtPrimary() || s.runCtx == nil {
+		return false
+	}
+	d := s.localD2
+	d.delivery.mu.Lock()
+	idle := d.delivery.sending == (messageIdentity{})
+	d.delivery.mu.Unlock()
+	d.mu.Lock()
+	budget := d.hasBudget(time.Now(), nil)
+	d.mu.Unlock()
+	var zero domain.PeerIdentity
+	return idle && budget && !s.d2Select(zero, domain.PeerIdentityFromWire(recipient), zero, true).id.IsZero()
 }
 
 // One local DM lookup at a time. A second dispatch for the same row
@@ -87,6 +105,7 @@ func (s *Service) startD4(due dueDispatch) bool {
 		stage = "lookup"
 		result, first, secret, err := s.lookupD2(s.runCtx, domain.PeerIdentityFromWire(e.Recipient), true)
 		if err != nil {
+			due.waitingD4 = errors.Is(err, errD2NoNeighbor) || errors.Is(err, errD2Busy)
 			return
 		}
 		stage = "session"

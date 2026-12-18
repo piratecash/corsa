@@ -167,6 +167,8 @@ func testDesktopDHTPrimary(t *testing.T, datagrams bool, endpoint config.NodeTyp
 		t.Helper()
 		cfg := node.RestartableNodeConfigForInterop(t.TempDir(), node.FreeAddressForInterop(t))
 		cfg.EnableDatagramV1, cfg.HoldDMUntilReachable, cfg.AllowPrivatePeers = datagrams, true, true
+		// Use the same short mesh announcement interval as the D5 fixture.
+		cfg.AnnounceInterval = 250 * time.Millisecond
 		if relay != "" {
 			cfg.Type = endpoint
 			cfg.ListenerEnabled = endpoint == config.NodeTypeFull
@@ -188,14 +190,22 @@ func testDesktopDHTPrimary(t *testing.T, datagrams bool, endpoint config.NodeTyp
 	node.WaitForDHTLinkForInterop(t, relay.svc, author.svc)
 	node.WaitForDHTLinkForInterop(t, relay.svc, recipient.svc)
 	node.WaitForDHTLinkForInterop(t, recipient.svc, relay.svc)
+	defer func() {
+		if t.Failed() {
+			t.Logf("DHT author %+v relay %+v recipient %+v", author.svc.DHTStats(), relay.svc.DHTStats(), recipient.svc.DHTStats())
+		}
+	}()
 	var sent service.DirectMessage
 	if datagrams {
-		author.importContact(recipient.id)
-		recipient.importContact(author.id)
+		// Establish the competing mesh path before importing contacts.
+		// While waiting, presence probes could otherwise consume one
+		// of the two relay starts needed for lookup and delivery.
 		node.WaitForConditionForInterop(t, 30*time.Second, "no route for key resolution", func() bool {
 			return node.DatagramReachableForInterop(t, author.svc, recipient.address(), domain.DTypeGetIdentity) &&
 				node.DatagramReachableForInterop(t, author.svc, recipient.address(), domain.DTypeKeyMaterial)
 		})
+		author.importContact(recipient.id)
+		recipient.importContact(author.id)
 		sent = author.send(recipient.address())
 	} else {
 		if _, ok := author.svc.VerifiedRecord(author.svc.LayerNetwork(), recipient.address()); ok {
@@ -229,6 +239,9 @@ func testDesktopDHTPrimary(t *testing.T, datagrams bool, endpoint config.NodeTyp
 	// DHT is first even when datagrams work. Key and message must use
 	// separate signed tickets within the existing shared lookup budget.
 	node.RequireDHTDeliveryForInterop(t, recipient.svc, 2)
+	if stats := author.svc.DHTStats(); stats.DeliveredDHT != 1 || stats.DeliveredMesh != 0 {
+		t.Fatalf("Desktop delivery took the wrong path: %+v", stats)
+	}
 	author.restart()
 	own := author.conversationWith(recipient.address(), "author after restart")
 	if own.ID != sent.ID || own.Body != gatedInteropBody || own.ReceiptStatus != service.MessageStatusDelivered {

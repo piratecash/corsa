@@ -25,6 +25,14 @@ sequenceDiagram
     end
 ```
 
+```mermaid
+flowchart LR
+    A["Two XOR neighbors"] -->|First link lost| B["Send via remaining neighbor"]
+    B -->|Last link lost| C["Keep DM in outbox"]
+    C -->|New session and available budget| D["Fresh FIND_NODE and D4 ticket"]
+    D -->|Verified receipt| E["Delivered"]
+```
+
 ## English
 
 Full nodes in Desktop and `corsa-node` default to `CORSA_D1_ROLE=xor`. This includes relaying
@@ -90,6 +98,12 @@ requires `CORSA_ACCEPT_DM=1`. Desktop uses the same retry queue, contact protect
 receipt verification. Android remains a light client. Relays see the target ID, D4 prefix, common
 challenge, traffic sizes and timing. While waiting for mesh, the queue normally checks again
 after 60 seconds. Repeated searches can reveal continued interest even in an unreachable target.
+
+With the default hold policy, losing one XOR neighbor leaves the others available for the
+next lookup. If there is no mesh route and the sender lacks a D4 first hop or local lookup
+capacity, the two-second retry pass checks the oldest such DM. A usable session and available
+budget let the queue retry early with the same message ID. Reconnecting neither resets the
+FIND_NODE limits nor proves the recipient online. Queue order and receipt deadlines still apply.
 
 In `xor` and `light`, each contact operation uses a fresh D4 ticket and the same lookup limits.
 T signs `overlay_contact_v1` in the inner TLS introduction for presence probes and encrypted
@@ -300,6 +314,13 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 Посредники видят цель, префикс D4, общий вызов, размеры и время передачи данных. В ожидании
 маршрута mesh очередь обычно повторяет проверку через 60 секунд. По повторным поискам можно
 заметить сохраняющийся интерес к адресату, даже если он недоступен.
+
+При потере одного XOR-соседа следующий поиск использует оставшихся. Если маршрута mesh
+нет и для D4 не хватает соседа или свободного места для поиска, при стандартных настройках
+очередь раз в две секунды проверяет самое старое из таких сообщений. Когда есть подходящая
+сессия и свободный лимит, очередь может повторить поиск раньше с прежним ID сообщения.
+Переподключение не сбрасывает лимиты FIND_NODE и не подтверждает статус контакта.
+Порядок доставки и срок ожидания квитанции сохраняются.
 
 В режимах `xor` и `light` для каждой служебной операции нужен новый билет D4.
 Все операции расходуют общий лимит поиска. Во вложенной TLS-сессии T подписывает
