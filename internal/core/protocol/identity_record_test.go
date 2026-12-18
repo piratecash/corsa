@@ -485,3 +485,31 @@ func TestMainnetIdentityRecordBindsBothDomains(t *testing.T) {
 		t.Fatalf("new sequence with a stale inner signature: %v", err)
 	}
 }
+
+func TestMainnet33RecordsSeparateFromInnerSignature32(t *testing.T) {
+	owner := newTestRecordOwner(t)
+	peer := ownerPeerIdentity(t, owner)
+	spec := defaultRecordSpec()
+	spec.Mainnet = true
+	old := buildTestRecord(t, owner, spec)
+	unsigned, sig, ok := splitMainnetRecord(old.Body)
+	if !ok {
+		t.Fatal("missing v32 inner signature")
+	}
+	spec.Network = domain.MainnetID
+	spec.Mainnet = false
+	current := buildTestRecord(t, owner, spec)
+	if current.Version != 2 || string(current.Body) != string(unsigned) {
+		t.Fatal("expected a single signature over the unextended body")
+	}
+	if _, err := VerifyIdentityRecord(current, domain.MainnetID, peer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyIdentityRecord(current, domain.LegacyMainnetID, peer); err == nil {
+		t.Fatal("native record verified on protocol 32")
+	}
+	current.Sig = sig
+	if _, err := VerifyIdentityRecord(current, domain.MainnetID, peer); !errors.Is(err, ErrIdentityRecordSignature) {
+		t.Fatalf("inner signature reused as native: %v", err)
+	}
+}

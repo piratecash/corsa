@@ -480,6 +480,7 @@ func (s *Service) completeOutboundAuth(session *peerSession) error {
 	// own signed record. Fire-and-forget — the send path itself decides
 	// between "peer without the plane, skip" and "enqueue fault, close".
 	if peerID := s.sessionPeerIdentity(session); !peerID.IsZero() {
+		s.rememberEndpoint(peerID, session.version)
 		// A new session is the only moment at which what this peer can receive
 		// may have changed: the declared dtype set is fixed for a session's
 		// whole lifetime, so a peer that updated its build becomes willing to
@@ -497,7 +498,9 @@ func (s *Service) completeOutboundAuth(session *peerSession) error {
 		// lifecycle: joined by backgroundWg (WaitBackground), not by Run.
 		// The initial push has at most 20 ctx-aware no_route attempts with
 		// 250ms delays; its session-close callback starts no goroutine.
-		s.goBackground(func() { s.sendInitialIdentityPushOwned(s.runCtx, peerID, func() { _ = session.Close() }, initialOwner) })
+		s.goBackground(func() {
+			s.sendInitialIdentityPushOwned(s.runCtx, peerID, func() { _ = session.Close() }, initialOwner, session.version)
+		})
 	}
 	return nil
 }

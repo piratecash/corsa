@@ -334,7 +334,16 @@ func (p *DMProtection) sealLayeredDM(recipient domain.DMRecipient, msg domain.Ou
 	// Only the recipient's verified record can opt into the new context.
 	// A relay's protocol version says nothing about either endpoint.
 	mainnet := false
-	if p.network == domain.LegacyMainnetID {
+	network, author := p.network, p.authorLayerKey
+	if network == domain.MainnetID && recipientKey.Gen == domain.FirstLayerGeneration {
+		network = domain.LegacyMainnetID
+		var err error
+		author, err = p.identity.LayerEncapsulationKey(network, recipientKey.Kind, domain.FirstLayerGeneration)
+		if err != nil {
+			return sealedDM{}, err
+		}
+	}
+	if network == domain.LegacyMainnetID {
 		if recipient.Address == p.self {
 			mainnet = true
 		} else if record, ok := p.resolution.resolver.VerifiedRecord(p.network, recipient.Address); ok && record.Mainnet && record.Peer == recipient.Address {
@@ -344,10 +353,10 @@ func (p *DMProtection) sealLayeredDM(recipient domain.DMRecipient, msg domain.Ou
 	}
 	ciphertext, err := directmsg.EncryptLayeredForMessage(p.identity, recipient, msg, directmsg.LayeredMessageOpts{
 		Mainnet:           mainnet,
-		Network:           p.network,
+		Network:           network,
 		MessageID:         id,
 		RecipientLayerKey: recipientKey,
-		AuthorLayerKey:    p.authorLayerKey,
+		AuthorLayerKey:    author,
 	})
 	if err != nil {
 		return sealedDM{}, err

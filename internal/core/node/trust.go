@@ -295,6 +295,13 @@ func loadTrustStoreWithPublisher(path string, self trustedContact, files func() 
 				}
 				store.records[key] = restored
 			}
+			_, old := store.records[trustRecordKey{network: domain.LegacyMainnetID, address: self.Address}]
+			_, native := store.records[trustRecordKey{network: networkName, address: self.Address}]
+			if old && !native {
+				if err := backupTrust32(path, data); err != nil {
+					return nil, fmt.Errorf("back up v32 trust store: %w", err)
+				}
+			}
 			// Older snapshots can carry a valid but stale legacy contact
 			// alongside the authoritative signed record. Reconcile before
 			// callers seed their key caches or expose the contact list.
@@ -302,7 +309,7 @@ func loadTrustStoreWithPublisher(path string, self trustedContact, files func() 
 				if address == self.Address {
 					continue
 				}
-				if record, ok := store.records[trustRecordKey{network: networkName, address: address}]; ok {
+				if record, ok := store.contactRecordLocked(address); ok {
 					contact.applyRecordKeys(record.body)
 					store.contacts[address] = contact
 				}
@@ -471,7 +478,7 @@ func (s *trustStore) rememberContactOrigin(ctx context.Context, contact trustedC
 	}
 
 	// A verified record can already be cached when this contact is added.
-	if record, ok := s.recordLocked(trustRecordKey{network: networkName, address: contact.Address}); ok {
+	if record, ok := s.contactRecordLocked(contact.Address); ok {
 		contact.applyRecordKeys(record.body)
 	}
 	contact.localRow = nil
@@ -767,7 +774,11 @@ func (s *trustStore) mergeRecord(network domain.NetworkID, record protocol.Signe
 	s.sessionRecords.deleteLocked(key)
 	s.records[key] = accepted
 	if contact, ok := s.contacts[key.address]; ok {
-		contact.applyRecordKeys(body)
+		if selected, found := s.contactRecordLocked(key.address); found {
+			contact.applyRecordKeys(selected.body)
+		} else {
+			contact.applyRecordKeys(body)
+		}
 		contact.LastSeenAt = now
 		publication := s.beginTrustPublication()
 		s.contacts[key.address] = contact

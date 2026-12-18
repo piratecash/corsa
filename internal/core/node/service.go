@@ -723,6 +723,8 @@ type Service struct {
 	boxSigs        map[string]string
 	selfRecord     protocol.SignedIdentityRecord
 	selfRecordBody protocol.IdentityRecordBody
+	peerFormats    peerFormats32
+	compatRecord   func() (protocol.SignedIdentityRecord, protocol.IdentityRecordBody)
 
 	// gossipMu guards the "mesh-propagation" domain: the per-topic message
 	// backlog, its dedup set, the subscriber fan-out, ephemeral notices,
@@ -1981,11 +1983,8 @@ const (
 	banIncrementIncompatibleVersion = 250
 	banIncrementRateLimit           = 200 // command rate limit violation signals intentional abuse
 	banDuration                     = 24 * time.Hour
-	// Keep the stable network ID for existing stores and unversioned
-	// frames. Versioned proofs select their own domain independently of
-	// the public App.Network name.
-	nodeName    = "corsa"
-	networkName = domain.LegacyMainnetID
+	nodeName                        = "corsa"
+	networkName                     = domain.MainnetID
 )
 
 type incomingMessage struct {
@@ -2906,19 +2905,20 @@ func newServiceWithConstruction(cfg config.Node, id *identity.Identity, eventBus
 	// A refused start keeps the stored record untouched (see
 	// selfIdentityRecordForStart): every refusal is known by now — the
 	// connection budget above, the session state just built.
-	selfRecord, selfRecordBody, err := selfIdentityRecordForStart(svc.trust, id, selfRecordSpec{
-		mainnet:    selfRecordNetwork == domain.LegacyMainnetID,
+	spec := selfRecordSpec{
 		network:    selfRecordNetwork,
 		dm:         !cfg.DisableDirectMessages,
 		dtypes:     selfDTypes,
 		minSession: selfRecordMinSession(svc.sessionMode()),
 		layerKeys:  selfRecordLayerKeys(),
-	}, svc.StartupRefusal(), time.Now())
+	}
+	selfRecord, selfRecordBody, err := selfIdentityRecordForStart(svc.trust, id, spec, svc.StartupRefusal(), now)
 	if err != nil {
 		panic(fmt.Errorf("ensure self identity record: %w", err))
 	}
 	svc.selfRecord = selfRecord
 	svc.selfRecordBody = selfRecordBody
+	svc.compatRecord = sync.OnceValues(svc.compatibilityRecord32)
 
 	// The combined session-only candidate retains its original early resolver.
 	// Identity lookup engine: constructed after the self-record so the
@@ -5831,7 +5831,9 @@ func (s *Service) startInboundSessionDeliveryOwned(connID domain.ConnID, backlog
 	// behind auth_ok for the same reason as the backlog below. The proven
 	// inbound identity is the push's addressee; the send path skips peers
 	// without the plane and closes the connection on an enqueue fault.
-	if pushPeer := s.authenticatedInboundPeerIdentity(connID); !pushPeer.IsZero() {
+	if hello, verified := s.authenticatedAddressForConn(connID); verified && !domain.PeerIdentityFromWire(hello.Address).IsZero() {
+		pushPeer := domain.PeerIdentityFromWire(hello.Address)
+		s.rememberEndpoint(pushPeer, hello.Version)
 		// A fresh session re-declares what the peer can receive, so what we
 		// believed about its build is now stale — see forgetDMControlRefusal
 		// — and it is the moment this conversation's own reactions are
@@ -5843,7 +5845,7 @@ func (s *Service) startInboundSessionDeliveryOwned(connID domain.ConnID, backlog
 		// SendLocal enqueue; the close callback is a NetCore close, not a
 		// goroutine.
 		s.goBackground(func() {
-			s.sendInitialIdentityPushOwned(s.runCtx, pushPeer, func() { _ = s.Network().Close(s.runCtx, connID) }, owner)
+			s.sendInitialIdentityPushOwned(s.runCtx, pushPeer, func() { _ = s.Network().Close(s.runCtx, connID) }, owner, hello.Version)
 		})
 	}
 	// Auto-subscribe backlog replay — strictly AFTER auth_ok has been
@@ -10356,7 +10358,7 @@ func (s *Service) addKnownBoxPair(address, boxKey, boxSig string) {
 	authoritative := false
 	if s.trust != nil {
 		s.trust.mu.RLock()
-		if record, ok := s.trust.recordLocked(trustRecordKey{network: networkName, address: address}); ok {
+		if record, ok := s.trust.contactRecordLocked(address); ok {
 			boxKey, boxSig = string(record.body.BoxKey), string(record.body.BoxSig)
 			authoritative = true
 		}

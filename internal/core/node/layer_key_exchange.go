@@ -117,7 +117,11 @@ type servedLayerKeyAnswers map[layerKeySlot][]byte
 func servedLayerKeys(id *identity.Identity, network domain.NetworkID) (servedLayerKeyAnswers, error) {
 	served := make(servedLayerKeyAnswers, int(domain.MaxSupportedLayerGen))
 	for gen := domain.FirstLayerGeneration; gen <= domain.MaxSupportedLayerGen; gen++ {
-		key, err := id.LayerEncapsulationKey(network, domain.LayerKindMLKEM768, gen)
+		keyNetwork := network
+		if network == domain.MainnetID && gen == domain.FirstLayerGeneration {
+			keyNetwork = domain.LegacyMainnetID
+		}
+		key, err := id.LayerEncapsulationKey(keyNetwork, domain.LayerKindMLKEM768, gen)
 		if err != nil {
 			return nil, fmt.Errorf("key_material: derive the served key of generation %d: %w", uint64(gen), err)
 		}
@@ -540,8 +544,12 @@ func (x *layerKeyExchange) sendRequest(
 	if err != nil {
 		return keyMaterialSendResult{}, err
 	}
+	version := domain.DatagramHeaderVersion
+	if req.want.Gen == domain.FirstLayerGeneration {
+		version = domain.DatagramVersion32
+	}
 	frame := protocol.DatagramFrame{
-		Version: domain.DatagramHeaderVersion, Mode: domain.DatagramModeRequest, Class: domain.DatagramClassControl,
+		Version: version, Mode: domain.DatagramModeRequest, Class: domain.DatagramClassControl,
 		Src: label, Dst: req.target, TTL: domain.DatagramDefaultMaxHops, RoutePolicy: domain.RoutePolicyBest,
 		DType: domain.DTypeKeyMaterial, Payload: payload,
 	}

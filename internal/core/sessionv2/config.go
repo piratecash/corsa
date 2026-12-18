@@ -15,6 +15,9 @@ const ALPN = "corsa/2"
 const mainnetALPN = "corsa/2/mainnet"
 
 func (l Local) alpn() string {
+	if l.d4Path != "" {
+		return "corsa/2/overlay/mainnet"
+	}
 	if l.mainnet {
 		return mainnetALPN
 	}
@@ -23,6 +26,9 @@ func (l Local) alpn() string {
 
 func (l Local) configureTLS(cfg *tls.Config) *tls.Config {
 	cfg.NextProtos = []string{l.alpn()}
+	if l.d4Path != "" {
+		cfg.NextProtos = append(cfg.NextProtos, ALPN)
+	}
 	return cfg
 }
 

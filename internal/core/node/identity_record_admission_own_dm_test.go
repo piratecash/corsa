@@ -839,16 +839,16 @@ func TestOwnDMAdmissionVerifiedRecordNoLookupTargetProof(t *testing.T) {
 			} else {
 				var expected error
 				switch kind {
-				case "wrong_network", "signature":
+				case "signature":
 					expected = protocol.ErrIdentityRecordSignature
 				case "wrong_identity":
 					expected = protocol.ErrIdentityRecordAddressMismatch
-				case "unsupported_version":
+				case "wrong_network", "unsupported_version":
 					expected = protocol.ErrIdentityRecordVersionUnsupported
 				case "min1":
 					expected = errRelationPinRecord
 				}
-				if err == nil || !errors.Is(err, expected) || (kind != "unsupported_version" && errors.Is(err, protocol.ErrIdentityRecordVersionUnsupported)) {
+				if err == nil || !errors.Is(err, expected) || (expected != protocol.ErrIdentityRecordVersionUnsupported && errors.Is(err, protocol.ErrIdentityRecordVersionUnsupported)) {
 					t.Fatal("foreign/mutated record did not reach its precise refusal", kind, err)
 				}
 			}

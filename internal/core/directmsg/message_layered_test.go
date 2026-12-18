@@ -288,7 +288,7 @@ func TestLayeredAuthorSignedCorruption(t *testing.T) {
 			e.Recipient.Data = "lp2." + strings.TrimPrefix(e.Recipient.Data, "lp1.")
 			e.Sender.Data = "lp2." + strings.TrimPrefix(e.Sender.Data, "lp1.")
 		}},
-		"gen 2":               {mutate: setGen(2), also: domain.ErrUnsupportedLayerGeneration},
+		"gen 3":               {mutate: setGen(3), also: domain.ErrUnsupportedLayerGeneration},
 		"gen 0":               {mutate: setGen(0), also: domain.ErrInvalidLayerGeneration},
 		"malformed ephemeral": {mutate: func(e *sealedEnvelope) { e.Recipient.Ephemeral = e.Recipient.Ephemeral[:20] }},
 		"malformed nonce":     {mutate: func(e *sealedEnvelope) { e.Recipient.Nonce = "not*base64" }},
@@ -907,18 +907,26 @@ func TestMainnetLayeredMessageContexts(t *testing.T) {
 	author, recipient := newEnvelopeIdentity(t), newEnvelopeIdentity(t)
 	ref := layeredRef(author, recipient)
 	pub := identity.PublicKeyBase64(author.PublicKey)
-	reader := layerReaderForTest(t, domain.LegacyMainnetID)
-	key := func(id *identity.Identity) domain.LayerPublicKey {
-		k, err := id.LayerEncapsulationKey(domain.LegacyMainnetID, domain.LayerKindMLKEM768, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return k
-	}
-	opts := LayeredMessageOpts{Network: domain.LegacyMainnetID, MessageID: layerTestID, AuthorLayerKey: key(author), RecipientLayerKey: key(recipient)}
+	reader := layerReaderForTest(t, domain.MainnetID)
 	msg := domain.OutgoingDM{Body: "transition", CreatedAt: domain.TimeOf(layerTestCreatedAt)}
-	for _, mainnet := range []bool{false, true} {
-		opts.Mainnet = mainnet
+	for _, tc := range []struct {
+		network  domain.NetworkID
+		from, to string
+	}{
+		{domain.LegacyMainnetID, legacyPrefix, mainnetPrefix},
+		{domain.LegacyMainnetID, mainnetPrefix, nativePrefix},
+		{domain.MainnetID, nativePrefix, mainnetPrefix},
+	} {
+		key := func(id *identity.Identity) domain.LayerPublicKey {
+			k, err := id.LayerEncapsulationKey(tc.network, domain.LayerKindMLKEM768, domain.PublishedGeneration(tc.network))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return k
+		}
+		from, to := tc.from, tc.to
+		mainnet := from != legacyPrefix
+		opts := LayeredMessageOpts{Network: tc.network, Mainnet: from == mainnetPrefix, MessageID: layerTestID, AuthorLayerKey: key(author), RecipientLayerKey: key(recipient)}
 		encoded, err := EncryptLayeredForMessage(author, dmRecipientOf(recipient), msg, opts)
 		if err != nil {
 			t.Fatal(err)
@@ -933,11 +941,10 @@ func TestMainnetLayeredMessageContexts(t *testing.T) {
 				t.Fatalf("mainnet=%t, open: %v", mainnet, err)
 			}
 		}
-		from, to := legacyPrefix, mainnetPrefix
-		if mainnet {
-			from, to = to, from
-		}
 		switchRecipient := func(e *sealedEnvelope) {
+			if !strings.HasPrefix(e.Recipient.Data, from) {
+				t.Fatalf("expected signed prefix %s", from)
+			}
 			e.Recipient.Data = to + strings.TrimPrefix(e.Recipient.Data, from)
 		}
 		mixed := resignForTest(t, author, encoded, switchRecipient)

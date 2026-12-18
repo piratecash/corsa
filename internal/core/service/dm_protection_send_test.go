@@ -98,7 +98,7 @@ func (g gatedClient) peer() domain.PeerIdentity {
 // key, as a contact of this build does.
 func (g gatedClient) liveAnswer(t *testing.T) domain.LayerKeyResult {
 	t.Helper()
-	key, err := g.recipient.LayerEncapsulationKey(g.client.localNode.LayerNetwork(), domain.LayerKindMLKEM768, domain.FirstLayerGeneration)
+	key, err := g.recipient.LayerEncapsulationKey(g.client.localNode.LayerNetwork(), domain.LayerKindMLKEM768, domain.MainnetLayerGeneration)
 	if err != nil {
 		t.Fatal(err)
 	}

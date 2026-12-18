@@ -96,6 +96,9 @@ func (s *localContactState) UnmarshalJSON(raw []byte) error {
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return domain.ErrLocalContactIntent
 	}
+	if s.fact.Network == domain.LegacyMainnetID {
+		s.fact.Network = networkName
+	}
 	if s.fact.Version != 1 || s.fact.ID == (localContactFactID{}) || s.fact.Identity.IsZero() || s.fact.At.IsZero() || s.fact.Network != domain.NetworkID(networkName) {
 		return domain.ErrLocalContactIntent
 	}

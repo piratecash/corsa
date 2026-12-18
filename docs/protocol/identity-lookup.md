@@ -2,6 +2,15 @@
 
 ## English
 
+### Protocol 33 on mainnet
+
+The native v2 record signs the body once under `corsa-mainnet` with the
+`corsa-identity-record-v2` tag. The v1 extension below is forbidden in v2.
+On first upgrade, the node saves a `.pre-v33` copy of its v32 trust file,
+preserves old records and advances the self sequence. It issues the v1
+compatibility view on demand with the same sequence and issue time.
+Each record is checked in exactly one domain.
+
 ### Protocol 32 on mainnet
 
 A mainnet issuer first builds the ordinary v1 body B. It signs the existing
@@ -41,11 +50,11 @@ hence the signature, the `issued_at` and the `seq`. Legacy key triples
 record storage; they keep feeding the contact plane as before. Both planes
 meet in the DM send path, not in the stores.
 
-Wire, disk and `corsa:`-link form — one and the same envelope:
+Protocol 33 uses this envelope on the wire and on disk. A contact link carries only the key triple.
 
 ```json
 {
-  "v": 1,
+  "v": 2,
   "body": "base64url(body_bytes)",
   "sig": "base64url(ed25519(sk_owner, DOMAIN || body_bytes))"
 }
@@ -65,7 +74,7 @@ is**; re-serialisation is forbidden anywhere on the path:
   "min_session": 2,
   "issued_at": 1780000000,
   "seq": 3,
-  "layer_keys": [{"kind": 1, "gen": 1, "kid": "<43 chars base64url>"}]
+  "layer_keys": [{"kind": 1, "gen": 2, "kid": "<43 chars base64url>"}]
 }
 ```
 
@@ -77,7 +86,7 @@ Rules:
   forwards `body` without understanding new fields, and the signature stays
   valid.
 - **Domain separation:**
-  `DOMAIN = "corsa-identity-record-v1" || 0x00 || uint16be(len(network_id)) || network_id(UTF-8)`.
+  `DOMAIN = "corsa-identity-record-v2" || 0x00 || uint16be(len(network_id)) || network_id(UTF-8)`.
   The signature binds a record to one protocol network; the same triple on
   another network verifies as a different statement and fails.
 - **DM opt-out:** `dm: false` means the box fields are ABSENT. Their
@@ -108,7 +117,7 @@ Rules:
   that range.
 - **`layer_keys` is optional:** the layer keys the owner announces for the
   outer layer of a layered DM (`docs/protocol/layered-encryption.md` §17):
-  `[{"kind": 1, "gen": 1, "kid": "<43 chars base64url>"}]`. An element names
+  `[{"kind": 1, "gen": 2, "kid": "<43 chars base64url>"}]`. An element names
   a key, it does not carry it: `kid` is SHA-256 of the encapsulation key,
   which a sender fetches with the `key_material` datagram and accepts only
   when it hashes to this `kid`. The field is signed like every body field
@@ -131,10 +140,9 @@ Rules:
     inside an element reject the record like anywhere in the body.
 
   **This build issues the field** in every own record with `dm: true`: one
-  element for its ML-KEM-768 key of generation 1 (`layered-encryption.md`
+  element for its ML-KEM-768 key of generation 2 (`layered-encryption.md`
   §17, "Publication", for the condition and for rollback). It never issues an
-  element a reader would count as damage. Sending under two layers is not
-  enabled yet.
+  element a reader would count as damage.
 - **Parsing:** duplicate JSON keys are a reject at every level (envelope and
   body). Unknown fields are ignored and their bytes preserved; the payload
   is never rebuilt.
@@ -207,7 +215,7 @@ kinds of nodes:
   - `min_session`;
   - the `layer_keys` statement: its presence and, when declared, the listed
     keys and the damaged kinds. This build announces its key of generation
-    1 whenever the record has `dm: true`, so a stored own record without
+    2 whenever the record has `dm: true`, so a stored own record without
     the field, with another kid or with a damaged field is re-issued with
     the build's own; a build that does not publish — the one a node is
     rolled back to — re-issues a record that carries the field without it.
@@ -874,7 +882,7 @@ corsa:<address>?v=1&net=<network_id>&pk=<b64url ed25519>&bk=<b64url x25519>&bs=<
 
 During the protocol 32 transition, the default mainnet client imports v1
 links labelled `gazeta-devnet` or `corsa-mainnet`. Both require the complete
-key checks and use the same local contact store under `gazeta-devnet`.
+key checks and use the same local contact store under `corsa-mainnet`.
 Own and verified peer links use `corsa-mainnet` for QR codes and clipboard export.
 Signed records still require their exact ID.
 
@@ -906,6 +914,15 @@ by kind. See [../deeplinks.md](../deeplinks.md).
 ---
 
 ## Русский
+
+### Протокол 33 в основной сети
+
+Запись v2 содержит одну подпись тела с ID `corsa-mainnet` и меткой
+`corsa-identity-record-v2`. Расширение v1 в ней запрещено. При первом
+обновлении узел сохраняет копию файла доверия 32 с суффиксом `.pre-v33`,
+оставляет прежние записи и увеличивает номер собственной записи. Для 32
+по запросу формируется запись v1 с тем же номером и временем выпуска.
+Каждая запись проверяется в одной области подписи.
 
 ### Протокол 32 в основной сети
 
@@ -946,11 +963,11 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
 питают контакт-плоскость. Обе плоскости сходятся в пути отправки DM, а не в
 хранилищах.
 
-Форма на проводе, на диске и в `corsa:`-ссылке — один и тот же конверт:
+Протокол 33 использует этот конверт в сети и на диске. Ссылка контакта содержит только тройку ключей.
 
 ```json
 {
-  "v": 1,
+  "v": 2,
   "body": "base64url(body_bytes)",
   "sig": "base64url(ed25519(sk_owner, DOMAIN || body_bytes))"
 }
@@ -970,7 +987,7 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   "min_session": 2,
   "issued_at": 1780000000,
   "seq": 3,
-  "layer_keys": [{"kind": 1, "gen": 1, "kid": "<43 символа base64url>"}]
+  "layer_keys": [{"kind": 1, "gen": 2, "kid": "<43 символа base64url>"}]
 }
 ```
 
@@ -981,7 +998,7 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   обновления сети»: узел хранит и пересылает `body`, не понимая новых полей,
   подпись остаётся валидной.
 - **Domain separation:**
-  `DOMAIN = "corsa-identity-record-v1" || 0x00 || uint16be(len(network_id)) || network_id(UTF-8)`.
+  `DOMAIN = "corsa-identity-record-v2" || 0x00 || uint16be(len(network_id)) || network_id(UTF-8)`.
   Подпись привязывает запись к одной протокольной сети; та же тройка в
   другой сети — другое утверждение, и подпись не сходится.
 - **DM opt-out:** `dm: false` означает, что box-полей нет. Их присутствие
@@ -1011,7 +1028,7 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   этого диапазона не выпускает.
 - **`layer_keys` необязателен:** ключи слоя, которые владелец объявляет для
   внешнего слоя многослойного DM (`docs/protocol/layered-encryption.md` §17):
-  `[{"kind": 1, "gen": 1, "kid": "<43 символа base64url>"}]`. Элемент
+  `[{"kind": 1, "gen": 2, "kid": "<43 символа base64url>"}]`. Элемент
   называет ключ, а не несёт его: `kid` — SHA-256 ключа инкапсуляции, который
   отправитель получает датаграммой `key_material` и принимает, только если
   его хеш равен этому `kid`. Поле подписано, как любое поле body, и читается
@@ -1034,10 +1051,9 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
     внутри элемента отвергают запись, как везде в body.
 
   **Эта сборка выпускает поле** в каждой собственной записи с `dm: true`:
-  один элемент для своего ключа ML-KEM-768 поколения 1 (условие и откат —
+  один элемент для своего ключа ML-KEM-768 поколения 2 (условие и откат —
   `layered-encryption.md` §17, «Публикация»). Элемент, который читатель счёл
-  бы повреждением, она не выпускает никогда. Отправка под двумя слоями ещё
-  не включена.
+  бы повреждением, она не выпускает никогда.
 - **Парсинг:** дублирующиеся ключи JSON — reject на всех уровнях (конверт и
   body). Неизвестные поля игнорируются, байты сохраняются, payload не
   пересобирается.
@@ -1107,7 +1123,7 @@ Clock skew не является причиной отказа: `issued_at` из
   - объявленный набор `dtypes`;
   - `min_session`;
   - утверждение `layer_keys`: его наличие, а если поле объявлено — перечисленные
-    ключи и повреждённые виды. Эта сборка объявляет свой ключ поколения 1
+    ключи и повреждённые виды. Эта сборка объявляет свой ключ поколения 2
     всякий раз, когда в записи `dm: true`, поэтому хранимая собственная
     запись без поля, с другим kid или с повреждённым полем перевыпускается
     с ключом сборки; сборка, которая не публикует, — та, на которую узел
@@ -1750,7 +1766,7 @@ corsa:<address>?v=1&net=<network_id>&pk=<b64url ed25519>&bk=<b64url x25519>&bs=<
 
 При переходе на протокол 32 клиент основной сети импортирует ссылки v1
 с метками `gazeta-devnet` и `corsa-mainnet`. Обе проходят полную проверку
-ключей и попадают в одно хранилище контактов под ID `gazeta-devnet`.
+ключей и попадают в одно хранилище контактов под ID `corsa-mainnet`.
 Для своих и проверенных чужих контактов QR-код и копируемая ссылка используют `corsa-mainnet`.
 Исключение действует только для метки в ссылке. Подписанные записи требуют
 точного совпадения ID.

@@ -364,3 +364,40 @@ func TestConcurrentUpdatesAreSerialised(t *testing.T) {
 		t.Fatalf("key conflicts = %d after %d increments", got.KeyConflicts, writers)
 	}
 }
+
+func TestMainnet33Preserves32PinsOnFirstWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	store, closeStore := openTestStore(t, path)
+	key := testKey(t, testPeer)
+	key.Network = domain.LegacyMainnetID
+	old := fullRequirement(t, key, domain.LayerRequiredSince(4))
+	old.Pins, _ = domain.NewLayerKeyPins(map[domain.LayerGeneration]domain.LayerKeyID{1: testLayerKey(t, 5).KID})
+	if _, err := store.Update(t.Context(), key, replaceWith(old)); err != nil {
+		t.Fatal(err)
+	}
+	closeStore()
+	store, _ = openTestStore(t, path)
+	key.Network = domain.MainnetID
+	prior, err := store.Load(t.Context(), key)
+	if err != nil || prior.Standing != old.Standing || prior.Key != key {
+		t.Fatalf("policy lost: %v", err)
+	}
+	_, err = store.Update(t.Context(), key, func(current domain.ContactLayerRequirement) (domain.ContactLayerRequirement, error) {
+		pins := current.Pins.ByGeneration()
+		pins[2] = domain.LayerKeyIDOf([]byte("second"))
+		next, e := domain.NewLayerKeyPins(pins)
+		current.Pins = next
+		return current, e
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load(t.Context(), key)
+	if kid, ok := loaded.Pins.Pinned(1); err != nil || !ok || kid != testLayerKey(t, 5).KID || loaded.Standing != old.Standing {
+		t.Fatalf("lost original pin or policy: %v", err)
+	}
+	unchanged, err := store.Load(t.Context(), old.Key)
+	if _, ok := unchanged.Pins.Pinned(2); err != nil || ok {
+		t.Fatal("v32 row overwritten")
+	}
+}

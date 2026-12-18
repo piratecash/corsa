@@ -2,6 +2,14 @@
 
 ## English
 
+### Protocol 33 on mainnet
+
+Version 3 binds the datagram to `corsa-mainnet`. Version 2 selects the
+protocol 32 compatibility domain. The authenticated header includes the
+version. A reply uses the request format. The v2 examples below describe
+the compatibility format. A 32 relay drops a native v3 datagram. D4 carries
+its endpoint traffic inside the circuit, so it can still cross that relay.
+
 ### 1. Purpose and scope
 
 The datagram layer is a single **unguaranteed** transport for small protocol
@@ -2008,7 +2016,7 @@ whole type travels `routed`.
 
 **Wire-normative constants of this version** (a mismatch between two
 implementations shows up as a frame one node accepts and its neighbour drops):
-header `v = 2`; the mode/class matrix of §2.1; payload ceilings 4 KiB and
+header `v = 3` (or `v = 2` for protocol 32), the mode/class matrix of §2.1; payload ceilings 4 KiB and
 64 KiB; `MaxFrameLine` 128 KiB counted with the newline; hop budget and clamp
 10; the transcript of §3.2; the freshness window of `av = 1` ±5 minutes; the
 base replay window 5 minutes measured from `auth.time`; queue residence and
@@ -2107,6 +2115,14 @@ already carries the owner's set; nothing reads it for routing yet.
 ---
 
 ## Русский
+
+### Протокол 33 в основной сети
+
+Версия 3 привязывает датаграмму к `corsa-mainnet`. Версия 2 выбирает
+область совместимости с протоколом 32. Версия входит в подписанный заголовок.
+Ответ использует формат запроса. Примеры v2 ниже описывают совместимость.
+Посредник 32 отбрасывает датаграмму v3. Канал D4 передаёт данные внутри
+туннеля и может проходить через такого посредника.
 
 ### 1. Назначение и границы
 
@@ -4087,7 +4103,7 @@ payload, а по одному заголовку эту проверку сде�
 
 **Wire-нормативные константы этой версии** (расхождение двух реализаций
 проявляется как кадр, который один узел принял, а сосед дропнул): версия
-заголовка `v = 2`; матрица режимов и классов §2.1; потолки payload 4 КиБ и
+заголовка `v = 3` (для протокола 32 используется `v = 2`), матрица режимов и классов §2.1; потолки payload 4 КиБ и
 64 КиБ; `MaxFrameLine` 128 КиБ с учётом перевода строки; бюджет хопов и кламп 10;
 транскрипт §3.2; окно свежести профиля `av = 1` ±5 минут; базовое окно реплея
 5 минут от `auth.time`; queue residence и write grace 5 с (`control`) и 30 с

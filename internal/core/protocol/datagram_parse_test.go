@@ -63,7 +63,7 @@ func TestParseDatagramRejects(t *testing.T) {
 				`","max_ttl":10,"time":1780000000,"sig":"`+testDatagramSig+`"}`), ErrDatagramDuplicateKey},
 
 		// --- header version ------------------------------------------------
-		{"unknown version", buildDatagramJSON(fragType, `"v":3`, fragModeRouted, fragClassControl, fragSrc,
+		{"unknown version", buildDatagramJSON(fragType, `"v":5`, fragModeRouted, fragClassControl, fragSrc,
 			fragDst, fragTTL, fragPolicyBest, fragDType, fragPayload, fragAuth), ErrDatagramUnknownVersion},
 		// v1 is the envelope with req_caps/ext and a different transcript. It
 		// is refused by the same rule and for the same reason a future version
@@ -240,7 +240,7 @@ func TestParseDatagramReadsVersionBeforeTheClosedFieldSet(t *testing.T) {
 	}{
 		{
 			name:    "future version with a header field this build never heard of",
-			frame:   frameWith(`"v":3`, fragAuth, futureHeaderField),
+			frame:   frameWith(`"v":5`, fragAuth, futureHeaderField),
 			wantErr: ErrDatagramUnknownVersion,
 		},
 		{
@@ -250,7 +250,7 @@ func TestParseDatagramReadsVersionBeforeTheClosedFieldSet(t *testing.T) {
 			// moves the nested set out in front too. Rows 1 and 3 are what
 			// hold the change under test.
 			name:    "future version with an auth field this build never heard of",
-			frame:   frameWith(`"v":3`, futureAuth),
+			frame:   frameWith(`"v":5`, futureAuth),
 			wantErr: ErrDatagramUnknownVersion,
 		},
 		{
@@ -328,12 +328,12 @@ func TestParseDatagramReadsVersionBeforeTheStructureItJudges(t *testing.T) {
 	}{
 		{
 			name:    "future version nested deeper than this build's bound",
-			frame:   frameWith(`"v":3`, fragAuth, deepObject),
+			frame:   frameWith(`"v":5`, fragAuth, deepObject),
 			wantErr: ErrDatagramUnknownVersion,
 		},
 		{
 			name:    "future version with an array deeper than this build's bound",
-			frame:   frameWith(`"v":3`, fragAuth, deepArray),
+			frame:   frameWith(`"v":5`, fragAuth, deepArray),
 			wantErr: ErrDatagramUnknownVersion,
 		},
 		{
@@ -348,19 +348,19 @@ func TestParseDatagramReadsVersionBeforeTheStructureItJudges(t *testing.T) {
 			// let two readers route different frames, so the frame is refused
 			// before any version can be read out of it.
 			name:    "future version naming the version twice",
-			frame:   frameWith(`"v":3`, fragAuth, `"v":4`),
+			frame:   frameWith(`"v":5`, fragAuth, `"v":4`),
 			wantErr: ErrDatagramDuplicateKey,
 		},
 		{
 			name:    "future version naming no type at all",
-			frame:   buildDatagramJSON(`"v":3`, fragModeRouted, fragPayload),
+			frame:   buildDatagramJSON(`"v":5`, fragModeRouted, fragPayload),
 			wantErr: ErrDatagramMalformed,
 		},
 		{
 			// The control: nothing exotic about this one but the version, and it
 			// must still be dropped as an unknown version rather than accepted.
 			name:    "future version with an ordinary body",
-			frame:   frameWith(`"v":3`, fragAuth),
+			frame:   frameWith(`"v":5`, fragAuth),
 			wantErr: ErrDatagramUnknownVersion,
 		},
 	}

@@ -881,7 +881,7 @@ func (c *DesktopClient) ImportContactLink(ctx context.Context, raw string) (doma
 	if err != nil {
 		return domain.LocalContactIntentResult{}, err
 	}
-	contact.Network = domain.NetworkID(config.CompatibilityNetworkID(contact.Network.String()))
+	contact.Network = domain.NetworkID(config.NetworkDisplayName(contact.Network.String()))
 	if c.localNode == nil {
 		return domain.LocalContactIntentResult{}, errNoLocalNode
 	}

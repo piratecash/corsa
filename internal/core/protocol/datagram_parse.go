@@ -164,7 +164,7 @@ func parseDatagramVersion(raw json.RawMessage) (domain.DatagramVersion, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", ErrDatagramMalformed, err)
 	}
-	if version != domain.DatagramHeaderVersion {
+	if version != domain.DatagramHeaderVersion && version != domain.DatagramVersion32 {
 		return 0, fmt.Errorf("%w: %d", ErrDatagramUnknownVersion, version)
 	}
 	return version, nil

@@ -135,6 +135,11 @@ func TestK3RegisteredCMSessionClockPanicReleasesBothOwners(t *testing.T) {
 				s := k3ActualService(t, &request)
 				peer := k3ActualService(t, nil)
 				pair := k3ActualPair(t, peer, s)
+				// Join the asynchronous identity push before testing exclusive
+				// ownership with TryLock. Its no-route retries also read peerMu.
+				s.runCancel()
+				s.closeBackgroundAdmission()
+				s.WaitBackground()
 				owners := 0
 				if operation == "withdraw" {
 					k3Publish(t, s, pair.outbound)

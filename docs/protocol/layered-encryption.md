@@ -2,23 +2,19 @@
 
 ## English
 
-### Protocol 32 on mainnet
+### Protocol 33 on mainnet
 
-For a recipient whose [signed record](identity-lookup.md) confirms the
-selected layer key and mainnet support, and for messages to self, use
-`mp1.` on both signed copies of a profile 1 DM. The blob layout is unchanged.
-Use `corsa-mainnet` in the authenticated HPKE context H and the v2 receipt
-transcript. Keep key derivation, generation, KID and contact pins unchanged.
-Other profile 1 recipients keep `lp1.` and the existing network context.
-Classic messages retain their existing format. Relay versions do not select
-the format. Both endpoints select the receipt domain from their own verified
-envelope. A failed verification never retries with the other ID.
+The recipient's verified generation selects the format. Generation 2 uses
+`corsa-mainnet` for ML-KEM key derivation, KIDs, the HPKE context and
+the v2 receipt. Both signed copies carry `mp2.`. Generation 1 selects
+the 32 compatibility keys. A matching v1 record with the mainnet proof
+selects `mp1.` (mainnet HPKE and receipt), otherwise `lp1.` applies.
+Relays cannot select the format. A failed authentication ends the attempt.
 
-The mainnet queue writes `pd2.` locally even when the recipient is unknown.
-Choose the outgoing profile at first send. Retries of a sealed envelope
-reuse the original bytes. Existing history and pending rows stay in place.
-Protocol 31 cannot read new `mp1.` messages or `pd2.` rows on rollback.
-
+The first write imports the prior contact policy and pins transactionally.
+The original rows remain intact. Mainnet queue entries use `pd2.`. Read
+old `pd1.` entries with their original ID. Retries reuse sealed bytes.
+History stays readable without rewriting messages.
 
 ### 1. Status
 
@@ -47,7 +43,7 @@ implementing it lives in `internal/core/domain/layer.go`, `internal/core/identit
   above the seq the requirement was set at — a lookup's answer or its `push_identity` over its own
   session — does the same (§18, §20).
 - **Layer keys are published and can be fetched.** A node that accepts direct messages announces
-  its layer key of generation 1 in the `layer_keys` field of its own identity record, answers the
+  its layer key of generation 2 in the `layer_keys` field of its own identity record, answers the
   `key_material` datagram with that key, and can fetch a contact's key by the kid of the contact's
   record (§17). The send path stores a contact's announced key as the cached key of its
   requirement (§18, §19).
@@ -115,7 +111,7 @@ A message has two encrypted **copies**, identified by **role**: `1` — the reci
 
 A **generation** (`gen`) is the index of a derived layer key: an unsigned integer, the first is 1,
 the protocol range is `1 ≤ gen ≤ 2^32`. Each build accepts generations up to its compile-time
-constant `MaxSupportedLayerGen` (currently **1**), independent of what the identity publishes. A
+constant `MaxSupportedLayerGen` (currently **2**), independent of what the identity publishes. A
 generation outside the protocol range is malformed; one above `MaxSupportedLayerGen` is a
 well-formed value this build does not read. Both are refused before any key is derived.
 
@@ -390,6 +386,7 @@ prefix lies inside base64url(JSON). Classic `data` is unpadded base64url, whose 
 | --- | --- | --- |
 | no prefix | no prefix | classic |
 | `lp1.` | `lp1.` | profile 1 |
+| `mp2.` | `mp2.` | profile 1 · mainnet generation 2 |
 | `mp1.` | `mp1.` | profile 1 · `corsa-mainnet` |
 | one prefix, or two different, or an unregistered one | | `ErrLayerEnvelopeInvalid` |
 
@@ -651,10 +648,10 @@ body cap, and the signature over the body is what makes `kid` the owner's word.
 **Publication.** The node's own record ([identity-lookup.md](identity-lookup.md), §4) carries
 
 ```json
-"layer_keys": [{"kind": 1, "gen": 1, "kid": "<43 chars base64url>"}]
+"layer_keys": [{"kind": 1, "gen": 2, "kid": "<43 chars base64url>"}]
 ```
 
-with `kid = SHA-256(ek)` of the ML-KEM-768 key of generation 1 derived from the identity seed for
+with `kid = SHA-256(ek)` of the ML-KEM-768 key of generation 2 derived from the identity seed for
 the node's network (§3) — the very key `key_material` serves, so an announced kid always names a key
 the node hands out.
 
@@ -1376,23 +1373,19 @@ confirm, authenticated loopback only); `internal/core/storage/migrations/layered
 
 ## Русский
 
-### Протокол 32 в основной сети
+### Протокол 33 в основной сети
 
-Если [подписанная запись](identity-lookup.md) получателя подтверждает выбранный
-ключ слоя и поддержку новой сети, обе подписанные копии личного сообщения
-профиля 1 получают префикс `mp1.`. Это относится и к отправке себе. Формат
-бинарных данных сохраняется. В контекст H для HPKE и подпись квитанции v2
-входит `corsa-mainnet`. Вывод ключей, поколение, KID и привязки контактов
-остаются прежними. У остальных получателей профиля 1 сохраняется `lp1.`
-с прежним ID. Классические сообщения сохраняют свой формат. Версия посредника
-на выбор не влияет. Обе стороны берут ID для квитанции из своей проверенной
-копии конверта. После ошибки проверки повтор с другим ID запрещён.
+Формат выбирается по подтверждённому поколению ключа получателя. Для поколения 2
+вывод ключей ML-KEM, KID, контекст HPKE и квитанция v2 используют `corsa-mainnet`.
+Обе подписанные копии несут префикс `mp2.`. Поколение 1 выбирает ключи для 32.
+Если запись v1 подтверждает этот ключ и поддержку основной сети, используется
+`mp1.` с контекстом HPKE и квитанцией основной сети. Иначе используется `lp1.`.
+Посредник формат не выбирает. Ошибка проверки завершает попытку.
 
-Локальная очередь основной сети пишет `pd2.` ещё до получения ключа контакта.
-Формат отправки выбирается при первой отправке. Повтор уже сформированного
-конверта сохраняет его байты. История и старые строки остаются на месте.
-При откате клиент на 31 не сможет прочитать новые сообщения `mp1.` и строки `pd2.`.
-
+При первой записи политика и привязки ключей контакта переносятся в одной
+транзакции. Исходные строки сохраняются. Новые строки очереди используют
+`pd2.`. Строки `pd1.` читаются с исходным ID. Готовые конверты повторно
+отправляются без изменений. История доступна без перезаписи сообщений.
 
 ### 1. Статус
 
@@ -1423,7 +1416,7 @@ confirm, authenticated loopback only); `internal/core/storage/migrations/layered
   версию (§20). То же делает живой ответ собственного узла контакта без слоя с seq выше seq
   требования — ответ на поиск или его `push_identity` по собственной сессии (§18, §20).
 - **Ключи слоя публикуются, и их можно запросить.** Узел, принимающий личные сообщения, объявляет
-  свой ключ слоя поколения 1 в поле `layer_keys` собственной записи идентичности, отвечает этим
+  свой ключ слоя поколения 2 в поле `layer_keys` собственной записи идентичности, отвечает этим
   ключом на датаграмму `key_material` и умеет получить ключ контакта по kid из записи контакта
   (§17). Путь отправки сохраняет объявленный ключ контакта как закэшированный ключ его требования
   (§18, §19).
@@ -1494,7 +1487,7 @@ confirm, authenticated loopback only); `internal/core/storage/migrations/layered
 
 **Поколение** (`gen`) — индекс выведенного ключа слоя: целое без знака, первое равно 1, допустимый
 диапазон протокола `1 ≤ gen ≤ 2^32`. Каждая сборка принимает поколения до своей константы
-`MaxSupportedLayerGen` (сейчас **1**), независимо от того, что публикует идентичность. Поколение вне
+`MaxSupportedLayerGen` (сейчас **2**), независимо от того, что публикует идентичность. Поколение вне
 диапазона протокола — повреждённое значение; поколение выше `MaxSupportedLayerGen` — корректное
 значение, которое эта сборка не читает. Оба отвергаются до вычисления ключа.
 
@@ -1769,6 +1762,7 @@ production-путь. Тесты `TestGated…` отправляют через �
 | --- | --- | --- |
 | без префикса | без префикса | классика |
 | `lp1.` | `lp1.` | профиль 1 |
+| `mp2.` | `mp2.` | профиль 1 · поколение 2 основной сети |
 | `mp1.` | `mp1.` | профиль 1 · `corsa-mainnet` |
 | префикс у одной, два разных или незарегистрированный | | `ErrLayerEnvelopeInvalid` |
 
@@ -2038,10 +2032,10 @@ control-команду `layer_rejected` ([dm-commands.md](../dm-commands.md)) с
 **Публикация.** Собственная запись узла ([identity-lookup.md](identity-lookup.md), §4) несёт
 
 ```json
-"layer_keys": [{"kind": 1, "gen": 1, "kid": "<43 символа base64url>"}]
+"layer_keys": [{"kind": 1, "gen": 2, "kid": "<43 символа base64url>"}]
 ```
 
-где `kid = SHA-256(ek)` ключа ML-KEM-768 поколения 1, выведенного из seed идентичности для сети узла
+где `kid = SHA-256(ek)` ключа ML-KEM-768 поколения 2, выведенного из seed идентичности для сети узла
 (§3), — того самого ключа, который отдаёт `key_material`, поэтому объявленный kid всегда называет
 ключ, который узел выдаёт.
 

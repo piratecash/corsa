@@ -1006,7 +1006,7 @@ func TestInboundN1ArrivalAndBackgroundOwnerEdgesStayClosed(t *testing.T) {
 	requireCall("datagram_integration.go", "dispatchInboundDatagramWireOwned", "dispatchInboundDatagramLineOwned", []string{"connID", "wire", "owner"})
 	requireCall("service.go", "handleCommandOwned", "dispatchNetworkFrameOwned", []string{"connID", "wire", "owner"})
 	requireCall("service.go", "handleConn", "handleCommandOwned", []string{"connID", "line", "owner"})
-	requireCall("service.go", "startInboundSessionDeliveryOwned", "sendInitialIdentityPushOwned", []string{"", "pushPeer", "", "owner"})
+	requireCall("service.go", "startInboundSessionDeliveryOwned", "sendInitialIdentityPushOwned", []string{"", "pushPeer", "", "owner", ""})
 	requireCall("service.go", "handleConn", "inboundHeartbeatOwned", []string{"connID", "addr", "heartbeatStop", "owner"})
 	// A new async incoming delivery would retain the capsule beyond this stack.
 	for _, pair := range [][2]string{{"datagram_integration.go", "dispatchInboundDatagramLineOwned"}, {"datagram_integration.go", "handleDatagramFrame"}, {"identity_discovery.go", "Handle"}} {

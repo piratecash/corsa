@@ -395,6 +395,9 @@ func (s *Service) lookupD2(ctx context.Context, target domain.PeerIdentity, deli
 }
 
 func (s *Service) lookupD2Attempts(ctx context.Context, target domain.PeerIdentity, delivery bool, attempts int) (LocalD2Result, localD2Link, [32]byte, error) {
+	return s.lookupForNetwork(ctx, target, delivery, attempts, networkName)
+}
+func (s *Service) lookupForNetwork(ctx context.Context, target domain.PeerIdentity, delivery bool, attempts int, network domain.NetworkID) (LocalD2Result, localD2Link, [32]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, peerRequestTimeout)
 	defer cancel()
 	started := time.Now()
@@ -405,7 +408,7 @@ func (s *Service) lookupD2Attempts(ctx context.Context, target domain.PeerIdenti
 		rand.Read(secret[:])
 		request := protocol.FindNodeRequest{Target: target, Challenge: secret}
 		if delivery {
-			request.Challenge = d4Challenge(secret)
+			request.Challenge = challengeForNetwork(network, secret)
 		}
 		q, err := s.startD2Via(ctx, domain.PeerIdentity{}, request, exclude, delivery)
 		if err != nil {

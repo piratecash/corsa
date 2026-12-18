@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"crypto/sha256"
 	"io"
 	"time"
 
@@ -47,7 +48,29 @@ func (p *presenceProber) startDHTProbe(ctx context.Context, frame protocol.Datag
 	p.nextDHT = now.Add(dhtProbeInterval)
 	p.mu.Unlock()
 	return s.goOwnedRunWorker(s.runCtx.Done(), func() {
-		wrote, answer := s.d4Contact(ctx, frame.Dst, protocol.Frame{Type: d4Presence, ID: frame.Src.String(), Body: string(frame.Payload)})
+		wrote, answer := s.d4Contact(ctx, frame.Dst, protocol.Frame{Type: d4Presence, ID: frame.Src.String(), Body: string(frame.Payload)}, func(network domain.NetworkID) (string, bool) {
+			if frame.Version == network.DatagramVersion() {
+				return string(frame.Payload), true
+			}
+			claim, ok := s.sealLivenessClaim(frame.Dst, frame.Src, now, network)
+			if !ok {
+				return "", false
+			}
+			payload, err := protocol.BuildGetIdentityPayload(protocol.GetIdentityPayload{V: domain.IdentityLookupSchemaVersion, TargetProof: true, Sealed: claim})
+			if err != nil {
+				return "", false
+			}
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			attempt, ok := p.attempts[frame.Src]
+			if !ok || attempt.target != frame.Dst {
+				return "", false
+			}
+			frame.Version, frame.Payload = network.DatagramVersion(), payload
+			attempt.version, attempt.qHash = frame.Version, sha256.Sum256(payload)
+			p.attempts[frame.Src] = attempt
+			return string(payload), true
+		})
 		if !wrote {
 			p.sendMeshProbe(ctx, frame)
 			return
@@ -61,7 +84,7 @@ func (p *presenceProber) startDHTProbe(ctx context.Context, frame protocol.Datag
 	})
 }
 
-func (s *Service) answerD4Presence(conn io.Writer, peer domain.PeerIdentity, frame protocol.Frame) {
+func (s *Service) answerD4Presence(conn io.Writer, peer domain.PeerIdentity, frame protocol.Frame, network domain.NetworkID) {
 	label, err := domain.ParsePeerIdentity(frame.ID)
 	if err != nil || label.IsZero() || s.presenceProber == nil {
 		return
@@ -72,16 +95,16 @@ func (s *Service) answerD4Presence(conn io.Writer, peer domain.PeerIdentity, fra
 		return
 	}
 	h := s.presenceProber.liveness
-	if h == nil || !h.acceptClaimFrom(req.Sealed, label, peer) {
+	if h == nil || !h.acceptClaimOn(network, req.Sealed, label, peer) {
 		return
 	}
-	record, _ := s.SelfIdentityRecord()
+	record, _ := s.recordForNetwork(network)
 	if record.Version == 0 {
 		return
 	}
 	raw, err := protocol.BuildPostIdentityPayload(protocol.PostIdentityPayload{
 		V: domain.IdentityLookupSchemaVersion, Record: record,
-		TargetProof: protocol.SignTargetProof(s.identity, h.network, label, payload, record),
+		TargetProof: protocol.SignTargetProof(s.identity, network, label, payload, record),
 	})
 	if err == nil {
 		_, _ = conn.Write(append(raw, '\n'))

@@ -155,6 +155,7 @@ func (res *identityResolution) stateLocked() ebus.IdentityResolutionState {
 // identityAttemptEntry correlates one in-flight attempt with its
 // resolution. The label raw bytes are the map key.
 type identityAttemptEntry struct {
+	network         domain.NetworkID
 	recordAdmission *relationAdmissionRef
 	sentAt          time.Time
 	owner           *identityResolution
@@ -787,7 +788,11 @@ func (r *identityResolver) sendOwnedAttempt(ctx context.Context, owner *identity
 		log.Error().Err(err).Msg("identity_lookup_payload_build_failed")
 		return
 	}
-	frame := protocol.DatagramFrame{Version: domain.DatagramHeaderVersion, Mode: domain.DatagramModeRequest, Class: domain.DatagramClassControl, Src: label, Dst: owner.dst, TTL: domain.DatagramDefaultMaxHops, RoutePolicy: domain.RoutePolicyBest, DType: domain.DTypeGetIdentity, Payload: payload}
+	network := r.network
+	if network == domain.MainnetID {
+		network = r.svc.endpointNetwork(owner.dst)
+	}
+	frame := protocol.DatagramFrame{Version: network.DatagramVersion(), Mode: domain.DatagramModeRequest, Class: domain.DatagramClassControl, Src: label, Dst: owner.dst, TTL: domain.DatagramDefaultMaxHops, RoutePolicy: domain.RoutePolicyBest, DType: domain.DTypeGetIdentity, Payload: payload}
 	avoidOpt := datagram.NoAvoidedNextHop()
 	if !firstSend {
 		frame.RoutePolicy = domain.RoutePolicyExplore
@@ -811,7 +816,7 @@ func (r *identityResolver) sendOwnedAttempt(ctx context.Context, owner *identity
 		return
 	}
 	r.attemptGen++
-	entry := identityAttemptEntry{owner: owner, dst: owner.dst, gen: r.attemptGen, qHash: sha256.Sum256(payload), proofRequired: true, minSeq: minSeq, sentAt: r.clock(), action: r.actionForLocked(owner.dst), queue: identityAttemptQueuePending}
+	entry := identityAttemptEntry{network: network, owner: owner, dst: owner.dst, gen: r.attemptGen, qHash: sha256.Sum256(payload), proofRequired: true, minSeq: minSeq, sentAt: r.clock(), action: r.actionForLocked(owner.dst), queue: identityAttemptQueuePending}
 	if admissionStore != nil {
 		entry.recordAdmission = r.reserveRelationAttemptLocked(label, entry, admissionStore)
 	}
@@ -943,7 +948,11 @@ func (r *identityResolver) HandleAnswer(label datagram.Label, payload []byte) bo
 		log.Debug().Err(err).Str("target", entry.dst.String()).Msg("identity_lookup_answer_malformed")
 		return false
 	}
-	body, err := protocol.VerifyIdentityRecord(parsed.Record, r.network, entry.dst)
+	network := entry.network
+	if network == "" {
+		network = r.network
+	}
+	body, err := protocol.VerifyIdentityRecord(parsed.Record, network, entry.dst)
 	if err != nil {
 		log.Debug().Err(err).Str("target", entry.dst.String()).Msg("identity_lookup_answer_record_invalid")
 		return false
@@ -953,7 +962,7 @@ func (r *identityResolver) HandleAnswer(label datagram.Label, payload []byte) bo
 			log.Debug().Str("target", entry.dst.String()).Msg("identity_lookup_answer_proof_missing")
 			return false
 		}
-		if err := protocol.VerifyTargetProof(parsed.TargetProof, body, r.network, label.Raw(), entry.qHash, parsed.Record); err != nil {
+		if err := protocol.VerifyTargetProof(parsed.TargetProof, body, network, label.Raw(), entry.qHash, parsed.Record); err != nil {
 			// No ban anywhere on this path: the neighbour may be an honest
 			// transit of somebody else's garbage.
 			log.Debug().Err(err).Str("target", entry.dst.String()).Msg("identity_lookup_answer_proof_invalid")
@@ -985,7 +994,7 @@ func (r *identityResolver) HandleAnswer(label datagram.Label, payload []byte) bo
 		// Failure refuses only optional R evidence; ordinary verified import
 		// retains its original behavior and does not wait for class admission.
 	}
-	outcome, err := r.svc.importVerifiedIdentityRecord(r.network, parsed.Record, body)
+	outcome, err := r.svc.importVerifiedIdentityRecord(network, parsed.Record, body)
 	if err != nil {
 		log.Warn().Err(err).Str("target", entry.dst.String()).Msg("identity_lookup_import_failed")
 		return false
@@ -1153,7 +1162,7 @@ func (s *Service) importVerifiedIdentityRecord(network domain.NetworkID, record 
 func (s *Service) discardSupersededRecordBoxPair(address string) {
 	s.trust.mu.RLock()
 	defer s.trust.mu.RUnlock()
-	current, ok := s.trust.recordLocked(trustRecordKey{network: networkName, address: address})
+	current, ok := s.trust.contactRecordLocked(address)
 	s.knowledgeMu.Lock()
 	defer s.knowledgeMu.Unlock()
 	if !ok || s.boxKeys[address] != string(current.body.BoxKey) || s.boxSigs[address] != string(current.body.BoxSig) {

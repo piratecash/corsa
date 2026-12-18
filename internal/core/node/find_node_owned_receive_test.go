@@ -21,7 +21,7 @@ import (
 
 func ownedReceiveWire(t *testing.T, target domain.PeerIdentity) (string, protocol.FindNodeRequest) {
 	t.Helper()
-	request := protocol.FindNodeRequest{ID: 17, Target: target}
+	request := protocol.FindNodeRequest{Mainnet: true, ID: 17, Target: target}
 	request.Challenge[0] = 29
 	raw, err := protocol.MarshalFindNodeRequest(request)
 	if err != nil {

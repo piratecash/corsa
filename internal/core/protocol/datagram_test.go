@@ -129,7 +129,7 @@ func TestMarshalDatagramIsCanonical(t *testing.T) {
 	// here would be one more place to update on every transcript change. What
 	// this test owns is the SHAPE — key order, spelling, and the absence of any
 	// field the v2 envelope no longer carries.
-	want := `{"type":"datagram","v":2,"mode":"routed","class":"control","src":"` + testDatagramSrcHex +
+	want := `{"type":"datagram","v":3,"mode":"routed","class":"control","src":"` + testDatagramSrcHex +
 		`","dst":"` + testDatagramDstHex + `","ttl":10,"route_policy":"best","dtype":"delivery_receipt",` +
 		`"payload":"EBESExQVFhcYGRobHB0eHw","auth":{"av":1,"pubkey":"` + testDatagramPubKey +
 		`","salt":"` + testDatagramSalt + `","max_ttl":10,"time":1780000000,"sig":"` +
@@ -155,7 +155,7 @@ func TestMarshalDatagramOmitsAbsentOptionalFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MarshalDatagram: %v", err)
 	}
-	want := `{"type":"datagram","v":2,"mode":"response","class":"control","src":"` + testDatagramSrcHex +
+	want := `{"type":"datagram","v":3,"mode":"response","class":"control","src":"` + testDatagramSrcHex +
 		`","dst":"` + testDatagramDstHex + `","ttl":10,"dtype":"post_identity","payload":""}`
 	if string(got) != want {
 		t.Fatalf("canonical form mismatch:\n got %s\nwant %s", got, want)

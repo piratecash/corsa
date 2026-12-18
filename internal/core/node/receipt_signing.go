@@ -89,8 +89,8 @@ type receiptEnvelope struct {
 }
 
 func (e receiptEnvelope) network() domain.NetworkID {
-	if e.mainnet {
-		return domain.MainnetID
+	if !e.fingerprint.IsZero() && !e.mainnet {
+		return domain.LegacyMainnetID
 	}
 	return networkName
 }
@@ -394,7 +394,11 @@ func (s *Service) prepareOwnDeliveryReceipt(ctx context.Context, receipt protoco
 	}
 	receipt.DeliveredAt = receipt.DeliveredAt.UTC().Truncate(time.Second)
 	receipt.EnvelopeFingerprint = envelope.fingerprint
-	signature, err := protocol.SignDeliveryReceipt(envelope.network(), ref, receipt, s.identity)
+	network := envelope.network()
+	if envelope.fingerprint.IsZero() {
+		network = s.endpointNetwork(domain.PeerIdentityFromWire(receipt.Recipient))
+	}
+	signature, err := protocol.SignDeliveryReceipt(network, ref, receipt, s.identity)
 	if err != nil {
 		log.Warn().Str("message_id", ref.ID).Err(err).Msg("receipt_signing_failed")
 		return receipt, false
@@ -440,7 +444,15 @@ func (s *Service) authenticateReceiptSignature(ctx context.Context, receipt *pro
 		}
 		receipt.EnvelopeFingerprint = envelope.fingerprint
 	}
-	if protocol.VerifyDeliveryReceipt(envelope.network(), ref, *receipt, pubKey, receipt.Signature) != nil {
+	network := envelope.network()
+	if envelope.fingerprint.IsZero() {
+		remote := receipt.Sender
+		if remote == s.identity.Address {
+			remote = receipt.Recipient
+		}
+		network = s.endpointNetwork(domain.PeerIdentityFromWire(remote))
+	}
+	if protocol.VerifyDeliveryReceipt(network, ref, *receipt, pubKey, receipt.Signature) != nil {
 		receipt.EnvelopeFingerprint = domain.EnvelopeFingerprint{}
 		return false
 	}

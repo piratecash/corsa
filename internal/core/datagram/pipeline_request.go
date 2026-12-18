@@ -227,7 +227,7 @@ func (p *Pipeline) emitAnswer(
 		return dropped(DropReversePairing, nil)
 	}
 	response := protocol.DatagramFrame{
-		Version: domain.DatagramHeaderVersion,
+		Version: arrival.frame.Version,
 		Mode:    domain.DatagramModeResponse,
 		Class:   domain.DatagramClassControl,
 		Src:     arrival.frame.Dst,

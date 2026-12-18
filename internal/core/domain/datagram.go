@@ -86,16 +86,8 @@ const (
 	DatagramDefaultMaxHops uint8 = 10
 )
 
-// DatagramHeaderVersion is the only header version this build understands.
-// The frame type name never changes; the version lives here alone, so an
-// older node recognises the command, reads `v` and drops silently instead
-// of tearing the connection down (docs/protocol/datagram.md §2).
-//
-// v2 dropped `req_caps` and `ext` from the envelope. Both the field set and
-// the signed transcript changed, so the two versions are not interchangeable
-// in either direction and had to be told apart by the one field every reader
-// consults before anything else.
-const DatagramHeaderVersion DatagramVersion = 2
+// DatagramHeaderVersion binds native routed frames to the mainnet transcript.
+const DatagramHeaderVersion DatagramVersion = 3
 
 const (
 	// DatagramBaseReplayWindow is the LAYER's base replay-cache window,
@@ -672,12 +664,8 @@ func validateWireName(s string, maxLen int) error {
 // two drift.
 type NetworkID string
 
-// MainnetID identifies peer sessions. Deployed v32 key records, HPKE,
-// datagrams, D4 and stores still bind LegacyMainnetID byte for byte.
-const (
-	LegacyMainnetID = "gazeta-devnet"
-	MainnetID       = "corsa-mainnet"
-)
+// MainnetID binds all native protocol 33 formats.
+const MainnetID = "corsa-mainnet"
 
 // String returns the wire/transcript form: UTF-8 bytes, no BOM
 // (docs/protocol/datagram.md §3.2).

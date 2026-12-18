@@ -94,6 +94,24 @@ func identityLookupSigningDomain(tag string, network domain.NetworkID) []byte {
 	return out
 }
 
+const MainnetRecordVersion = 2
+
+func RecordVersion(network domain.NetworkID) int {
+	if network == domain.MainnetID {
+		return MainnetRecordVersion
+	}
+	return domain.IdentityRecordVersion
+}
+
+// The separate tag prevents stripping the outer signature of a v32 record
+// and presenting the inner mainnet signature as a native v33 record.
+func recordSigningInput(network domain.NetworkID, body []byte) []byte {
+	if network == domain.MainnetID {
+		return append(identityLookupSigningDomain("corsa-identity-record-v2", network), body...)
+	}
+	return identityRecordSignedBytes(network, body)
+}
+
 // identityRecordSignedBytes is the exact byte string the owner signs:
 // DOMAIN || body_bytes.
 func identityRecordSignedBytes(network domain.NetworkID, body []byte) []byte {
@@ -164,7 +182,7 @@ func ParseSignedIdentityRecord(raw []byte) (SignedIdentityRecord, error) {
 	if err != nil {
 		return SignedIdentityRecord{}, err
 	}
-	if version != domain.IdentityRecordVersion {
+	if version != domain.IdentityRecordVersion && version != MainnetRecordVersion {
 		return SignedIdentityRecord{}, fmt.Errorf("%w: v=%d", ErrIdentityRecordVersionUnsupported, version)
 	}
 	body, err := recordBinaryField(fields, "body")
@@ -399,7 +417,7 @@ func VerifyIdentityRecord(record SignedIdentityRecord, network domain.NetworkID,
 	if expected.IsZero() {
 		return IdentityRecordBody{}, fmt.Errorf("%w: expected identity is unset", ErrIdentityRecordAddressMismatch)
 	}
-	if record.Version != domain.IdentityRecordVersion {
+	if record.Version != RecordVersion(network) {
 		return IdentityRecordBody{}, fmt.Errorf("%w: v=%d", ErrIdentityRecordVersionUnsupported, record.Version)
 	}
 	if len(record.Body) > domain.MaxIdentityRecordBodyBytes {
@@ -418,7 +436,7 @@ func VerifyIdentityRecord(record SignedIdentityRecord, network domain.NetworkID,
 	if err != nil {
 		return IdentityRecordBody{}, fmt.Errorf("%w: pubkey: %w", ErrIdentityRecordMalformed, err)
 	}
-	if !pubKey.Verify(identityRecordSignedBytes(network, record.Body), record.Sig) {
+	if !pubKey.Verify(recordSigningInput(network, record.Body), record.Sig) {
 		return IdentityRecordBody{}, ErrIdentityRecordSignature
 	}
 	if body.Mainnet {
@@ -534,9 +552,9 @@ func BuildSignedIdentityRecord(owner *identity.Identity, spec IdentityRecordSpec
 			ErrIdentityRecordTooLarge, len(body), domain.MaxIdentityRecordBodyBytes)
 	}
 	record := SignedIdentityRecord{
-		Version: domain.IdentityRecordVersion,
+		Version: RecordVersion(spec.Network),
 		Body:    body,
-		Sig:     ed25519.Sign(owner.PrivateKey, identityRecordSignedBytes(spec.Network, body)),
+		Sig:     ed25519.Sign(owner.PrivateKey, recordSigningInput(spec.Network, body)),
 	}
 	encoded, err := record.MarshalJSON()
 	if err != nil {

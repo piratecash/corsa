@@ -19,7 +19,7 @@ import (
 
 func layerKeyForTest(t *testing.T, owner *identity.Identity) domain.LayerPublicKey {
 	t.Helper()
-	key, err := owner.LayerEncapsulationKey(domain.NetworkID(networkName), domain.LayerKindMLKEM768, 1)
+	key, err := owner.LayerEncapsulationKey(domain.NetworkID(networkName), domain.LayerKindMLKEM768, domain.MainnetLayerGeneration)
 	if err != nil {
 		t.Fatal(err)
 	}

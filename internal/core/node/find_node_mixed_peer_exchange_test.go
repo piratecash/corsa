@@ -79,7 +79,7 @@ func TestOwnedFindNodeMixedV2KeepsEncryptedDirectMessages(t *testing.T) {
 		return relay.SubscriberCount(f1.Address) == 1 && relay.SubscriberCount(ordinary.Address) == 1
 	})
 
-	request := protocol.FindNodeRequest{ID: 41, Target: target.id, Challenge: domain.FindNodeChallenge{41}}
+	request := protocol.FindNodeRequest{Mainnet: true, ID: 41, Target: target.id, Challenge: domain.FindNodeChallenge{41}}
 	raw, err := protocol.MarshalFindNodeRequest(request)
 	if err != nil {
 		t.Fatal(err)

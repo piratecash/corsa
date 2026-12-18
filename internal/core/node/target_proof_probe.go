@@ -74,6 +74,7 @@ type relayReceiptProbes = targetProofProbes
 
 // targetProofProbe is one question in flight.
 type targetProofProbe struct {
+	network domain.NetworkID
 	purpose targetProofPurpose
 	target  domain.PeerIdentity
 	// hash is SHA-256 of the exact request bytes: the proof binds the
@@ -210,7 +211,8 @@ func (s *Service) askTargetProof(ctx context.Context, question targetProofQuesti
 	if err != nil {
 		return targetProofAnswer{}, fmt.Errorf("target proof: build the question: %w", err)
 	}
-	probe := targetProofProbe{
+	network := s.endpointNetwork(question.target)
+	probe := targetProofProbe{network: network,
 		purpose: question.purpose,
 		target:  question.target,
 		hash:    sha256.Sum256(payload),
@@ -226,7 +228,7 @@ func (s *Service) askTargetProof(ctx context.Context, question targetProofQuesti
 	defer probes.forget(label)
 
 	frame := protocol.DatagramFrame{
-		Version: domain.DatagramHeaderVersion, Mode: domain.DatagramModeRequest, Class: domain.DatagramClassControl,
+		Version: network.DatagramVersion(), Mode: domain.DatagramModeRequest, Class: domain.DatagramClassControl,
 		Src: label, Dst: question.target, TTL: domain.DatagramDefaultMaxHops, RoutePolicy: domain.RoutePolicyBest,
 		DType: domain.DTypeGetIdentity, Payload: payload,
 	}
@@ -265,7 +267,11 @@ func (a *postIdentityAuthorizer) Authorize(_ context.Context, delivery datagram.
 		return datagram.Accept()
 	}
 	probe, ours := layer.relayReceiptProbes.find(label.Raw())
-	if ours && !probe.verifies(layer.network, label.Raw(), payload) {
+	network := probe.network
+	if network == "" {
+		network = layer.network
+	}
+	if ours && !probe.verifies(network, label.Raw(), payload) {
 		return datagram.Reject(errors.New("identity lookup: target proof of a live question invalid"))
 	}
 	return datagram.Accept()

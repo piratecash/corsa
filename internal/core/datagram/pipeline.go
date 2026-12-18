@@ -1360,7 +1360,7 @@ func (p *Pipeline) sendLocalRouted(ctx context.Context, opts LocalSendOpts) Send
 		// at all, exactly as docs/protocol/datagram.md §3.4 requires.
 		return localRefusal(rejectedByExpiry)
 	}
-	transcript, err := protocol.BuildDatagramTranscript(frame, p.network)
+	transcript, err := protocol.BuildDatagramTranscript(frame, frame.Version.Network(p.network))
 	if err != nil {
 		return failedOutcome(true, err)
 	}

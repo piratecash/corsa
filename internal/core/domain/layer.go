@@ -110,7 +110,7 @@ const (
 	// publishes: a build that publishes nothing must still read the
 	// generations it knows, so a rollback to it keeps the history readable.
 	// Raising it changes which ciphertexts the node will try to open.
-	MaxSupportedLayerGen LayerGeneration = 1
+	MaxSupportedLayerGen LayerGeneration = MainnetLayerGeneration
 )
 
 // Valid reports whether g is inside the protocol range 1..2^32.

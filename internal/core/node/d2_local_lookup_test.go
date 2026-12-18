@@ -294,7 +294,7 @@ func TestLocalD2XORNeighborReplacement(t *testing.T) {
 func TestLocalD2RejectsUnboundAnswer(t *testing.T) {
 	_, key := readyTestInputs(t)
 	target := domain.PeerIdentityFromWire(key.Address)
-	request := protocol.FindNodeRequest{ID: 84, Target: target}
+	request := protocol.FindNodeRequest{Mainnet: true, ID: 84, Target: target}
 	request.Challenge[0] = 1
 	answer := ownedAnswerSignedIdentity(t, key, request)
 	wire, err := protocol.MarshalFindNodeAnswer(answer)
@@ -312,13 +312,17 @@ func TestLocalD2RejectsUnboundAnswer(t *testing.T) {
 		t.Fatal("accepted signature for previous challenge")
 	}
 	q.request = request
-	q.request.Mainnet = true
+	answer.Mainnet = false
+	changed, err := protocol.MarshalFindNodeAnswer(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
 	q.neighbor = target
-	if d.accept(&original, string(wire)) {
+	if d.accept(&original, string(changed)) {
 		t.Fatal("direct target changed a v2 request to v1")
 	}
 	q.neighbor[0] ^= 1
-	if d.accept(&original, string(wire)) {
+	if d.accept(&original, string(changed)) {
 		t.Fatal("relay changed a v2 request to v1")
 	}
 	q.request = request

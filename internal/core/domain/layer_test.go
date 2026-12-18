@@ -74,12 +74,12 @@ func TestLayerGenerationBounds(t *testing.T) {
 	}
 }
 
-// TestMaxSupportedLayerGenIsOne pins the first build's acceptance boundary.
+// TestMaxSupportedLayerGenIncludesMainnet pins the first build's acceptance boundary.
 // Raising it is a protocol decision with its own key-derivation review, not a
 // constant bump.
-func TestMaxSupportedLayerGenIsOne(t *testing.T) {
-	if MaxSupportedLayerGen != 1 {
-		t.Fatalf("MaxSupportedLayerGen = %d, want 1", MaxSupportedLayerGen)
+func TestMaxSupportedLayerGenIncludesMainnet(t *testing.T) {
+	if MaxSupportedLayerGen != MainnetLayerGeneration {
+		t.Fatalf("MaxSupportedLayerGen = %d, want 2", MaxSupportedLayerGen)
 	}
 }
 

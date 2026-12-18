@@ -194,7 +194,8 @@ func (h *getIdentityHandler) Handle(_ context.Context, delivery datagram.Deliver
 		return datagram.RejectDelivery(errors.New("identity lookup: requirement not understood"))
 	}
 
-	record, body := h.svc.SelfIdentityRecord()
+	network := delivery.Header().Network(h.network)
+	record, body := h.svc.recordForNetwork(network)
 	if record.Version == 0 {
 		return datagram.FailDelivery(errors.New("identity lookup: self record not issued"))
 	}
@@ -230,7 +231,7 @@ func (h *getIdentityHandler) Handle(_ context.Context, delivery datagram.Deliver
 	// strangers, which is a separate decision with its own cost.
 	if len(request.Sealed) > 0 {
 		label, ok := delivery.Header().Label()
-		if !ok || !h.acceptLivenessClaim(request.Sealed, label.Raw()) {
+		if !ok || !h.acceptClaimOn(network, request.Sealed, label.Raw(), domain.PeerIdentity{}) {
 			return datagram.RejectDelivery(errors.New("identity lookup: liveness claim rejected"))
 		}
 	}
@@ -241,7 +242,7 @@ func (h *getIdentityHandler) Handle(_ context.Context, delivery datagram.Deliver
 		if !ok {
 			return datagram.RejectDelivery(errors.New("identity lookup: request without a label"))
 		}
-		answer.TargetProof = protocol.SignTargetProof(h.svc.identity, h.network, label.Raw(), payload, record)
+		answer.TargetProof = protocol.SignTargetProof(h.svc.identity, network, label.Raw(), payload, record)
 	}
 	raw, err := protocol.BuildPostIdentityPayload(answer)
 	if err != nil {
@@ -268,6 +269,9 @@ func (h *getIdentityHandler) acceptLivenessClaim(sealed []byte, attemptLabel dom
 }
 
 func (h *getIdentityHandler) acceptClaimFrom(sealed []byte, attemptLabel, sessionPeer domain.PeerIdentity) bool {
+	return h.acceptClaimOn(h.network, sealed, attemptLabel, sessionPeer)
+}
+func (h *getIdentityHandler) acceptClaimOn(network domain.NetworkID, sealed []byte, attemptLabel, sessionPeer domain.PeerIdentity) bool {
 	svc := h.svc
 	if svc == nil || svc.identity == nil || svc.trust == nil {
 		return false
@@ -308,7 +312,7 @@ func (h *getIdentityHandler) acceptClaimFrom(sealed []byte, attemptLabel, sessio
 			continue
 		}
 		if protocol.VerifyLivenessToken(
-			svc.identity.BoxPrivateKey, h.network, askerBoxKey,
+			svc.identity.BoxPrivateKey, network, askerBoxKey,
 			claim.Asker, local, attemptLabel, claim.Epoch, claim.Token,
 		) {
 			return h.claimAttemptIsNew(attemptLabel)
@@ -377,7 +381,7 @@ func (h *getIdentityHandler) acceptRequesterTriple(delivery datagram.DeliveryCon
 	if !ok {
 		return false
 	}
-	if err := protocol.VerifyLookupRequester(pubKey, h.network, label.Raw(), request, delivery.LocalIdentity()); err != nil {
+	if err := protocol.VerifyLookupRequester(pubKey, delivery.Header().Network(h.network), label.Raw(), request, delivery.LocalIdentity()); err != nil {
 		// An unverifiable claim of "X asked about you" is slander, not
 		// metadata; the payload carries it, the payload goes.
 		return false
@@ -540,7 +544,17 @@ func (h *pushIdentityHandler) Handle(ctx context.Context, delivery datagram.Deli
 	if err != nil {
 		return datagram.RejectDelivery(err)
 	}
-	body, err := protocol.VerifyIdentityRecord(push.Record, h.network, signedSrc)
+	network := delivery.Header().Network(h.network)
+	sessionConn := domain.ConnID(0)
+	if channel, ok := delivery.IncomingPeer().Channel(); ok {
+		if conn, ok := channel.ConnID(); ok {
+			sessionConn = conn
+		}
+	}
+	if core := h.svc.netCoreForID(sessionConn); core != nil && h.network == domain.MainnetID && network != domain.PeerNetwork(int(core.ProtocolVersion())) {
+		return datagram.RejectDelivery(protocol.ErrIdentityRecordSignature)
+	}
+	body, err := protocol.VerifyIdentityRecord(push.Record, network, signedSrc)
 	if errors.Is(err, identity.ErrInvalidPublicKey) {
 		// The record's key is one no honest node holds. It is refused in
 		// silence: a penalty — and closing the session is one — is reserved
@@ -557,12 +571,6 @@ func (h *pushIdentityHandler) Handle(ctx context.Context, delivery datagram.Deli
 		return datagram.RejectDelivery(err)
 	}
 
-	sessionConn := domain.ConnID(0)
-	if channel, ok := delivery.IncomingPeer().Channel(); ok {
-		if conn, ok := channel.ConnID(); ok {
-			sessionConn = conn
-		}
-	}
 	if verdict := h.admitPushRate(pushSessionKey{peer: signedSrc, conn: sessionConn}); verdict != pushRateAdmit {
 		if verdict == pushRateCloseSession {
 			owner.end()
@@ -583,12 +591,12 @@ func (h *pushIdentityHandler) Handle(ctx context.Context, delivery datagram.Deli
 
 	var invocation *contactRecordStageAuthority
 	if h.kPort != nil {
-		invocation = h.kPort.prepareContactRecordPush(ctx, owner, h.network, signedSrc, push.Record)
+		invocation = h.kPort.prepareContactRecordPush(ctx, owner, network, signedSrc, push.Record)
 		if invocation != nil {
 			defer h.kPort.finishContactRecordPush(invocation)
 		}
 	}
-	outcome, err := h.svc.importVerifiedIdentityRecord(h.network, push.Record, body)
+	outcome, err := h.svc.importVerifiedIdentityRecord(network, push.Record, body)
 	if err != nil {
 		return datagram.FailDelivery(err)
 	}
@@ -617,7 +625,7 @@ func (h *pushIdentityHandler) Handle(ctx context.Context, delivery datagram.Deli
 			// The record is the current one and the contact said it itself
 			// over its own session: its live answer. Told after the store
 			// took it, with no lock held.
-			h.svc.ownSessionPushes.note(h.network, signedSrc, body.Seq, h.clock())
+			h.svc.ownSessionPushes.note(network, signedSrc, body.Seq, h.clock())
 			ebus.PublishIdentityRecordPushed(h.svc.eventBus, signedSrc)
 		}
 		return datagram.AcceptDelivery()
@@ -720,12 +728,13 @@ func (s *Service) sessionSupportsIdentityDiscovery(session *peerSession) bool {
 // hello/welcome. For a capable peer the push's reliability IS the session:
 // there is no ack and no timer, so a failed enqueue closes the session and
 // the reconnect handshake redistributes the record.
-func (s *Service) sendInitialIdentityPushOwned(ctx context.Context, peer domain.PeerIdentity, closeSession func(), owner *proofTransportOwner) {
+func (s *Service) sendInitialIdentityPushOwned(ctx context.Context, peer domain.PeerIdentity, closeSession func(), owner *proofTransportOwner, version int) {
 	layer := s.datagramLayer()
 	if layer == nil || peer.IsZero() {
 		return
 	}
-	record, _ := s.SelfIdentityRecord()
+	network := domain.PeerNetwork(version)
+	record, _ := s.recordForNetwork(network)
 	if record.Version == 0 {
 		return
 	}
@@ -739,7 +748,7 @@ func (s *Service) sendInitialIdentityPushOwned(ctx context.Context, peer domain.
 	}
 
 	frame := protocol.DatagramFrame{
-		Version:     domain.DatagramHeaderVersion,
+		Version:     network.DatagramVersion(),
 		Mode:        domain.DatagramModeRouted,
 		Class:       domain.DatagramClassControl,
 		Src:         domain.PeerIdentityFromWire(s.identity.Address),
@@ -761,7 +770,7 @@ func (s *Service) sendInitialIdentityPushOwned(ctx context.Context, peer domain.
 		MaxTTL:      1,
 		Time:        time.Now().UTC().Unix(),
 	}
-	signed, err := protocol.SignDatagram(frame, layer.network, s.identity.PrivateKey)
+	signed, err := protocol.SignDatagram(frame, network, s.identity.PrivateKey)
 	if err != nil {
 		log.Error().Err(err).Msg("push_identity_sign_failed")
 		return

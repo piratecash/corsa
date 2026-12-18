@@ -107,7 +107,7 @@ func newNodeDatagram(t *testing.T, mutate func(*protocol.DatagramFrame)) protoco
 // datagramTestNetwork is the network id bound into the transcript. Only the
 // signature depends on it, and none of these tests verifies a signature —
 // they test the wire path, which is deliberately network-agnostic.
-func datagramTestNetwork() domain.NetworkID { return domain.NetworkID("gazeta-devnet") }
+func datagramTestNetwork() domain.NetworkID { return domain.NetworkID(networkName) }
 
 func mustDatagramLine(t *testing.T, frame protocol.DatagramFrame) string {
 	t.Helper()

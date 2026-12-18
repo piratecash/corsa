@@ -56,7 +56,8 @@ const dmLayerProfile = domain.LayerProfile1
 const layerPrefixSeparator = "."
 
 // Equal-length signed markers preserve the relay and pending size limits.
-// Both carry profile 1. Only mp1 binds HPKE and receipts to corsa-mainnet.
+// All carry profile 1. mp1 and mp2 bind HPKE and receipts to corsa-mainnet. mp2 also binds key derivation and KIDs to that ID.
+const nativePrefix = "mp2."
 const mainnetPrefix = "mp1."
 const legacyPrefix = "lp1."
 
@@ -220,7 +221,9 @@ func sealLayeredCopy(binding layered.Binding, role domain.LayerRole, boxKey *ecd
 	if err != nil {
 		return sealedPart{}, err
 	}
-	if binding.MainnetContext {
+	if binding.Network == domain.MainnetID {
+		data = nativePrefix + strings.TrimPrefix(data, legacyPrefix)
+	} else if binding.MainnetContext {
 		data = mainnetPrefix + strings.TrimPrefix(data, legacyPrefix)
 	}
 	return sealedPart{
@@ -278,14 +281,22 @@ func classifyEnvelope(envelope sealedEnvelope) (domain.EnvelopeProtection, error
 	if err != nil {
 		return domain.EnvelopeProtection{}, err
 	}
-	if recipientCopy != senderCopy || strings.HasPrefix(envelope.Recipient.Data, mainnetPrefix) != strings.HasPrefix(envelope.Sender.Data, mainnetPrefix) {
+	if recipientCopy != senderCopy || copyPrefix(envelope.Recipient.Data) != copyPrefix(envelope.Sender.Data) {
 		return domain.EnvelopeProtection{}, fmt.Errorf("%w: copies are %s and %s", ErrLayerEnvelopeInvalid, recipientCopy, senderCopy)
 	}
 	return recipientCopy, nil
 }
 
+func copyPrefix(data string) string {
+	prefix, _, ok := strings.Cut(data, layerPrefixSeparator)
+	if !ok {
+		return ""
+	}
+	return prefix + layerPrefixSeparator
+}
+
 func classifyCopy(data string) (domain.EnvelopeProtection, error) {
-	if strings.HasPrefix(data, mainnetPrefix) {
+	if strings.HasPrefix(data, mainnetPrefix) || strings.HasPrefix(data, nativePrefix) {
 		return domain.LayeredEnvelopeProtection(domain.LayerProfile1)
 	}
 	prefix, _, marked := strings.Cut(data, layerPrefixSeparator)
@@ -328,7 +339,8 @@ func InspectEnvelope(senderAddress, senderPublicKeyBase64, recipientAddress, enc
 		return inspection, err
 	}
 	inspection.Protection = protection
-	inspection.Mainnet = strings.HasPrefix(verified.envelope.Recipient.Data, mainnetPrefix)
+	prefix := copyPrefix(verified.envelope.Recipient.Data)
+	inspection.Mainnet = prefix == mainnetPrefix || prefix == nativePrefix
 	return inspection, nil
 }
 
@@ -558,6 +570,14 @@ func (r networkLayers) openOuterLayer(opener layered.Opener, envelope sealedEnve
 		Nonce:     inner.nonce,
 	}
 	data := part.Data
+	if payload, native := strings.CutPrefix(data, nativePrefix); native {
+		if r.network != domain.MainnetID {
+			return innerSealContext{}, nil, ErrLayerEnvelopeInvalid
+		}
+		data = legacyPrefix + payload
+	} else if r.network == domain.MainnetID {
+		binding.Network = domain.LegacyMainnetID
+	}
 	if payload, ok := strings.CutPrefix(data, mainnetPrefix); ok {
 		binding.MainnetContext = true
 		data = legacyPrefix + payload

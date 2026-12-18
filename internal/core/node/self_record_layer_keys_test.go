@@ -22,7 +22,7 @@ import (
 
 // self_record_layer_keys_test.go: the own record states exactly the
 // layer_keys the running build issues, in both directions of an upgrade.
-// A build that publishes announces the layer key of generation 1 in every
+// A build that publishes announces the layer key of the published generation in every
 // record that accepts direct messages, and re-issues a stored record that
 // does not; a build that withholds — the build a node was rolled back to —
 // re-issues a stored record that carries the field without it. A stored
@@ -41,10 +41,10 @@ func layerKeysSelfRecordSpec(policy selfRecordLayerKeysPolicy) selfRecordSpec {
 }
 
 // ownLayerKeyAnnouncement is the announcement of owner's layer key of
-// generation 1 on network: what a publishing build states.
+// the published generation on network: what a publishing build states.
 func ownLayerKeyAnnouncement(t *testing.T, owner *identity.Identity, network domain.NetworkID) domain.LayerKeyAnnouncement {
 	t.Helper()
-	key, err := owner.LayerEncapsulationKey(network, domain.LayerKindMLKEM768, 1)
+	key, err := owner.LayerEncapsulationKey(network, domain.LayerKindMLKEM768, domain.PublishedGeneration(network))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,12 +52,12 @@ func ownLayerKeyAnnouncement(t *testing.T, owner *identity.Identity, network dom
 }
 
 // requireAnnouncesOwnLayerKey fails unless body announces exactly owner's
-// layer key of generation 1 on network.
+// layer key of the published generation on network.
 func requireAnnouncesOwnLayerKey(t *testing.T, body protocol.IdentityRecordBody, owner *identity.Identity, network domain.NetworkID) {
 	t.Helper()
 	want := domain.DeclaredRecordLayerKeys([]domain.LayerKeyAnnouncement{ownLayerKeyAnnouncement(t, owner, network)}, nil)
 	if !body.LayerKeys.SameStatement(want) {
-		t.Fatalf("the own record states layer_keys %s (%+v), want the own key of generation 1",
+		t.Fatalf("the own record states layer_keys %s (%+v), want the own key of the published generation",
 			body.LayerKeys.Presence(), body.LayerKeys.ForKind(domain.LayerKindMLKEM768).Keys())
 	}
 }
@@ -87,9 +87,9 @@ func storeOwnRecordWithLayerKeys(t *testing.T, store *trustStore, owner *identit
 		t.Fatal(err)
 	}
 	network := testRecordStoreNetwork.String()
-	signed := append([]byte("corsa-identity-record-v1\x00"), binary.BigEndian.AppendUint16(nil, uint16(len(network)))...)
+	signed := append([]byte("corsa-identity-record-v2\x00"), binary.BigEndian.AppendUint16(nil, uint16(len(network)))...)
 	signed = append(append(signed, network...), raw...)
-	record := protocol.SignedIdentityRecord{Version: domain.IdentityRecordVersion, Body: raw, Sig: ed25519.Sign(owner.PrivateKey, signed)}
+	record := protocol.SignedIdentityRecord{Version: protocol.RecordVersion(domain.NetworkID(network)), Body: raw, Sig: ed25519.Sign(owner.PrivateKey, signed)}
 	body, err := protocol.VerifyIdentityRecord(record, testRecordStoreNetwork, ownerID)
 	if err != nil {
 		t.Fatalf("the spliced record does not verify: %v", err)
@@ -395,6 +395,7 @@ func TestMainnetSelfRecordUpgradeKeepsLayerKeyAndAdvancesOnce(t *testing.T) {
 	owner := generatedIdentity(t)
 	now := time.Unix(1780000000, 0)
 	spec := layerKeysSelfRecordSpec(selfRecordLayerKeysPublished)
+	spec.network = domain.LegacyMainnetID
 	_, old, err := ensureSelfIdentityRecord(store, owner, spec, now)
 	if err != nil {
 		t.Fatal(err)

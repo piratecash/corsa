@@ -60,7 +60,7 @@ const (
 	// rollback stays an executable property of the re-issue rule.
 	selfRecordLayerKeysWithheld selfRecordLayerKeysPolicy = iota + 1
 	// selfRecordLayerKeysPublished — a record that accepts direct messages
-	// announces the owner's layer key of generation 1, the key key_material
+	// announces the owner's current layer key, the key key_material
 	// serves; a record without direct messages announces none, because the
 	// node serves none.
 	selfRecordLayerKeysPublished
@@ -68,7 +68,7 @@ const (
 
 // selfRecordLayerKeyGeneration is the one generation a publishing build
 // announces.
-const selfRecordLayerKeyGeneration = domain.FirstLayerGeneration
+const selfRecordLayerKeyGeneration = domain.MainnetLayerGeneration
 
 // errSelfRecordLayerKeysPolicyUnknown: a spec names no layer_keys policy
 // this build knows.
@@ -111,7 +111,7 @@ func publishedSelfLayerKeys(owner *identity.Identity, spec selfRecordSpec) (issu
 	if !spec.dm {
 		return issuedSelfLayerKeys{statement: domain.AbsentRecordLayerKeys()}, nil
 	}
-	key, err := owner.LayerEncapsulationKey(spec.network, domain.LayerKindMLKEM768, selfRecordLayerKeyGeneration)
+	key, err := owner.LayerEncapsulationKey(spec.network, domain.LayerKindMLKEM768, domain.PublishedGeneration(spec.network))
 	if err != nil {
 		return issuedSelfLayerKeys{}, fmt.Errorf("derive the announced layer key: %w", err)
 	}
@@ -191,6 +191,11 @@ func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec 
 	}
 	stored, storedBody, exists := trust.recordFor(spec.network, ownerID)
 	floor := domain.IdentityRecordSeq(owner.RecordSeqFloor)
+	if spec.network == domain.MainnetID {
+		if _, old, found := trust.recordFor(domain.LegacyMainnetID, ownerID); found {
+			floor = max(floor, old.Seq)
+		}
+	}
 	if exists && storedBody.Seq > floor && selfRecordMatchesSpec(storedBody, owner, spec, layerKeys.statement) {
 		return stored, storedBody, nil
 	}

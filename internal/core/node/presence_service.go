@@ -688,7 +688,7 @@ func (s *Service) forgetPresenceResolution(identity domain.PeerIdentity) {
 // When it returns false there is NO probe: presenceContactIsProbeable has
 // already refused the contact for the same reason, and sending an unsealed
 // probe anyway is the fail-open hole described there.
-func (s *Service) sealLivenessClaim(target, attemptLabel domain.PeerIdentity, at presenceInstant) ([]byte, bool) {
+func (s *Service) sealLivenessClaim(target, attemptLabel domain.PeerIdentity, at presenceInstant, network domain.NetworkID) ([]byte, bool) {
 	if s.identity == nil || s.identity.BoxPrivateKey == nil || target.IsZero() {
 		return nil, false
 	}
@@ -704,10 +704,7 @@ func (s *Service) sealLivenessClaim(target, attemptLabel domain.PeerIdentity, at
 	if !known {
 		return nil, false
 	}
-	network := s.LayerNetwork()
-	if layer := s.datagramLayer(); layer != nil {
-		network = layer.network
-	} else if !s.dhtPrimary() {
+	if s.datagramLayer() == nil && !s.dhtPrimary() {
 		return nil, false
 	}
 	sealed, err := protocol.SealLivenessProbe(

@@ -13,11 +13,11 @@ func ownDMRuntimeSourceErrors(sources map[string][]byte) []string {
 	failures := ownDMGuardErrors(sources, ownDMClosedReferences)
 	pins := map[string]string{
 		"node/runtime_unstarted_cleanup.go":        "94a78eef7dff84b575e0aff3e3790cd773847d7804ef217676d47bab50e38d6b",
-		"node/identity_record_admission_own_dm.go": "8037b80af62d390fef07e9601362c653c7c4bf1e3eed8bffaf801e10fd19805b",
+		"node/identity_record_admission_own_dm.go": "445e58250575353fccfa43e0e7c231dd5a39932651f52a37d1b24ce01deb1d59",
 		"node/identity_pin_own_dm_runtime.go":      "39b178ddcdeb0ee8979a264484dd2f5eea37e3f9a869e9568a768a965a194abb",
 		"node/find_node_ready_construction.go":     "d1921ad4fae20eb4048effa7bccf40f11512002a7510b2408823b672698dddbd",
-		"node/service.go":                          "3dba4f1325986651c1fc9236b2ed0f46a85235562a65a0b398e3ddbfecd164d7",
-		"service/desktop.go":                       "6aa42bd97345bf704d17b309674f4ff90620182c98095e158a15efe5581c4043",
+		"node/service.go":                          "507ec50c546b5c4996a45eff90cb4d754bd882a12bd1583d71e77b6386603b4e",
+		"service/desktop.go":                       "6e67d026b81ec14dfbbb3b539156107bf43a4fe4e25bc6b83c3a9d37b09c912a",
 		"sdk/runtime.go":                           "aec5e097765eb2c00b6694c4e619ae6eaf2633f82c1f6067ec0cb0431aa7dcc3",
 	}
 	for p, want := range pins {

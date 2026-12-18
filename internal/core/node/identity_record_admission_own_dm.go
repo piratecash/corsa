@@ -350,7 +350,7 @@ func (r *identityResolver) stageOwnDMRelationAdmission(ctx context.Context, slot
 		return relationAdmissionWait, errRelationAdmissionStale
 	}
 	current, present := r.svc.trust.recordLocked(trustRecordKey{network: r.network.String(), address: slot.observed.identity.String()})
-	if r.svc.trust.authorityReadErr != nil || !present || current.record.Version != domain.IdentityRecordVersion || current.body.Seq != v.sequence || !recordRequiresSessionV2(current.body.MinSession) || !bytes.Equal(current.record.Body, slot.body[:slot.bodyLen]) || !bytes.Equal(current.record.Sig, slot.signature[:]) {
+	if r.svc.trust.authorityReadErr != nil || !present || current.record.Version != protocol.RecordVersion(r.network) || current.body.Seq != v.sequence || !recordRequiresSessionV2(current.body.MinSession) || !bytes.Equal(current.record.Body, slot.body[:slot.bodyLen]) || !bytes.Equal(current.record.Sig, slot.signature[:]) {
 		return relationAdmissionWait, errRelationPinRecord
 	}
 	metadata := store.identities[slot.observed.identity].classMetadata()

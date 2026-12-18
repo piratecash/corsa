@@ -37,7 +37,7 @@ func clientLayerRecorder(c *DesktopClient) *contactLayerRequirementRecorder {
 func knowContactLayer(t *testing.T, c *DesktopClient, peer *identity.Identity) {
 	t.Helper()
 	network := c.localNode.LayerNetwork()
-	layerKey, err := peer.LayerEncapsulationKey(network, domain.LayerKindMLKEM768, domain.FirstLayerGeneration)
+	layerKey, err := peer.LayerEncapsulationKey(network, domain.LayerKindMLKEM768, domain.PublishedGeneration(network))
 	if err != nil {
 		t.Fatal(err)
 	}

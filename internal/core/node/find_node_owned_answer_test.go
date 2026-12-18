@@ -47,7 +47,7 @@ func ownedAnswerSignedIdentity(t *testing.T, target *identity.Identity, request 
 	}
 	var signature domain.FindNodeSignature
 	copy(signature[:], ed25519.Sign(target.PrivateKey, transcript))
-	return protocol.FindNodeAnswer{ID: request.ID, Target: request.Target, PublicKey: key, Signature: signature}
+	return protocol.FindNodeAnswer{Mainnet: request.Mainnet, ID: request.ID, Target: request.Target, PublicKey: key, Signature: signature}
 }
 
 // Real bytes cross the SAME genuine protected socket. These are precisely the

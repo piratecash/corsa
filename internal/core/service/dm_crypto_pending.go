@@ -176,7 +176,7 @@ func (d *DMCrypto) holdPendingDM(ctx context.Context, to domain.PeerIdentity, ms
 		return nil, err
 	}
 	body := string(sealed)
-	if d.protection.network == domain.LegacyMainnetID {
+	if network == domain.MainnetID {
 		body = mainnetPendingPrefix + strings.TrimPrefix(body, identity.PendingSealPrefix)
 	}
 	metadata, err := pendingRowMetadata(decision)
@@ -433,9 +433,11 @@ func (d *DMCrypto) openPendingRow(entry chatlog.Entry) (pendingRow, error) {
 func openPendingText(id *identity.Identity, network domain.NetworkID, ref domain.MessageRef, createdAt time.Time, decision domain.PendingDMDecision, body string) (pendingDMText, error) {
 	// Choose once before authentication. The row network is bound into
 	// both the key and AAD, so relabelling cannot open a different row.
-	if payload, ok := strings.CutPrefix(body, mainnetPendingPrefix); ok && network == domain.LegacyMainnetID {
+	if payload, ok := strings.CutPrefix(body, mainnetPendingPrefix); ok && (network == domain.LegacyMainnetID || network == domain.MainnetID) {
 		network = domain.MainnetID
 		body = identity.PendingSealPrefix + payload
+	} else if network == domain.MainnetID {
+		network = domain.LegacyMainnetID
 	}
 	plaintext, err := id.OpenPending(identity.PendingMessage{
 		Network: network, Recipient: domain.PeerIdentityFromWire(ref.Recipient), ID: domain.MessageID(ref.ID),

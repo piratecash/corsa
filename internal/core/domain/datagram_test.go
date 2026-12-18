@@ -170,8 +170,8 @@ func TestParseVersionBytes(t *testing.T) {
 	}
 	// v2 is the envelope without req_caps and ext: the field set and the
 	// transcript both changed, so the header version had to move with them.
-	if DatagramHeaderVersion != 2 {
-		t.Fatalf("DatagramHeaderVersion = %d, want 2", DatagramHeaderVersion)
+	if DatagramHeaderVersion != 3 {
+		t.Fatalf("DatagramHeaderVersion = %d, want 3", DatagramHeaderVersion)
 	}
 	if AuthVersionBase != 1 {
 		t.Fatalf("AuthVersionBase = %d, want 1", AuthVersionBase)

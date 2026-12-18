@@ -530,7 +530,7 @@ func runOwnedMixedP0Phases(t *testing.T, s *Service, from, target *ownedBareV2Pi
 
 	send := func(id domain.FindNodeRequestID, marker byte) protocol.FindNodeRequest {
 		t.Helper()
-		request := protocol.FindNodeRequest{ID: id, Target: target.id, Challenge: domain.FindNodeChallenge{marker}}
+		request := protocol.FindNodeRequest{Mainnet: true, ID: id, Target: target.id, Challenge: domain.FindNodeChallenge{marker}}
 		raw, err := protocol.MarshalFindNodeRequest(request)
 		if err != nil {
 			t.Fatal(err)

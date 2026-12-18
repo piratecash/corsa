@@ -14,7 +14,7 @@ import (
 // Finite exact Source closure for two test-only retained cells. No callback,
 // unbounded collector, mutable clock or new operational capability is allowed.
 func automaticEndpointTraceSourceErrors(sources map[string][]byte) []string {
-	pins := map[string]string{"service.go": "3dba4f1325986651c1fc9236b2ed0f46a85235562a65a0b398e3ddbfecd164d7", "find_node_owned_answer.go": "41ef5e34d3572a9cf1d30d6bb770030f597da2b93c986e216233e37916774d69", "find_node_owned_local_target.go": "3f72673fd435bb363ff434ef5fb728d61fc151e06f85b72a9e1a303599983915", "find_node_automatic_endpoint_trace_test.go": "85bd2c0c28681872c43a1b2d56d0f06f9f62c9a40f4c3035c98cf21869b15dc9"}
+	pins := map[string]string{"service.go": "507ec50c546b5c4996a45eff90cb4d754bd882a12bd1583d71e77b6386603b4e", "find_node_owned_answer.go": "41ef5e34d3572a9cf1d30d6bb770030f597da2b93c986e216233e37916774d69", "find_node_owned_local_target.go": "3f72673fd435bb363ff434ef5fb728d61fc151e06f85b72a9e1a303599983915", "find_node_automatic_endpoint_trace_test.go": "85bd2c0c28681872c43a1b2d56d0f06f9f62c9a40f4c3035c98cf21869b15dc9"}
 	var failures []string
 	for path, want := range pins {
 		if fmt.Sprintf("%x", sha256.Sum256(sources[path])) != want {

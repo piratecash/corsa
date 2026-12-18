@@ -30,9 +30,9 @@ func applyPriorIdentityRecord(dir *secretfile.Dir, name string, restored *identi
 	if err != nil {
 		return errors.New("invalid prior record")
 	}
-	network, err := domain.ParseNetworkID(networkName)
-	if err != nil {
-		return errors.New("invalid local identity record network")
+	network := domain.NetworkID(networkName)
+	if prior.Version == domain.IdentityRecordVersion {
+		network = domain.LegacyMainnetID
 	}
 	owner, err := domain.ParsePeerIdentity(restored.Address)
 	if err != nil {

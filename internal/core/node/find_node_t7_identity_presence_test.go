@@ -82,7 +82,7 @@ func TestOwnedFindNodeT7RealIdentityAndPresenceWhilePending(t *testing.T) {
 	}
 	resolverBefore := counts(datagram.LocalSenderIdentityResolver)
 	presenceBefore := counts(datagram.LocalSenderPresenceProber)
-	request := protocol.FindNodeRequest{ID: 71, Target: target.id, Challenge: domain.FindNodeChallenge{71}}
+	request := protocol.FindNodeRequest{Mainnet: true, ID: 71, Target: target.id, Challenge: domain.FindNodeChallenge{71}}
 	raw, err := protocol.MarshalFindNodeRequest(request)
 	if err != nil {
 		t.Fatal(err)

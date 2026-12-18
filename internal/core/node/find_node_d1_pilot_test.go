@@ -66,7 +66,7 @@ func TestD1PilotSignedLookup(t *testing.T) {
 
 	id, wire := dialPinnedD1PilotWire(t, net.Dialer{}, endpoint.String(), relay, true, true)
 	client := startOwnedBareV2PilotClient(t, id, wire)
-	request := protocol.FindNodeRequest{ID: 1, Target: target}
+	request := protocol.FindNodeRequest{Mainnet: true, ID: 1, Target: target}
 	rand.Read(request.Challenge[:])
 	raw, err := protocol.MarshalFindNodeRequest(request)
 	if err != nil {

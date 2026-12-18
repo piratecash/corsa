@@ -14,7 +14,7 @@ import (
 
 func TestNetworkDisplayName(t *testing.T) {
 	const private = "private-test"
-	if NetworkDisplayName(private) != private || CompatibilityNetworkID(private) != private {
+	if NetworkDisplayName(private) != private {
 		t.Fatal("changed a separate network")
 	}
 }

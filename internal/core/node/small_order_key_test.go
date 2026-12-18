@@ -233,7 +233,7 @@ func TestPushIdentityWithSmallOrderRecordKeyKeepsTheSession(t *testing.T) {
 			t.Fatalf("marshal body: %v", err)
 		}
 		record := protocol.SignedIdentityRecord{
-			Version: domain.IdentityRecordVersion,
+			Version: protocol.RecordVersion(testRecordStoreNetwork),
 			Body:    body,
 			Sig:     edforgery.UniversalSignature(),
 		}

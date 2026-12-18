@@ -8,7 +8,7 @@ The [measurement scope](../operations/d1-release-decision-proposal.md#measuremen
 
 ## English
 
-### Protocol 32 on mainnet
+### Protocols 33 and 32 on mainnet
 
 Ordinary peer sessions require TLS 1.3 and offer only `corsa/2/mainnet`.
 The two introductions and exporter-bound proofs use `corsa-mainnet`.
@@ -16,7 +16,10 @@ Each side rejects an introduction with a version below 32 before trusting
 the peer. A peer running 32 may still advertise a lower minimum.
 Plaintext probes receive no reply. A failed proof ends the connection.
 
-Nested D4 sessions keep their own proof domain and `corsa/2` ALPN.
+Nested D4 sessions prefer `corsa/2/overlay/mainnet` with the proof domain
+`corsa-mainnet/overlay_dm_v1/<challenge hex>`. Only a peer proving version 32
+may negotiate `corsa/2` and the corresponding v32 domain. A version mismatch
+terminates the handshake.
 [Key records](identity-lookup.md), [messages and receipts](layered-encryption.md)
 and [FIND_NODE](overlay_find_node.md) have independent format versions.
 Saved links remain importable. New QR codes, clipboard links and local
@@ -428,7 +431,7 @@ Local business ports are implemented and tested separately. Public confirm and v
 
 ## Русский
 
-### Протокол 32 в основной сети
+### Протоколы 33 и 32 в основной сети
 
 Пиры устанавливают TLS 1.3 и предлагают только `corsa/2/mainnet`.
 Обе стороны используют `corsa-mainnet` в приветствиях и доказательствах,
@@ -436,7 +439,10 @@ Local business ports are implemented and tested separately. Public confirm and v
 Пир с версией 32 может объявлять меньший минимум. Открытые пробы остаются
 без ответа. При ошибке проверки узел закрывает соединение.
 
-У вложенной сессии D4 собственная область подписи и ALPN `corsa/2`.
+Вложенная сессия D4 предпочитает ALPN `corsa/2/overlay/mainnet` с областью подписи
+`corsa-mainnet/overlay_dm_v1/<challenge в hex>`. Вариант `corsa/2` с прежним ID
+допустим только для пира, подтвердившего версию 32. Несоответствие версии
+прерывает установку сессии.
 [Записи ключей](identity-lookup.md), [сообщения и квитанции](layered-encryption.md)
 и [FIND_NODE](overlay_find_node.md) используют свои версии форматов.
 Сохранённые ссылки можно импортировать. Новые QR-коды, копируемые ссылки

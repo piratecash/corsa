@@ -176,7 +176,7 @@ decryption and file hash checks still apply. Loss of the path parks an
 unfinished download if mesh is still absent. The periodic sweep can open
 a fresh session and resume from the validated partial file.
 
-### Protocol 32
+### Protocols 33 and 32
 
 Peer sessions require protocol 32 or later. A local lookup sends FIND_NODE v2 over
 `corsa-mainnet`. Each relay preserves the request version, target and challenge.
@@ -186,7 +186,12 @@ The v1 frame format remains distinct from v2 even for the same challenge.
 Frame versions are independent of peer protocol numbers.
 
 The D4 target checks the ticket against the version of the reserved request.
-D4 secret hashing and inner TLS retain the `gazeta-devnet` base for compatibility.
+D4 binds its ticket secret and nested TLS proof to `corsa-mainnet` between
+33 endpoints, including through a 32 relay. A 32 endpoint requires the
+`gazeta-devnet` base. If the authenticated version corrects the initial
+estimate, the initiator requests a fresh ticket within the same budget
+before sending any data. This can delay first contact until the window resets.
+A failed proof ends the attempt.
 The DM envelope has its [own end-to-end choice](layered-encryption.md).
 
 ### Frame encoding
@@ -394,7 +399,7 @@ ID, подпись, разрешение на приём сообщений, п�
 загрузку на паузу. При следующей успешной попытке она продолжается
 с проверенного смещения в частичном файле.
 
-### Протокол 32
+### Протоколы 33 и 32
 
 Для соединения нужен протокол 32 или выше. Локальный поиск отправляет FIND_NODE v2
 через `corsa-mainnet`. Посредник сохраняет версию, цель и challenge запроса.
@@ -403,8 +408,22 @@ ID, подпись, разрешение на приём сообщений, п�
 владение ключом T. Даже при одинаковом challenge задания v1 и v2 разделены.
 У кадров и протокола соединения своя нумерация версий.
 
-В D4 цель проверяет версию билета по сохранённому запросу. Для совместимости
-хеш секрета и вложенная сессия TLS сохраняют базовый ID `gazeta-devnet`.
+В D4 цель проверяет билет по сохранённому запросу. Для хеша секрета и
+вложенной TLS-сессии между двумя узлами 33 используется `corsa-mainnet`,
+в том числе через посредника 32. Если один из участников переписки работает
+на 32, нужен `gazeta-devnet`. При расхождении предполагаемой и подтверждённой
+версий инициатор до отправки данных запрашивает новый билет в пределах общего
+лимита. Первая доставка может ждать обновления лимита. Ошибка проверки
+подписи завершает попытку.
+
+```mermaid
+flowchart TD
+    A["A · 33"] --> R["FIND_NODE v2 · посредник 32 или 33"]
+    R --> T["Проверить версию T во вложенной TLS-сессии"]
+    T -->|33| M["corsa-mainnet · запись v2 · поколение 2"]
+    T -->|32| C["Совместимость 32 · запись v1 · поколение 1"]
+    T -->|Ошибка| X["Остановить попытку"]
+```
 [Формат личного сообщения](layered-encryption.md) выбирают сами участники переписки.
 
 ### Кодирование кадров

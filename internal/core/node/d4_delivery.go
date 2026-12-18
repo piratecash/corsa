@@ -26,6 +26,8 @@ type d4Message struct {
 	Message protocol.Frame          `json:"message"`
 }
 
+func (m d4Message) withMessage(frame protocol.Frame) d4Message { m.Message = frame; return m }
+
 func (s *Service) d4Eligible(e protocol.Envelope) bool {
 	return s.dhtPrimary() && len(e.Payload) < protocol.MaxFrameLine && e.Topic == "dm" && e.Sender == s.identity.Address &&
 		e.Recipient != s.identity.Address && !domain.PeerIdentityFromWire(e.Recipient).IsZero() && !directmsg.HasV2EnvelopePrefix(e.Payload)
@@ -103,19 +105,9 @@ func (s *Service) startD4(due dueDispatch) bool {
 			return
 		}
 		stage = "lookup"
-		result, first, secret, err := s.lookupD2(s.runCtx, domain.PeerIdentityFromWire(e.Recipient), true)
-		if err != nil {
-			due.waitingD4 = errors.Is(err, errD2NoNeighbor) || errors.Is(err, errD2Busy)
-			return
-		}
-		stage = "session"
-		p := &d4Path{request: result.Request, down: first.core}
-		if !s.d4Reserve(p) {
-			return
-		}
-		s.d4Session(s.runCtx, p, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer) {
+		err := s.dialD4(s.runCtx, domain.PeerIdentityFromWire(e.Recipient), 2, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer, ticket d4Message) {
 			stage = "admission"
-			packet, err := json.Marshal(d4Message{Secret: secret, Ticket: result.Answer, Message: message})
+			packet, err := json.Marshal(ticket.withMessage(message))
 			if err != nil || len(packet) >= protocol.MaxFrameLine || peer.Identity.String() != e.Recipient {
 				return
 			}
@@ -149,6 +141,9 @@ func (s *Service) startD4(due dueDispatch) bool {
 				stage = "delivered"
 			}
 		})
+		if err != nil {
+			due.waitingD4 = errors.Is(err, errD2NoNeighbor) || errors.Is(err, errD2Busy)
+		}
 	}) {
 		release()
 		return false
@@ -160,7 +155,7 @@ func (s *Service) d4Accept(p *d4Path) {
 	s.d4Session(s.runCtx, p, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer) {
 		raw, err := bufio.NewReaderSize(conn, protocol.MaxFrameLine).ReadSlice('\n')
 		var packet d4Message
-		if err != nil || json.Unmarshal(raw, &packet) != nil || d4Challenge(packet.Secret) != p.request.Challenge {
+		if err != nil || json.Unmarshal(raw, &packet) != nil || challengeForNetwork(domain.PeerNetwork(peer.Intro.Version), packet.Secret) != p.request.Challenge {
 			return
 		}
 		// Only the ID is rewritten at each hop. The signed target and
@@ -175,11 +170,11 @@ func (s *Service) d4Accept(p *d4Path) {
 			return
 		}
 		if frame.Type == d4GetKeys {
-			s.d4AnswerKeys(conn)
+			s.d4AnswerKeys(conn, domain.PeerNetwork(peer.Intro.Version))
 			return
 		}
 		if frame.Type == d4Presence {
-			s.answerD4Presence(conn, peer.Identity, frame)
+			s.answerD4Presence(conn, peer.Identity, frame, domain.PeerNetwork(peer.Intro.Version))
 			return
 		}
 		if frame.Type == d4Reactions {
@@ -230,7 +225,7 @@ func (s *Service) d4Reply(ctx context.Context, msg incomingMessage) {
 
 // One operation on a fresh, authenticated D4 path. Once a write might have
 // reached the target the caller must not send a parallel copy via mesh.
-func (s *Service) d4Contact(parent context.Context, target domain.PeerIdentity, frame protocol.Frame) (wrote bool, reply []byte) {
+func (s *Service) d4Contact(parent context.Context, target domain.PeerIdentity, frame protocol.Frame, bind func(domain.NetworkID) (string, bool)) (wrote bool, reply []byte) {
 	if !s.dhtPrimary() || s.runCtx == nil || target.IsZero() || s.isSelfIdentity(target) || !d4FrameFits(frame) {
 		return
 	}
@@ -255,22 +250,23 @@ func (s *Service) d4Contact(parent context.Context, target domain.PeerIdentity, 
 	default:
 		return
 	}
-	result, first, secret, err := s.lookupD2Attempts(ctx, target, true, attempts)
-	if err != nil {
-		return
-	}
-	path := &d4Path{request: result.Request, down: first.core}
-	if !s.d4Reserve(path) {
-		return
-	}
-	s.d4Session(ctx, path, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer) {
+	_ = s.dialD4(ctx, target, attempts, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer, ticket d4Message) {
 		if ctx.Err() != nil || peer.Identity != target || !slices.Contains(peer.Intro.Capabilities, capability) {
 			return
 		}
 		if frame.Type == d4Presence && !s.contactForPresence(target) {
 			return
 		}
-		packet, err := json.Marshal(d4Message{Secret: secret, Ticket: result.Answer, Message: frame})
+		// The endpoint may have upgraded since a background probe or
+		// datagram was prepared. Bind it before the first write.
+		if bind != nil {
+			body, ok := bind(domain.PeerNetwork(peer.Intro.Version))
+			if !ok {
+				return
+			}
+			frame.Body = body
+		}
+		packet, err := json.Marshal(ticket.withMessage(frame))
 		if err != nil || len(packet) >= protocol.MaxFrameLine {
 			return
 		}

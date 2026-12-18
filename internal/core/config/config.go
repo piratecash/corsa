@@ -516,7 +516,7 @@ const (
 	ClientVersionMinor = 1
 	ClientVersionBuild = 77
 	// Mainnet peers must support the dedicated TLS proof domain.
-	ProtocolVersion        = 32
+	ProtocolVersion        = 33
 	MinimumProtocolVersion = 32
 	DefaultOutgoingPeers   = 8
 	DefaultPeerPort        = "64646"
@@ -532,15 +532,6 @@ func NetworkDisplayName(id string) string {
 		return DefaultNetwork
 	}
 	return id
-}
-
-// CompatibilityNetworkID selects the v32 format and store ID from an
-// application setting. Never normalize a received signature domain.
-func CompatibilityNetworkID(name string) string {
-	if name == DefaultNetwork {
-		return domain.LegacyMainnetID
-	}
-	return name
 }
 
 // CorsaVersion is the canonical release version string ("MAJOR.MINOR.BUILD").

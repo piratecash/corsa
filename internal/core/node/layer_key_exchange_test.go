@@ -100,10 +100,10 @@ func newKeyMaterialFixture(t *testing.T) keyMaterialFixture {
 	return keyMaterialFixture{owner: owner, local: local, exchange: exchange, timers: timers}
 }
 
-// layerKeyOf derives id's kind-1 key of generation 1 the way the node does.
+// layerKeyOf derives id's kind-1 key of the published generation the way the node does.
 func layerKeyOf(t *testing.T, id *identity.Identity) domain.LayerPublicKey {
 	t.Helper()
-	key, err := id.LayerEncapsulationKey(keyMaterialTestNetwork, domain.LayerKindMLKEM768, 1)
+	key, err := id.LayerEncapsulationKey(keyMaterialTestNetwork, domain.LayerKindMLKEM768, domain.MainnetLayerGeneration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func announcementOf(key domain.LayerPublicKey) domain.LayerKeyAnnouncement {
 
 func keyMaterialRequestPayload(t *testing.T) []byte {
 	t.Helper()
-	payload, err := protocol.KeyMaterialRequest{Kind: domain.LayerKindMLKEM768, Gen: 1}.MarshalBinary()
+	payload, err := protocol.KeyMaterialRequest{Kind: domain.LayerKindMLKEM768, Gen: domain.MainnetLayerGeneration}.MarshalBinary()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -857,7 +857,7 @@ func TestKeyMaterialFramesCarryNoSecret(t *testing.T) {
 	secrets := secretscan.Secrets{}
 	secrets.AddEd25519("owner", fx.owner.PrivateKey)
 	secrets.Add("owner/box-private", fx.owner.BoxPrivateKey.Bytes())
-	seed, err := secrets.AddLayerKeygen("owner", fx.owner.PrivateKey.Seed(), keyMaterialTestNetwork.String(), 1)
+	seed, err := secrets.AddLayerKeygen("owner", fx.owner.PrivateKey.Seed(), keyMaterialTestNetwork.String(), uint64(domain.MainnetLayerGeneration))
 	if err != nil {
 		t.Fatal(err)
 	}

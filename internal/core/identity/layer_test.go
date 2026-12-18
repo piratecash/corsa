@@ -564,7 +564,7 @@ func TestLayerSecretsNeverLeave(t *testing.T) {
 	_, failures["wrong info"] = id.OpenLayer(testLayerNetwork, domain.LayerKindMLKEM768, 1, enc, []byte("x"), ciphertext)
 	_, failures["short enc"] = id.OpenLayer(testLayerNetwork, domain.LayerKindMLKEM768, 1, enc[:10], info, ciphertext)
 	_, failures["classic kind"] = id.OpenLayer(testLayerNetwork, domain.LayerKindClassic, 1, enc, info, ciphertext)
-	_, failures["gen above max"] = id.LayerEncapsulationKey(testLayerNetwork, domain.LayerKindMLKEM768, 2)
+	_, failures["gen above max"] = id.LayerEncapsulationKey(testLayerNetwork, domain.LayerKindMLKEM768, domain.MaxSupportedLayerGen+1)
 	_, failures["bad network"] = id.LayerEncapsulationKey("", domain.LayerKindMLKEM768, 1)
 	for name, failure := range failures {
 		if failure == nil {

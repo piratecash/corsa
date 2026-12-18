@@ -97,11 +97,32 @@ func (s *Store) Update(ctx context.Context, key domain.ContactLayerRequirementKe
 	// cleanup, and its own error adds nothing to the one being returned.
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx,
+	claim, err := tx.ExecContext(ctx,
 		`INSERT INTO contact_layer_requirements (network, self, peer, kind) VALUES (?, ?, ?, ?)
 		 ON CONFLICT (network, self, peer, kind) DO NOTHING`,
-		keyArgs(key)...); err != nil {
+		keyArgs(key)...)
+	if err != nil {
 		return domain.ContactLayerRequirement{}, fmt.Errorf("layerrequirement: claim the row of %s: %w", key.Peer, err)
+	}
+	// Import the v32 floor and immutable pins under the same write lock.
+	// Keep the original rows intact for rollback and history.
+	if key.Network == domain.MainnetID {
+		inserted, e := claim.RowsAffected()
+		if e != nil {
+			return domain.ContactLayerRequirement{}, e
+		}
+		if inserted == 1 {
+			prior, e := load32(ctx, tx, key)
+			if e != nil {
+				return domain.ContactLayerRequirement{}, e
+			}
+			if e = writeRequirement(ctx, tx, prior); e != nil {
+				return domain.ContactLayerRequirement{}, e
+			}
+			if e = writeNewPins(ctx, tx, key, domain.NewContactLayerRequirement(key).Pins, prior.Pins); e != nil {
+				return domain.ContactLayerRequirement{}, e
+			}
+		}
 	}
 	current, err := load(ctx, tx, key)
 	if err != nil {
@@ -148,6 +169,14 @@ type storedRow struct {
 	classicUntilKeys, fileKeyRequired                    bool
 }
 
+func load32(ctx context.Context, db rowReader, key domain.ContactLayerRequirementKey) (domain.ContactLayerRequirement, error) {
+	old := key
+	old.Network = domain.LegacyMainnetID
+	r, err := load(ctx, db, old)
+	r.Key = key
+	return r, err
+}
+
 func load(ctx context.Context, db rowReader, key domain.ContactLayerRequirementKey) (domain.ContactLayerRequirement, error) {
 	var row storedRow
 	err := db.QueryRowContext(ctx,
@@ -158,6 +187,9 @@ func load(ctx context.Context, db rowReader, key domain.ContactLayerRequirementK
 		keyArgs(key)...).Scan(&row.requiredSeq, &row.releasedSeq, &row.ek, &row.ekGen, &row.downgradedSeq,
 		&row.negativeSeq, &row.negativeAt, &row.keyConflicts, &row.checkedAt, &row.classicUntilKeys, &row.fileKeyRequired)
 	if errors.Is(err, sql.ErrNoRows) {
+		if key.Network == domain.MainnetID {
+			return load32(ctx, db, key)
+		}
 		return domain.NewContactLayerRequirement(key), nil
 	}
 	if err != nil {

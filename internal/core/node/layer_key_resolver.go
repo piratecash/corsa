@@ -79,6 +79,10 @@ func (s *Service) OwnLayerKey() (domain.LayerPublicKey, error) {
 // received it (EnsureLayerKey).
 func (s *Service) VerifiedRecord(network domain.NetworkID, peer domain.PeerIdentity) (domain.VerifiedRecordView, bool) {
 	body, storedAt, found := s.trust.storedRecordFor(network, peer)
+	if !found && network == domain.MainnetID {
+		network = domain.LegacyMainnetID
+		body, storedAt, found = s.trust.storedRecordFor(network, peer)
+	}
 	if !found {
 		return domain.VerifiedRecordView{}, false
 	}
@@ -166,6 +170,9 @@ func (s *Service) liveLayerRecord(ctx context.Context, network domain.NetworkID,
 	answer, err := protocol.ParsePostIdentityPayload(asked.payload)
 	if err != nil {
 		return domain.VerifiedRecordView{}, fmt.Errorf("layer key: read the live answer of %s: %w", peer, err)
+	}
+	if answer.Record.Version == domain.IdentityRecordVersion && network == domain.MainnetID {
+		network = domain.LegacyMainnetID
 	}
 	body, err := protocol.VerifyIdentityRecord(answer.Record, network, peer)
 	if err != nil {
@@ -280,6 +287,11 @@ func (r layerKeyResolution) findRecord(ctx context.Context, request domain.Layer
 // the record says now — otherwise the best generation the record lists.
 func layerKeyToFetch(request domain.LayerKeyRequest, record domain.Optional[domain.VerifiedRecordView]) (domain.LayerKeyAnnouncement, error) {
 	if pinned, present := request.Pinned.Get(); present {
+		if view, ok := record.Get(); ok && request.Network == domain.MainnetID {
+			if next, found := view.LayerKeys.ForKind(request.Kind).BestSupported(); found && next.Gen > pinned.Gen {
+				return next, nil
+			}
+		}
 		return pinned, nil
 	}
 	view, found := record.Get()

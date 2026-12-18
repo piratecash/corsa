@@ -74,7 +74,7 @@ func runOwnedActiveCapacityPhases(t *testing.T, s *Service, clients []*ownedBare
 	source, target := clients[0], clients[1]
 	send := func(id domain.FindNodeRequestID) protocol.FindNodeRequest {
 		t.Helper()
-		request := protocol.FindNodeRequest{ID: id, Target: target.id, Challenge: domain.FindNodeChallenge{byte(id)}}
+		request := protocol.FindNodeRequest{Mainnet: true, ID: id, Target: target.id, Challenge: domain.FindNodeChallenge{byte(id)}}
 		wire, err := protocol.MarshalFindNodeRequest(request)
 		if err != nil {
 			t.Fatal(err)

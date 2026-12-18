@@ -157,6 +157,24 @@ func TestMainnetNegotiatesOneProofDomainPerSession(t *testing.T) {
 		return local
 	}
 	d32, l32 := mainnet(dialer), mainnet(listener)
+	ticket := domain.FindNodeChallenge{1, 2, 3}
+	d33, err := NewD4Local(dialer.id, ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l33, err := NewD4Local(listener.id, ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := domain.NetworkID(domain.LegacyMainnetID + d33.d4Path)
+	oldDial, err := NewLocal(dialer.id, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldAccept, err := NewLocal(listener.id, old)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name   string
 		d, l   Local
@@ -164,6 +182,12 @@ func TestMainnetNegotiatesOneProofDomainPerSession(t *testing.T) {
 		want   string
 	}{
 		{"32-32", d32, l32, 32, 32, "corsa-mainnet"},
+		{"outer-33-32", d32, l32, 33, 32, domain.MainnetID},
+		{"outer-33-33", d32, l32, 33, 33, domain.MainnetID},
+		{"overlay-33-33", d33, l33, 33, 33, domain.MainnetID + d33.d4Path},
+		{"overlay-32-33", oldDial, l33, 32, 33, old.String()},
+		{"overlay-33-32", d33, oldAccept, 33, 32, old.String()},
+		{"overlay-refuse-downgrade", d33, oldAccept, 33, 33, ""},
 		{"31-only-intro", d32, l32, 31, 32, ""},
 		{"32-old-alpn", d32, listener.local, 32, 32, ""},
 		{"old-alpn-32", dialer.local, l32, 32, 32, ""},

@@ -309,13 +309,13 @@ func TestRequirementIsMonotonic(t *testing.T) {
 // generation is pinned for good, but is not what this build uses.
 func TestPositiveRecordWithAnUnsupportedGenerationPinsIt(t *testing.T) {
 	key := ruleTestLayerKey(t, 1)
-	newer := domain.LayerKeyAnnouncement{Kind: domain.LayerKindMLKEM768, Gen: 2, KID: domain.LayerKeyIDOf([]byte("generation two"))}
+	newer := domain.LayerKeyAnnouncement{Kind: domain.LayerKindMLKEM768, Gen: 3, KID: domain.LayerKeyIDOf([]byte("generation three"))}
 	merge, err := mergePositiveLayerRecord(domain.NewContactLayerRequirement(ruleTestKey(t)), 5,
 		[]domain.LayerKeyAnnouncement{announcementOfKey(key), newer}, ruleTestNow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kid, ok := merge.next.Pins.Pinned(2); !ok || kid != newer.KID {
+	if kid, ok := merge.next.Pins.Pinned(3); !ok || kid != newer.KID {
 		t.Fatal("the newer generation was not pinned")
 	}
 	if gen, kid, ok := merge.next.BestPinned(); !ok || gen != 1 || kid != key.KID {

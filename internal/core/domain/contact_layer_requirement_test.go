@@ -73,7 +73,7 @@ func TestLayerKeyPinsAreValidatedAndAnswerTheBestSupported(t *testing.T) {
 	}
 	// Generation 2 is above what this build reads: pinned, never used.
 	gen, kid, ok := pins.BestSupported()
-	if !ok || gen != 1 || kid != kid1 {
+	if !ok || gen != 2 || kid != kid2 {
 		t.Fatalf("BestSupported = %d, %v, %v", gen, kid, ok)
 	}
 	if _, _, ok := (LayerKeyPins{}).BestSupported(); ok {

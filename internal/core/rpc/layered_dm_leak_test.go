@@ -36,7 +36,7 @@ import (
 // through the production stack — two running nodes, their state
 // databases, desktop clients, routers and the RPC command tables the
 // desktop and the SDK register — and scans everything that leaves the
-// owner's keys: the RPC answers of every new command, the mp1. frames on
+// owner's keys: the RPC answers of every new command, the mp2. frames on
 // the wire and in history, the identity records with layer_keys, the
 // pd2. rows of the pending queue, the metadata of the chatlog rows, the
 // database files themselves, the views and echoes the interface renders,
@@ -433,7 +433,7 @@ func TestLayeredDMArtifactsCarryNoSecret(t *testing.T) {
 	corpus["log"] = captured.String()
 	corpus.openEnvelopes()
 
-	requireCorpusHolds(t, corpus, "mp1.", "pd2.", "layer_keys", "classic_reason", "send_without_layer", "awaiting_key", "confirm_token",
+	requireCorpusHolds(t, corpus, "mp2.", "pd2.", "layer_keys", "classic_reason", "send_without_layer", "awaiting_key", "confirm_token",
 		"dm_queue_sent_without_layer_by_user")
 	for what, rendered := range corpus {
 		secrets.AssertAbsent(t, what, rendered)

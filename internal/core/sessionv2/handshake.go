@@ -111,6 +111,7 @@ type Local struct {
 	identity *identity.Identity
 	network  domain.NetworkID
 	mainnet  bool
+	d4Path   string
 	pubKey   string
 	boxKey   string
 	boxSig   string
@@ -126,6 +127,15 @@ func NewMainnetLocal(id *identity.Identity) (Local, error) {
 	}
 	local.mainnet = true
 	return local, nil
+}
+
+// NewD4Local negotiates the endpoint domain inside the TLS transcript.
+// Only a proven v32 peer can use the original ALPN on an overlay path.
+func NewD4Local(id *identity.Identity, ticket domain.FindNodeChallenge) (Local, error) {
+	path := fmt.Sprintf("/overlay_dm_v1/%x", ticket[:])
+	l, err := NewLocal(id, domain.NetworkID(domain.MainnetID+path))
+	l.d4Path = path
+	return l, err
 }
 
 // NewLocal binds this node's identity to its network.
@@ -384,7 +394,12 @@ func runHandshake(ctx context.Context, conn *tls.Conn, deadlines *handshakeDeadl
 		return ProvenSession{}, fmt.Errorf("%w: %v", ErrNotV2, err)
 	}
 	state := conn.ConnectionState()
-	if state.Version != tls.VersionTLS13 || state.NegotiatedProtocol != local.alpn() {
+	compat32 := local.d4Path != "" && state.NegotiatedProtocol == ALPN
+	if compat32 {
+		local.network = domain.NetworkID(domain.LegacyMainnetID + local.d4Path)
+		intro.Network = local.network.String()
+	}
+	if state.Version != tls.VersionTLS13 || (!compat32 && state.NegotiatedProtocol != local.alpn()) {
 		return ProvenSession{}, ErrNotV2
 	}
 	exporter, err := state.ExportKeyingMaterial(ExporterLabel, nil, ExporterLength)
@@ -409,9 +424,15 @@ func runHandshake(ctx context.Context, conn *tls.Conn, deadlines *handshakeDeadl
 		if peer, err = receiveProvenPeer(conn, local, role, expect, exporter); err != nil {
 			return ProvenSession{}, err
 		}
+		if local.d4Path != "" && compat32 != (peer.Intro.Version == 32) {
+			return ProvenSession{}, ErrIntro
+		}
 	} else {
 		if peer, err = receiveProvenPeer(conn, local, role, expect, exporter); err != nil {
 			return ProvenSession{}, err
+		}
+		if local.d4Path != "" && compat32 != (peer.Intro.Version == 32) {
+			return ProvenSession{}, ErrIntro
 		}
 		if err := sendIntroAndProof(sconn, local, intro, role, exporter); err != nil {
 			return ProvenSession{}, err

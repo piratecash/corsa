@@ -14,7 +14,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/protocol"
 )
 
-const testRecordStoreNetwork = domain.NetworkID("gazeta-devnet")
+const testRecordStoreNetwork = domain.NetworkID(networkName)
 
 // issueTestRecord builds and self-verifies a record for owner, returning
 // the pair rememberRecord expects from its verify-then-import caller.
@@ -585,5 +585,49 @@ func TestTrustStoreStaleSnapshotCannotClobberNewer(t *testing.T) {
 	}
 	if _, _, ok := reloaded.recordFor(testRecordStoreNetwork, body.Address); !ok {
 		t.Fatal("a stale snapshot overwrote the newer trust store on disk")
+	}
+}
+
+func TestMainnet33UpgradeExistingTrustStore(t *testing.T) {
+	store, path := newRecordTestStore(t)
+	owner := generatedIdentity(t)
+	spec := layerKeysSelfRecordSpec(selfRecordLayerKeysPublished)
+	spec.network = domain.LegacyMainnetID
+	spec.mainnet = true
+	now := time.Now()
+	old, prior, err := ensureSelfIdentityRecord(store, owner, spec, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	self := trustedContact{Address: owner.Address, PubKey: identity.PublicKeyBase64(owner.PublicKey)}
+	store, err = loadTrustStore(path, self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup, err := os.ReadFile(path + ".pre-v33")
+	if err != nil || string(backup) != string(before) {
+		t.Fatalf("missing original trust file: %v", err)
+	}
+	spec.network = domain.MainnetID
+	spec.mainnet = false
+	native, body, err := ensureSelfIdentityRecord(store, owner, spec, now)
+	if err != nil || native.Version != 2 || body.Seq != prior.Seq.Next() || body.LayerKeys.SameStatement(prior.LayerKeys) {
+		t.Fatalf("bad upgrade: %v", err)
+	}
+	store, err = loadTrustStore(path, self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compat, _, ok := store.recordFor(domain.LegacyMainnetID, body.Address)
+	if !ok || string(compat.Sig) != string(old.Sig) {
+		t.Fatal("original signature lost")
+	}
+	again, _, err := ensureSelfIdentityRecord(store, owner, spec, now.Add(time.Hour))
+	if err != nil || string(again.Sig) != string(native.Sig) {
+		t.Fatalf("upgrade is not stable: %v", err)
 	}
 }

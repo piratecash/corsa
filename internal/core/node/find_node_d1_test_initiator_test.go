@@ -280,7 +280,7 @@ func (driver *d1TestInitiator) Start(ctx context.Context, target domain.PeerIden
 	if len(peers) == 0 {
 		return nil, d1TestResult{status: d1TestNoNeighbours}
 	}
-	lookup := &d1TestLookup{owner: driver, ctx: ctx, started: now, request: protocol.FindNodeRequest{ID: driver.next, Target: target}}
+	lookup := &d1TestLookup{owner: driver, ctx: ctx, started: now, request: protocol.FindNodeRequest{Mainnet: true, ID: driver.next, Target: target}}
 	if _, err := rand.Read(lookup.request.Challenge[:]); err != nil {
 		return nil, d1TestResult{err: err}
 	}

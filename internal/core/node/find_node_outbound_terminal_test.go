@@ -560,7 +560,7 @@ func TestFindNodeOutboundInitialPushFaultEndsProvisionalOriginal(t *testing.T) {
 	go func() {
 		defer close(done)
 		barrier.beginTrigger(t, f)
-		f.dialer.sendInitialIdentityPushOwned(t.Context(), p.peerIdentity, func() { _ = p.Close() }, original)
+		f.dialer.sendInitialIdentityPushOwned(t.Context(), p.peerIdentity, func() { _ = p.Close() }, original, p.version)
 	}()
 	f1Await(t, barrier.entered, "actual initial enqueue fault")
 	barrier.assertTrigger(t)
