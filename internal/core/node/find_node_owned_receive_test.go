@@ -58,7 +58,7 @@ func TestOwnedReceiveStrictParserReturnsNoPartialIngress(t *testing.T) {
 	wire, _ := ownedReceiveWire(t, original.Identity())
 	for _, bad := range []string{
 		strings.Replace(wire, "{", `{"type":"dm",`, 1),
-		strings.Replace(wire, `"v":1`, `"v":3`, 1), // v2 is valid on mainnet.
+		strings.Replace(wire, `"v":2`, `"v":3`, 1),
 		strings.Repeat("x", protocol.MaxFindNodeFrameBytes+1),
 	} {
 		if bad == wire {

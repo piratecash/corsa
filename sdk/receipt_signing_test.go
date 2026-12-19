@@ -60,9 +60,8 @@ func TestSDKDirectMessageRequiresSignedReceiptsBeforeAndAfterConnecting(t *testi
 	})
 	connected := send("sealed after both endpoints connect")
 	_, readerRecord := reader.nodeService.SelfIdentityRecord()
-	network := domain.NetworkID(domain.LegacyMainnetID) // Classic v1 receipts retain their wire ID.
 	for _, ref := range []domain.MessageRef{queued, connected} {
-		waitForSDKSignedReceipt(t, author, network, ref, string(readerRecord.PubKey), protocol.ReceiptStatusDelivered)
+		waitForSDKSignedReceipt(t, author, ref, string(readerRecord.PubKey), protocol.ReceiptStatusDelivered)
 		for _, store := range []*chatlog.Store{authorStore, readerStore} {
 			ownDMRuntimeWait(t, "SDK did not persist the protected delivery", func() bool {
 				row, found, err := store.EntryByRef(ctx, ref)
@@ -160,14 +159,13 @@ func TestSDKFirstDirectMessageUsesSignedReceiptsThroughRelayWithoutDatagrams(t *
 	}
 
 	_, readerRecord := reader.nodeService.SelfIdentityRecord()
-	network := domain.NetworkID(domain.LegacyMainnetID) // Classic v1 receipts retain their wire ID.
-	waitForSDKSignedReceipt(t, author, network, ref, string(readerRecord.PubKey), protocol.ReceiptStatusDelivered)
+	waitForSDKSignedReceipt(t, author, ref, string(readerRecord.PubKey), protocol.ReceiptStatusDelivered)
 	if err := reader.client.MarkConversationSeen(ctx, authorID, []service.DirectMessage{{
 		ID: ref.ID, Sender: authorID, Recipient: readerID, ReceiptStatus: protocol.ReceiptStatusDelivered,
 	}}); err != nil {
 		t.Fatalf("mark first relay message seen: %v", err)
 	}
-	waitForSDKSignedReceipt(t, author, network, ref, string(readerRecord.PubKey), protocol.ReceiptStatusSeen)
+	waitForSDKSignedReceipt(t, author, ref, string(readerRecord.PubKey), protocol.ReceiptStatusSeen)
 	ownDMRuntimeWait(t, "signed seen_ack did not commit for the first relay message", func() bool {
 		var confirmed int
 		err := reader.database.Executor().QueryRowContext(ctx,
@@ -200,7 +198,7 @@ func newReceiptSigningRuntime(t *testing.T, cfg Config) *Runtime {
 	return runtime
 }
 
-func waitForSDKSignedReceipt(t *testing.T, author *Runtime, network domain.NetworkID, ref domain.MessageRef, key, status string) {
+func waitForSDKSignedReceipt(t *testing.T, author *Runtime, ref domain.MessageRef, key, status string) {
 	t.Helper()
 	ownDMRuntimeWait(t, "missing signed "+status+" receipt", func() bool {
 		reply := author.nodeService.HandleLocalFrame(protocol.Frame{Type: "fetch_delivery_receipts", Recipient: ref.Sender})
@@ -219,8 +217,12 @@ func waitForSDKSignedReceipt(t *testing.T, author *Runtime, network domain.Netwo
 				MessageID: protocol.MessageID(frame.MessageID), Sender: frame.Sender, Recipient: frame.Recipient,
 				Status: frame.Status, DeliveredAt: stamp,
 			}
-			if err := protocol.VerifyDeliveryReceipt(network, ref, receipt, key, frame.Signature); err != nil {
+			// Both SDK endpoints run protocol 33, even for classic messages.
+			if err := protocol.VerifyDeliveryReceipt(domain.MainnetID, ref, receipt, key, frame.Signature); err != nil {
 				t.Fatalf("%s receipt signature: %v", status, err)
+			}
+			if protocol.VerifyDeliveryReceipt(domain.LegacyMainnetID, ref, receipt, key, frame.Signature) == nil {
+				t.Fatalf("%s receipt also verified in the protocol 32 domain", status)
 			}
 			return true
 		}

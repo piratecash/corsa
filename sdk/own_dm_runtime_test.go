@@ -248,7 +248,7 @@ func TestOwnDMRuntimeOriginalSDKSQLiteAndNonContactHopR(t *testing.T) {
 		return r != nil && r.NextHop == hop && r.Hops == 2
 	})
 	yRecord, _ := y.nodeService.SelfIdentityRecord()
-	yBody, err := protocol.VerifyIdentityRecord(yRecord, domain.NetworkID("gazeta-devnet"), hop)
+	yBody, err := protocol.VerifyIdentityRecord(yRecord, domain.MainnetID, hop)
 	if err != nil {
 		t.Fatal(err)
 	}
