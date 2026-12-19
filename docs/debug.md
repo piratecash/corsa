@@ -72,7 +72,7 @@ CORSA_LOG_FORMAT=json ./corsa
 
 #### Log size limit
 
-`corsa.log` is capped at 10 MB. At startup, if the file exceeds the limit, it is shrunk in place to its last ~200 KB (aligned to a line boundary) so recent context survives the restart. No rotated copies are created. The same shrink applies to `stderr.log`. Legacy `corsa.log.<timestamp>` / `stderr.log.<timestamp>` copies produced by older versions are deleted automatically at startup.
+The node and desktop client check `corsa.log` at startup and every 24 hours thereafter. At 10 MiB or more, they shrink the file in place, keeping the last ~200 KiB aligned to a line boundary. The log can grow beyond 10 MiB between checks. Only the startup check also covers `stderr.log`. No rotated copies are created. Startup removes legacy `corsa.log.<timestamp>` and `stderr.log.<timestamp>` copies.
 
 ### Peer Traffic Recording
 
@@ -313,7 +313,7 @@ CORSA_LOG_FORMAT=json ./corsa
 
 #### Ограничение размера лога
 
-`corsa.log` ограничен 10 МБ. На старте, если файл превышает лимит, он обрезается на месте до последних ~200 КБ (с выравниванием по границе строки), чтобы свежий контекст переживал рестарт. Ротированные копии не создаются. Та же обрезка применяется к `stderr.log`. Устаревшие копии `corsa.log.<timestamp>` / `stderr.log.<timestamp>` от старых версий автоматически удаляются при старте.
+Демон и настольный клиент проверяют размер `corsa.log` при запуске и затем каждые 24 часа. Если файл занимает 10 МиБ или больше, его обрезают на месте, сохраняя последние ~200 КиБ с выравниванием по границе строки. Между проверками файл может вырасти больше 10 МиБ. Для `stderr.log` та же проверка выполняется только при запуске. Архивные копии не создаются. При запуске приложение удаляет старые копии `corsa.log.<timestamp>` и `stderr.log.<timestamp>`.
 
 ### Запись peer-трафика
 

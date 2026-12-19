@@ -1038,11 +1038,10 @@ initialization point:
    human-readable console-style format by default (unlike stdout, file
    timestamps include the date);
    `CORSA_LOG_FORMAT=json` switches it to raw JSON lines for machine parsing.
-   At startup, if the file exceeds 10 MB it is shrunk in place to its last
-   ~200 KB (line-aligned) — no rotated copies are created; legacy
-   `corsa.log.<timestamp>` copies are deleted. The shrink does not happen
-   during a running process — a long-lived session may exceed the threshold
-   until the next restart. See [debug.md](debug.md) for details.
+   At startup and every 24 hours thereafter, the logger checks the file size.
+   At 10 MiB or more, it keeps only the last ~200 KiB (line-aligned) in place.
+   It creates no rotated copies and deletes legacy `corsa.log.<timestamp>`
+   copies at startup. See [debug.md](debug.md) for details.
 2. **Startup logging** — application start time and log path are recorded on
    every launch, making it easy to correlate crashes with sessions.
 3. **Panic recovery** — when a panic occurs, the stack trace is written to
@@ -2424,11 +2423,10 @@ identity владельца и мигрирует схему до версии, 
    с цветным человекочитаемым форматом) и в `.corsa/corsa.log`. Файл по
    умолчанию использует человекочитаемый console-формат (в отличие от
    stdout, timestamp в файле включает дату); `CORSA_LOG_FORMAT=json` переключает его на сырые JSON
-   lines для машинного парсинга. На старте, если файл превышает 10 МБ, он
-   обрезается на месте до последних ~200 КБ (по границе строки) —
-   ротированные копии не создаются; устаревшие копии `corsa.log.<timestamp>`
-   удаляются. Обрезка во время работы процесса не выполняется — долгоживущая
-   сессия может превысить порог до следующего перезапуска. Подробности —
+   lines для машинного парсинга. При запуске и затем каждые 24 часа
+   приложение проверяет размер файла. Если он достиг 10 МиБ, приложение
+   оставляет в нём последние ~200 КиБ (по границе строки). Архивные копии
+   не создаются. Старые копии `corsa.log.<timestamp>` удаляются при запуске. Подробности —
    в [debug.md](debug.md).
 2. **Логирование старта** — при запуске записывается время старта и путь к
    лог-файлу, что помогает привязать краши к сессиям.

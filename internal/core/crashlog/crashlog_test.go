@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
@@ -147,6 +149,63 @@ func TestSetupCreatesStderrLog(t *testing.T) {
 	if _, err := os.Stat(stderrPath); os.IsNotExist(err) {
 		t.Fatal("Setup() should create stderr.log")
 	}
+}
+
+func TestSetupShrinksLogEvery24Hours(t *testing.T) {
+	preserveCrashlogProcessState(t)
+	dir := t.TempDir()
+	t.Setenv("CORSA_CHATLOG_DIR", dir)
+	t.Setenv("CORSA_LOG_LEVEL", "warn")
+	path := filepath.Join(dir, logFileName)
+
+	synctest.Test(t, func(t *testing.T) {
+		cleanup := Setup()
+		defer cleanup()
+
+		checkSize := func(want int64) {
+			t.Helper()
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Size() != want {
+				t.Fatalf("log size = %d, want %d", info.Size(), want)
+			}
+		}
+		if err := os.Truncate(path, maxLogSize-1); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(24 * time.Hour)
+		synctest.Wait()
+		checkSize(maxLogSize - 1)
+
+		const marker = "\nrecent record\n"
+		for _, size := range []int64{maxLogSize, maxLogSize + 1} {
+			f, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.WriteAt([]byte(marker), size-int64(len(marker)))
+			_ = f.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(24*time.Hour - time.Second)
+			checkSize(size)
+			time.Sleep(time.Second)
+			synctest.Wait()
+			checkSize(int64(len(marker) - 1))
+
+			log.Warn().Msg("appended after shrink")
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.HasPrefix(data, []byte(marker[1:])) || !bytes.Contains(data, []byte("appended after shrink")) {
+				t.Fatal("expected the retained record followed by a new log entry")
+			}
+		}
+	})
 }
 
 func TestShrinkLogIfNeededKeepsTail(t *testing.T) {

@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/appdata"
@@ -26,8 +27,8 @@ const (
 	logFileName    = "corsa.log"
 	stderrFileName = "stderr.log"
 	crashPrefix    = "crash-"
-	maxLogSize     = 10 * 1024 * 1024 // 10 MB — shrink when exceeded
-	shrinkKeepSize = 200 * 1024       // tail preserved on shrink so recent context survives restarts
+	maxLogSize     = 10 * 1024 * 1024 // shrink at 10 MiB
+	shrinkKeepSize = 200 * 1024       // keep the most recent 200 KiB
 	keepCrashLogs  = 10               // keep last N crash files
 
 	// envLogFormat selects the corsa.log file format:
@@ -96,7 +97,8 @@ func Setup() func() {
 	}
 
 	fileFormat := fileLogFormat()
-	out := fileWriter(f, fileFormat)
+	writer := &logWriter{file: f}
+	out := fileWriter(writer, fileFormat)
 	if stdoutAvailable {
 		cw := zerolog.ConsoleWriter{Out: os.Stdout, TimeFormat: "15:04:05"}
 		out = io.MultiWriter(cw, out)
@@ -143,8 +145,10 @@ func Setup() func() {
 
 	zerolog.SetGlobalLevel(level)
 
+	stopShrink := writer.startDailyShrink()
 	return func() {
 		recoverAndLog(dir)
+		stopShrink()
 		_ = f.Close()
 		if stderrFile != nil {
 			_ = stderrFile.Close()
@@ -262,11 +266,53 @@ func fileLogFormat() logFormat {
 // fileWriter wraps the log file according to the selected format. The console
 // format carries a date in the timestamp (unlike the stdout writer) because a
 // persisted file spans days and "15:04:05" alone is ambiguous there.
-func fileWriter(f *os.File, format logFormat) io.Writer {
+func fileWriter(f io.Writer, format logFormat) io.Writer {
 	if format == logFormatJSON {
 		return f
 	}
 	return zerolog.ConsoleWriter{Out: f, TimeFormat: "2006-01-02 15:04:05", NoColor: true}
+}
+
+// logWriter serializes appends with the entire read/rewrite operation so a
+// record written while shrinking cannot be lost to the final truncate.
+type logWriter struct {
+	mu   sync.Mutex
+	file *os.File
+}
+
+func (w *logWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.file.Write(p)
+}
+
+func (w *logWriter) shrink() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if info, err := w.file.Stat(); err == nil {
+		shrinkLog(w.file.Name(), info)
+	}
+}
+
+func (w *logWriter) startDailyShrink() func() {
+	ticker := time.NewTicker(24 * time.Hour)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				w.shrink()
+			case <-stop:
+				return
+			}
+		}
+	}()
+	return sync.OnceFunc(func() {
+		close(stop)
+		<-done
+	})
 }
 
 // removeLegacyRotatedLogs deletes corsa.log.<timestamp> and
@@ -288,56 +334,57 @@ func removeLegacyRotatedLogs(dir string) {
 	}
 }
 
-// shrinkLogIfNeeded truncates corsa.log in place to its last shrinkKeepSize
-// bytes once it exceeds maxLogSize. No rotated copies are created: the recent
-// tail is enough restart context, and unbounded .log.<timestamp> copies were
-// a disk leak. Runs only at startup, before the file is opened for append.
+// shrinkLogIfNeeded checks both log files at startup, before opening for append.
 func shrinkLogIfNeeded(path string) {
-	info, err := os.Stat(path)
-	if err != nil || info.Size() < maxLogSize {
+	if info, err := os.Stat(path); err == nil {
+		shrinkLog(path, info)
+	}
+}
+
+func shrinkLog(path string, expected os.FileInfo) {
+	if expected.Size() < maxLogSize || !expected.Mode().IsRegular() {
 		return
 	}
 
-	tail, err := readLogTail(path, shrinkKeepSize)
+	// Use a non-append handle for the rewrite. If the path has been replaced
+	// since startup, never truncate a different file from the one we log to.
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
-		// Use fmt because zerolog is not initialised yet.
+		fmt.Fprintf(os.Stderr, "crashlog: shrink open failed: %v\n", err)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !os.SameFile(expected, info) || info.Size() < maxLogSize {
+		return
+	}
+
+	tail, err := readLogTail(f, info.Size(), shrinkKeepSize)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "crashlog: shrink read failed: %v\n", err)
 		return
 	}
-	if err := os.WriteFile(path, tail, 0o600); err != nil {
+	if _, err := f.WriteAt(tail, 0); err != nil {
 		fmt.Fprintf(os.Stderr, "crashlog: shrink write failed: %v\n", err)
+		return
+	}
+	if err := f.Truncate(int64(len(tail))); err != nil {
+		fmt.Fprintf(os.Stderr, "crashlog: shrink truncate failed: %v\n", err)
 	}
 }
 
 // readLogTail returns the last keep bytes of the file, advanced to the next
 // line boundary so the shrunk log does not start with a partial record.
-func readLogTail(path string, keep int64) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-
-	offset := info.Size() - keep
-	if offset <= 0 {
-		return io.ReadAll(f)
-	}
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(f)
-	if err != nil {
+func readLogTail(f *os.File, size, keep int64) ([]byte, error) {
+	// Include the preceding byte so a complete first line is kept.
+	data := make([]byte, keep+1)
+	if _, err := f.ReadAt(data, size-keep-1); err != nil {
 		return nil, err
 	}
 	if i := bytes.IndexByte(data, '\n'); i >= 0 {
-		data = data[i+1:]
+		return data[i+1:], nil
 	}
-	return data, nil
+	return data[1:], nil
 }
 
 func cleanOldCrashLogs(dir string) {
