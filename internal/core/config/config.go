@@ -513,8 +513,8 @@ const (
 	// across releases so older peers continue to interpret the comparison
 	// correctly.
 	ClientVersionMajor = 3
-	ClientVersionMinor = 1
-	ClientVersionBuild = 77
+	ClientVersionMinor = 2
+	ClientVersionBuild = 78
 	// Mainnet peers must support the dedicated TLS proof domain.
 	ProtocolVersion        = 33
 	MinimumProtocolVersion = 32
