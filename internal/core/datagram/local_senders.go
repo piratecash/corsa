@@ -45,6 +45,8 @@ const (
 	// LocalSenderKeyMaterial asks a contact for its layer encapsulation key
 	// (key_material requests).
 	LocalSenderKeyMaterial
+	// LocalSenderFileTransfer sends encrypted file commands.
+	LocalSenderFileTransfer
 
 	// localSenderBound is one past the last sender; new senders go above it.
 	localSenderBound
@@ -60,6 +62,7 @@ var localSenderNames = map[LocalSender]string{
 	LocalSenderIdentityDiscovery: "identity_discovery",
 	LocalSenderDMControl:         "dm_control",
 	LocalSenderKeyMaterial:       "key_material",
+	LocalSenderFileTransfer:      "file_transfer",
 }
 
 // ErrLocalSenderUnset is the error of a SendLocal call that named no sender.

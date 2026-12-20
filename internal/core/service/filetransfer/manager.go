@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -209,6 +210,7 @@ type Manager struct {
 	sendCommand        func(dst domain.PeerIdentity, payload domain.FileCommandPayload) error
 	peerBoxKey         func(domain.PeerIdentity) (string, bool) // returns base64 box key
 	discoverRoute      func(domain.PeerIdentity) bool
+	onChunkStall       func(peer domain.PeerIdentity, payload domain.FileCommandPayload)
 	peerReachable      func(domain.PeerIdentity) bool // local check only, including live file streams
 	// onReceiverDownloadComplete is invoked exactly once per successful
 	// receiver-side verification, right after the mapping transitions from
@@ -229,6 +231,9 @@ type Manager struct {
 	// operations are still running when they proceed to close storage.
 	retryDone chan struct{}
 	started   bool
+
+	unknownMappingOrSender atomic.Uint64
+	wrongEpoch             atomic.Uint64
 }
 
 // ReceiverDownloadCompletedEvent is the payload of the
@@ -243,6 +248,11 @@ type ReceiverDownloadCompletedEvent struct {
 	ContentType string
 }
 
+// ErrSendUnconfirmed means a command may already be on the wire. Retain the
+// serving epoch or download state for late replies and normal timed retries.
+// A transport may wrap this error to preserve the original diagnostic.
+var ErrSendUnconfirmed = errors.New("file command send outcome unknown")
+
 // Config holds dependencies for Manager.
 type Config struct {
 	Store        *FileStore
@@ -253,6 +263,8 @@ type Config struct {
 	PeerBoxKey   func(domain.PeerIdentity) (string, bool)
 	// DiscoverRoute schedules a lookup after releasing the manager mutex.
 	DiscoverRoute func(domain.PeerIdentity) bool
+	// OnChunkStall runs outside the manager lock before a timed-out chunk retry.
+	OnChunkStall  func(peer domain.PeerIdentity, payload domain.FileCommandPayload)
 	PeerReachable func(domain.PeerIdentity) bool // local check only, including live file streams
 	// OnReceiverDownloadComplete fires exactly once per successful
 	// receiver-side verification, immediately after the mapping enters
@@ -274,6 +286,7 @@ func NewFileTransferManager(cfg Config) *Manager {
 		localID:                    cfg.LocalID,
 		sendCommand:                cfg.SendCommand,
 		peerBoxKey:                 cfg.PeerBoxKey,
+		onChunkStall:               cfg.OnChunkStall,
 		peerReachable:              cfg.PeerReachable,
 		discoverRoute:              cfg.DiscoverRoute,
 		onReceiverDownloadComplete: cfg.OnReceiverDownloadComplete,
@@ -640,6 +653,8 @@ func (m *Manager) PrepareFileAnnounce(
 // locked validation from the unlocked I/O keeps the critical section small
 // and ensures every guard runs under the same defer Unlock.
 type chunkServePrep struct {
+	mapping   *senderFileMapping
+	started   time.Time
 	fileHash  string
 	fileSize  uint64
 	chunkSize uint32
@@ -652,6 +667,8 @@ type chunkServePrep struct {
 	epoch uint64
 }
 
+var errPersistServing = errors.New("persist serving transition")
+
 // validateChunkRequest performs all pre-I/O validation for a chunk_request.
 // Must be called with m.mu held; the caller is responsible for unlocking
 // (via defer m.mu.Unlock()). On success it transitions the mapping to
@@ -661,17 +678,13 @@ func (m *Manager) validateChunkRequest(
 	senderIdentity domain.PeerIdentity,
 	req domain.ChunkRequestPayload,
 ) (chunkServePrep, error) {
+	mapping, ok := m.senderMaps[m.senderRef(req.FileID, senderIdentity)]
+	if !ok || senderIdentity != mapping.Recipient {
+		m.unknownMappingOrSender.Add(1)
+		return chunkServePrep{}, fmt.Errorf("unknown file or sender")
+	}
 	if m.store == nil {
 		return chunkServePrep{}, fmt.Errorf("transmit store unavailable")
-	}
-
-	mapping, ok := m.senderMaps[m.senderRef(req.FileID, senderIdentity)]
-	if !ok {
-		return chunkServePrep{}, fmt.Errorf("unknown file")
-	}
-
-	if senderIdentity != mapping.Recipient {
-		return chunkServePrep{}, fmt.Errorf("unauthorized: expected %s, got %s", mapping.Recipient, senderIdentity)
 	}
 
 	// The announce of a held mapping has not left: nobody was told the file
@@ -680,6 +693,11 @@ func (m *Manager) validateChunkRequest(
 		return chunkServePrep{}, fmt.Errorf("file announce has not been sent yet")
 	}
 
+	if req.Offset >= mapping.FileSize {
+		return chunkServePrep{}, fmt.Errorf("offset %d out of range (file size %d)", req.Offset, mapping.FileSize)
+	}
+
+	before := *mapping
 	// Gate revivals of terminal mappings on the file mapping quota.
 	// Terminal states (completed, tombstone) are kept on disk for
 	// tombstoneTTL (30 days) and excluded from activeSenderCountLocked,
@@ -715,7 +733,6 @@ func (m *Manager) validateChunkRequest(
 		// Without this, an old tombstone resurrected at runtime would
 		// be purged on the next tick.
 		mapping.CompletedAt = time.Now()
-		m.saveMappingsLocked()
 	}
 
 	// senderCompleted is re-servable: the transmit blob is kept on disk
@@ -723,10 +740,6 @@ func (m *Manager) validateChunkRequest(
 	// The mapping transitions back to senderServing for the duration of
 	// the re-download and will return to senderCompleted on the next
 	// file_downloaded.
-
-	if req.Offset >= mapping.FileSize {
-		return chunkServePrep{}, fmt.Errorf("offset %d out of range (file size %d)", req.Offset, mapping.FileSize)
-	}
 
 	// --- Validation passed — transition to serving. ---
 
@@ -750,6 +763,19 @@ func (m *Manager) validateChunkRequest(
 	mapping.State = senderServing
 	mapping.LastServedAt = time.Now()
 
+	// Publish the new epoch durably before any response can escape. On
+	// continuation the epoch is already committed and progress is recorded
+	// after the send. Resurrection and first serve share one disk write.
+	if prevState != senderServing {
+		if err := m.saveMappingsLockedErr(); err != nil {
+			*mapping = before
+			if before.State == senderTombstone {
+				m.store.DropRef(mapping.FileHash)
+			}
+			return chunkServePrep{}, fmt.Errorf("%w: %w", errPersistServing, err)
+		}
+	}
+
 	// Clamp chunk size to the remaining bytes.
 	chunkSize := req.Size
 	if chunkSize == 0 || chunkSize > domain.DefaultChunkSize {
@@ -761,6 +787,8 @@ func (m *Manager) validateChunkRequest(
 	}
 
 	return chunkServePrep{
+		mapping:   mapping,
+		started:   mapping.LastServedAt,
 		fileHash:  mapping.FileHash,
 		fileSize:  mapping.FileSize,
 		chunkSize: chunkSize,
@@ -776,7 +804,7 @@ func (m *Manager) validateChunkRequest(
 func (m *Manager) HandleChunkRequest(
 	senderIdentity domain.PeerIdentity,
 	req domain.ChunkRequestPayload,
-) {
+) CommandResult {
 	// Phase 1: validate under lock.
 	m.mu.Lock()
 	prep, err := m.validateChunkRequest(senderIdentity, req)
@@ -787,14 +815,17 @@ func (m *Manager) HandleChunkRequest(
 			Str("file_id", logID(string(req.FileID))).
 			Str("sender", senderIdentity.String()).
 			Msg("file_transfer: chunk_request rejected")
-		return
+		if errors.Is(err, errPersistServing) {
+			return CommandFailed
+		}
+		return CommandRejected
 	}
 
 	// rollbackState restores the mapping to its pre-serving state so the
 	// serving slot is freed when a transient I/O or send error occurs.
 	rollbackState := func() {
 		m.mu.Lock()
-		if sm, ok := m.senderMaps[m.senderRef(req.FileID, senderIdentity)]; ok && sm.State == senderServing {
+		if sm, ok := m.senderMaps[m.senderRef(req.FileID, senderIdentity)]; ok && sm == prep.mapping && sm.State == senderServing && sm.LastServedAt.Equal(prep.started) {
 			sm.State = prep.prevState
 			// Only clear PreServeState if we are actually transitioning out
 			// of serving. For an in-flight continuation (prep.prevState ==
@@ -815,7 +846,7 @@ func (m *Manager) HandleChunkRequest(
 	if err != nil {
 		log.Error().Err(err).Str("file_id", logID(string(req.FileID))).Msg("file_transfer: read chunk failed")
 		rollbackState()
-		return
+		return CommandAccepted
 	}
 
 	log.Info().
@@ -834,24 +865,29 @@ func (m *Manager) HandleChunkRequest(
 	if err != nil {
 		log.Error().Err(err).Msg("file_transfer: marshal chunk response failed")
 		rollbackState()
-		return
+		return CommandAccepted
 	}
 
 	if err := m.sendCommand(senderIdentity, domain.FileCommandPayload{
 		Command: domain.FileActionChunkResp,
 		Data:    respData,
 	}); err != nil {
+		// A late file_downloaded may still arrive for this serving epoch.
+		// Do not release the slot or count bytes whose send is uncertain.
+		if errors.Is(err, ErrSendUnconfirmed) {
+			return CommandAccepted
+		}
 		log.Warn().Err(err).
 			Str("file_id", logID(string(req.FileID))).
 			Str("receiver", senderIdentity.String()).
 			Msg("file_transfer: send chunk_response failed")
 		rollbackState()
-		return
+		return CommandAccepted
 	}
 
 	// Phase 3: update served bytes under lock.
 	m.mu.Lock()
-	if sm, ok := m.senderMaps[m.senderRef(req.FileID, senderIdentity)]; ok {
+	if sm, ok := m.senderMaps[m.senderRef(req.FileID, senderIdentity)]; ok && sm == prep.mapping && sm.ServingEpoch == prep.epoch {
 		sm.BytesServed += uint64(len(data))
 		endOffset := prep.offset + uint64(len(data))
 		if endOffset > sm.ProgressBytes {
@@ -861,6 +897,7 @@ func (m *Manager) HandleChunkRequest(
 		m.saveMappingsLocked()
 	}
 	m.mu.Unlock()
+	return CommandAccepted
 }
 
 // frameBelongsToServingRun reports whether a completion-edge frame
@@ -893,17 +930,13 @@ func frameBelongsToServingRun(frameEpoch, runEpoch uint64) bool {
 func (m *Manager) HandleFileDownloaded(
 	senderIdentity domain.PeerIdentity,
 	downloaded domain.FileDownloadedPayload,
-) {
+) CommandResult {
 	m.mu.Lock()
 	mapping, ok := m.senderMaps[m.senderRef(downloaded.FileID, senderIdentity)]
-	if !ok {
+	if !ok || senderIdentity != mapping.Recipient {
+		m.unknownMappingOrSender.Add(1)
 		m.mu.Unlock()
-		return
-	}
-
-	if senderIdentity != mapping.Recipient {
-		m.mu.Unlock()
-		return
+		return CommandRejected
 	}
 
 	// State guard: file_downloaded is the completion edge of a serving run.
@@ -920,7 +953,7 @@ func (m *Manager) HandleFileDownloaded(
 			Str("recipient", senderIdentity.String()).
 			Str("state", string(currentState)).
 			Msg("file_transfer: file_downloaded rejected — sender not in serving or completed state")
-		return
+		return CommandRejected
 	}
 
 	// Epoch gating: reject frames of any run other than the current one.
@@ -928,6 +961,7 @@ func (m *Manager) HandleFileDownloaded(
 	// strictly-greater ones indicate state corruption or a spoofed future
 	// epoch, and a missing epoch names no run at all.
 	if !frameBelongsToServingRun(downloaded.Epoch, mapping.ServingEpoch) {
+		m.wrongEpoch.Add(1)
 		currentEpoch := mapping.ServingEpoch
 		currentState := mapping.State
 		m.mu.Unlock()
@@ -938,19 +972,25 @@ func (m *Manager) HandleFileDownloaded(
 			Uint64("current_epoch", currentEpoch).
 			Str("current_state", string(currentState)).
 			Msg("file_transfer: file_downloaded epoch mismatch — not the current serving run, dropping")
-		return
+		return CommandRejected
 	}
 
 	// Idempotent: re-send ack without side effects on duplicate.
 	wasAlreadyCompleted := mapping.State == senderCompleted
 	if !wasAlreadyCompleted {
+		before := *mapping
 		mapping.State = senderCompleted
 		// Clear the pre-serve origin: the current serving run reached a
 		// clean completion, so any later stall reclaim (which anyway
 		// cannot fire from senderCompleted) has nothing to restore.
 		mapping.PreServeState = ""
 		mapping.CompletedAt = time.Now()
-		m.saveMappingsLocked()
+		if err := m.saveMappingsLockedErr(); err != nil {
+			*mapping = before
+			m.mu.Unlock()
+			log.Error().Err(err).Msg("file_transfer: persist file_downloaded failed")
+			return CommandFailed
+		}
 
 		// The transmit blob is NOT released here. The blob must remain on
 		// disk as long as the DM message referencing this file exists —
@@ -968,7 +1008,7 @@ func (m *Manager) HandleFileDownloaded(
 	ackData, err := json.Marshal(domain.FileDownloadedAckPayload(downloaded))
 	if err != nil {
 		log.Error().Err(err).Msg("file_transfer: marshal file_downloaded_ack failed")
-		return
+		return CommandAccepted
 	}
 
 	payload := domain.FileCommandPayload{
@@ -976,7 +1016,7 @@ func (m *Manager) HandleFileDownloaded(
 		Data:    ackData,
 	}
 
-	if err := m.sendCommand(senderIdentity, payload); err != nil {
+	if err := m.sendCommand(senderIdentity, payload); err != nil && !errors.Is(err, ErrSendUnconfirmed) {
 		log.Debug().Err(err).Str("file_id", logID(string(downloaded.FileID))).Msg("file_transfer: send file_downloaded_ack failed")
 	}
 
@@ -986,6 +1026,7 @@ func (m *Manager) HandleFileDownloaded(
 			Str("recipient", senderIdentity.String()).
 			Msg("file_transfer: transfer completed (sender)")
 	}
+	return CommandAccepted
 }
 
 // ---------------------------------------------------------------------------
@@ -1205,48 +1246,101 @@ func (m *Manager) tickSenderMappings() {
 // Command dispatch (called by FileRouter for local delivery)
 // ---------------------------------------------------------------------------
 
+// CommandRefusals returns cumulative admission failures across both transports
+// for this manager. An unknown file and a file owned by a different peer are
+// indistinguishable: only the exact message reference is looked up.
+func (m *Manager) CommandRefusals() (unknownMappingOrSender, wrongEpoch uint64) {
+	return m.unknownMappingOrSender.Load(), m.wrongEpoch.Load()
+}
+
+// CommandResult reports the primary local effect, independently of any
+// follow-up send. The file manager owns retries of those later actions.
+type CommandResult uint8
+
+const (
+	CommandRejected CommandResult = iota // invalid input, owner, state, epoch or offset
+	CommandAccepted                      // authoritative transition committed, or idempotent re-ack
+	CommandFailed                        // storage failed before the transition could commit
+)
+
+func (m *Manager) observeDownload(peer domain.PeerIdentity, id domain.FileID, observe func(time.Duration), apply func() CommandResult) CommandResult {
+	m.mu.Lock()
+	var elapsed time.Duration
+	if rm := m.receiverMaps[m.receiverRef(id, peer)]; rm != nil && !rm.downloadStarted.IsZero() {
+		elapsed = time.Since(rm.downloadStarted)
+	}
+	m.mu.Unlock()
+	result := apply()
+	if result == CommandAccepted && elapsed > 0 {
+		observe(elapsed)
+	}
+	return result
+}
+
 // HandleLocalFileCommand dispatches a decrypted file command payload to the
 // appropriate handler based on the command type.
-func (m *Manager) HandleLocalFileCommand(
+func (m *Manager) HandleLocalFileCommand(senderIdentity domain.PeerIdentity, payload *domain.FileCommandPayload) CommandResult {
+	return m.HandleObservedFileCommand(senderIdentity, payload, nil)
+}
+
+// HandleObservedFileCommand reports the time from local download start to
+// arrival of the first accepted chunk or final ACK. The callback runs after
+// commit, outside the manager lock. A process restart discards the clock.
+func (m *Manager) HandleObservedFileCommand(
 	senderIdentity domain.PeerIdentity,
 	payload *domain.FileCommandPayload,
-) {
+	observe func(time.Duration),
+) CommandResult {
+	if payload == nil {
+		return CommandRejected
+	}
+	if senderIdentity.IsZero() {
+		m.unknownMappingOrSender.Add(1)
+		return CommandRejected
+	}
 	switch payload.Command {
 	case domain.FileActionChunkReq:
 		var req domain.ChunkRequestPayload
 		if err := json.Unmarshal(payload.Data, &req); err != nil {
 			log.Debug().Err(err).Msg("file_transfer: unmarshal chunk_request failed")
-			return
+			return CommandRejected
 		}
-		m.HandleChunkRequest(senderIdentity, req)
+		return m.HandleChunkRequest(senderIdentity, req)
 
 	case domain.FileActionChunkResp:
 		var resp domain.ChunkResponsePayload
 		if err := json.Unmarshal(payload.Data, &resp); err != nil {
 			log.Debug().Err(err).Msg("file_transfer: unmarshal chunk_response failed")
-			return
+			return CommandRejected
 		}
-		m.HandleChunkResponse(senderIdentity, resp)
+		if resp.Offset == 0 && observe != nil {
+			return m.observeDownload(senderIdentity, resp.FileID, observe, func() CommandResult { return m.HandleChunkResponse(senderIdentity, resp) })
+		}
+		return m.HandleChunkResponse(senderIdentity, resp)
 
 	case domain.FileActionDownloaded:
 		var dl domain.FileDownloadedPayload
 		if err := json.Unmarshal(payload.Data, &dl); err != nil {
 			log.Debug().Err(err).Msg("file_transfer: unmarshal file_downloaded failed")
-			return
+			return CommandRejected
 		}
-		m.HandleFileDownloaded(senderIdentity, dl)
+		return m.HandleFileDownloaded(senderIdentity, dl)
 
 	case domain.FileActionDownloadedAck:
 		var ack domain.FileDownloadedAckPayload
 		if err := json.Unmarshal(payload.Data, &ack); err != nil {
 			log.Debug().Err(err).Msg("file_transfer: unmarshal file_downloaded_ack failed")
-			return
+			return CommandRejected
 		}
-		m.HandleFileDownloadedAck(senderIdentity, ack)
+		if observe != nil {
+			return m.observeDownload(senderIdentity, ack.FileID, observe, func() CommandResult { return m.HandleFileDownloadedAck(senderIdentity, ack) })
+		}
+		return m.HandleFileDownloadedAck(senderIdentity, ack)
 
 	default:
 		log.Debug().Str("command", string(payload.Command)).Msg("file_transfer: unknown command")
 	}
+	return CommandRejected
 }
 
 // ---------------------------------------------------------------------------

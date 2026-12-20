@@ -266,7 +266,7 @@ func TestCommitChunkProgressLockedOwnershipMatrix(t *testing.T) {
 
 			// commitChunkProgressLocked requires caller-held m.mu.
 			m.mu.Lock()
-			_, status := m.commitChunkProgressLocked(ref, tc.writeOffset, 512, tc.expectedGen)
+			_, status := m.commitChunkProgressLocked(ref, tc.writeOffset, 512, tc.expectedGen, 1)
 			m.mu.Unlock()
 
 			if status != tc.want {

@@ -18,7 +18,7 @@ func findNodeLocalRoleSourceErrors(sources map[string][]byte) []string {
 		"find_node_local_role.go":          "2224c777b5b6632bdb2e5c7b02926f6072ade27d0585162eef76e42b90d54caa",
 		"find_node_bridge_construction.go": "8aea4067463cb259a8829b41d6bd18e58c920927f90f84fb2a0187c5d03762be",
 		"find_node_ready_construction.go":  "d1921ad4fae20eb4048effa7bccf40f11512002a7510b2408823b672698dddbd",
-		"service.go":                       "21b38164c06b3f7d1bfb41b20015525bc5004070a94c0d67927a5ba64a6b7635",
+		"service.go":                       "a8ba2603a396104d195bae113622e9f9fc98be514000bf52bda9bd2ca24e7af5",
 		"capabilities.go":                  "1a2fda78e1f56f430d359d467e24ed15c29cbaf1f725fb92e518756a84863518",
 		"find_node_owned_receive.go":       "e7a92a51669bf8dbab7eae70d4c929b4f290f4e5a8fc45774b304844525ba1f5",
 		"find_node_resource_diagnostic.go": "e97c7f60a858b6380569d957646ab4338cc16a1bd638dcb25494924b66e91556",

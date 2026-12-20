@@ -878,7 +878,12 @@ func (r *Router) SendFileCommand(
 	if err != nil {
 		return fmt.Errorf("encrypt file command: %w", err)
 	}
+	return r.SendSealedFileCommand(dst, encryptedPayload, senderPrivateKey)
+}
 
+// SendSealedFileCommand wraps an already sealed base64url payload, including
+// a file datagram attempt refused before it could be queued.
+func (r *Router) SendSealedFileCommand(dst domain.PeerIdentity, encryptedPayload string, senderPrivateKey ed25519.PrivateKey) error {
 	// Default TTL 10 keeps file commands comfortably above the expected mesh
 	// diameter while still bounding loops and retries on pathological paths.
 	frame := protocol.NewFileCommandFrame(r.localID, dst, fileCommandDefaultMaxTTL, encryptedPayload, senderPrivateKey)

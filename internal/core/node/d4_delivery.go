@@ -189,7 +189,7 @@ func (s *Service) d4Accept(p *d4Path) {
 		}
 		frame := packet.Message
 		if frame.Type == d4FileOpen {
-			s.d4FileSession(conn, peer.Identity, false)
+			s.d4FileSession(conn, peer.Identity, false, nil)
 			return
 		}
 		if frame.Type == d4GetKeys {

@@ -243,7 +243,7 @@ func registerLayerKeyExchange(types *datagram.TypeRegistry, x *layerKeyExchange)
 		// so whoever relayed it, a forged key does not hash to that kid. The
 		// request carries nothing worth proving. Requiring a proven
 		// neighbour would refuse every exchange over a dialled session.
-		SenderProof: datagram.SenderProvenInPayload,
+		SenderProof: datagram.SenderIndependentOfIngress,
 		Authorizer:  x,
 		Handler:     x,
 	})

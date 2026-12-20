@@ -451,7 +451,7 @@ func TestReceiverRetryBackoffOnStall(t *testing.T) {
 	sender := domaintest.ID("stall-sender")
 	fileID := domain.FileID("stall-test")
 
-	var retryCount int
+	var retryCount, stalls int
 	m := &Manager{
 		localID:      ftFixtureIdentity(),
 		senderMaps:   make(map[domain.MessageRef]*senderFileMapping),
@@ -460,6 +460,9 @@ func TestReceiverRetryBackoffOnStall(t *testing.T) {
 		sendCommand: func(dst domain.PeerIdentity, payload domain.FileCommandPayload) error {
 			if payload.Command == domain.FileActionChunkReq {
 				retryCount++
+				if stalls != retryCount {
+					t.Fatal("retry preceded stall callback")
+				}
 			}
 			return nil
 		},
@@ -467,6 +470,17 @@ func TestReceiverRetryBackoffOnStall(t *testing.T) {
 		stopCh:        make(chan struct{}),
 	}
 
+	m.onChunkStall = func(peer domain.PeerIdentity, p domain.FileCommandPayload) {
+		if !m.mu.TryLock() {
+			t.Fatal("stall callback under manager mutex")
+		}
+		m.mu.Unlock()
+		var req domain.ChunkRequestPayload
+		if peer != sender || p.Command != domain.FileActionChunkReq || json.Unmarshal(p.Data, &req) != nil || req.FileID != fileID {
+			t.Fatal("stall callback named the wrong transfer")
+		}
+		stalls++
+	}
 	stalledTime := time.Now().Add(-2 * chunkRequestStallTimeout)
 	m.receiverMaps[ftIncomingRef(m, fileID, sender)] = testReceiverMapping(m,
 		fileID, sender, "somehash", "stall.bin", 100000, 1024, receiverDownloading,
@@ -493,14 +507,14 @@ func TestReceiverRetryBackoffOnStall(t *testing.T) {
 // set receiverWaitingAck after hash verification without re-checking state,
 // causing a cancelled transfer to come back to life.
 //
-// The race window: onDownloadComplete sets receiverVerifying and drops the
+// The race window: the final chunk commit sets receiverVerifying and drops the
 // lock for hash I/O. CancelDownload runs on another goroutine, sees
 // receiverVerifying, resets to receiverAvailable. onDownloadComplete finishes
 // verification, re-acquires the lock, and must detect that the state is no
 // longer receiverVerifying.
 //
-// We simulate this by manually setting receiverVerifying (mimicking the first
-// half of onDownloadComplete) and cancelling, then calling onDownloadComplete
+// We simulate this by manually setting receiverVerifying (mimicking the
+// final chunk commit) and cancelling, then calling onDownloadComplete
 // on a mapping already in receiverAvailable.
 func TestCancelDuringVerifyDoesNotResurrectTransfer(t *testing.T) {
 	downloadDir := testDownloadDir(t)
@@ -519,8 +533,7 @@ func TestCancelDuringVerifyDoesNotResurrectTransfer(t *testing.T) {
 		t.Fatalf("write partial file: %v", err)
 	}
 
-	// Register in verifying state (simulates the first half of
-	// onDownloadComplete having already run).
+	// Register in verifying state to simulate a committed final chunk.
 	rm := testReceiverMapping(m, fileID, sender, hash, "test.bin", uint64(len(content)), 1024, receiverVerifying)
 	m.receiverMaps[ftIncomingRef(m, fileID, sender)] = rm
 
@@ -533,13 +546,13 @@ func TestCancelDuringVerifyDoesNotResurrectTransfer(t *testing.T) {
 	}
 
 	// Now simulate onDownloadComplete being called on the cancelled mapping.
-	// It must detect the state is no longer downloading and exit early.
+	// It must detect the state is no longer verifying and exit early.
 	// onDownloadComplete now requires the caller to hold the
 	// per-mapping writePartialMu (see its doc comment). Acquire it
 	// here to honour the contract; the early-return branch makes the
 	// lock functionally inert in this case.
 	rm.writePartialMu.Lock()
-	m.onDownloadComplete(ftIncomingRef(m, fileID, sender), partialPath, hash, sender)
+	m.onDownloadComplete(ftIncomingRef(m, fileID, sender), partialPath, hash, sender, rm.Generation)
 	rm.writePartialMu.Unlock()
 
 	m.mu.Lock()

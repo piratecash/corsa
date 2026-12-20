@@ -57,6 +57,7 @@ func (e *datagramError) Error() string { return "datagram: " + e.msg }
 //
 //	{
 //	  "enabled": true,
+//	  "endpoint": true,
 //	  "transit": true,                    // advertises mesh_datagram_transit_v1
 //	  "dtypes": ["cached_identity", ...], // types this build handles as an endpoint
 //	  "registered_dtypes": [],            // types actually in the registry
@@ -68,6 +69,8 @@ func (e *datagramError) Error() string { return "datagram: " + e.msg }
 //	  "limits":    { ... },               // the docs/protocol/datagram.md §5 numbers in force
 //	  "handlers":  { "by_dtype": { "get_identity": { "request": {"calls": 0, ...} } },
 //	                 "started_at": "...", "read_at": "..." },        // per-type handler calls
+//	  "file_transfer": { "outbound": {...}, "file_command": {...}, "datagram": {...},
+//	                     "untrusted": 0, "class_mismatch": 0 },
 //	  "local_senders": { "by_sender": { "identity_resolver": {"attempts": 0, ...},
 //	                     "unattributed": {...} }, "started_at": "...", "read_at": "..." }
 //	}
@@ -94,6 +97,10 @@ func (s *Service) FetchDatagramSummary() (json.RawMessage, error) {
 		Types:     layer.types,
 	})
 
+	var unknownMappingOrSender, wrongEpoch uint64
+	if manager, err := s.getFileTransferManager(); err == nil {
+		unknownMappingOrSender, wrongEpoch = manager.CommandRefusals()
+	}
 	summary := map[string]any{
 		"enabled":  true,
 		"endpoint": s.localDatagramAdvertise().Endpoint,
@@ -112,6 +119,15 @@ func (s *Service) FetchDatagramSummary() (json.RawMessage, error) {
 		"limits":            diagnostics.Limits,
 		"handlers":          diagnostics.Handlers,
 		"local_senders":     diagnostics.LocalSenders,
+		"file_transfer": map[string]any{
+			"unknown_mapping_or_sender": unknownMappingOrSender,
+			"wrong_epoch":               wrongEpoch,
+			"outbound":                  s.FileTransportStats(),
+			"file_command":              s.fileIngress.legacy.snapshot(),
+			"datagram":                  s.fileIngress.datagram.snapshot(),
+			"untrusted":                 s.fileIngress.untrusted.Load(),
+			"class_mismatch":            s.fileIngress.classMismatch.Load(),
+		},
 	}
 	data, err := json.Marshal(summary)
 	if err != nil {

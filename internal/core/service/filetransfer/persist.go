@@ -663,6 +663,16 @@ func (m *Manager) reconcileVerifyingOnStartup() bool {
 			// could delete an unrelated file in the downloads directory.
 			rm.CompletedPath = ""
 			rm.State = receiverWaitingRoute
+			// A crash can leave a complete but unverified partial. Re-fetch
+			// its last chunk to trigger verification. A request at EOF
+			// would be permanently rejected by the sender.
+			if partialSize == rm.FileSize && partialSize > 0 {
+				chunk := uint64(rm.ChunkSize)
+				if chunk == 0 {
+					chunk = uint64(domain.DefaultChunkSize)
+				}
+				partialSize = (partialSize - 1) / chunk * chunk
+			}
 			rm.NextOffset = partialSize
 			rm.BytesReceived = partialSize
 			log.Info().

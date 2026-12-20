@@ -1928,7 +1928,7 @@ func TestOnDownloadCompleteProceedsOnPersistFailure(t *testing.T) {
 		FileName:      "test.bin",
 		FileSize:      uint64(len(content)),
 		Sender:        sender,
-		State:         receiverDownloading,
+		State:         receiverVerifying,
 		CreatedAt:     time.Now(),
 		BytesReceived: uint64(len(content)),
 	}
@@ -1942,7 +1942,7 @@ func TestOnDownloadCompleteProceedsOnPersistFailure(t *testing.T) {
 	m.mu.Unlock()
 	rmForLock.writePartialMu.Lock()
 	// Call onDownloadComplete — persist will fail but transfer must proceed.
-	m.onDownloadComplete(ftIncomingRef(m, fileID, sender), partialPath, expectedHash, sender)
+	m.onDownloadComplete(ftIncomingRef(m, fileID, sender), partialPath, expectedHash, sender, rmForLock.Generation)
 	rmForLock.writePartialMu.Unlock()
 
 	// Mapping must be receiverWaitingAck — persist failure is non-fatal

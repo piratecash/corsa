@@ -42,6 +42,14 @@ func (s *Service) fileContact(peer domain.PeerIdentity) bool {
 // Called outside the file manager lock. Coalesce all waiting downloads
 // into one local worker and use the ordinary D2 and D4 budgets.
 func (s *Service) discoverFileRoute(peer domain.PeerIdentity) bool {
+	return s.openFileRoute(peer, nil)
+}
+
+// An incoming datagram can request a chunk before either side has a D4
+// stream. Carry at most one already signed reply with the normal, budgeted
+// lookup. No extra worker, retry queue or fallback to mesh is introduced.
+// Only the worker that owns a new lookup may report a reply as queued.
+func (s *Service) openFileRoute(peer domain.PeerIdentity, firstCommand []byte) bool {
 	if !s.dhtPrimary() || s.runCtx == nil || !s.fileContact(peer) {
 		return false
 	}
@@ -52,7 +60,7 @@ func (s *Service) discoverFileRoute(peer domain.PeerIdentity) bool {
 	// when no origin slot is free to use it.
 	if d.fileOpening == peer || d.files[peer] != nil || !d.originAvailable(now) {
 		d.mu.Unlock()
-		return true
+		return firstCommand == nil
 	}
 	if _, reserved := d.files[peer]; !d.fileOpening.IsZero() || now.Before(d.nextFileLookup) || reserved {
 		d.mu.Unlock()
@@ -87,7 +95,7 @@ func (s *Service) discoverFileRoute(peer domain.PeerIdentity) bool {
 			}
 			packet := d4Message{Secret: secret, Ticket: lookup.Answer, Message: protocol.Frame{Type: d4FileOpen}}
 			if json.NewEncoder(conn).Encode(packet) == nil {
-				s.d4FileSession(conn, peer, true)
+				s.d4FileSession(conn, peer, true, firstCommand)
 			}
 		})
 	}) {
@@ -100,7 +108,7 @@ func (s *Service) discoverFileRoute(peer domain.PeerIdentity) bool {
 // No transfer data or keys enter the routing table. The authenticated
 // endpoint must also be authorized by the ordinary file router on each
 // command, including after a contact is removed while the stream is live.
-func (s *Service) d4FileSession(conn net.Conn, peer domain.PeerIdentity, dialer bool) {
+func (s *Service) d4FileSession(conn net.Conn, peer domain.PeerIdentity, dialer bool, firstCommand []byte) {
 	manager, err := s.getFileTransferManager()
 	if err != nil || !s.fileContact(peer) {
 		return
@@ -144,6 +152,11 @@ func (s *Service) d4FileSession(conn net.Conn, peer domain.PeerIdentity, dialer 
 		d.mu.Unlock()
 		manager.FileRouteChanged(peer)
 	}()
+	if firstCommand != nil {
+		if !s.fileContact(peer) || !s.sendOverlayFile(peer, firstCommand) {
+			return
+		}
+	}
 	manager.FileRouteChanged(peer)
 	// Bound command processing as well as ciphertext bytes and TLS lifetime.
 	self := domain.PeerIdentityFromWire(s.identity.Address)
@@ -162,9 +175,12 @@ func localOverlayFile(raw []byte, peer, self domain.PeerIdentity) bool {
 }
 
 func (s *Service) sendOverlayFile(peer domain.PeerIdentity, data []byte) bool {
-	conn := s.fileOverlay(peer)
-	if conn == nil || len(data) >= d4FileLine {
+	if len(data) >= d4FileLine {
 		return false
+	}
+	conn := s.fileOverlay(peer)
+	if conn == nil {
+		return s.openFileRoute(peer, data)
 	}
 	// A single TLS write keeps concurrent commands from interleaving.
 	_, err := conn.Write(append(data, '\n'))

@@ -79,7 +79,7 @@ func registerIdentityDiscoveryTypes(types *datagram.TypeRegistry, svc *Service, 
 		// what the answer proves lives INSIDE the payload (record signature,
 		// target_proof). Serving every direction is what a client node —
 		// whose sessions are almost all dialled — depends on.
-		SenderProof: datagram.SenderProvenInPayload,
+		SenderProof: datagram.SenderIndependentOfIngress,
 		Handler:     getHandler,
 	}); err != nil {
 		return err
@@ -91,7 +91,7 @@ func registerIdentityDiscoveryTypes(types *datagram.TypeRegistry, svc *Service, 
 		Classes:     []domain.DatagramClass{domain.DatagramClassControl},
 		AnswersTo:   []domain.DType{domain.DTypeGetIdentity},
 		Payload:     datagram.PayloadSchema{Name: identityLookupPayloadSchemaName, Version: domain.IdentityLookupSchemaVersion},
-		SenderProof: datagram.SenderProvenInPayload,
+		SenderProof: datagram.SenderIndependentOfIngress,
 		Authorizer:  &postIdentityAuthorizer{svc: svc},
 		Handler:     &postIdentityHandler{svc: svc},
 	}); err != nil {
@@ -113,7 +113,7 @@ func registerIdentityDiscoveryTypes(types *datagram.TypeRegistry, svc *Service, 
 		// is signed by its owner. The session-identity rule is enforced by
 		// the authorizer below at the strongest level the direction offers —
 		// see its comment for why this is not RequiresProvenPeer.
-		SenderProof: datagram.SenderProvenInPayload,
+		SenderProof: datagram.SenderIndependentOfIngress,
 		Authorizer:  &pushIdentityAuthorizer{},
 		Handler:     pushHandler,
 	})

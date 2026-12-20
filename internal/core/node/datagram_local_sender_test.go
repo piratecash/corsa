@@ -22,6 +22,7 @@ import (
 // listed here that calls SendLocal fails the guard, and so does a listed file
 // that no longer calls it.
 var localSenderOfFile = map[string]string{
+	"file_datagram_send.go": "LocalSenderFileTransfer",
 	"identity_resolver.go":  "LocalSenderIdentityResolver",
 	"presence_prober.go":    "LocalSenderPresenceProber",
 	"target_proof_probe.go": "LocalSenderIdentityResolver",

@@ -124,7 +124,7 @@ func registerDMControlTypes(types *datagram.TypeRegistry, svc *Service) error {
 		// from the frame signature instead — SignedSrc is checked by the layer
 		// before the handler sees anything — and requiring a proven NEIGHBOUR
 		// would refuse every command that took more than one hop.
-		SenderProof: datagram.SenderProvenInPayload,
+		SenderProof: datagram.SenderIndependentOfIngress,
 		Handler:     &dmControlHandler{svc: svc},
 	})
 }

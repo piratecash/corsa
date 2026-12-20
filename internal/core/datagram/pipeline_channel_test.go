@@ -99,7 +99,7 @@ func TestABorrowedNameGetsNeitherTheVictimsQuotaNorItsChannel(t *testing.T) {
 
 	answering := newPipelineNode(t, net, nodeOpts{name: "endpoint"})
 	registration := requestType(dtypeQuery, answeringHandler(dtypeAnswer, []byte("answer")))
-	registration.SenderProof = SenderProvenInPayload
+	registration.SenderProof = SenderIndependentOfIngress
 	registerType(t, answering, registration)
 	registerType(t, answering, responseType(dtypeAnswer, dtypeQuery, acceptingHandler()))
 
@@ -163,7 +163,7 @@ func TestForeignCodeSeesTheAuthorityOfTheNeighbourItIsToldAbout(t *testing.T) {
 
 	seen := &ingressWitness{}
 	transiting := requestType(dtypeQuery, acceptingHandler())
-	transiting.SenderProof = SenderProvenInPayload
+	transiting.SenderProof = SenderIndependentOfIngress
 	transiting.Authorizer = AuthorizerFunc(
 		func(_ context.Context, delivery DeliveryContext, _ []byte) AuthorizationDecision {
 			seen.record(delivery.IncomingPeer())
@@ -191,7 +191,7 @@ func TestForeignCodeSeesTheAuthorityOfTheNeighbourItIsToldAbout(t *testing.T) {
 	endpoint := newPipelineNode(t, net, nodeOpts{name: "endpoint"})
 	handler := acceptingHandler()
 	local := requestType(dtypeCached, handler)
-	local.SenderProof = SenderProvenInPayload
+	local.SenderProof = SenderIndependentOfIngress
 	registerType(t, endpoint, local)
 
 	requireOutcome(t, endpoint.deliverOn(t, ingressOpts{
@@ -271,7 +271,7 @@ func (w *ingressWitness) requireClaimed(t *testing.T, want domain.PeerIdentity, 
 //
 //   - restoring asksWhoSent(entry) — "has an Authorizer" — as the gate's
 //     condition: the payload-authenticated type below is then refused;
-//   - making SenderProvenInPayload the zero value: the type that declares
+//   - making SenderIndependentOfIngress the zero value: the type that declares
 //     nothing is then served on a direction that proved nothing, which is the
 //     failure the declaration exists to make impossible to reach by omission.
 func TestSenderProofIsDeclaredByTheTypeAndNotInferredFromItsHooks(t *testing.T) {
@@ -293,7 +293,7 @@ func TestSenderProofIsDeclaredByTheTypeAndNotInferredFromItsHooks(t *testing.T) 
 	// it; under the declaration it is served.
 	payloadAuthenticated := acceptingHandler()
 	declared := requestType(dtypeCached, payloadAuthenticated)
-	declared.SenderProof = SenderProvenInPayload
+	declared.SenderProof = SenderIndependentOfIngress
 	declared.Authorizer = AuthorizerFunc(func(context.Context, DeliveryContext, []byte) AuthorizationDecision {
 		// The shape docs/protocol/datagram.md §7 describes: the decision is
 		// taken on the payload, and the neighbour's name is never read.

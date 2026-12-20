@@ -562,7 +562,7 @@ func TestVerifyBudgetIsChargedToTheKeyAndNotToTheClaimedIdentity(t *testing.T) {
 	// the crypto budget — so the invariant under test would never be reached and
 	// the test would pass while measuring nothing.
 	billed := routedType(dtypePush, handler)
-	billed.SenderProof = SenderProvenInPayload
+	billed.SenderProof = SenderIndependentOfIngress
 	registerType(t, receiver, billed)
 
 	clock := newLimitsClock()

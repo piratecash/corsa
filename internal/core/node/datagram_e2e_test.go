@@ -71,7 +71,7 @@ func registerDatagramSink(t *testing.T, svc *Service) <-chan []byte {
 		// hop: B reaches C by dialling it, so C's frames arrive at B on a
 		// direction that proves nothing about C, and B would drop a frame whose
 		// real sender it can verify itself.
-		SenderProof: datagram.SenderProvenInPayload,
+		SenderProof: datagram.SenderIndependentOfIngress,
 		Handler: datagram.HandlerFunc(func(
 			_ context.Context,
 			_ datagram.DeliveryContext,

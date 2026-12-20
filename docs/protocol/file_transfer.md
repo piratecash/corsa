@@ -2,15 +2,48 @@
 
 ## Overview
 
-File transfer in Corsa uses a dual-channel architecture. The announcement
-that a file is available travels through the standard DM pipeline (stored
-in chatlog, delivery receipts, gossip fallback). All subsequent transfer
-commands use a separate protocol frame (`FileCommandFrame`) with its own
-best-route routing, independent of the DM subsystem.
+The visible `file_announce` stays in the DM pipeline. By default file
+commands still leave as `file_command` over the authenticated D4 file stream.
+With the datagram layer enabled, both Full and Client also advertise and
+accept `file_transfer`. The protocol version and minimum remain 33.
 
-Transit nodes see only cleartext routing headers (SRC, DST, TTL,
-MaxTTL, timestamp, nonce, signature). The command type is inside the
-encrypted payload — invisible to relays.
+### Receiving file datagrams
+
+A signed `routed` frame carries one raw sealed file command. Its payload is
+the base64url-decoded value of the existing `FileCommandFrame.Payload`.
+The datagram encoder applies the wire encoding once. Transit nodes see the
+class, length and routing metadata. The action and file ID stay encrypted.
+
+| Action | Class | Local commit |
+| --- | --- | --- |
+| `chunk_request` | `control` | Serving state and epoch |
+| `chunk_response` | `bulk` | Chunk bytes, offset and epoch |
+| `file_downloaded` | `control` | Sender completion |
+| `file_downloaded_ack` | `control` | Receiver completion |
+
+The recipient checks the verified `SignedSrc` against its contacts before
+reserving replay state. The relay need not be a contact or implement the
+file type. Class mismatches and invalid commands are permanent refusals.
+Both transports use the same file manager. A storage failure before commit
+releases the datagram replay reservation. A failed follow-up send leaves
+the command result unchanged. A definitive failure to send a chunk may
+release the serving slot. When a datagram arrives without an open D4 stream,
+the default responder can carry one reply with the normal bounded D4 lookup.
+
+### Opt-in testing
+
+The default is `receive_only`. For in-process tests, call
+`Service.SetFileDatagramCanary(peerIDs...)` on each sending endpoint.
+Calling it without arguments restores the default in place. The allowlist
+is local and ephemeral. A live direct declaration takes priority over a
+verified identity record. The destination must declare `file_transfer`.
+`Service.ExplainFileTransport` reports the two reachability checks.
+
+A queued send has no parallel copy. On `no_route` or `rejected`, the sender
+may reuse the same sealed bytes in a `file_command`. After `failed` it may
+retry the same signed datagram once. An uncertain result leaves the manager
+waiting for a late reply. A timer starts a fresh attempt with new ciphertext.
+A stalled request requires renewed support evidence before another datagram.
 
 ## Local transfer identity
 
@@ -47,101 +80,38 @@ older build.
 
 ## Channels
 
-| Aspect            | DM channel (`file_announce`)      | File command channel                                |
-| ----------------- | --------------------------------- | --------------------------------------------------- |
-| Wire format       | Sealed DM envelope (PlainMessage) | FileCommandFrame                                    |
-| Stored in chatlog | Yes                               | No                                                  |
-| Delivery receipts | Yes                               | No                                                  |
-| Gossip fallback   | Yes                               | No                                                  |
-| Pending queue     | Yes                               | No                                                  |
-| Routing           | Standard DM relay                 | Best-route with `file_transfer_v1` capability check |
+| Property | File announcement | File commands |
+| --- | --- | --- |
+| Content | `file_announce` in a sealed DM | One encrypted command per frame |
+| Delivery | Standard DM pipeline | D4 by default, signed routed datagram when explicitly selected |
+| Chat history, pending DM queue and receipts | Yes | No |
 
-**DM channel** (topic=`"dm"`): only `file_announce`. This is a standard
-DM message — stored in chatlog, delivery receipts, gossip fallback,
-pending queue. It is the only user-visible artifact of a file transfer:
-the chat bubble that says "Alice sent you a file."
+### Transport negotiation
 
-**File command channel**: `chunk_request`, `chunk_response`,
-`file_downloaded`, `file_downloaded_ack`. These are separate protocol
-frames with their own wire format and routing semantics. A file command
-is a first-class protocol command — the same kind as `hello`, `ping`,
-or `pong` — not a variation of a DM.
+D4 endpoints authenticate each other over TLS. Each must know its contact's
+box key. The initiator sends `file_stream_v1` and waits for `file_ready_v1`.
+The receiver checks that the frame source matches the authenticated peer and
+the destination is local. D4 relays carry an opaque stream.
 
-## Capability Gating
-
-File transfer participation is gated by capability negotiation:
-`file_transfer_v1` must be advertised in the hello/welcome handshake by
-both sides. The `MinimumProtocolVersion` floor enforced at handshake
-already keeps any peer that predates the self-contained authenticity
-wire format (`SrcPubKey`) out of the session pool, so capability is the
-only gate this build needs above that floor.
-
-The capability check applies on send and receive:
-
-- **Send (Tier 1, direct session)** — `peerSendableConnectionsLocked` in
-  `internal/core/node/service.go` filters peer sessions and drops any
-  session that does not advertise `file_transfer_v1`.
-- **Send (Tier 2, route-table fallback)** — `Router.collectRouteCandidates`
-  in `internal/core/service/filerouter/router.go` selects next-hops
-  from the routing snapshot and ranks them with `PeerRouteMeta`.
-  `PeerRouteMeta` carries two version fields: `ProtocolVersion` (the
-  normalized ranking key, capped at `config.ProtocolVersion` by the
-  inflated-version defence in `trustedFileRouteVersion`) and
-  `RawProtocolVersion` (the wire-level reported value, kept for audit
-  logging and protocol-aware diagnostics). They are equal in the common
-  case; they differ only when the peer reported
-  `version > config.ProtocolVersion`, in which case the cap collapses
-  the inflation lie to the v=local ranking tier without zeroing the
-  candidate. See `TestExplainFileRouteCapsInflatedVersionAtLocal` and
-  `TestFileTransferPeerRouteMetaCapsNewerVersionAtLocal` for the
-  regressions that pin the cap behaviour.
-- **Receive (dispatch)** — the `file_command` branch of
-  `dispatchNetworkFrame` (`service.go`) rejects the frame when the
-  inbound connection does not advertise `file_transfer_v1`.
-
-The `file_announce` DM is **not** gated by `file_transfer_v1` — it
-travels through the standard DM pipeline, which has no capability
-check. The `json:"command,omitempty"` tag ensures the `Command` field
-is absent in normal text DMs, so legacy nodes' JSON unmarshaling is
-unaffected — the announce is silently ignored.
+For a datagram the **destination** declares the `file_transfer` type.
+A forwarding node only needs datagram transit support. The
+`file_transfer_v1` capability of the standalone frame router does not
+establish datagram support. Neither gate applies to the announcement DM.
+See [datagram routing](datagram.md) and [transport counters](../rpc/datagram.md).
 
 ## File command wire format
 
-<table>
-<tr>
-  <th>SRC</th><th>DST</th><th>TTL</th><th>MaxTTL</th><th>Time</th><th>Nonce</th><th>Signature</th><th>Payload (encrypted)</th>
-</tr>
-<tr>
-  <td colspan="7" style="text-align:center"><b>cleartext (visible to transit)</b></td>
-  <td style="text-align:center"><b>end-to-end encrypted: {command, data} — only DST can read</b></td>
-</tr>
-</table>
+The following fields belong to the `file_command` envelope. A datagram
+carries only the decoded sealed payload and uses its own signed header.
 
-- `SRC` — sender PeerIdentity (cleartext, visible to transit nodes)
-- `DST` — recipient PeerIdentity (cleartext, visible to transit nodes)
-- `TTL` — hop counter (cleartext, uint8, max 255). Decremented by 1 at
-  each transit hop. When TTL reaches 0, the frame is silently dropped.
-- `MaxTTL` — sender-set hop budget cap (cleartext, uint8). Set equal to
-  TTL by the sender and included in the nonce hash. Relays decrement TTL
-  but cannot change MaxTTL without invalidating the nonce → signature
-  chain. Each processing node enforces TTL ≤ MaxTTL, preventing relay
-  TTL inflation attacks.
-- `Time` — unix seconds (cleartext, freshness check). Transit nodes drop
-  frames with `|now - Time| > 5 min`.
-- `Nonce` — hex-encoded SHA256 digest (cleartext, replay detection).
-  `Nonce = hex(SHA256(SRC||DST||MaxTTL||Time||Payload))`. Transit nodes
-  use FIFO cache to drop duplicate nonces.
-- `Signature` — ed25519 signature (cleartext, sender authentication).
-  `Signature = ed25519_sign(SRC_privkey, Nonce)`. Transit nodes verify
-  before forwarding.
-- `Payload` — serialized JSON encrypted end-to-end between SRC and DST.
-  Contains `command` (FileAction) and command-specific fields (FileID,
-  Offset, Data, etc.)
-
-Transit nodes see **only** SRC, DST, TTL, MaxTTL, Time, Nonce, and
-Signature. The command type is hidden inside the encrypted payload —
-transit nodes cannot distinguish a chunk request from a download
-confirmation or any other file operation.
+| Field | Meaning |
+| --- | --- |
+| `type` | `file_command` |
+| `src`, `dst` | Original sender and destination |
+| `src_pubkey` | Base64 Ed25519 public key whose fingerprint must match `src` |
+| `ttl`, `max_ttl` | Remaining and original budgets, initially 10. The router accepts input in `1..max_ttl` and decrements it once. A local delivery may consume the last hop. D4 relays never modify the inner TTL. |
+| `time`, `nonce`, `signature` | Unix timestamp, replay identifier binding the immutable fields, and Ed25519 signature |
+| `payload` | Base64url-encoded sealed JSON containing `command` and `data` |
 
 ## Commands
 
@@ -219,7 +189,7 @@ message.
 
 ### FileCommandFrame (wire format)
 
-All other commands use this frame format:
+By default each encrypted command travels in this frame inside D4:
 
 ```json
 {
@@ -316,10 +286,10 @@ ignore a late ack from a prior run of the same `file_id` (e.g. a cancel
 | Command               | Wire format       | Stored | Receipts | Router        | Payload content            | Description                                    |
 | --------------------- | ----------------- | ------ | -------- | ------------- | -------------------------- | ---------------------------------------------- |
 | `file_announce`       | DM (PlainMessage) | yes    | yes      | `dm_router`   | `FileAnnouncePayload`      | Sender announces a file available for download |
-| `chunk_request`       | FileCommandFrame  | no     | no       | `file_router` | `ChunkRequestPayload`      | Receiver requests a file chunk                 |
-| `chunk_response`      | FileCommandFrame  | no     | no       | `file_router` | `ChunkResponsePayload`     | Sender returns file data                       |
-| `file_downloaded`     | FileCommandFrame  | no     | no       | `file_router` | `FileDownloadedPayload`    | Receiver confirms successful download          |
-| `file_downloaded_ack` | FileCommandFrame  | no     | no       | `file_router` | `FileDownloadedAckPayload` | Sender acknowledges file_downloaded receipt    |
+| `chunk_request`       | Both envelopes    | no     | no       | D4 / datagram | `ChunkRequestPayload`      | Receiver requests a file chunk                 |
+| `chunk_response`      | Both envelopes    | no     | no       | D4 / datagram | `ChunkResponsePayload`     | Sender returns file data                       |
+| `file_downloaded`     | Both envelopes    | no     | no       | D4 / datagram | `FileDownloadedPayload`    | Receiver confirms successful download          |
+| `file_downloaded_ack` | Both envelopes    | no     | no       | D4 / datagram | `FileDownloadedAckPayload` | Sender acknowledges file_downloaded receipt    |
 
 ## Body field: user description and sentinel validation
 
@@ -394,6 +364,10 @@ verification. `FileID` (UUID) identifies the **transfer event**. The
 same file sent twice produces two FileIDs with the same FileHash.
 
 ## Routing and relay
+
+This section describes the standalone `FileCommandFrame` router. D4
+uses its local delivery checks at the endpoint. D4 relays do not run
+this router on the inner frame. For `file_transfer`, see [datagram routing](datagram.md).
 
 ### Routing pipeline
 
@@ -498,8 +472,8 @@ sequenceDiagram
 
 ### Outbound delivery strategy (SendFileCommand)
 
-When sending a file command to a remote peer, the outbound path
-follows a strict fallback chain:
+Production DHT nodes use D4 for `file_command`. Only a router constructed
+without a D4 sender uses the following compatibility path.
 
 1. **Direct session**: Try to send to the destination peer directly.
    The session must have `file_transfer_v1` capability negotiated
@@ -2117,35 +2091,10 @@ transport:
 5. **Delivery receipt amplification.** Each chunk exchange would
    generate a receipt, doubling traffic.
 
-**File command properties (architectural defaults):**
-
-| Property          | File cmd                      | DM                |
-| ----------------- | ----------------------------- | ----------------- |
-| Wire format       | FileCommandFrame              | Sealed envelope   |
-| Routing           | Best route + capability check | DM relay          |
-| TTL               | uint8, hop counter            | None (time-based) |
-| Anti-replay       | Nonce cache                   | MessageID dedup   |
-| Chatlog           | Never                         | Always            |
-| Delivery receipts | Never                         | Always            |
-| Gossip fallback   | Never                         | Always (INV-3)    |
-| Pending queue     | Never                         | Yes               |
-| Retry             | Application layer             | Transport layer   |
-
-**Write serialization.** File command frames are routed through the
-unified `sendFrameToIdentity` dispatcher — the same write path used by
-all protocol traffic — to prevent byte interleaving on shared TCP
-sockets. `sendFrameToIdentity` resolves a `PeerIdentity` to either an
-outbound session or an inbound connection, checks the required
-capability, and enqueues the frame into the single-writer queue
-(`session.sendCh` for outbound, `connWriter` for inbound). The
-pre-serialized JSON line is carried via the `RawLine` field of
-`protocol.Frame`, bypassing redundant re-marshaling. File commands never
-call `conn.Write` directly.
-
-**Relationship to INV-3.** File commands are not DMs. INV-3 ("every DM
-has gossip fallback") continues to apply to all DMs including
-`file_announce`. File commands have no gossip by design, not by
-exception.
+Only the announcement participates in the DM queue and receipts.
+The file manager retries commands independently of the DM queue.
+D4 writes each command as a line on the authenticated file stream.
+The datagram scheduler separates control traffic from bulk chunk data.
 
 ---
 
@@ -2153,15 +2102,51 @@ exception.
 
 ## Обзор
 
-Передача файлов в Corsa использует двухканальную архитектуру. Анонс о
-доступности файла отправляется через стандартный DM-конвейер (сохраняется
-в chatlog, расписки доставки, gossip fallback). Все последующие команды
-передачи используют отдельный протокольный фрейм (`FileCommandFrame`) с
-собственной маршрутизацией best-route, независимой от подсистемы DM.
+Видимый анонс `file_announce` остаётся в личных сообщениях. По умолчанию
+узел отправляет файловые команды в формате `file_command` по защищённому
+каналу D4. При включённых датаграммах Full и Client также объявляют
+и принимают `file_transfer`. Версия протокола и минимум остаются 33.
 
-Транзитные ноды видят только открытые заголовки маршрутизации (SRC, DST,
-TTL, MaxTTL, timestamp, nonce, signature). Тип команды находится внутри
-зашифрованного payload — невидим для ретрансляторов.
+### Приём файловых датаграмм
+
+Подписанный кадр `routed` несёт байты одной зашифрованной команды.
+Они совпадают с результатом декодирования `FileCommandFrame.Payload`
+из base64url. Кодировщик датаграммы применяет base64url один раз.
+Посредники видят класс, длину и данные маршрутизации. Действие и
+идентификатор файла остаются внутри зашифрованной части.
+
+| Команда | Класс | Что фиксирует получатель команды |
+| --- | --- | --- |
+| `chunk_request` | `control` | Начало выдачи и эпоху |
+| `chunk_response` | `bulk` | Байты чанка, смещение и эпоху |
+| `file_downloaded` | `control` | Завершение у отправителя файла |
+| `file_downloaded_ack` | `control` | Завершение у получателя файла |
+
+Узел сверяет подтверждённый подписью `SignedSrc` со своими контактами
+до резервирования записи защиты от повторов. Посреднику достаточно уметь
+пересылать датаграммы. Неверный класс и недопустимая команда означают
+окончательный отказ. Оба транспорта используют один файловый менеджер.
+При сбое записи до фиксации можно повторить датаграмму. Ошибка отправки
+ответа не меняет результат обработки команды. При однозначном отказе
+отправить чанк узел может освободить слот выдачи. Если канал D4 ещё не открыт,
+узел может вернуть один ответ при штатном поиске D4 с прежними лимитами.
+
+### Выборочная проверка отправки
+
+В режиме по умолчанию `receive_only` узел только принимает файловые
+датаграммы. В тесте вызов `Service.SetFileDatagramCanary(peerIDs...)`
+на каждом отправляющем узле выбирает адресатов. Вызов без аргументов
+возвращает обычную отправку без перезапуска. Список хранится в памяти.
+Адресат должен объявить `file_transfer` в текущей прямой сессии или,
+при её отсутствии, в проверенной подписанной записи.
+`Service.ExplainFileTransport` показывает доступность обоих путей.
+
+После `queued` второй копии нет. При `no_route` или `rejected` те же
+зашифрованные байты можно отправить в `file_command`. После `failed`
+допустим один повтор той же подписанной датаграммы. Если результат
+неизвестен, менеджер ждёт запоздавший ответ. Повтор по таймеру заново
+шифрует команду. После зависания запроса узел заново проверяет поддержку
+типа перед следующей отправкой датаграммы.
 
 ## Локальная идентичность трансфера
 
@@ -2198,63 +2183,40 @@ Legacy API только с ID разрешают лишь единственны
 
 ## Каналы
 
-| Аспект             | DM-канал (`file_announce`)             | Канал файловых команд                     |
-| ------------------ | -------------------------------------- | ----------------------------------------- |
-| Wire-формат        | Запечатанный DM-конверт (PlainMessage) | FileCommandFrame                          |
-| Хранится в chatlog | Да                                     | Нет                                       |
-| Расписки доставки  | Да                                     | Нет                                       |
-| Gossip fallback    | Да                                     | Нет                                       |
-| Pending queue      | Да                                     | Нет                                       |
-| Маршрутизация      | Стандартный DM relay                   | Best-route с проверкой `file_transfer_v1` |
+| Свойство | Объявление файла | Файловые команды |
+| --- | --- | --- |
+| Содержимое | `file_announce` в зашифрованном личном сообщении | Одна зашифрованная команда на кадр |
+| Доставка | Обычная доставка личных сообщений | По умолчанию D4, при явном выборе подписанная датаграмма `routed` |
+| История чата, очередь сообщений и квитанции | Да | Нет |
 
-**Сериализация записи.** Фреймы файловых команд отправляются через
-единый диспетчер `sendFrameToIdentity` — тот же путь записи, что и для
-всего остального протокольного трафика — для предотвращения перемешивания
-байтов на разделяемых TCP-сокетах. `sendFrameToIdentity` разрешает
-`PeerIdentity` в исходящую сессию или входящее соединение, проверяет
-требуемую capability и ставит фрейм в очередь единственного writer'а
-(`session.sendCh` для исходящих, `connWriter` для входящих).
-Предсериализованная JSON-строка передаётся через поле `RawLine`
-структуры `protocol.Frame`, минуя повторную маршализацию. Файловые
-команды никогда не вызывают `conn.Write` напрямую.
+### Выбор транспорта
 
-## Фильтрация по capability
+Конечные узлы D4 проверяют друг друга по TLS. У каждого должен быть
+ключ шифрования контакта. Инициатор отправляет `file_stream_v1` и ждёт
+`file_ready_v1`. Получатель сверяет отправителя кадра с участником
+TLS-сессии и проверяет, что кадр адресован ему. Посредники D4 передают
+зашифрованный поток и не видят внутренний кадр.
 
-Передача файлов требует capability `file_transfer_v1`, согласованной при
-handshake hello/welcome. Только пиры, объявившие эту capability, получают
-или ретранслируют трафик FileCommandFrame. DM `file_announce` **не**
-фильтруется — он идёт через стандартный DM-конвейер без проверки
-capability.
-
-Фильтрация распространяется только на **файловый командный канал**:
-отправитель проверяет `file_transfer_v1` у получателя (или next-hop
-маршрута) перед отправкой `chunk_request`, `chunk_response`,
-`file_downloaded`, `file_downloaded_ack`. Legacy-ноды поэтому не видят
-FileCommandFrame-трафик, но могут получить DM `file_announce`. Тег
-`json:"command,omitempty"` гарантирует отсутствие поля `Command` в
-обычных текстовых DM — announce молча игнорируется legacy-нодой.
+Для датаграммы тип `file_transfer` должен объявить **адресат**.
+Посреднику достаточно поддержки транзита датаграмм. Возможность
+`file_transfer_v1` отдельного маршрутизатора кадров не подтверждает
+поддержку датаграмм. Объявление файла отправляется как обычное личное
+сообщение. См. [маршрутизацию датаграмм](datagram.md) и
+[счётчики транспорта](../rpc/datagram.md).
 
 ## Wire-формат файловых команд
 
-<table>
-<tr>
-  <th>SRC</th><th>DST</th><th>TTL</th><th>MaxTTL</th><th>Time</th><th>Nonce</th><th>Signature</th><th>Payload (encrypted)</th>
-</tr>
-<tr>
-  <td colspan="7" style="text-align:center"><b>открытый текст (виден транзиту)</b></td>
-  <td style="text-align:center"><b>зашифрован (end-to-end): {command, data} — только DST читает</b></td>
-</tr>
-</table>
+Ниже приведены поля конверта `file_command`. В датаграмму входят
+декодированные байты зашифрованной команды и собственный подписанный заголовок.
 
-Поля открытого текста: `src`, `dst` — идентификаторы маршрутизации;
-`ttl` — счётчик хопов; `max_ttl` — лимит хопов, установленный
-отправителем (включён в хеш nonce, защищён подписью — ретрансляторы
-не могут увеличить TTL сверх бюджета отправителя); `time` — Unix-секунды
-(проверка свежести); `nonce` — привязка неизменяемых полей;
-`signature` — аутентификация отправителя.
-
-Зашифрованный payload: `command` — тип действия; `data` — JSON,
-специфичный для команды.
+| Поле | Смысл |
+| --- | --- |
+| `type` | `file_command` |
+| `src`, `dst` | Исходный отправитель и адресат |
+| `src_pubkey` | Открытый ключ Ed25519 в base64. Его отпечаток должен совпадать с `src` |
+| `ttl`, `max_ttl` | Остаток и исходный лимит переходов, изначально 10. Маршрутизатор принимает значение от 1 до `max_ttl` и вычитает единицу. Последний переход допускает локальную доставку. Посредники D4 не изменяют внутренний TTL. |
+| `time`, `nonce`, `signature` | Время Unix, идентификатор защиты от повторов с привязкой неизменяемых полей и подпись Ed25519 |
+| `payload` | Зашифрованный JSON с полями `command` и `data` в кодировке base64url |
 
 ## Команды
 
@@ -2263,10 +2225,10 @@ FileCommandFrame-трафик, но могут получить DM `file_announc
 | Команда               | Wire-формат           | Хранится | Расписки | Роутер        | Содержимое Payload         | Описание                                           |
 | --------------------- | --------------------- | -------- | -------- | ------------- | -------------------------- | -------------------------------------------------- |
 | `file_announce`       | **DM** (PlainMessage) | да       | да       | `dm_router`   | `FileAnnouncePayload`      | Отправитель анонсирует файл для скачивания         |
-| `chunk_request`       | FileCommandFrame      | нет      | нет      | `file_router` | `ChunkRequestPayload`      | Получатель запрашивает чанк файла                  |
-| `chunk_response`      | FileCommandFrame      | нет      | нет      | `file_router` | `ChunkResponsePayload`     | Отправитель возвращает данные файла                |
-| `file_downloaded`     | FileCommandFrame      | нет      | нет      | `file_router` | `FileDownloadedPayload`    | Получатель подтверждает успешную загрузку          |
-| `file_downloaded_ack` | FileCommandFrame      | нет      | нет      | `file_router` | `FileDownloadedAckPayload` | Отправитель подтверждает получение file_downloaded |
+| `chunk_request`       | Оба конверта          | нет      | нет      | D4 / datagram | `ChunkRequestPayload`      | Получатель запрашивает чанк файла                  |
+| `chunk_response`      | Оба конверта          | нет      | нет      | D4 / datagram | `ChunkResponsePayload`     | Отправитель возвращает данные файла                |
+| `file_downloaded`     | Оба конверта          | нет      | нет      | D4 / datagram | `FileDownloadedPayload`    | Получатель подтверждает успешную загрузку          |
+| `file_downloaded_ack` | Оба конверта          | нет      | нет      | D4 / datagram | `FileDownloadedAckPayload` | Отправитель подтверждает получение file_downloaded |
 
 ### file_announce (DM)
 
@@ -2288,12 +2250,11 @@ fallback, pending queue. Единственное отличие — струк�
 Поле `body` содержит пользовательское описание (caption) или sentinel
 `"[file]"` — оба удовлетворяют валидации непустого body.
 
-### Файловые команды (payload внутри FileCommandFrame)
+### Содержимое файловой команды
 
-Все команды ниже передаются внутри зашифрованного `payload` фрейма
-`FileCommandFrame`. Payload после расшифровки содержит JSON с полями
-`command` и `data`. Транзитные ноды не видят содержимое — для них все
-файловые команды неразличимы.
+Каждая из четырёх команд после расшифровки содержит JSON с полями
+`command` и `data`. У датаграммы посредник видит класс трафика.
+В D4 внутренний кадр целиком скрыт от посредника.
 
 **chunk_request** — получатель запрашивает конкретный chunk:
 
@@ -2361,6 +2322,11 @@ file_downloaded (позволяет получателю прекратить п
 ```
 
 ## Маршрутизация и ретрансляция
+
+В этом разделе описан отдельный маршрутизатор `FileCommandFrame`.
+Конечный узел D4 применяет его проверки локальной доставки. Посредники D4
+не обрабатывают внутренний кадр. Для `file_transfer` действует
+[маршрутизация датаграмм](datagram.md).
 
 Маршрутизация FileCommandFrame следует строгому конвейеру (дешёвые
 проверки первыми для устойчивости к DDoS):
@@ -2469,8 +2435,8 @@ sequenceDiagram
 
 ### Стратегия исходящей доставки (SendFileCommand)
 
-При отправке файловой команды удалённому пиру исходящий путь следует
-строгой цепочке fallback:
+Штатный DHT-узел передаёт `file_command` по D4. Следующий порядок
+относится только к роутеру, созданному без отправителя D4.
 
 1. **Прямая сессия**: попытка отправки напрямую адресату. Сессия должна
    иметь `file_transfer_v1` capability, согласованную при handshake.
@@ -3590,24 +3556,10 @@ flowchart TD
 5. **Амплификация расписок.** Каждый обмен chunk'ами генерировал бы
    расписку, удваивая трафик.
 
-**Свойства файловых команд (архитектурные умолчания):**
-
-| Свойство          | Файловая команда                | DM                 |
-| ----------------- | ------------------------------- | ------------------ |
-| Wire-формат       | FileCommandFrame                | Sealed envelope    |
-| Маршрутизация     | Best route + capability проверка | DM relay           |
-| TTL               | uint8, счётчик хопов            | Нет (time-based)   |
-| Anti-replay       | Nonce-кеш                       | MessageID dedup    |
-| Chatlog           | Никогда                         | Всегда             |
-| Расписки доставки | Никогда                         | Всегда             |
-| Gossip fallback   | Никогда                         | Всегда (INV-3)     |
-| Pending queue     | Никогда                         | Да                 |
-| Retry             | Уровень приложения              | Транспортный уровень |
-
-**Связь с INV-3.** Файловые команды — не DM. INV-3 («каждый DM имеет
-gossip fallback») продолжает действовать для всех DM, включая
-`file_announce`. Файловые команды не имеют gossip по замыслу, не по
-исключению.
+Очередь личных сообщений и квитанции применяются только к объявлению.
+Повторами команд управляет файловый менеджер. D4 записывает каждый кадр
+отдельной строкой в аутентифицированный поток. Планировщик датаграмм
+разделяет управляющие команды и данные чанков.
 
 ## Валидация при запуске (отправитель)
 

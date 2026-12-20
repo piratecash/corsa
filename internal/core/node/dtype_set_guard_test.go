@@ -28,6 +28,7 @@ import (
 // releasedDTypes is the complete set of datagram types this build ships.
 var releasedDTypes = []domain.DType{
 	"dm_control",
+	"file_transfer",
 	"get_identity",
 	"key_material",
 	"post_identity",

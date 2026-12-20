@@ -1642,7 +1642,7 @@ telemetry that does not exist yet.
   Inferring the requirement from the presence of an authorization hook was
   wrong in both directions: a hook may read nothing about the neighbour, and a
   handler may read everything. A type that authenticates its sender by a
-  signature INSIDE the payload declares `sender_proven_in_payload` and is served
+  signature on the routed header or in the payload declares `sender_independent_of_ingress` and is served
   on every direction — which is what a node that only dials out depends on. Silent on
   the wire, no ban: naming yourself in your own `welcome` is what the handshake
   asks for. A type that DECLARED it needs no proof is unaffected — the absence
@@ -1800,14 +1800,7 @@ is exactly the intended behaviour; for others it is a lost artifact.
   means a lost artifact, so the sender must be able to learn in advance whether
   the endpoint understands the type.
 
-**There is no implied set, and nothing is inferred from silence.** An earlier
-draft of this section reserved the absent `dtypes` field for a closed
-baseline of `get_identity`, `post_identity`, `cached_identity` and
-`push_identity`. That reading is **withdrawn**, before any of those types
-shipped: it made every peer that advertises `mesh_datagram_v1` an endpoint
-for four handlers no build implements, and the last-hop gate acted on that
-promise. Unproven support equals no support, so an absent field declares
-nothing.
+An absent `dtypes` field declares no endpoint types.
 
 **The field has three WIRE forms and two of them name the same set.** A
 non-empty list is exactly itself; an explicitly empty array `[]` is the **empty
@@ -1923,7 +1916,7 @@ could reach.
 | admissible classes | a **set**; one type may legitimately use several |
 | handler | the terminal receiver at `dst == self`; returns `accepted \| rejected \| failed`, and for a `request` type an answer as well (only together with `accepted`) |
 | authorization hook | a read-only gate on reception at `dst == self` (below) |
-| sender proof | whether local delivery of this type may happen on a direction that proved nothing about the neighbour. The **zero value is the strict one** (`requires_proven_peer`); a type that authenticates its sender inside the payload declares `sender_proven_in_payload` (§5) |
+| sender proof | whether local delivery of this type may happen on a direction that proved nothing about the neighbour. The **zero value is the strict one** (`requires_proven_peer`); a type that authenticates its sender independently of the neighbour declares `sender_independent_of_ingress` (§5) |
 | paired requests | only for types with a `response` mode: the request `dtype`s this type answers, checked against the reverse record **before** the claim (§4.3) |
 | payload schema | the format and version **inside** the payload, never in the type name |
 
@@ -2064,13 +2057,13 @@ because the name states only that the envelope is understood (§6);
 node does not forward. What the registry decides is the `dtypes` field, not a
 capability.
 
-**This build ships exactly five types, and the set is fixed.** With the flag on,
+**This build ships exactly six types, and the set is fixed.** With the flag on,
 the plane is fully assembled — the conveyor is connected to the node ingress on
 both network directions, the scheduler runs over the node's route and session
 adapters, and the queue, the reverse table and the replay cache are swept on
 their own schedules — and the type registry holds exactly `get_identity`,
 `post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`),
-`dm_control` and `key_material` (`docs/protocol/layered-encryption.md` §17 —
+`dm_control`, `file_transfer` ([file commands](file_transfer.md)) and `key_material` (`docs/protocol/layered-encryption.md` §17 —
 one self-paired type in the `request` and `response` modes, `AnswersTo` naming
 itself). A datagram addressed to this node with any other `dtype` ends as
 an unknown `dtype`: a silent drop on a live connection, with a metric and
@@ -2082,9 +2075,10 @@ memory is the in-memory cache; nothing else keeps a frame anywhere.
 
 **The type set follows the registry; the capability follows the flag.** The
 `dtypes` field is always derived from the real registry: an empty registry is
-emitted as an explicitly empty array, anything else in full. So this build
-advertises both capabilities of §6 and declares exactly its four names, while a
-build with an empty registry would declare `"dtypes": []` — it relays other
+emitted as an explicitly empty array, anything else in full. With the layer
+enabled, Full and Client declare all six types and advertise
+`mesh_datagram_v1`. Only Full advertises `mesh_datagram_transit_v1`.
+A Full node with an empty registry would declare `"dtypes": []` — it relays other
 nodes' frames, it accepts frames addressed to it at the transport level, and it
 promises no handler it does not have. A peer reading that empty set keeps its
 legacy fallback, and a send **to** such a node is refused with
@@ -3727,8 +3721,8 @@ misconfig или попытка захвата трафика. Это кап, а
   выводится: регистрация указывает `sender_proof`, и значение по умолчанию —
   `requires_proven_peer`. Вывод требования из наличия хука авторизации был
   неверен в обе стороны: хук может не читать о соседе ничего, а handler — читать
-  всё. Тип, аутентифицирующий отправителя подписью ВНУТРИ payload, объявляет
-  `sender_proven_in_payload` и обслуживается на всех направлениях — именно на это
+  всё. Тип, аутентифицирующий отправителя подписью заголовка routed или содержимого, объявляет
+  `sender_independent_of_ingress` и обслуживается на всех направлениях — именно на это
   опирается узел, который только набирает исходящие. Молчаливо на проводе и без
   ban: называть себя в собственном `welcome` — это то, чего рукопожатие и
   требует. Тип, ОБЪЯВИВШИЙ, что доказанный сосед ему не нужен, не затронут — а
@@ -3887,14 +3881,7 @@ misconfig или попытка захвата трафика. Это кап, а
   означает потерянный артефакт, поэтому отправитель обязан заранее узнать,
   понимает ли конечный узел тип.
 
-**Подразумеваемого набора нет, и из молчания ничего не выводится.** Ранний
-черновик этого раздела резервировал за отсутствующим полем `dtypes` закрытый
-baseline-набор из `get_identity`, `post_identity`, `cached_identity` и
-`push_identity`. Это чтение **снято** — до того, как хоть один из этих типов
-вышел: оно делало любого пира с `mesh_datagram_v1` конечной точкой для
-четырёх обработчиков, которых нет ни в одной сборке, и last-hop-гейт действовал
-по этому обещанию. Недоказанная поддержка равна отсутствию поддержки, поэтому
-отсутствующее поле не объявляет ничего.
+Отсутствующее поле `dtypes` не объявляет ни одного типа.
 
 **У поля три ФОРМЫ на проводе, и две из них называют один и тот же набор.**
 Непустой список — ровно он сам; явный пустой массив `[]` — **пустое множество**,
@@ -4009,7 +3996,7 @@ baseline-набор из `get_identity`, `post_identity`, `cached_identity` и
 | допустимые классы | **множество**; у одного типа их может быть несколько |
 | обработчик | конечная функция приёма при `dst == self`; возвращает `accepted \| rejected \| failed`, а для типа с режимом `request` — ещё и ответ (только вместе с `accepted`) |
 | авторизационный хук | read-only-гейт при приёме на `dst == self` (ниже) |
-| доказательство отправителя | допустима ли локальная доставка этого типа на направлении, которое о соседе ничего не доказало. **Нулевое значение — строгое** (`requires_proven_peer`); тип, аутентифицирующий отправителя внутри payload, объявляет `sender_proven_in_payload` (§5) |
+| доказательство отправителя | допустима ли локальная доставка этого типа на направлении, которое о соседе ничего не доказало. **Нулевое значение — строгое** (`requires_proven_peer`); тип, проверяющий отправителя независимо от соседа, объявляет `sender_independent_of_ingress` (§5) |
 | парные запросы | только для типов с режимом `response`: допустимые `dtype` запроса, сверяются с reverse-записью **до** claim (§4.3) |
 | схема payload | формат и версия **внутри** payload, а не в имени типа |
 
@@ -4146,13 +4133,13 @@ payload, а по одному заголовку эту проверку сде�
 дополнительно требует полного узла, поскольку клиентская нода не форвардит. От
 реестра зависит поле `dtypes`, а не возможность.
 
-**Эта сборка выпускает ровно пять типов, и набор зафиксирован.** При включённом
+**Эта сборка выпускает ровно шесть типов, и набор зафиксирован.** При включённом
 флаге плоскость собрана полностью: конвейер соединён с ingress узла на обоих
 сетевых направлениях, планировщик работает поверх узловых адаптеров маршрутов и
 сессий, а очередь, таблица reverse-состояния и кэш реплея подчищаются по
 собственным расписаниям, — и реестр типов содержит ровно `get_identity`,
 `post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`),
-`dm_control` и `key_material` (`docs/protocol/layered-encryption.md` §17 —
+`dm_control`, `file_transfer` ([файловые команды](file_transfer.md)) и `key_material` (`docs/protocol/layered-encryption.md` §17 —
 один тип в паре сам с собой, в режимах `request` и `response`, `AnswersTo`
 называет его самого). Датаграмма, адресованная этому узлу с любым другим `dtype`,
 заканчивается незнакомым `dtype`: молчаливый дроп на живом соединении, с
@@ -4165,8 +4152,9 @@ payload, а по одному заголовку эту проверку сде�
 
 **Набор типов следует за реестром, возможность — за флагом.** Поле `dtypes`
 всегда выводится из реального реестра: пустой реестр — явный пустой массив,
-всё остальное — полный список. Поэтому эта сборка рекламирует обе возможности §6
-и объявляет ровно свои четыре имени, а сборка с пустым реестром объявила бы
+всё остальное — полный список. При включённом транспорте Full и Client
+объявляют все шесть типов и `mesh_datagram_v1`. Только Full объявляет
+`mesh_datagram_transit_v1`. Узел Full с пустым реестром объявил бы
 `"dtypes": []`: она носит чужие кадры, принимает адресованные ей на
 транспортном уровне и не обещает ни одного обработчика, которого у неё нет.
 Сосед, прочитавший пустое множество, сохраняет legacy-fallback, а отправка **на**

@@ -15,6 +15,9 @@ type FileID = MessageID
 // validation without carrying user-visible content.
 const FileDMBodySentinel = "[file]"
 
+// DTypeFileTransfer carries one encrypted file command in a signed routed datagram.
+const DTypeFileTransfer DType = "file_transfer"
+
 // FileTransferTopic is the logical topic for file command frames.
 // File commands are never stored in chatlog and never enter the DM pipeline.
 const FileTransferTopic = "file"

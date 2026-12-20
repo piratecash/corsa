@@ -151,7 +151,7 @@ func TestADialedSessionStillServesATypeThatDeclaredItNeedsNoProof(t *testing.T) 
 
 	handler := acceptingHandler()
 	registration := requestType(dtypeCached, handler)
-	registration.SenderProof = SenderProvenInPayload
+	registration.SenderProof = SenderIndependentOfIngress
 	registerType(t, node, registration)
 
 	requireOutcome(t, node.deliverBilledTo(

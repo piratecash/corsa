@@ -1388,10 +1388,12 @@ type Service struct {
 	// docs/locking.md for the complete lock map and the canonical
 	// peerMu → deliveryMu → knowledgeMu → gossipMu → ipStateMu → fileMu →
 	// statusMu ordering.
-	fileMu       sync.RWMutex
-	fileStore    *filetransfer.FileStore // content-addressed file storage in transmit dir
-	fileTransfer *filetransfer.Manager   // sender/receiver state machines
-	fileRouter   *filerouter.Router      // routing file commands through the mesh
+	fileMu        sync.RWMutex
+	fileStore     *filetransfer.FileStore // content-addressed file storage in transmit dir
+	fileDatagrams fileDatagramSender
+	fileIngress   fileIngressStats
+	fileTransfer  *filetransfer.Manager // sender/receiver state machines
+	fileRouter    *filerouter.Router    // routing file commands through the mesh
 
 	// ipStateMu guards the "IP-and-advertise" domain: per-IP ban scoring,
 	// inbound-connection accounting, and the advertise-convergence

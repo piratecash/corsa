@@ -3,6 +3,7 @@ package filetransfer
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -65,21 +66,22 @@ var postValidatePreWriteMuHook func()
 
 // receiverFileMapping tracks a file being received from a specific sender.
 type receiverFileMapping struct {
-	Ref           domain.MessageRef
-	PartialPath   string
-	FileID        domain.FileID
-	FileHash      string
-	FileName      string
-	FileSize      uint64
-	ContentType   string
-	Sender        domain.PeerIdentity
-	State         receiverState
-	CreatedAt     time.Time
-	CompletedAt   time.Time
-	BytesReceived uint64
-	NextOffset    uint64
-	ChunkSize     uint32
-	LastChunkAt   time.Time
+	Ref             domain.MessageRef
+	PartialPath     string
+	FileID          domain.FileID
+	FileHash        string
+	FileName        string
+	FileSize        uint64
+	ContentType     string
+	Sender          domain.PeerIdentity
+	State           receiverState
+	CreatedAt       time.Time
+	CompletedAt     time.Time
+	BytesReceived   uint64
+	NextOffset      uint64
+	ChunkSize       uint32
+	LastChunkAt     time.Time
+	downloadStarted time.Time // local monotonic timing only, never persisted
 
 	// Retry state for chunk_request resends (stall recovery).
 	ChunkRetries int
@@ -277,6 +279,10 @@ func (m *Manager) StartDownloadRef(fileID domain.MessageRef) error {
 		return fmt.Errorf("create partial dir: %w", err)
 	}
 
+	if mapping.State == receiverAvailable {
+		mapping.downloadStarted = time.Now()
+	}
+
 	// Verify the sender is reachable before starting — no point in
 	// transitioning to downloading and burning retry budget if the
 	// peer is offline.
@@ -334,11 +340,11 @@ func (m *Manager) StartDownloadRef(fileID domain.MessageRef) error {
 func (m *Manager) HandleChunkResponse(
 	senderIdentity domain.PeerIdentity,
 	resp domain.ChunkResponsePayload,
-) {
+) CommandResult {
 	m.mu.Lock()
 	prep, err := m.validateChunkResponseLocked(senderIdentity, resp)
 	if err != nil {
-		return // validateChunkResponseLocked already unlocked and logged
+		return CommandRejected // validateChunkResponseLocked already unlocked and logged
 	}
 
 	// Test-only synchronization point. Fires after the validate snapshot
@@ -414,7 +420,7 @@ func (m *Manager) HandleChunkResponse(
 			Str("file_id", logID(string(resp.FileID))).
 			Uint64("offset", prep.offset).
 			Msg("file_transfer: pre-write check found mapping removed; dropping chunk")
-		return
+		return CommandRejected
 	case chunkCommitGenerationMismatch:
 		// A fresh mapping for the same FileID exists at a different
 		// generation. The new mapping owns the partial path; we are a
@@ -424,7 +430,7 @@ func (m *Manager) HandleChunkResponse(
 			Str("file_id", logID(string(resp.FileID))).
 			Uint64("offset", prep.offset).
 			Msg("file_transfer: pre-write check found generation mismatch; dropping chunk")
-		return
+		return CommandRejected
 	case chunkCommitStaleOffset:
 		// The winning concurrent writer already committed at this
 		// offset and advanced NextOffset. Our duplicate would clobber
@@ -435,7 +441,7 @@ func (m *Manager) HandleChunkResponse(
 			Str("file_id", logID(string(resp.FileID))).
 			Uint64("offset", prep.offset).
 			Msg("file_transfer: pre-write check found stale offset; dropping duplicate chunk")
-		return
+		return CommandRejected
 	case chunkCommitNonDownloading:
 		// Mapping moved out of receiverDownloading (typically into
 		// receiverVerifying after the first copy of the final chunk).
@@ -446,18 +452,18 @@ func (m *Manager) HandleChunkResponse(
 			Str("file_id", logID(string(resp.FileID))).
 			Uint64("offset", prep.offset).
 			Msg("file_transfer: pre-write check found non-downloading state; dropping chunk")
-		return
+		return CommandRejected
 	default:
 		log.Warn().
 			Int("status", int(preStatus)).
 			Str("file_id", logID(string(resp.FileID))).
 			Msg("file_transfer: unknown pre-write classifyChunkOwnership status; dropping chunk")
-		return
+		return CommandRejected
 	}
 
 	if err := writeChunkToFile(prep.partialPath, prep.offset, prep.chunkData, prep.fileSize); err != nil {
 		log.Error().Err(err).Str("file_id", logID(string(resp.FileID))).Msg("file_transfer: write chunk failed")
-		return
+		return CommandFailed
 	}
 
 	// Commit progress under lock with re-validation. The generation
@@ -466,10 +472,12 @@ func (m *Manager) HandleChunkResponse(
 	// "concurrent cancel+restart recycled the FileID" (unlink — our
 	// write is orphan w.r.t. that snapshot).
 	m.mu.Lock()
-	nextOffset, status := m.commitChunkProgressLocked(m.receiverRef(resp.FileID, senderIdentity), prep.offset, len(prep.chunkData), prep.generation)
+	nextOffset, status := m.commitChunkProgressLocked(m.receiverRef(resp.FileID, senderIdentity), prep.offset, len(prep.chunkData), prep.generation, resp.Epoch)
 	m.mu.Unlock()
 
 	switch status {
+	case chunkCommitPersistFailed:
+		return CommandFailed
 	case chunkCommitOK:
 		// fall through to next-chunk request below.
 	case chunkCommitMappingRemoved:
@@ -497,7 +505,7 @@ func (m *Manager) HandleChunkResponse(
 			}
 			m.mu.Unlock()
 		}
-		return
+		return CommandRejected
 	case chunkCommitGenerationMismatch:
 		// A fresh mapping for the same FileID exists at a different
 		// generation. It owns the partial path. DO NOT unlink — the
@@ -507,7 +515,7 @@ func (m *Manager) HandleChunkResponse(
 			Str("file_id", logID(string(resp.FileID))).
 			Uint64("offset", prep.offset).
 			Msg("file_transfer: stale chunk for replaced mapping dropped without unlinking partial")
-		return
+		return CommandRejected
 	case chunkCommitStaleOffset:
 		// A concurrent chunk_response (typically a duplicate from the
 		// sender's retry) already committed at this offset and
@@ -518,7 +526,7 @@ func (m *Manager) HandleChunkResponse(
 			Str("file_id", logID(string(resp.FileID))).
 			Uint64("offset", prep.offset).
 			Msg("file_transfer: stale duplicate chunk dropped without unlinking partial")
-		return
+		return CommandRejected
 	case chunkCommitNonDownloading:
 		// The mapping completed the active download phase between our
 		// validate and commit (typically: the first copy of the final
@@ -531,18 +539,18 @@ func (m *Manager) HandleChunkResponse(
 			Str("file_id", logID(string(resp.FileID))).
 			Uint64("offset", prep.offset).
 			Msg("file_transfer: duplicate chunk for already-verifying mapping dropped without unlinking partial")
-		return
+		return CommandRejected
 	default:
 		log.Warn().
 			Int("status", int(status)).
 			Str("file_id", logID(string(resp.FileID))).
 			Msg("file_transfer: unknown commitChunkProgressLocked status; dropping chunk")
-		return
+		return CommandRejected
 	}
 
 	if nextOffset >= prep.fileSize {
-		m.onDownloadComplete(m.receiverRef(resp.FileID, senderIdentity), prep.partialPath, prep.fileHash, prep.sender)
-		return
+		m.onDownloadComplete(m.receiverRef(resp.FileID, senderIdentity), prep.partialPath, prep.fileHash, prep.sender, prep.generation)
+		return CommandAccepted
 	}
 
 	if err := m.requestNextChunk(m.receiverRef(resp.FileID, senderIdentity), prep.sender, nextOffset, prep.chunkSize); err != nil {
@@ -551,6 +559,7 @@ func (m *Manager) HandleChunkResponse(
 			Uint64("offset", nextOffset).
 			Msg("file_transfer: request next chunk failed, will retry via stall detector")
 	}
+	return CommandAccepted
 }
 
 // HandleFileDownloadedAck processes a file_downloaded_ack from the sender.
@@ -565,25 +574,22 @@ func (m *Manager) HandleChunkResponse(
 func (m *Manager) HandleFileDownloadedAck(
 	senderIdentity domain.PeerIdentity,
 	ack domain.FileDownloadedAckPayload,
-) {
+) CommandResult {
 	m.mu.Lock()
 	mapping, ok := m.receiverMaps[m.receiverRef(ack.FileID, senderIdentity)]
-	if !ok {
+	if !ok || senderIdentity != mapping.Sender {
+		m.unknownMappingOrSender.Add(1)
 		m.mu.Unlock()
-		return
-	}
-
-	if senderIdentity != mapping.Sender {
-		m.mu.Unlock()
-		return
+		return CommandRejected
 	}
 
 	if mapping.State != receiverWaitingAck {
 		m.mu.Unlock()
-		return
+		return CommandRejected
 	}
 
 	if !frameBelongsToServingRun(ack.Epoch, mapping.ServingEpoch) {
+		m.wrongEpoch.Add(1)
 		currentEpoch := mapping.ServingEpoch
 		m.mu.Unlock()
 		log.Warn().
@@ -592,18 +598,25 @@ func (m *Manager) HandleFileDownloadedAck(
 			Uint64("received_epoch", ack.Epoch).
 			Uint64("current_epoch", currentEpoch).
 			Msg("file_transfer: file_downloaded_ack epoch mismatch — not the current serving run, dropping")
-		return
+		return CommandRejected
 	}
 
+	prevCompletedAt := mapping.CompletedAt
 	mapping.State = receiverCompleted
 	mapping.CompletedAt = time.Now()
-	m.saveMappingsLocked()
+	if err := m.saveMappingsLockedErr(); err != nil {
+		mapping.State, mapping.CompletedAt = receiverWaitingAck, prevCompletedAt
+		m.mu.Unlock()
+		log.Error().Err(err).Msg("file_transfer: persist file_downloaded_ack failed")
+		return CommandFailed
+	}
 	m.mu.Unlock()
 
 	log.Info().
 		Str("file_id", logID(string(ack.FileID))).
 		Str("sender", senderIdentity.String()).
 		Msg("file_transfer: transfer completed (receiver)")
+	return CommandAccepted
 }
 
 // CancelDownload aborts an active download and resets the receiver mapping
@@ -619,6 +632,7 @@ func (m *Manager) HandleFileDownloadedAck(
 // an offset whose bytes were gone. Caller holds m.mu.
 func (m *Manager) resetReceiverToAvailableLocked(mapping *receiverFileMapping) {
 	mapping.State = receiverAvailable
+	mapping.downloadStarted = time.Time{}
 	mapping.BytesReceived = 0
 	mapping.NextOffset = 0
 	mapping.ChunkRetries = 0
@@ -933,7 +947,7 @@ func (m *Manager) truncatePartialFile(snap resumeSnapshot, generation uint64) bo
 }
 
 // sendChunkWithRollback sends the initial chunk_request for a resume and
-// rolls back the mapping to its previous state on failure. Must be called
+// rolls back the mapping only on a definite send failure. Must be called
 // WITHOUT m.mu held.
 //
 // The rollback is guarded by both state AND generation: if CancelDownload
@@ -942,22 +956,25 @@ func (m *Manager) truncatePartialFile(snap resumeSnapshot, generation uint64) bo
 // mismatch prevents the old snapshot from corrupting the new transfer.
 func (m *Manager) sendChunkWithRollback(snap resumeSnapshot) error {
 	err := m.requestNextChunk(snap.fileID, snap.sender, snap.startOffset, snap.chunkSize)
-	if err == nil {
-		return nil
+	if err != nil {
+		m.rollbackResume(snap)
 	}
-
-	m.mu.Lock()
-	if rm, exists := m.receiverMaps[snap.fileID]; exists &&
-		rm.State == receiverDownloading &&
-		rm.Generation == snap.generation {
-		rm.State = snap.prevState
-		rm.NextOffset = snap.prevOffset
-		rm.BytesReceived = snap.prevBytesReceived
-		m.saveMappingsLocked()
-	}
-	m.mu.Unlock()
-
 	return err
+}
+
+// A late send error can race a response. Never roll back progress already
+// committed by the receiver, even if it is still the very same download.
+func (m *Manager) rollbackResume(snap resumeSnapshot) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rm := m.receiverMaps[snap.fileID]
+	if rm == nil || rm.State != receiverDownloading || rm.Generation != snap.generation || rm.NextOffset != snap.startOffset {
+		return
+	}
+	rm.State = snap.prevState
+	rm.NextOffset = snap.prevOffset
+	rm.BytesReceived = snap.prevBytesReceived
+	m.saveMappingsLocked()
 }
 
 // chunkReceivePrep holds validated, immutable parameters captured under lock
@@ -1008,14 +1025,10 @@ func (m *Manager) validateChunkResponseLocked(
 	resp domain.ChunkResponsePayload,
 ) (chunkReceivePrep, error) {
 	mapping, ok := m.receiverMaps[m.receiverRef(resp.FileID, senderIdentity)]
-	if !ok {
+	if !ok || senderIdentity != mapping.Sender {
+		m.unknownMappingOrSender.Add(1)
 		m.mu.Unlock()
-		return chunkReceivePrep{}, fmt.Errorf("unknown file")
-	}
-
-	if senderIdentity != mapping.Sender {
-		m.mu.Unlock()
-		return chunkReceivePrep{}, fmt.Errorf("wrong sender")
+		return chunkReceivePrep{}, fmt.Errorf("unknown file or sender")
 	}
 
 	if mapping.State != receiverDownloading {
@@ -1077,16 +1090,16 @@ func (m *Manager) validateChunkResponseLocked(
 		return chunkReceivePrep{}, fmt.Errorf("offset mismatch")
 	}
 
-	// Stash the sender's serving epoch so file_downloaded can echo it for
-	// replay defense. The cache must be strictly monotonic: a delayed
-	// chunk_response from an older serving run (lower epoch) must not
-	// overwrite a newer epoch already observed. Without this, the
-	// completion would echo the stale epoch and the sender would reject
-	// the legitimate file_downloaded as a replay. The same comparison keeps
-	// a chunk_response without an epoch (served from a sender mapping
-	// persisted before the epoch existed) from erasing one already learned.
-	if resp.Epoch > mapping.ServingEpoch {
-		mapping.ServingEpoch = resp.Epoch
+	// A resumed run may advance the epoch. Never accept bytes belonging
+	// to an older run or publish a new epoch before its chunk commits.
+	if resp.Epoch < mapping.ServingEpoch {
+		m.wrongEpoch.Add(1)
+		m.mu.Unlock()
+		return chunkReceivePrep{}, fmt.Errorf("stale epoch")
+	}
+	if resp.Offset >= mapping.FileSize || uint64(len(chunkData)) > mapping.FileSize-resp.Offset {
+		m.mu.Unlock()
+		return chunkReceivePrep{}, fmt.Errorf("chunk outside file")
 	}
 
 	log.Info().
@@ -1095,7 +1108,7 @@ func (m *Manager) validateChunkResponseLocked(
 		Int("chunk_bytes", len(chunkData)).
 		Uint64("bytes_received_so_far", mapping.BytesReceived+uint64(len(chunkData))).
 		Uint64("file_size", mapping.FileSize).
-		Uint64("serving_epoch", mapping.ServingEpoch).
+		Uint64("serving_epoch", resp.Epoch).
 		Msg("file_transfer: chunk_response received")
 
 	prep := chunkReceivePrep{
@@ -1201,6 +1214,10 @@ const (
 	// owned by the post-download phase and MUST NOT be unlinked.
 	// The caller drops the duplicate chunk silently.
 	chunkCommitNonDownloading
+
+	// The bytes are on disk, but the mapping did not advance. Retrying
+	// at the same offset safely overwrites the uncommitted bytes.
+	chunkCommitPersistFailed
 )
 
 // classifyChunkOwnershipLocked is the pure ownership/match decision
@@ -1303,18 +1320,30 @@ func (m *Manager) commitChunkProgressLocked(
 	fileID domain.MessageRef,
 	offset uint64,
 	bytesWritten int,
-	expectedGen uint64,
+	expectedGen, epoch uint64,
 ) (uint64, chunkCommitStatus) {
 	status := m.classifyChunkOwnershipLocked(fileID, offset, expectedGen)
 	if status != chunkCommitOK {
 		return 0, status
 	}
 	mapping := m.receiverMaps[fileID]
+	prevBytes, prevAt, prevRetries, prevEpoch := mapping.BytesReceived, mapping.LastChunkAt, mapping.ChunkRetries, mapping.ServingEpoch
+	mapping.ServingEpoch = epoch
 	mapping.BytesReceived += uint64(bytesWritten)
 	mapping.NextOffset = offset + uint64(bytesWritten)
 	mapping.LastChunkAt = time.Now()
 	mapping.ChunkRetries = 0
-	m.saveMappingsLocked()
+	// Commit the final offset and verifying state together. A restart
+	// after this write must recover the verifier, not request past EOF.
+	if mapping.NextOffset == mapping.FileSize {
+		mapping.State = receiverVerifying
+	}
+	if err := m.saveMappingsLockedErr(); err != nil {
+		mapping.State, mapping.BytesReceived, mapping.NextOffset = receiverDownloading, prevBytes, offset
+		mapping.LastChunkAt, mapping.ChunkRetries, mapping.ServingEpoch = prevAt, prevRetries, prevEpoch
+		log.Error().Err(err).Msg("file_transfer: persist chunk progress failed")
+		return 0, chunkCommitPersistFailed
+	}
 	return mapping.NextOffset, chunkCommitOK
 }
 
@@ -1508,6 +1537,17 @@ func (m *Manager) backfillCompletedPath(rm *receiverFileMapping) string {
 	return resolveExistingDownload(m.downloadDir, rm.FileName, rm.FileHash)
 }
 
+// All receiver commands await a response. An uncertain send is pending,
+// just like a queued one. The manager's stall/ack timer owns the next
+// attempt, and a late reply still needs the current state and epoch.
+func (m *Manager) sendPendingCommand(peer domain.PeerIdentity, payload domain.FileCommandPayload) error {
+	err := m.sendCommand(peer, payload)
+	if errors.Is(err, ErrSendUnconfirmed) {
+		return nil
+	}
+	return err
+}
+
 // requestNextChunk sends a chunk_request to the sender.
 func (m *Manager) requestNextChunk(
 	fileID domain.MessageRef,
@@ -1529,14 +1569,15 @@ func (m *Manager) requestNextChunk(
 		Data:    reqData,
 	}
 
-	return m.sendCommand(sender, payload)
+	return m.sendPendingCommand(sender, payload)
 }
 
-// onDownloadComplete handles the transition from downloading → verifying → waiting_ack.
+// onDownloadComplete handles the transition from verifying → waiting_ack.
 func (m *Manager) onDownloadComplete(
 	fileID domain.MessageRef,
 	partialPath, expectedHash string,
 	sender domain.PeerIdentity,
+	generation uint64,
 ) {
 	// Caller contract: the per-mapping writePartialMu AND this file id's .part
 	// stripe (Manager.lockPartial) must both be held by the caller across this
@@ -1548,20 +1589,10 @@ func (m *Manager) onDownloadComplete(
 	// mapping.writePartialMu themselves before the call.
 	m.mu.Lock()
 	mapping, ok := m.receiverMaps[fileID]
-	if !ok {
+	if !ok || mapping.State != receiverVerifying || mapping.Generation != generation {
 		m.mu.Unlock()
 		return
 	}
-	// Only transition from downloading → verifying. If the mapping has
-	// been canceled (reset to available) or failed between the caller
-	// dropping the lock and this point, do not overwrite the new state.
-	if mapping.State != receiverDownloading {
-		m.mu.Unlock()
-		return
-	}
-	mapping.State = receiverVerifying
-	generation := mapping.Generation
-	m.saveMappingsLocked()
 	m.mu.Unlock()
 
 	// failVerification marks the mapping as failed (if this verifier still
@@ -1869,7 +1900,7 @@ func (m *Manager) sendFileDownloaded(fileID domain.MessageRef, sender domain.Pee
 	}
 	m.mu.Unlock()
 
-	if err := m.sendCommand(sender, payload); err != nil {
+	if err := m.sendPendingCommand(sender, payload); err != nil {
 		log.Debug().Err(err).
 			Str("file_id", logID(fileID.ID)).
 			Uint64("serving_epoch", epoch).
@@ -1927,6 +1958,13 @@ func writeChunkToFile(path string, offset uint64, data []byte, expectedFileSize 
 
 	if _, err := f.WriteAt(data, int64(offset)); err != nil {
 		return err
+	}
+	// The durable offset must never run ahead of the actual file.
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if offset == 0 {
+		return syncDir(filepath.Dir(path))
 	}
 	return nil
 }
@@ -2214,7 +2252,7 @@ func (m *Manager) executeReceiverAction(a receiverTickAction) {
 func (m *Manager) guardedChunkRetry(a receiverTickAction) {
 	m.mu.Lock()
 	rm, ok := m.receiverMaps[a.fileID]
-	if !ok || rm.State != a.requiredState || rm.Generation != a.generation {
+	if !ok || rm.State != a.requiredState || rm.Generation != a.generation || rm.NextOffset != a.offset {
 		m.mu.Unlock()
 		return
 	}
@@ -2233,7 +2271,10 @@ func (m *Manager) guardedChunkRetry(a receiverTickAction) {
 		Uint64("offset", a.offset).
 		Msg("file_transfer: retrying stalled chunk request")
 
-	if err := m.sendCommand(a.sender, payload); err != nil {
+	if m.onChunkStall != nil {
+		m.onChunkStall(a.sender, payload)
+	}
+	if err := m.sendPendingCommand(a.sender, payload); err != nil {
 		log.Warn().Err(err).Str("file_id", logID(a.fileID.ID)).Msg("file_transfer: stalled chunk retry failed")
 	}
 }
@@ -2280,7 +2321,7 @@ func (m *Manager) guardedResume(a receiverTickAction) {
 
 	m.mu.Lock()
 	rm, ok := m.receiverMaps[a.fileID]
-	if !ok || rm.State != a.requiredState || rm.Generation != a.generation {
+	if !ok || rm.State != a.requiredState || rm.Generation != a.generation || rm.NextOffset != a.snap.startOffset {
 		m.mu.Unlock()
 		return
 	}
@@ -2293,24 +2334,12 @@ func (m *Manager) guardedResume(a receiverTickAction) {
 		return
 	}
 
-	if sendErr := m.sendCommand(a.sender, payload); sendErr != nil {
-		// Rollback with generation guard — prevents stale rollback from
-		// corrupting a newer transfer that reuses the same FileID.
-		m.mu.Lock()
-		if rm, exists := m.receiverMaps[a.snap.fileID]; exists &&
-			rm.State == receiverDownloading &&
-			rm.Generation == a.snap.generation {
-			rm.State = a.snap.prevState
-			rm.NextOffset = a.snap.prevOffset
-			rm.BytesReceived = a.snap.prevBytesReceived
-			m.saveMappingsLocked()
-		}
-		m.mu.Unlock()
-
+	if sendErr := m.sendPendingCommand(a.sender, payload); sendErr != nil {
+		m.rollbackResume(a.snap)
 		log.Warn().Err(sendErr).
 			Str("file_id", logID(a.fileID.ID)).
 			Uint64("offset", a.snap.startOffset).
-			Msg("file_transfer: resume chunk request failed, rolled back to waiting_route")
+			Msg("file_transfer: resume chunk request failed")
 	}
 }
 

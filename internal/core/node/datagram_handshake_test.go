@@ -149,7 +149,6 @@ func TestNodeWithAnEmptyRegistryAdvertisesTheEnvelopeAndDeclaresTheEmptySet(t *t
 	// A registry with types in it emits them, in full — an endpoint never
 	// omits the field, whatever the set happens to be.
 	registerFixtureDatagramTypes(t, svc)
-	registerDatagramType(t, svc, domain.DType("file_transfer"), domain.DatagramModeRouted)
 	advertise = svc.localDatagramAdvertise()
 	if !advertise.Endpoint {
 		t.Fatal("a node carrying a type kit must advertise mesh_datagram_v1")
@@ -250,7 +249,7 @@ func registerDatagramType(
 		// (docs/protocol/datagram.md §7), so these types are served on every
 		// direction. Stating it is what keeps them reachable on a node that
 		// only dials out.
-		SenderProof: datagram.SenderProvenInPayload,
+		SenderProof: datagram.SenderIndependentOfIngress,
 		Handler: datagram.HandlerFunc(func(
 			context.Context, datagram.DeliveryContext, []byte,
 		) datagram.HandlerResult {

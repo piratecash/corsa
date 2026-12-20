@@ -436,22 +436,20 @@ const (
 	// node generated). On every other direction the frame is refused above the
 	// docs/protocol/datagram.md §7 seams with DropUnprovenSender.
 	RequiresProvenPeer SenderProofPolicy = iota
-	// SenderProvenInPayload states that the type carries its own proof of the
-	// sender inside the payload and reads nothing about the neighbour from the
-	// transport. Such a type is served on every direction — which is the path
-	// docs/protocol/datagram.md §7 describes and the one a client node, whose
-	// traffic is almost all dialled, depends on.
+	// SenderIndependentOfIngress allows delivery on either session direction.
+	// The handler must authenticate the sender independently of the neighbour,
+	// for example by SignedSrc on routed frames or a signed payload.
 	//
 	// Declaring it is a statement about the TYPE's handler and hooks, not about
 	// this frame: a type that declares it and then reads IncomingPeer.Identity
 	// simply gets `false` there, because the accessor answers only where the
 	// proof exists.
-	SenderProvenInPayload
+	SenderIndependentOfIngress
 )
 
 var senderProofPolicyNames = map[SenderProofPolicy]string{
-	RequiresProvenPeer:    "requires_proven_peer",
-	SenderProvenInPayload: "sender_proven_in_payload",
+	RequiresProvenPeer:         "requires_proven_peer",
+	SenderIndependentOfIngress: "sender_independent_of_ingress",
 }
 
 // String returns the log label of the policy.

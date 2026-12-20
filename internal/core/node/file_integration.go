@@ -54,12 +54,8 @@ func (s *Service) initFileTransfer() {
 			return s.peerBoxKeyBase64(peer)
 		},
 		DiscoverRoute: s.discoverFileRoute,
-		PeerReachable: func(peer domain.PeerIdentity) bool {
-			if s.dhtPrimary() {
-				return s.fileOverlay(peer) != nil
-			}
-			return s.isPeerReachable(peer)
-		},
+		PeerReachable: s.filePeerReachable,
+		OnChunkStall:  s.fileDatagramStalled,
 		// Bridge receiver-side download completion to the ebus so the
 		// desktop UI can play download-done.mp3 without coupling the
 		// filetransfer package to ebus directly. The manager invokes
@@ -126,11 +122,8 @@ func (s *Service) initFileTransfer() {
 		// inbox. Authenticity is checked by the router itself from the
 		// self-contained SrcPubKey field on the wire frame, so the
 		// node only needs to express the trust policy here.
-		IsAuthorizedForLocalDelivery: func(id domain.PeerIdentity) bool {
-			_, ok := s.trust.trustedContacts()[id.String()]
-			return ok
-		},
-		OverlaySend: overlaySend,
+		IsAuthorizedForLocalDelivery: s.trust.isTrustedContact,
+		OverlaySend:                  overlaySend,
 		SessionSend: func(dst domain.PeerIdentity, data []byte) bool {
 			return s.sendFileRawToPeer(dst, data)
 		},
@@ -244,11 +237,12 @@ func (s *Service) handleLocalFileCommand(frame protocol.FileCommandFrame) {
 	// Decrypt payload using local identity's box key.
 	payload, err := directmsg.DecryptFileCommandPayload(s.identity, frame.Payload)
 	if err != nil {
+		s.fileIngress.legacy.decryptFailed.Add(1)
 		log.Debug().Err(err).Str("src", frame.SRC.String()).Msg("file_transfer: decrypt payload failed")
 		return
 	}
 
-	manager.HandleLocalFileCommand(frame.SRC, payload)
+	s.fileIngress.legacy.apply(manager, frame.SRC, payload)
 }
 
 // sendFileCommandToPeer encrypts and sends a file command payload to a peer.
@@ -267,26 +261,12 @@ func (s *Service) sendFileCommandToPeer(dst domain.PeerIdentity, payload domain.
 		return errFileTransferNotInitialized
 	}
 
-	return router.SendFileCommand(
-		dst,
-		boxKey,
-		payload,
-		s.identity.PrivateKey,
-		directmsg.EncryptFileCommandPayload,
-	)
+	return s.sendFileAttempt(router, dst, boxKey, payload)
 }
 
 // peerBoxKeyBase64 returns the base64-encoded box key for a trusted peer.
 func (s *Service) peerBoxKeyBase64(peer domain.PeerIdentity) (string, bool) {
-	trusted := s.trust.trustedContacts()
-	contact, ok := trusted[peer.String()]
-	if !ok {
-		return "", false
-	}
-	if contact.BoxKey == "" {
-		return "", false
-	}
-	return contact.BoxKey, true
+	return s.trust.contactBoxKey(peer)
 }
 
 // hasCapability returns true if the slice contains the target capability.

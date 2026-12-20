@@ -3272,7 +3272,7 @@ func TestEveryCompletionFrameCarriesTheServingRunEpoch(t *testing.T) {
 // records the sender's epoch from each chunk_response so it can be echoed
 // later in file_downloaded.
 func TestReceiverChunkResponseStashesServingEpoch(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDownloadDir(t)
 
 	m := &Manager{
 		localID:      ftFixtureIdentity(),
@@ -3322,7 +3322,7 @@ func TestReceiverChunkResponseStashesServingEpoch(t *testing.T) {
 // the stale epoch and the sender would reject the legitimate completion
 // as a replay.
 func TestReceiverChunkResponseEpochMonotonic(t *testing.T) {
-	dir := t.TempDir()
+	dir := testDownloadDir(t)
 
 	m := &Manager{
 		localID:      ftFixtureIdentity(),

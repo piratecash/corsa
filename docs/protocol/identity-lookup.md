@@ -91,6 +91,9 @@ Rules:
   never issues a record that breaks these bounds: a list of more than 8 names
   is an explicit error at issue time, because every receiver would read it as
   declaring no type at all.
+  The registered `file_transfer` type declares that the owner accepts signed
+  routed file commands. It does not change how the owner initiates transfers.
+  Neither the protocol version nor `file_transfer_v1` implies this type.
 - **`min_session` is optional:** the lowest session version the owner
   accepts — `1` the legacy session, `2` the secure session v2
   ([session_v2.md](session_v2.md), "The minimum session version in the
@@ -1000,6 +1003,9 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   всегда приоритетнее записи. Владелец никогда не выпускает запись, нарушающую
   эти границы: список из более чем 8 имён — явная ошибка при выпуске, потому
   что любой получатель прочитал бы его как отсутствие объявленных типов.
+  Тип `file_transfer` в записи означает готовность принимать подписанные
+  файловые датаграммы. Он не меняет исходящий транспорт владельца.
+  Номер протокола и `file_transfer_v1` сами по себе эту поддержку не подтверждают.
 - **`min_session` необязателен:** наименьшая версия сессии, которую
   владелец принимает, — `1` legacy-сессия, `2` защищённая сессия v2
   ([session_v2.md](session_v2.md), «Минимальная версия сессии в записи»).

@@ -27,35 +27,44 @@ func EncryptFileCommandPayload(
 	recipientBoxKeyBase64 string,
 	payload domain.FileCommandPayload,
 ) (string, error) {
+	sealed, err := SealFileCommandPayload(recipientBoxKeyBase64, payload)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(sealed), nil
+}
+
+// SealFileCommandPayload seals a command once, before transport encoding.
+func SealFileCommandPayload(recipientBoxKeyBase64 string, payload domain.FileCommandPayload) ([]byte, error) {
 	recipientBoxKey, err := base64.StdEncoding.DecodeString(recipientBoxKeyBase64)
 	if err != nil {
-		return "", fmt.Errorf("decode recipient box key: %w", err)
+		return nil, fmt.Errorf("decode recipient box key: %w", err)
 	}
 
 	curve := ecdh.X25519()
 	recipientKey, err := curve.NewPublicKey(recipientBoxKey)
 	if err != nil {
-		return "", fmt.Errorf("create recipient public key: %w", err)
+		return nil, fmt.Errorf("create recipient public key: %w", err)
 	}
 
 	plain, err := json.Marshal(payload)
 	if err != nil {
-		return "", fmt.Errorf("marshal file command payload: %w", err)
+		return nil, fmt.Errorf("marshal file command payload: %w", err)
 	}
 
 	box, err := ecdhgcm.Seal(recipientKey, plain, fileCommandKeyLabel)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	// Wire format: ephemeral_pub(32) || nonce(12) || ciphertext(variable)
-	// All concatenated then base64-encoded.
+	// The transport applies its own base64url encoding.
 	combined := make([]byte, 0, len(box.EphemeralPub)+len(box.Nonce)+len(box.Ciphertext))
 	combined = append(combined, box.EphemeralPub...)
 	combined = append(combined, box.Nonce...)
 	combined = append(combined, box.Ciphertext...)
 
-	return base64.RawURLEncoding.EncodeToString(combined), nil
+	return combined, nil
 }
 
 // DecryptFileCommandPayload decrypts the base64-encoded encrypted payload
@@ -69,6 +78,12 @@ func DecryptFileCommandPayload(
 		return nil, fmt.Errorf("decode file command payload: %w", err)
 	}
 
+	return OpenFileCommandPayload(id, combined)
+}
+
+// OpenFileCommandPayload opens the sealed bytes carried directly by a datagram
+// or decoded from the base64url payload of a file_command.
+func OpenFileCommandPayload(id *identity.Identity, combined []byte) (*domain.FileCommandPayload, error) {
 	// Wire format: ephemeral_pub(32) || nonce(12) || ciphertext(rest)
 	const ephKeySize = 32
 	const gcmNonceSize = 12 // standard AES-GCM nonce
