@@ -28,7 +28,7 @@ func h1GreenSources(t *testing.T, n int) (*Service, *atomic.Int64, []f1ProofFixt
 }
 func h1GreenIngress(t *testing.T, s *Service, f f1ProofFixture, id int) ownedFindNodeIngress {
 	t.Helper()
-	request := protocol.FindNodeRequest{ID: domain.FindNodeRequestID(id), Target: domain.PeerIdentity{0xfe, 0xe1, byte(id), byte(id >> 8)}, Challenge: domain.FindNodeChallenge{1, byte(id)}}
+	request := protocol.FindNodeRequest{Mainnet: true, ID: domain.FindNodeRequestID(id), Target: domain.PeerIdentity{0xfe, 0xe1, byte(id), byte(id >> 8)}, Challenge: domain.FindNodeChallenge{1, byte(id)}}
 	raw, err := protocol.MarshalFindNodeRequest(request)
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +194,7 @@ func TestFindNodeH1RawAnswerExemptionAndNoBan(t *testing.T) {
 		t.Fatal("extra request admitted")
 	}
 	before, session := h1GreenBuckets(s, f[0])
-	request := protocol.FindNodeRequest{ID: 901, Target: domain.PeerIdentityFromWire(s.identity.Address), Challenge: domain.FindNodeChallenge{1}}
+	request := protocol.FindNodeRequest{Mainnet: true, ID: 901, Target: domain.PeerIdentityFromWire(s.identity.Address), Challenge: domain.FindNodeChallenge{1}}
 	answer := ownedAnswerSignedBody(t, s, request)
 	raw, err := protocol.MarshalFindNodeAnswer(answer)
 	if err != nil {

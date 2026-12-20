@@ -89,7 +89,7 @@ func h1RawOriginalSources(t *testing.T, direction string, count int) (*Service, 
 func h1RawRequestAdmitted(t *testing.T, s *Service, f f1ProofFixture, direction string, number int) bool {
 	t.Helper()
 	target := domain.PeerIdentity{0xfe, 0xe1, byte(number), byte(number >> 8)}
-	request := protocol.FindNodeRequest{ID: domain.FindNodeRequestID(number), Target: target, Challenge: domain.FindNodeChallenge{1, byte(number)}}
+	request := protocol.FindNodeRequest{Mainnet: true, ID: domain.FindNodeRequestID(number), Target: target, Challenge: domain.FindNodeChallenge{1, byte(number)}}
 	raw, err := protocol.MarshalFindNodeRequest(request)
 	if err != nil {
 		t.Fatal(err)
