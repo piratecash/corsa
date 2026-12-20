@@ -12,13 +12,13 @@ import (
 func ownDMRuntimeSourceErrors(sources map[string][]byte) []string {
 	failures := ownDMGuardErrors(sources, ownDMClosedReferences)
 	pins := map[string]string{
-		"node/runtime_unstarted_cleanup.go":        "94a78eef7dff84b575e0aff3e3790cd773847d7804ef217676d47bab50e38d6b",
+		"node/runtime_unstarted_cleanup.go":        "59f7ebdf4a155666d789a3881805eb127c657d6652bd1b277722e804e78d6cbb",
 		"node/identity_record_admission_own_dm.go": "445e58250575353fccfa43e0e7c231dd5a39932651f52a37d1b24ce01deb1d59",
 		"node/identity_pin_own_dm_runtime.go":      "39b178ddcdeb0ee8979a264484dd2f5eea37e3f9a869e9568a768a965a194abb",
 		"node/find_node_ready_construction.go":     "d1921ad4fae20eb4048effa7bccf40f11512002a7510b2408823b672698dddbd",
-		"node/service.go":                          "61b0ea7268cd206aa7c01365a18bd566027b82c77f54e305542555a7b91ce1fb",
+		"node/service.go":                          "558378008a07ccc53fbe004636b5d06ea66e9efe43039594a152ca3988421461",
 		"service/desktop.go":                       "11578c73b6465a6c46aaef76c669d68d34f295195ab0d3dd7f7cd381744692d0",
-		"sdk/runtime.go":                           "aec5e097765eb2c00b6694c4e619ae6eaf2633f82c1f6067ec0cb0431aa7dcc3",
+		"sdk/runtime.go":                           "28dbc33c6633975f63dd8be8bbcc2a88affcb91b7e3c279c088391eb3dfcf9c5",
 	}
 	for p, want := range pins {
 		if fmt.Sprintf("%x", sha256.Sum256(sources[p])) != want {

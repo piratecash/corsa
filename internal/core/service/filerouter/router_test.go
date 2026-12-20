@@ -2082,7 +2082,7 @@ func TestRouter_LocalDeliveryAcceptsTrustedSRC(t *testing.T) {
 	}
 }
 
-func TestSendFileCommandUsesOverlayBeforeMesh(t *testing.T) {
+func TestSendFileCommandRequiresConfiguredOverlay(t *testing.T) {
 	local, dst := domaintest.ID("local"), domaintest.ID("target")
 	_, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -2103,12 +2103,8 @@ func TestSendFileCommandUsesOverlayBeforeMesh(t *testing.T) {
 		})
 		err := router.SendFileCommand(dst, "box", domain.FileCommandPayload{Command: domain.FileActionChunkReq},
 			priv, func(_ string, p domain.FileCommandPayload) (string, error) { return string(p.Command), nil })
-		want := "DHT"
-		if !open {
-			want += " mesh"
-		}
-		if err != nil || attempts != want {
-			t.Fatalf("stream open=%v, attempts=%q, want %q: %v", open, attempts, want, err)
+		if (err == nil) != open || attempts != "DHT" {
+			t.Fatalf("stream open=%v, attempts=%q: %v", open, attempts, err)
 		}
 	}
 }

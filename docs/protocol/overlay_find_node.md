@@ -26,24 +26,29 @@ sequenceDiagram
 ```
 
 ```mermaid
-flowchart LR
-    A["Two XOR neighbors"] -->|First link lost| B["Send via remaining neighbor"]
-    B -->|Last link lost| C["Keep DM in outbox"]
-    C -->|New session and available budget| D["Fresh FIND_NODE and D4 ticket"]
-    D -->|Verified receipt| E["Delivered"]
+flowchart TD
+    A["Local DM · xor or light"] --> B["Outbox"]
+    B --> C{"DHT session and lookup budget?"}
+    C -->|No| W["Wait for retry"]
+    C -->|Yes| D["FIND_NODE · verify target and open D4"]
+    D -->|Path unavailable| W
+    D -->|Ready| E["Send encrypted DM"]
+    E -->|Receipt missing| W
+    E -->|Verified receipt| F["Delivered"]
+    W -->|Same message ID| B
 ```
 
 ## English
 
-Full nodes in Desktop and `corsa-node` default to `CORSA_D1_ROLE=xor`. This includes relaying
-other nodes' requests and encrypted data. Desktop Client and headless clients default to `light`.
+DHT is required. Desktop Full and full `corsa-node` use `xor` and relay other nodes'
+requests and encrypted data. Desktop Client and headless clients use `light`.
 Android always runs as a light client. A light endpoint uses established sessions, initiates
 lookups and signs answers only for its own ID. It advertises `overlay_find_node_v1` and
 `overlay_dm_v1`, with no responder, relay or sampling capability. It never dials extra
 DHT neighbors. Reaching it requires a path to a peer with a live session to it.
-On Desktop and headless nodes, set `CORSA_D1_ROLE=off` and restart to opt out. Check the effective role and local counters with
-[`getDHTStats`](../rpc/routing.md#getdhtstats). A full node in `responder` mode can answer
-FIND_NODE. Both `light` and `xor` support the headless `findNode` RPC. An XOR relay can forward a request
+Before upgrading, remove `CORSA_D1_ROLE=off` or `responder`. Either override stops startup.
+Check the role and local counters with [`getDHTStats`](../rpc/routing.md#getdhtstats).
+Both roles support the headless `findNode` RPC. An XOR relay can forward a request
 over an authenticated session to a closer relay or directly to the target. An intermediate relay sees
 the target ID. A successful response proves possession of the target key at the time of signing.
 
@@ -86,22 +91,21 @@ The relay cannot tell which operation the encrypted session carried. A pair can 
 forwarding slots for one window, but uses that neighbor's entire minute. Local starts still
 have one reserved slot. Reconnecting the upstream does not reset its quota.
 
-A node in `xor` or `light` mode tries DHT first for a locally authored data DM, including retries.
-A busy circuit, exhausted budget, missing path or failed session setup allows mesh fallback
-before a write. Only one local DM lookup runs at a time. Once the sender attempts a write,
-a missing receipt leaves the next attempt to the outbox. There is no parallel mesh copy.
-The `off` and `responder` roles continue to use mesh. Direct-only v2 frames still require a direct connection. Every participant
+Locally authored DMs and retries use DHT only. A busy circuit, exhausted budget,
+missing path, failed session setup or missing receipt leaves the DM in the outbox
+under the retry policy. Only one local DM lookup runs at a time. Direct-only v2
+frames still require a direct connection. Every participant
 must have negotiated `overlay_dm_v1`. Each intermediate hop must also have signed
 `overlay_responder_v1` and `overlay_xor_relay_v1`. Relays that require those declarations
 from endpoints cannot carry light-client D4 traffic. Desktop accepts DMs by default. A receiving headless node
 requires `CORSA_ACCEPT_DM=1`. Desktop uses the same retry queue, contact protection policy and
 receipt verification. Android remains a light client. Relays see the target ID, D4 prefix, common
-challenge, traffic sizes and timing. While waiting for mesh, the queue normally checks again
-after 60 seconds. Repeated searches can reveal continued interest even in an unreachable target.
+challenge, traffic sizes and timing. Repeated searches can reveal continued interest
+even in an unreachable target.
 
-With the default hold policy, losing one XOR neighbor leaves the others available for the
-next lookup. If there is no mesh route and the sender lacks a D4 first hop or local lookup
-capacity, the two-second retry pass checks the oldest such DM. A usable session and available
+Losing one XOR neighbor leaves the others available for the next lookup. When the
+sender lacks a D4 first hop or local lookup capacity, the two-second retry pass
+checks the oldest such DM. A usable session and available
 budget let the queue retry early with the same message ID. Reconnecting neither resets the
 FIND_NODE limits nor proves the recipient online. Queue order and receipt deadlines still apply.
 
@@ -111,13 +115,14 @@ T signs `overlay_contact_v1` in the inner TLS introduction for presence probes a
 for signed `dm_control` datagrams. Only T can consume them. The receiver checks the authenticated
 sender and local destination and applies the usual datagram admission and signature checks.
 A positive acknowledgement is internal to the operation. It creates no chat row or DM delivery
-receipt. If the path, budget or capability is unavailable, A can use mesh before attempting
-the application write. A missing reply after that write cannot trigger a parallel mesh send.
+receipt. Without a path, budget or capability the operation waits or fails without mesh.
+An encrypted `seen` command may request `reply_seen`. A supporting target returns
+a signed `seen_ack` on the same D4 stream. Earlier protocol 33 peers may send it separately.
 See [presence](presence.md) for proof verification and scheduling.
 
 For a first message by ID, a sender in `xor` or `light` mode requests the signed record and public layer key
-together over DHT. If the pair cannot be verified it uses the usual live proof, stored record
-and key material resolution within the original deadline. One fresh
+together over DHT. Existing verified local material remains usable under the contact
+policy. If material is missing, the sender waits for DHT or reports failure. One fresh
 session carries `message.type=get_dm_keys_v1` inside the same authenticated request as a DM.
 The target answers only for itself. Its JSON line contains `record` (the signed identity record)
 and `key_material` (standard base64 of the binary KeyMaterialResponse). The sender verifies the
@@ -129,8 +134,9 @@ The message uses a second session with a new secret and challenge. Both lookups 
 share the FIND_NODE limits above. Empty outbox notifications do not trigger lookups.
 Before looking up a delivery path, the sender checks that the escaped message frame fits a
 128 KiB JSON line including newline, reserving 1024 bytes for the ticket and space for the
-largest encoded secret and wrapper. A message over this conservative limit stays eligible
-for mesh. The sender also checks the final serialized packet before writing.
+largest encoded secret and wrapper. Oversized new messages are rejected before enqueue.
+On restart, an oversized pending message from an earlier version is marked failed
+without deleting its history entry. The final serialized packet is checked before writing.
 
 * Delivery lookups use hop IDs with high 16 bits `0xd401` and random low 48 bits. Other local
   lookups avoid this prefix. The challenge is SHA-256 of `corsa-find-node-challenge-v1`, a zero
@@ -166,14 +172,14 @@ attempts consume the shared FIND_NODE budget.
 
 The initiator sends `message.type=file_stream_v1` with the ordinary D4
 ticket. It waits for the exact line `file_ready_v1` terminated by LF over
-inner TLS. An older endpoint cannot acknowledge this operation. A failed
-lookup or negotiation wakes the transfer to try direct delivery or mesh. Without a usable route it stays queued. The short-lived stream
+inner TLS. An older endpoint cannot acknowledge this operation. If negotiation or
+lookup fails, the transfer waits for another attempt. The short-lived stream
 accepts up to 16 newline-delimited signed `file_command` frames per direction,
 at most 64 KiB per line, within the original 20 s, 48 chunk and 192 KiB
 limits. The authenticated peer must be the source and the receiver must be
 the destination. Transit is forbidden. Normal signature, trust, nonce,
 decryption and file hash checks still apply. Loss of the path parks an
-unfinished download if mesh is still absent. The periodic sweep can open
+unfinished download. The periodic sweep can open
 a fresh session and resume from the validated partial file.
 
 ### Protocol 33
@@ -243,16 +249,16 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 
 ## Русский
 
-В Desktop Full и полном `corsa-node` по умолчанию действует `CORSA_D1_ROLE=xor`.
+DHT обязательна. Desktop Full и полный `corsa-node` работают в роли `xor`.
 Узел также пересылает чужие запросы и зашифрованные данные. В режиме Client на Desktop и в `corsa-node`
-по умолчанию включена роль `light`. На Android она действует всегда. Лёгкий клиент
+действует роль `light`. На Android она действует всегда. Лёгкий клиент
 запускает поиск по открытым соединениям и подписывает ответы только для собственного ID.
 Он объявляет `overlay_find_node_v1` и `overlay_dm_v1`, не объявляет роли посредника,
 не обменивается списками XOR-соседей и не открывает дополнительных соединений для DHT.
 Чтобы найти такой клиент, нужно дойти до узла, с которым у него есть живая сессия.
-Для отключения DHT на Desktop или в `corsa-node` укажите `CORSA_D1_ROLE=off` и перезапустите узел. Проверить роль и счётчики можно через
-[`getDHTStats`](../rpc/routing.md#getdhtstats-1). Полный узел в роли `responder`
-может ответить на FIND_NODE. В роли `xor` узел пересылает запрос по аутентифицированной сессии
+Перед обновлением уберите `CORSA_D1_ROLE=off` или `responder`. С этими настройками узел не запустится.
+Роль и счётчики доступны в [`getDHTStats`](../rpc/routing.md#getdhtstats-1).
+В роли `xor` узел пересылает запрос по аутентифицированной сессии
 более близкому узлу или самой цели. В `corsa-node` роли `light` и `xor` позволяют начать поиск через локальный RPC `findNode`.
 Посредник видит идентификатор цели. Подпись ответа доказывает владение ключом цели в момент подписи.
 
@@ -296,23 +302,21 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 пересылки в одном окне и расходует весь минутный лимит соседа. Одно место остаётся для
 собственного поиска узла. Переподключение входящего соседа не сбрасывает его квоту.
 
-В ролях `xor` и `light` узел сначала ищет путь через DHT для своего личного сообщения, включая повторы.
-Если нет пути, исчерпан лимит, канал занят или сессию открыть не удалось, узел пробует mesh.
-Одновременно выполняется один локальный поиск для сообщений. После попытки записи повтором
-при потере квитанции управляет очередь. Параллельная копия в mesh не отправляется.
-Роли `off` и `responder` по-прежнему используют mesh. Для кадров прямой доставки v2 по-прежнему
+Собственные личные сообщения и их повторы идут только через DHT. Если нет пути,
+исчерпан лимит, канал занят, сессия не открылась или квитанция не пришла,
+сообщение остаётся в очереди по правилам повторной отправки. Одновременно выполняется
+один локальный поиск для сообщений. Для кадров прямой доставки v2 по-прежнему
 нужно прямое соединение. Все участники должны согласовать `overlay_dm_v1`.
 У каждого посредника также проверяются подписанные `overlay_responder_v1` и `overlay_xor_relay_v1`.
 Посредники, которые требуют эти признаки от конечного узла, не смогут передать данные D4 для `light`. Desktop принимает личные сообщения по умолчанию, на принимающем `corsa-node` требуется
 `CORSA_ACCEPT_DM=1`. Desktop использует обычную очередь повторов, правила защиты контакта и проверку
 квитанций. Android остаётся лёгким клиентом.
-Посредники видят цель, префикс D4, общий вызов, размеры и время передачи данных. В ожидании
-маршрута mesh очередь обычно повторяет проверку через 60 секунд. По повторным поискам можно
-заметить сохраняющийся интерес к адресату, даже если он недоступен.
+Посредники видят цель, префикс D4, общий вызов, размеры и время передачи данных.
+По повторным поискам можно заметить сохраняющийся интерес к недоступному адресату.
 
-При потере одного XOR-соседа следующий поиск использует оставшихся. Если маршрута mesh
-нет и для D4 не хватает соседа или свободного места для поиска, при стандартных настройках
-очередь раз в две секунды проверяет самое старое из таких сообщений. Когда есть подходящая
+При потере одного XOR-соседа следующий поиск использует оставшихся. Если для D4
+не хватает соседа или свободного места для поиска, очередь раз в две секунды
+проверяет самое старое из таких сообщений. Когда есть подходящая
 сессия и свободный лимит, очередь может повторить поиск раньше с прежним ID сообщения.
 Переподключение не сбрасывает лимиты FIND_NODE и не подтверждает статус контакта.
 Порядок доставки и срок ожидания квитанции сохраняются.
@@ -324,13 +328,15 @@ challenge, small-order keys, null/overflow fields, unknown fields and noncanonic
 датаграмм `dm_control`. Получатель сверяет отправителя с участником сессии, проверяет адресата,
 лимиты и подпись датаграммы. Внутреннее подтверждение приёма не создаёт запись чата или
 квитанцию доставки личного сообщения. Если нет пути, свободного лимита или поддержки операции,
-A может использовать mesh до первой попытки записи запроса. После неё отсутствие ответа
-не запускает параллельную отправку через mesh. Проверка подписи и расписание описаны
+операция ждёт повтора или завершается ошибкой без обращения к mesh.
+Для зашифрованной команды `seen` можно запросить `reply_seen`. Получатель с поддержкой
+этого поля возвращает подписанный `seen_ack` в том же потоке D4. Более ранние узлы
+протокола 33 могут ответить отдельно. Проверка подписи и расписание описаны
 в [протоколе присутствия](presence.md).
 
 При первой отправке по ID узел в роли `xor` или `light` запрашивает подписанную запись и открытый ключ
-вместе через DHT. Если получить проверенную пару не удалось, узел использует обычную
-проверку живого ответа, сохранённой записи и ключа в пределах исходного срока.
+вместе через DHT. Проверенные локальные данные доступны по правилам защиты контакта.
+Если их не хватает, отправитель ждёт DHT или сообщает об ошибке.
 В отдельной защищённой сессии он передаёт `message.type=get_dm_keys_v1`. Получатель отвечает
 только за себя. В строке JSON он возвращает подписанную запись `record` и бинарный ответ
 KeyMaterialResponse в стандартном base64 в поле `key_material`. Отправитель проверяет сеть,
@@ -342,8 +348,9 @@ ID, подпись, разрешение на приём сообщений, п�
 расходуют общий лимит FIND_NODE. Уведомления для пустой очереди поиск не запускают.
 До поиска пути доставки отправитель проверяет, поместится ли кадр сообщения после экранирования
 в строку JSON размером 128 КиБ вместе с переводом строки. Он резервирует 1024 байта для билета
-и место для обёртки и секрета максимальной длины в JSON. При превышении этого консервативного
-предела сообщение остаётся в очереди mesh. Перед отправкой узел проверяет и фактический размер пакета.
+и место для обёртки и секрета максимальной длины в JSON. Слишком большие сообщения
+отклоняются до постановки в очередь. При запуске узел отмечает такую отправку из прежней
+очереди как неудачную и сохраняет запись в истории. Перед отправкой узел проверяет размер пакета.
 
 * Старшие 16 бит идентификатора на каждом переходе равны `0xd401`, младшие 48 случайны. Обычный
   поиск пропускает этот префикс. Вызов равен SHA-256 от строки `corsa-find-node-challenge-v1`,
@@ -379,13 +386,13 @@ ID, подпись, разрешение на приём сообщений, п�
 
 Внутри TLS инициатор передаёт `message.type=file_stream_v1` с обычным
 билетом D4 и ждёт строку `file_ready_v1` с завершающим LF. Старый клиент
-её не отправит. При неудаче узел пробует прямую связь или mesh. Если пути нет, загрузка ждёт.
+её не отправит. Если поиск или согласование не удались, загрузка ждёт следующей попытки.
 Сессия принимает до 16 строк с подписанными кадрами `file_command` в
 каждую сторону, до 64 КиБ на строку. Сохраняются лимиты D4 в 20 секунд,
 48 частей и 192 КиБ. Отправитель кадра должен совпасть с проверенным
 участником сессии, получатель — с локальным узлом. Транзит запрещён.
 Сохраняются проверки подписи, доверия, повторов и хеша файла, а также
-обычное шифрование. При обрыве без доступного mesh менеджер ставит
+обычное шифрование. При обрыве менеджер ставит
 загрузку на паузу. При следующей успешной попытке она продолжается
 с проверенного смещения в частичном файле.
 

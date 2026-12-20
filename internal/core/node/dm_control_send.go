@@ -714,14 +714,12 @@ func (d *dmControlSender) sendOne(ctx context.Context, peer domain.PeerIdentity,
 
 	if d.svc.dhtPrimary() {
 		if line, err := protocol.MarshalDatagramFrameLine(built); err == nil {
-			wrote, reply := d.svc.d4Contact(ctx, peer, protocol.Frame{Type: d4Reactions, Body: line})
+			_, reply := d.svc.d4Contact(ctx, peer, protocol.Frame{Type: d4Reactions, Body: line})
 			if string(reply) == "true\n" {
 				return sendDelivered
 			}
-			if wrote {
-				return sendThisFrameOnly
-			}
 		}
+		return sendThisFrameOnly
 	}
 	outcome := d.dispatchFrame(ctx, layer, built)
 	switch outcome.kind {

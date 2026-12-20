@@ -182,7 +182,7 @@ type RouterConfig struct {
 	// widening the local-delivery acceptance set.
 	IsAuthorizedForLocalDelivery func(domain.PeerIdentity) bool
 
-	// OverlaySend tries an existing authenticated stream for local commands only.
+	// OverlaySend, when configured, is the only transport for local commands.
 	OverlaySend  func(dst domain.PeerIdentity, data []byte) bool
 	SessionSend  func(dst domain.PeerIdentity, data []byte) bool
 	LocalDeliver func(frame protocol.FileCommandFrame)
@@ -755,6 +755,10 @@ type RoutePlanEntry struct {
 // It exists to power diagnostics; the live send paths still go through
 // SendFileCommand and the inline forwarding stage of HandleInbound.
 func (r *Router) ExplainRoute(dst domain.PeerIdentity) []RoutePlanEntry {
+	// D4 streams do not use any of the mesh next hops reported here.
+	if r.overlaySend != nil {
+		return nil
+	}
 	var plan []RoutePlanEntry
 
 	// 1. Synthetic direct candidate. Mirrors SendFileCommand step 1
@@ -851,7 +855,8 @@ func (r *Router) trySendToCandidates(dst domain.PeerIdentity, nonce string, cand
 // SendFileCommand constructs and sends a FileCommandFrame to the destination.
 // Used by FileTransferManager to send chunk_request, chunk_response, etc.
 //
-// Delivery strategy (first success wins):
+// An overlay router sends only through the authenticated stream. Other
+// routers use the following delivery strategy (first success wins):
 //  1. Direct session to dst with file_transfer_v1 capability.
 //  2. Route table lookup: iterate all active routes to dst in the order
 //     defined by routeCandidateLess (protocolVersion DESC → hops ASC →
@@ -883,11 +888,14 @@ func (r *Router) SendFileCommand(
 		return fmt.Errorf("marshal file command frame: %w", err)
 	}
 
-	if r.overlaySend != nil && r.overlaySend(dst, data) {
+	if r.overlaySend != nil {
+		if !r.overlaySend(dst, data) {
+			return fmt.Errorf("DHT file stream unavailable for %s", dst)
+		}
 		return nil
 	}
 
-	// Mesh fallback starts with a direct session to the destination.
+	// Non-overlay routers start with a direct session to the destination.
 	if r.sessionSend(dst, data) {
 		log.Debug().Str("dst", dst.String()).Str("nonce", noncePrefix(frame.Nonce)).Msg("file_router: sent via direct session")
 		return nil

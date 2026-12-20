@@ -219,17 +219,24 @@ func (s *Service) sendNegotiatedSignedReceipt(receipt protocol.DeliveryReceipt) 
 	if err != nil || peer.IsZero() {
 		return
 	}
-	data, err := protocol.MarshalFrameLineBytes(relayReceiptFrame(receipt))
-	if err != nil {
-		return
-	}
-	s.peerMu.RLock()
-	writer := s.provenPeerWriterLocked(peer, domain.CapSignedDirectReceiptsV1)
-	direct := writer != nil && writer.SendRaw(data) == netcore.SendOK
-	s.peerMu.RUnlock()
-	if !direct {
+	if !s.sendReceiptDirect(receipt, domain.CapSignedDirectReceiptsV1) {
 		s.sendSignedReceiptControl(peer, receipt)
 	}
+}
+
+func (s *Service) sendReceiptDirect(receipt protocol.DeliveryReceipt, capability domain.Capability) bool {
+	peer, err := domain.ParsePeerIdentity(receipt.Recipient)
+	if err != nil || peer.IsZero() {
+		return false
+	}
+	data, err := protocol.MarshalFrameLineBytes(relayReceiptFrame(receipt))
+	if err != nil {
+		return false
+	}
+	s.peerMu.RLock()
+	defer s.peerMu.RUnlock()
+	writer := s.provenPeerWriterLocked(peer, capability)
+	return writer != nil && writer.SendRaw(data) == netcore.SendOK
 }
 
 const (
@@ -262,6 +269,15 @@ func (s *Service) sendSignedReceiptControl(peer domain.PeerIdentity, receipt pro
 	body, err := directmsg.EncryptForMessage(s.identity, domain.DMRecipient{Address: peer, BoxKeyBase64: box},
 		domain.OutgoingDM{Command: signedReceiptControlCommand, CommandData: string(payload), CreatedAt: domain.TimeOf(createdAt)}, protocol.TopicControlDM, string(id))
 	if err != nil || len(body) > maxSignedReceiptControlBody {
+		return
+	}
+	// Keep the signed acknowledgment on the same D4 stream. A fresh
+	// reverse lookup would consume a third relay slot for one exchange.
+	if s.dhtPrimary() && receipt.Status == protocol.ReceiptStatusSeen {
+		s.startD4Control(protocol.Envelope{
+			Topic: protocol.TopicControlDM, ID: id, Sender: receipt.Sender, Recipient: receipt.Recipient,
+			Flag: protocol.MessageFlagSenderDelete, Payload: []byte(body), CreatedAt: createdAt,
+		}, receipt.MessageID)
 		return
 	}
 	// The Service lifecycle owns this send: receipts are distributed by
@@ -323,7 +339,14 @@ func (s *Service) acceptSignedReceiptControl(ctx context.Context, message incomi
 		// this peer's box key was absent or evicted from our cache.
 		s.importVerifiedSenderKeys(message)
 	}
-	outcome := s.storeDeliveryReceipt(ctx, receipt)
+	var reply func(protocol.DeliveryReceipt)
+	if message.d4Receipt != nil {
+		if receipt.Status != protocol.ReceiptStatusSeen {
+			return false, 0, protocol.ErrCodeInvalidSendDeliveryReceipt
+		}
+		reply = func(ack protocol.DeliveryReceipt) { message.d4Receipt <- ack }
+	}
+	outcome := s.storeDeliveryReceiptWithSeenReply(ctx, receipt, reply)
 	if !outcome.ackable {
 		return false, outcome.count, protocol.ErrCodeStoreDeferred
 	}

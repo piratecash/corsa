@@ -124,25 +124,35 @@ func offerDHTFile(t *testing.T, a, target *Service, data []byte) domain.FileID {
 }
 
 func TestD5PrimaryFile(t *testing.T) {
-	for _, fallback := range []bool{false, true} {
+	for _, blocked := range []bool{false, true} {
 		name := "DHT"
-		if fallback {
-			name = "mesh_after_ticket"
+		if blocked {
+			name = "blocked_then_resumed"
 		}
 		t.Run(name, func(t *testing.T) {
 			nodes, keys, ids := d5Chain(t)
 			a, target := nodes[0], nodes[3]
 			addLocalContact(t, a, keys[3])
 			addLocalContact(t, target, keys[0])
-			if fallback {
-				blockD5Circuits(t, a, ids[3])
+			var release func()
+			if blocked {
+				release = blockD5Circuits(t, a, ids[3])
 			}
 			data := bytes.Repeat([]byte("dht"), 8192)
 			id := offerDHTFile(t, a, target, data)
 			if err := a.StartFileDownload(id); err != nil {
 				t.Fatal(err)
 			}
-			waitFor(t, 10*time.Second, "file and acknowledgement", func() bool {
+			if blocked {
+				if stats := a.DHTStats(); stats.LookupSuccesses != 0 || stats.LookupFailures != 0 {
+					t.Fatalf("busy D4 spent a file lookup: %+v", stats)
+				}
+				if n, _, state, _ := a.FileTransferProgress(id, false); n != 0 || state != "waiting_route" {
+					t.Fatalf("file escaped D4: bytes=%d state=%s", n, state)
+				}
+				release()
+			}
+			waitFor(t, 36*time.Second, "file and acknowledgement", func() bool {
 				_, _, state, _ := a.FileTransferProgress(id, false)
 				return state == "completed"
 			})
@@ -150,12 +160,8 @@ func TestD5PrimaryFile(t *testing.T) {
 			if err != nil || !bytes.Equal(got, data) {
 				t.Fatalf("file mismatch: %v", err)
 			}
-			d := &target.localD2.delivery
-			d.mu.Lock()
-			tickets := len(d.issued)
-			d.mu.Unlock()
-			if tickets != 1 || (a.fileOverlay(ids[3]) == nil) != fallback {
-				t.Fatalf("file path mismatch: tickets=%d fallback=%t", tickets, fallback)
+			if got := a.DHTStats().LookupSuccesses; got != 1 || a.fileOverlay(ids[3]) == nil {
+				t.Fatalf("file path mismatch: lookups=%d blocked=%t", got, blocked)
 			}
 		})
 	}

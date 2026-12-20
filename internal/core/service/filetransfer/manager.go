@@ -208,7 +208,6 @@ type Manager struct {
 	localID            *identity.Identity
 	sendCommand        func(dst domain.PeerIdentity, payload domain.FileCommandPayload) error
 	peerBoxKey         func(domain.PeerIdentity) (string, bool) // returns base64 box key
-	preferDiscovery    func(domain.PeerIdentity) bool
 	discoverRoute      func(domain.PeerIdentity) bool
 	peerReachable      func(domain.PeerIdentity) bool // local check only, including live file streams
 	// onReceiverDownloadComplete is invoked exactly once per successful
@@ -252,9 +251,6 @@ type Config struct {
 	LocalID      *identity.Identity
 	SendCommand  func(dst domain.PeerIdentity, payload domain.FileCommandPayload) error
 	PeerBoxKey   func(domain.PeerIdentity) (string, bool)
-	// PreferDiscovery is a local check for new or parked downloads only.
-	// An active transfer never pauses merely because lookup is available.
-	PreferDiscovery func(domain.PeerIdentity) bool
 	// DiscoverRoute schedules a lookup after releasing the manager mutex.
 	DiscoverRoute func(domain.PeerIdentity) bool
 	PeerReachable func(domain.PeerIdentity) bool // local check only, including live file streams
@@ -279,7 +275,6 @@ func NewFileTransferManager(cfg Config) *Manager {
 		sendCommand:                cfg.SendCommand,
 		peerBoxKey:                 cfg.PeerBoxKey,
 		peerReachable:              cfg.PeerReachable,
-		preferDiscovery:            cfg.PreferDiscovery,
 		discoverRoute:              cfg.DiscoverRoute,
 		onReceiverDownloadComplete: cfg.OnReceiverDownloadComplete,
 		stopCh:                     make(chan struct{}),

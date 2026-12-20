@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"encoding/hex"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -45,29 +46,38 @@ func d5Chain(t *testing.T) ([4]*Service, [4]*identity.Identity, [4]domain.PeerId
 
 // Occupy the two local D4 circuit slots. FIND_NODE still reaches T,
 // but the origin cannot open a TLS session over the answer.
-func blockD5Circuits(t *testing.T, a *Service, target domain.PeerIdentity) {
+func blockD5Circuits(t *testing.T, a *Service, target domain.PeerIdentity) func() {
 	t.Helper()
 	hop := a.d2Select(domain.PeerIdentity{}, target, domain.PeerIdentity{}, true)
+	var blocked []*d4Path
 	for i := byte(1); i <= 2; i++ {
 		p := &d4Path{down: hop.link.core}
 		p.request.Challenge[0] = i
 		if p.down == nil || !a.d4Reserve(p) {
 			t.Fatal("could not occupy origin circuit")
 		}
+		blocked = append(blocked, p)
+	}
+	return func() {
+		for _, path := range blocked {
+			path.timer.Stop()
+			a.localD2.delivery.remove(hex.EncodeToString(path.request.Challenge[:]), path)
+		}
 	}
 }
 
 func TestD5PrimaryDM(t *testing.T) {
-	for _, fallback := range []bool{false, true} {
+	for _, blocked := range []bool{false, true} {
 		name := "DHT"
-		if fallback {
-			name = "mesh_after_ticket"
+		if blocked {
+			name = "DHT_busy_with_live_mesh"
 		}
 		t.Run(name, func(t *testing.T) {
 			nodes, keys, ids := d5Chain(t)
 			a, target := nodes[0], nodes[3]
-			if fallback {
-				blockD5Circuits(t, a, ids[3])
+			var unblock func()
+			if blocked {
+				unblock = blockD5Circuits(t, a, ids[3])
 			}
 			id, err := protocol.NewMessageID()
 			if err != nil {
@@ -76,6 +86,16 @@ func TestD5PrimaryDM(t *testing.T) {
 			msg := incomingMessage{ID: id, Topic: "dm", Sender: a.Address(), Recipient: target.Address(), Flag: protocol.MessageFlagImmutable, CreatedAt: time.Now().UTC().Truncate(time.Second), Body: sealDMBody(t, keys[0], keys[3].Address, identity.BoxPublicKeyBase64(keys[3].BoxPublicKey))}
 			if ok, _, code := a.storeIncomingMessage(t.Context(), msg, true); !ok || code != "" {
 				t.Fatalf("send: %v %s", ok, code)
+			}
+			if blocked {
+				a.deliveryMu.RLock()
+				row := a.awaitingDelivered[a.ownMessageIdentity(id, target.Address())]
+				held := row != nil && row.Hold == holdUnreachable && row.Attempts == 0 && row.waitingD4
+				a.deliveryMu.RUnlock()
+				if !held || a.router.(*d5MeshProbe).calls.Load() != 0 || a.DHTStats().LookupSuccesses != 0 || len(a.fetchInboxFrame("dm", target.Address()).Messages) != 0 {
+					t.Fatal("DHT congestion leaked a queued DM to mesh or consumed a ticket")
+				}
+				unblock()
 			}
 			waitFor(t, 10*time.Second, "message at T", func() bool {
 				target.gossipMu.RLock()
@@ -86,24 +106,8 @@ func TestD5PrimaryDM(t *testing.T) {
 			d.mu.Lock()
 			tickets := len(d.issued)
 			d.mu.Unlock()
-			if calls := a.router.(*d5MeshProbe).calls.Load(); tickets != 1 || (!fallback && calls != 0) || (fallback && calls != 1) {
+			if calls := a.router.(*d5MeshProbe).calls.Load(); tickets != 1 || calls != 0 {
 				t.Fatalf("tickets at T=%d mesh dispatches at A=%d", tickets, calls)
-			}
-			if fallback {
-				// This fixture has no Desktop receipt worker. Once T has the
-				// mesh copy, feed its signed receipt through normal ingress twice.
-				waitFor(t, 5*time.Second, "mesh dispatch confirmed", func() bool {
-					a.deliveryMu.RLock()
-					defer a.deliveryMu.RUnlock()
-					row := a.awaitingDelivered[a.ownMessageIdentity(id, target.Address())]
-					return row == nil || row.paths == dmViaMesh
-				})
-				receipt, ok := target.prepareOwnDeliveryReceipt(t.Context(), deliveredReceiptFor(target.Address(), msg), true)
-				if !ok || receipt.Signature == "" {
-					t.Fatal("T did not sign the mesh receipt")
-				}
-				a.storePeerDeliveryReceipt(t.Context(), receipt, nil)
-				a.storePeerDeliveryReceipt(t.Context(), receipt, nil)
 			}
 			waitFor(t, 5*time.Second, "receipt for local DM", func() bool {
 				a.deliveryMu.RLock()
@@ -112,26 +116,26 @@ func TestD5PrimaryDM(t *testing.T) {
 			})
 			stats := a.DHTStats()
 			if stats.LookupSuccesses != 1 || stats.LookupFailures != 0 || stats.RouteEntries == 0 ||
-				stats.DeliveredUnknown != 0 || stats.DeliveredDHT+stats.DeliveredMesh != 1 ||
-				stats.DHTDeliveryShare != float64(stats.DeliveredDHT) || stats.MeshFallbacks != stats.DeliveredMesh ||
-				(stats.DeliveredMesh == 1) != fallback {
-				t.Fatalf("fallback=%t, stats=%+v", fallback, stats)
+				stats.DeliveredUnknown != 0 || stats.DeliveredDHT != 1 || stats.DeliveredMesh != 0 ||
+				stats.DHTDeliveryShare != 1 || stats.MeshFallbacks != 0 {
+				t.Fatalf("blocked=%t, stats=%+v", blocked, stats)
 			}
 		})
 	}
 }
 
 func TestD5PrimaryKey(t *testing.T) {
-	for _, fallback := range []bool{false, true} {
+	for _, blocked := range []bool{false, true} {
 		name := "DHT"
-		if fallback {
-			name = "mesh_after_ticket"
+		if blocked {
+			name = "blocked_then_retried"
 		}
 		t.Run(name, func(t *testing.T) {
 			nodes, _, ids := d5Chain(t)
 			a, target := nodes[0], nodes[3]
-			if fallback {
-				blockD5Circuits(t, a, ids[3])
+			var release func()
+			if blocked {
+				release = blockD5Circuits(t, a, ids[3])
 			}
 			waitFor(t, 6*time.Second, "mesh key material and target proof", func() bool {
 				return datagramReachableNow(t, a, ids[3], domain.DTypeGetIdentity) && datagramReachableNow(t, a, ids[3], domain.DTypeKeyMaterial)
@@ -143,6 +147,16 @@ func TestD5PrimaryKey(t *testing.T) {
 				t.Fatal(err)
 			}
 			result, err := a.EnsureLayerKey(ctx, req)
+			if blocked {
+				if err != ErrLayerKeyNotReceived || result.Key.Present() || result.LiveAnswer().Valid() {
+					t.Fatalf("busy D4 used mesh keys: %v", err)
+				}
+				if stats := a.DHTStats(); stats.LookupSuccesses != 0 || stats.LookupFailures != 0 {
+					t.Fatalf("busy D4 spent a key lookup: %+v", stats)
+				}
+				release()
+				result, err = a.EnsureLayerKey(ctx, req)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,51 +176,42 @@ func TestD5PrimaryKey(t *testing.T) {
 	}
 }
 
-func TestD5PrimaryRequiresXOR(t *testing.T) {
-	for _, role := range []string{"off", "responder", "xor"} {
+func TestD5PrimaryDHTRoles(t *testing.T) {
+	for _, role := range []string{"light", "xor"} {
 		t.Run(role, func(t *testing.T) {
 			cfg, id := readyTestInputs(t)
-			var s *Service
-			var err error
-			switch role {
-			case "off":
-				s = NewService(cfg, id, nil)
-			case "responder":
-				s, err = NewD1ResponderService(cfg, id, nil)
-			case "xor":
-				s, err = NewXORLookupService(cfg, id, nil)
+			if role == "light" {
+				cfg.Type = domain.NodeTypeClient
 			}
+			s, err := NewDHTService(cfg, id, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			_, stop := startTestService(t, ctx, cancel, s)
 			t.Cleanup(stop)
-			want := role == "xor"
-			if s.dhtPrimary() != want {
-				t.Fatalf("DHT priority for %s = %v", role, !want)
+			if !s.dhtPrimary() {
+				t.Fatalf("DHT unavailable for %s", role)
 			}
 			target := domain.PeerIdentityFromWire(mustGenerateIdentity(t).Address)
 			if stats := s.DHTStats(); stats.Role != role || stats.XORNeighbors != 0 || stats.LookupFailures != 0 || stats.DHTDeliveryShare != 0 {
 				t.Fatalf("initial stats: %+v", stats)
 			}
-			if want {
-				if _, err := s.LookupLocalD2(t.Context(), target); err == nil {
-					t.Fatal("lookup succeeded without neighbors")
-				}
-				if stats := s.DHTStats(); stats.LookupFailures != 1 || stats.LookupSuccesses != 0 || stats.BytesSent != 0 {
-					t.Fatalf("failed lookup: %+v", stats)
-				}
+			if _, err := s.LookupLocalD2(t.Context(), target); err == nil {
+				t.Fatal("lookup succeeded without neighbors")
+			}
+			if stats := s.DHTStats(); stats.LookupFailures != 1 || stats.LookupSuccesses != 0 || stats.BytesSent != 0 {
+				t.Fatalf("failed lookup: %+v", stats)
 			}
 			env := protocol.Envelope{Topic: "dm", Sender: s.Address(), Recipient: target.String()}
-			if s.d4Eligible(env) != want {
+			if !s.d4Eligible(env) {
 				t.Fatalf("unexpected DM route for %s", role)
 			}
 			env.Topic = protocol.TopicControlDM
 			if s.d4Eligible(env) {
 				t.Fatal("control frames cannot open a DHT circuit")
 			}
-			if want && s.presenceRouteStateFor(target) != presenceRouteUnknown {
+			if s.presenceRouteStateFor(target) != presenceRouteUnknown {
 				t.Fatal("a missing mesh route cannot prove a DHT peer offline")
 			}
 		})

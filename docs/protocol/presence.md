@@ -148,7 +148,7 @@ The state of one contact is derived in this order. The order is the contract.
 
 ### 4. The liveness probe
 
-In `xor` and `light`, the prober first tries [D4](overlay_find_node.md). The target
+In `xor` and `light`, local probes use [D4](overlay_find_node.md) exclusively. The target
 advertises `overlay_contact_v1` in the authenticated session. The `contact_presence_v1`
 request carries a fresh label and the sealed `get_identity` question with `target_proof`.
 The target matches the claimed contact to the TLS peer, checks reciprocity and replay
@@ -157,9 +157,9 @@ The lookup and TLS handshake alone cannot renew presence.
 
 Background probes share the FIND_NODE budget and start at most one lookup per node
 per 30 seconds. Opening a D4 file stream postpones background DHT probes for 30 seconds
-at both ends so the download can resume after an interruption. When there is no mesh route, overdue contacts wait their turn, oldest first.
-A busy or unsupported D4 path can fall back to the existing mesh datagram before
-the first application write. D4 has no per-probe wire witness. Silence does not count
+at both ends so the download can resume after an interruption. Overdue contacts wait
+their turn, oldest first. If D4 is busy or unavailable, the probe waits for a later pass.
+D4 has no per-probe wire witness. Silence does not count
 as an offline strike and the last proof expires normally. First-hop guards below
 apply to mesh probes.
 
@@ -622,7 +622,7 @@ CONTACT any traffic concerned.
 
 ### 4. Liveness-проба
 
-В режимах `xor` и `light` узел сначала пробует [D4](overlay_find_node.md). Получатель
+Узлы `xor` и `light` отправляют свои пробы только через [D4](overlay_find_node.md). Получатель
 объявляет `overlay_contact_v1` в защищённой сессии. Запрос `contact_presence_v1`
 содержит свежую метку и вопрос `get_identity` с запечатанной заявкой и флагом
 `target_proof`. Получатель сверяет автора заявки с участником TLS-сессии, проверяет
@@ -631,9 +631,9 @@ CONTACT any traffic concerned.
 
 Фоновые пробы расходуют общий лимит FIND_NODE. Узел запускает для них не более одного
 поиска за 30 секунд. При открытии файлового потока D4 обе стороны откладывают фоновые
-проверки через DHT на 30 секунд, чтобы оставался резерв для возобновления загрузки. Контакты без маршрута mesh ждут своей очереди, начиная с самой
-давней просроченной проверки. Если D4 занят или недоступен, до первой попытки записи
-вопроса можно отправить обычную датаграмму через mesh. D4 не подтверждает выход каждой
+проверки через DHT на 30 секунд, чтобы оставался резерв для возобновления загрузки.
+Первыми проверяются контакты с самой давней просроченной пробой. Если D4 занят или
+недоступен, проверка откладывается. D4 не подтверждает выход каждой
 пробы в сеть, поэтому молчание не приближает переход в `offline`. Срок действия
 последнего доказательства истекает как обычно. Правила выбора первого узла ниже
 относятся к mesh.

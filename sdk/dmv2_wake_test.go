@@ -97,6 +97,16 @@ func runSDKDirectDMV2Wake(t *testing.T, staleArm, inbound, realTimer bool) {
 		}
 		return row
 	}
+	// The peer can read the last byte before the writer returns and queues
+	// its background SQLite update. Observe the actual durable mark.
+	waitForSent := func() {
+		t.Helper()
+		waitDirectDMV2TCP(t, ctx, "flushed writer did not persist the sent mark", func() (bool, error) {
+			onWire, known := chatlog.OnWire(readRow().Metadata)
+			return known && onWire, nil
+		})
+		runtime.nodeService.WaitBackground()
+	}
 	original := readRow()
 	local, err := sessionv2.NewMainnetLocal(author)
 	if err != nil {
@@ -117,6 +127,15 @@ func runSDKDirectDMV2Wake(t *testing.T, staleArm, inbound, realTimer bool) {
 		initialMessage *protocol.Frame
 		close          func()
 	}
+	// Both fixtures are valid full DHT peers. Only the optional direct-DM
+	// writer capability changes between the retry and wake-up connections.
+	capabilities := func(capable bool) []string {
+		caps := []domain.Capability{domain.CapOverlayFindNodeV1, domain.CapOverlayDMV1, domain.CapOverlayResponderV1, domain.CapOverlayXORRelayV1}
+		if capable {
+			caps = append(caps, domain.CapDirectDMV2)
+		}
+		return domain.CapabilityStrings(caps)
+	}
 	connectOutbound := func(capable bool) link {
 		t.Helper()
 		left, right := net.Pipe()
@@ -132,17 +151,14 @@ func runSDKDirectDMV2Wake(t *testing.T, staleArm, inbound, realTimer bool) {
 		go func() {
 			welcome := protocol.Frame{
 				Version: config.ProtocolVersion, MinimumProtocolVersion: config.MinimumProtocolVersion,
-				NodeType: string(domain.NodeTypeFull),
-			}
-			if capable {
-				welcome.Capabilities = []string{string(domain.CapDirectDMV2)}
+				NodeType: string(domain.NodeTypeFull), Capabilities: capabilities(capable),
 			}
 			proof, err := sessionv2.Accept(ctx, right, remote, welcome, certificates, sessionv2.DefaultTimeouts)
 			accepted <- acceptResult{proof, err}
 		}()
 		proven, err := sessionv2.Dial(ctx, raw, local, protocol.Frame{
 			Version: config.ProtocolVersion, MinimumProtocolVersion: config.MinimumProtocolVersion,
-			NodeType: string(domain.NodeTypeFull), Capabilities: []string{string(domain.CapDirectDMV2)},
+			NodeType: string(domain.NodeTypeFull), Capabilities: capabilities(true),
 		}, sessionv2.ExpectPeer(domain.PeerIdentityFromWire(recipient.Address)), sessionv2.DefaultTimeouts)
 		if err != nil {
 			t.Fatal(err)
@@ -197,10 +213,7 @@ func runSDKDirectDMV2Wake(t *testing.T, staleArm, inbound, realTimer bool) {
 		t.Cleanup(closeLink)
 		intro := protocol.Frame{
 			Version: config.ProtocolVersion, MinimumProtocolVersion: config.MinimumProtocolVersion,
-			NodeType: string(domain.NodeTypeFull),
-		}
-		if capable {
-			intro.Capabilities = []string{string(domain.CapDirectDMV2)}
+			NodeType: string(domain.NodeTypeFull), Capabilities: capabilities(capable),
 		}
 		proven, err := sessionv2.Dial(ctx, client, remote, intro,
 			sessionv2.ExpectPeer(domain.PeerIdentityFromWire(author.Address)), sessionv2.DefaultTimeouts)
@@ -322,10 +335,7 @@ func runSDKDirectDMV2Wake(t *testing.T, staleArm, inbound, realTimer bool) {
 			t.Fatal("scheduler sent only after the ordinary held poll became due")
 		}
 		stop()
-		runtime.nodeService.WaitBackground()
-		if onWire, known := chatlog.OnWire(readRow().Metadata); !known || !onWire {
-			t.Fatal("flushed writer did not persist the sent mark")
-		}
+		waitForSent()
 		first.close()
 		return
 	}
@@ -376,10 +386,7 @@ func runSDKDirectDMV2Wake(t *testing.T, staleArm, inbound, realTimer bool) {
 		t.Fatal("blocked writer either stamped sent or retained the pre-wire claim")
 	}
 	checkPayload(readFrame(first.reader))
-	runtime.nodeService.WaitBackground()
-	if onWire, known := chatlog.OnWire(readRow().Metadata); !known || !onWire {
-		t.Fatal("flushed writer did not persist the sent mark")
-	}
+	waitForSent()
 	first.close()
 
 }

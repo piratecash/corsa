@@ -1973,10 +1973,9 @@ func (m *Manager) tickReceiverMappings() {
 	m.refreshReceiverRoutes(domain.PeerIdentity{})
 }
 
-// This predicate runs with m.mu held. Both callbacks are local reads.
+// This predicate runs with m.mu held. The callback is a local read.
 func (m *Manager) needsFileRoute(peer domain.PeerIdentity) bool {
-	return (m.discoverRoute != nil && m.preferDiscovery != nil && m.preferDiscovery(peer)) ||
-		(m.peerReachable != nil && !m.peerReachable(peer))
+	return m.peerReachable != nil && !m.peerReachable(peer)
 }
 
 // FileRouteChanged wakes only downloads already accepted by the user.

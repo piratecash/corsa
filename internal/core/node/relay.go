@@ -2679,6 +2679,12 @@ func (s *Service) distributeReceipt(receipt protocol.DeliveryReceipt) {
 		s.tryDirectDMV2OwnSeen(receipt)
 		return
 	}
+	if s.dhtPrimary() && receipt.Sender == s.identity.Address {
+		// Pre-upgrade unsigned receipts cannot be routed. The original
+		// recipient must authenticate this exact connection.
+		s.sendReceiptDirect(receipt, domain.CapMeshRelayV1)
+		return
+	}
 	if !s.handleRelayReceipt(receipt) {
 		s.goBackground(func() { s.gossipReceipt(receipt) })
 	}

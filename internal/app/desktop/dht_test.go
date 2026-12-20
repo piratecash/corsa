@@ -17,17 +17,17 @@ import (
 
 func TestDesktopDHTRole(t *testing.T) {
 	for _, tc := range []struct {
-		name, role                            string
-		kind                                  config.NodeType
-		mobile, reject, responder, xor, light bool
+		name, role                 string
+		kind                       config.NodeType
+		mobile, reject, xor, light bool
 	}{
-		{name: "default", kind: config.NodeTypeFull, responder: true, xor: true},
+		{name: "default", kind: config.NodeTypeFull, xor: true},
 		{name: "client default", kind: config.NodeTypeClient, light: true},
-		{name: "client off", role: "off", kind: config.NodeTypeClient},
+		{name: "client off", role: "off", kind: config.NodeTypeClient, reject: true},
 		{name: "android default", kind: config.NodeTypeClient, mobile: true, light: true},
-		{name: "off", role: "off", kind: config.NodeTypeFull},
-		{name: "responder", role: "responder", kind: config.NodeTypeFull, responder: true},
-		{name: "fallback", role: " XOR ", kind: config.NodeTypeFull, responder: true, xor: true},
+		{name: "off", role: "off", kind: config.NodeTypeFull, reject: true},
+		{name: "responder", role: "responder", kind: config.NodeTypeFull, reject: true},
+		{name: "explicit", role: " XOR ", kind: config.NodeTypeFull, xor: true},
 		{name: "client", role: "xor", kind: config.NodeTypeClient, reject: true},
 		{name: "android", role: "xor", kind: config.NodeTypeClient, mobile: true, light: true},
 		{name: "invalid", role: "invalid", kind: config.NodeTypeFull, reject: true},
@@ -89,15 +89,15 @@ func TestDesktopDHTRole(t *testing.T) {
 			reply := table.Execute(request)
 			var stats domain.DHTStats
 			if reply.Error != nil || json.Unmarshal(reply.Data, &stats) != nil || stats.Role == "" ||
-				(stats.Role == "xor") != tc.xor || (stats.Role == "light") != tc.light || (stats.Role == "off") != (!tc.responder && !tc.light) {
+				(stats.Role == "xor") != tc.xor || (stats.Role == "light") != tc.light {
 				t.Fatalf("getDHTStats: %s (%v)", reply.Data, reply.Error)
 			}
 			w := svc.HandleLocalFrame(protocol.Frame{Type: "hello", Version: config.ProtocolVersion})
 			if w.Type != "welcome" || !slices.Contains(svc.Services(), "messages") ||
-				slices.Contains(w.Capabilities, string(domain.CapOverlayResponderV1)) != tc.responder ||
+				slices.Contains(w.Capabilities, string(domain.CapOverlayResponderV1)) != tc.xor ||
 				slices.Contains(w.Capabilities, string(domain.CapOverlayXORRelayV1)) != tc.xor ||
 				slices.Contains(w.Capabilities, string(domain.CapOverlayDMV1)) != (tc.xor || tc.light) ||
-				slices.Contains(w.Capabilities, string(domain.CapOverlayFindNodeV1)) != (tc.responder || tc.light) {
+				slices.Contains(w.Capabilities, string(domain.CapOverlayFindNodeV1)) != (tc.xor || tc.light) {
 				t.Fatalf("services %v, capabilities %v", svc.Services(), w.Capabilities)
 			}
 		})

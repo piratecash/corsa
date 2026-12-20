@@ -1317,6 +1317,12 @@ func (s *Service) RegisterDeliveryOutbox(outbox DeliveryOutbox) {
 			} else {
 				e.ReceiptSignature = s.reseededReceiptSignature(*e, localKey)
 			}
+			// A pre-upgrade envelope can exceed the D4 frame limit. Keep
+			// its history, but never let it block this recipient's queue.
+			if s.d4Eligible(*e) && !d4FrameFits(ownDMFrame(*e)) {
+				s.failDelivery(*e, "failed", protocol.ErrCodeFrameTooLarge)
+				continue
+			}
 			eligible = append(eligible, row)
 		}
 		s.deliveryMu.Lock()
@@ -1550,7 +1556,7 @@ func (s *Service) retryDueDeliveries(now time.Time) {
 // unconditional behaviour byte for byte.
 func (s *Service) measureRecipientReachability() recipientReachability {
 	gateOff := !s.cfg.HoldDMUntilReachable
-	if gateOff && s.directDMV2WriteSlots == nil {
+	if gateOff && s.directDMV2WriteSlots == nil && !s.dhtPrimary() {
 		return recipientReachability{gateOff: true}
 	}
 	probes := make(map[string]struct{})
@@ -2343,6 +2349,19 @@ func (s *Service) pickQueueHeadLocked(queue []*deliveryRetryEntry, now time.Time
 func (s *Service) planDueSeenAcks(now time.Time) []protocol.DeliveryReceipt {
 	maxAttempts := s.deliveryRetryMaxAttempts()
 	var due []protocol.DeliveryReceipt
+	// Signed controls share one D4 worker. Charge at most one queued
+	// receipt per pass, and none while there is no local capacity.
+	var next *seenAckRetryEntry
+	available := false
+	if s.dhtPrimary() {
+		d := s.localD2
+		d.delivery.mu.Lock()
+		available = !d.delivery.controlSending && d.delivery.originAvailable(now)
+		d.delivery.mu.Unlock()
+		d.mu.Lock()
+		available = available && d.hasBudget(now, nil)
+		d.mu.Unlock()
+	}
 	s.deliveryMu.Lock()
 	for id, entry := range s.awaitingSeenAck {
 		if entry.NextAttemptAt.After(now) || s.isDirectDMV2OwnSeen(entry.Receipt) {
@@ -2353,6 +2372,12 @@ func (s *Service) planDueSeenAcks(now time.Time) []protocol.DeliveryReceipt {
 			log.Warn().Str("message_id", string(id.MessageID)).Str("recipient", entry.Receipt.Recipient).Int("attempts", entry.Attempts).Msg("seen_ack_retry_exhausted")
 			continue
 		}
+		if s.dhtPrimary() && entry.Receipt.NegotiatedSignature {
+			if available && (next == nil || entry.NextAttemptAt.Before(next.NextAttemptAt)) {
+				next = entry
+			}
+			continue
+		}
 		// backoff, not backoffAfter: Attempts counts re-sends and the
 		// schedule is indexed by the wait ahead, so after the first
 		// re-send (Attempts == 1) the next wait is the schedule's second
@@ -2361,6 +2386,11 @@ func (s *Service) planDueSeenAcks(now time.Time) []protocol.DeliveryReceipt {
 		entry.Attempts++
 		entry.NextAttemptAt = now.Add(deliveryRetryBackoff(entry.Attempts))
 		due = append(due, entry.Receipt)
+	}
+	if next != nil {
+		next.Attempts++
+		next.NextAttemptAt = now.Add(deliveryRetryBackoff(next.Attempts))
+		due = append(due, next.Receipt)
 	}
 	s.deliveryMu.Unlock()
 	return due
@@ -2521,18 +2551,7 @@ func (s *Service) emitDueDelivery(due dueDispatch, now time.Time) {
 			return
 		}
 		due.waitingD4 = true
-		s.dht.fallbacks.Add(1)
-	}
-	s.emitMeshDueDelivery(due, now)
-}
-
-func (s *Service) emitMeshDueDelivery(due dueDispatch, now time.Time) {
-	envelope := due.env
-	// A failed lookup is not a write. Keep the durable never-emitted
-	// claim intact when neither transport can currently take this DM.
-	if s.d4Eligible(envelope) && s.cfg.HoldDMUntilReachable && !s.recipientHasPath(envelope.Recipient) {
 		s.holdDeliveryRetry(due, now, holdUnreachable, emissionClaimRollback{})
-		s.triggerRouteQueryAsync(domain.PeerIdentityFromWire(envelope.Recipient))
 		return
 	}
 	log.Info().Str("message_id", string(envelope.ID)).Str("recipient", envelope.Recipient).Msg("delivery_retry_resend")
@@ -3312,7 +3331,7 @@ func (s *Service) kickDeliveryRetriesForReachable(identities map[domain.PeerIden
 	// Only meaningful when sends are held on reachability; with the flag off
 	// nothing is held, so leaving the retry schedule untouched keeps flag-off
 	// behaviour byte-for-byte identical to the legacy baseline.
-	if !s.cfg.HoldDMUntilReachable || len(identities) == 0 {
+	if s.dhtPrimary() || !s.cfg.HoldDMUntilReachable || len(identities) == 0 {
 		return
 	}
 

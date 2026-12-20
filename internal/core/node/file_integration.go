@@ -38,6 +38,10 @@ func (s *Service) initFileTransfer() {
 
 	downloadDir := s.cfg.EffectiveDownloadDir()
 
+	var overlaySend func(domain.PeerIdentity, []byte) bool
+	if s.dhtPrimary() {
+		overlaySend = s.sendOverlayFile
+	}
 	manager := filetransfer.NewFileTransferManager(filetransfer.Config{
 		Store:        store,
 		DownloadDir:  downloadDir,
@@ -49,10 +53,12 @@ func (s *Service) initFileTransfer() {
 		PeerBoxKey: func(peer domain.PeerIdentity) (string, bool) {
 			return s.peerBoxKeyBase64(peer)
 		},
-		PreferDiscovery: s.preferFileDiscovery,
-		DiscoverRoute:   s.discoverFileRoute,
+		DiscoverRoute: s.discoverFileRoute,
 		PeerReachable: func(peer domain.PeerIdentity) bool {
-			return s.fileOverlay(peer) != nil || s.isPeerReachable(peer)
+			if s.dhtPrimary() {
+				return s.fileOverlay(peer) != nil
+			}
+			return s.isPeerReachable(peer)
 		},
 		// Bridge receiver-side download completion to the ebus so the
 		// desktop UI can play download-done.mp3 without coupling the
@@ -124,7 +130,7 @@ func (s *Service) initFileTransfer() {
 			_, ok := s.trust.trustedContacts()[id.String()]
 			return ok
 		},
-		OverlaySend: s.sendOverlayFile,
+		OverlaySend: overlaySend,
 		SessionSend: func(dst domain.PeerIdentity, data []byte) bool {
 			return s.sendFileRawToPeer(dst, data)
 		},

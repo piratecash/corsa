@@ -373,8 +373,8 @@ func TestD4SizeBeforeLookup(t *testing.T) {
 		t.Fatal("ordinary classic envelope rejected")
 	}
 	env.Payload = []byte(strings.Repeat("x", 146463))
-	if s.d4Eligible(env) {
-		t.Fatal("oversized classic envelope admitted")
+	if !s.d4Eligible(env) || d4FrameFits(ownDMFrame(env)) {
+		t.Fatal("oversized DM must stay DHT-only and fail the frame size check")
 	}
 	env.Payload = []byte(strings.Repeat("x", protocol.MaxFrameLine-1))
 	if d4FrameFits(ownDMFrame(env)) {
@@ -425,5 +425,64 @@ func TestD4LegacyReceiptRequiresStore(t *testing.T) {
 				t.Fatal("no receipt after recovery")
 			}
 		})
+	}
+}
+
+func TestD64OversizedOutboxDoesNotBlockNextDM(t *testing.T) {
+	s := newTestService(t, config.NodeTypeFull)
+	s.localD2 = &localD2Lookup{xorRelay: true}
+	peer := registerSenderKey(t, s)
+	now := time.Now().UTC()
+	large := protocol.Envelope{ID: "large", Topic: "dm", Sender: s.Address(), Recipient: peer.Address, CreatedAt: now, Payload: []byte(strings.Repeat("x", protocol.MaxFrameLine))}
+	next := large
+	next.ID = "next"
+	next.Payload = []byte(sealDMBody(t, s.identity, peer.Address, identity.BoxPublicKeyBase64(peer.BoxPublicKey)))
+	journal := &stubFailureJournal{}
+	s.deliveryFailureJournal = journal
+	s.RegisterDeliveryOutbox(stubDeliveryOutbox{envelopes: []protocol.Envelope{large, next}})
+	if len(journal.failed) != 1 || journal.failed[0] != envelopeRef(large) || len(s.awaitingDelivered) != 1 || s.awaitingDelivered[messageIdentityOf(next)] == nil {
+		t.Fatalf("failed=%v, queued=%d", journal.failed, len(s.awaitingDelivered))
+	}
+}
+
+func TestD64SeenRetryCapacity(t *testing.T) {
+	s := newTestService(t, config.NodeTypeFull)
+	s.localD2 = &localD2Lookup{xorRelay: true}
+	now := time.Now().UTC()
+	for _, id := range []protocol.MessageID{"a", "b", "c"} {
+		s.registerAwaitingSeenAckLocked(protocol.DeliveryReceipt{MessageID: id, Sender: s.Address(), Recipient: "peer", Status: protocol.ReceiptStatusSeen, NegotiatedSignature: true}, now.Add(-time.Hour))
+	}
+	s.localD2.delivery.controlSending = true
+	if len(s.planDueSeenAcks(now)) != 0 {
+		t.Fatal("busy control consumed retries")
+	}
+	s.localD2.delivery.controlSending = false
+	s.localD2.starts[0] = now
+	if len(s.planDueSeenAcks(now)) != 0 {
+		t.Fatal("exhausted budget consumed retries")
+	}
+	s.localD2.starts[0] = time.Time{}
+	if len(s.planDueSeenAcks(now)) != 1 {
+		t.Fatal("expected one control retry")
+	}
+	attempts := 0
+	for _, entry := range s.awaitingSeenAck {
+		attempts += entry.Attempts
+	}
+	if attempts != 1 {
+		t.Fatalf("charged %d retries", attempts)
+	}
+}
+
+func TestD64LegacyReceiptStaysOutOfMesh(t *testing.T) {
+	s := newTestService(t, config.NodeTypeFull)
+	s.localD2 = &localD2Lookup{xorRelay: true}
+	r := protocol.DeliveryReceipt{MessageID: "old", Sender: s.Address(), Recipient: mustGenerateIdentity(t).Address, Status: protocol.ReceiptStatusSeen, DeliveredAt: time.Now().UTC()}
+	s.peerMu.Lock()
+	s.finishReceipt(receiptKeyOf(r), r, false)
+	s.peerMu.Unlock()
+	s.distributeReceipt(r)
+	if len(s.receipts[r.Recipient]) != 0 || len(s.relayRetry) != 0 || len(s.awaitingSeenAck) != 1 {
+		t.Fatal("legacy receipt should remain with the local retry owner")
 	}
 }

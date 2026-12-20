@@ -3,6 +3,9 @@
 ## English
 
 Current peer sessions require [TLS, protocol 33 or later and `corsa-mainnet`](session_v2.md).
+Both directions require `overlay_find_node_v1` and `overlay_dm_v1` in the signed introduction.
+`overlay_responder_v1` and `overlay_xor_relay_v1` must both be present (`xor`) or both absent
+(`light`). This check applies to peer admission before registration, not to the nested D4 stream.
 The plaintext handshake examples below document the retired transport. Current listeners close plaintext connections.
 
 ### Overview
@@ -565,6 +568,10 @@ stateDiagram-v2
 ## Русский
 
 Для соединения с пиром нужны [TLS, протокол 33 или выше и `corsa-mainnet`](session_v2.md).
+На входящих и исходящих соединениях узел до регистрации проверяет подписанные признаки
+`overlay_find_node_v1` и `overlay_dm_v1`. Признаки `overlay_responder_v1` и `overlay_xor_relay_v1`
+должны присутствовать вместе (`xor`) или оба отсутствовать (`light`). Вложенная сессия D4
+использует собственную проверку.
 Примеры ниже описывают прежнее открытое рукопожатие. Сейчас узел закрывает такие соединения.
 
 ### Обзор

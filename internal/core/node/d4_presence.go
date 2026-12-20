@@ -47,11 +47,7 @@ func (p *presenceProber) startDHTProbe(ctx context.Context, frame protocol.Datag
 	p.nextDHT = now.Add(dhtProbeInterval)
 	p.mu.Unlock()
 	return s.goOwnedRunWorker(s.runCtx.Done(), func() {
-		wrote, answer := s.d4Contact(ctx, frame.Dst, protocol.Frame{Type: d4Presence, ID: frame.Src.String(), Body: string(frame.Payload)})
-		if !wrote {
-			p.sendMeshProbe(ctx, frame)
-			return
-		}
+		_, answer := s.d4Contact(ctx, frame.Dst, protocol.Frame{Type: d4Presence, ID: frame.Src.String(), Body: string(frame.Payload)})
 		// An incomplete circuit gives no evidence that the peer is offline.
 		// Only a signed answer to this exact sealed request can renew presence.
 		if len(answer) > 0 {

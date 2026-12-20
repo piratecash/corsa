@@ -533,13 +533,11 @@ func (s *Service) presenceContacts() []domain.PeerIdentity {
 // presenceRouteStateFor preserves routing's coverage verdict. Only usable
 // claims need a second check against local quarantine and session state.
 func (s *Service) presenceRouteStateFor(identity domain.PeerIdentity) presenceRouteState {
-	if s.routingTable == nil || identity.IsZero() {
+	// A mesh route is not evidence that a DHT contact is online.
+	if s.dhtPrimary() || s.routingTable == nil || identity.IsZero() {
 		return presenceRouteUnknown
 	}
 	routes, observation := s.routingTable.LookupForPresence(identity)
-	if observation == presenceRouteAbsent && s.dhtPrimary() {
-		return presenceRouteUnknown
-	}
 	if observation != presenceRoutePresent {
 		return observation
 	}

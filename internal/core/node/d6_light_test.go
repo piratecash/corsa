@@ -172,8 +172,17 @@ func TestLightDHTRefusesTransit(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(client.WaitBackground)
-	_, source := localRoleReady(t, findNodeRoleResponder, domain.NodeTypeFull)
-	_, target := localRoleReady(t, findNodeRoleResponder, domain.NodeTypeFull)
+	relay := func() *Service {
+		t.Helper()
+		cfg, id := readyTestInputs(t)
+		s, err := NewXORLookupService(cfg, id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.WaitBackground)
+		return s
+	}
+	source, target := relay(), relay()
 	from := localRolePair(t, client, source)
 	to := localRolePair(t, client, target)
 	client.peerMu.RLock()
@@ -289,7 +298,7 @@ func TestD63LightFailoverAndReconnect(t *testing.T) {
 		return h.link.core != nil && h.link.core != first.link.core && h.link.core != second.link.core
 	})
 	delivered(pending, 3)
-	if stats := a.DHTStats(); stats.DeliveredMesh != 0 || stats.MeshFallbacks != 1 || stats.LookupSuccesses != 3 || a.isPeerReachable(target) {
+	if stats := a.DHTStats(); stats.DeliveredMesh != 0 || stats.MeshFallbacks != 0 || stats.LookupSuccesses != 3 || a.isPeerReachable(target) {
 		t.Fatalf("unexpected route or stats: %+v", stats)
 	}
 	d := a.localD2

@@ -85,6 +85,64 @@ func TestTwoNewNodesConnectOverV2(t *testing.T) {
 	}
 }
 
+func TestD64PeerDeclarations(t *testing.T) {
+	const (
+		find      = string(domain.CapOverlayFindNodeV1)
+		dm        = string(domain.CapOverlayDMV1)
+		responder = string(domain.CapOverlayResponderV1)
+		relay     = string(domain.CapOverlayXORRelayV1)
+	)
+	for _, local := range []*Service{
+		{localD2: &localD2Lookup{xorRelay: true}, localFindNodeRole: findNodeRoleResponder},
+		{localD2: &localD2Lookup{}, localFindNodeRole: findNodeRoleTarget},
+	} {
+		for _, tc := range []struct {
+			name  string
+			caps  []string
+			allow bool
+		}{
+			{"off", nil, false},
+			{"responder", []string{find, responder}, false},
+			{"dm only", []string{dm}, false},
+			{"missing responder", []string{find, dm, relay}, false},
+			{"missing relay", []string{find, dm, responder}, false},
+			{"light", []string{dm, find}, true},
+			{"xor", []string{find, responder, relay, dm}, true},
+		} {
+			frame := protocol.Frame{Version: 33, MinimumProtocolVersion: 32, Capabilities: tc.caps}
+			if err := local.validatePeerHandshake(frame); (err == nil) != tc.allow {
+				t.Errorf("local light=%t, peer %s, admission error %v", local.lightDHT(), tc.name, err)
+			}
+		}
+	}
+}
+
+func TestD64RefuseNonDHTBeforePin(t *testing.T) {
+	node, _ := startD6Node(t, freeAddress(t), false, nil, nil)
+	t.Run("outbound", func(t *testing.T) {
+		peer, address, stop := listenerNode(t, nil)
+		defer stop()
+		addr := domain.PeerAddress(address)
+		ok, err := dialPastTransport(t, node, addr)
+		if ok || !errors.Is(err, errIncompatibleProtocol) || !localAddressDialOutcome(err) {
+			t.Fatalf("non-DHT peer admitted or failed for another reason: ok=%t err=%v", ok, err)
+		}
+		node.onCMDialFailed(addr, err, true)
+		if !node.dialHeld(addr) || node.IsSetupFailureBanned(addr) {
+			t.Fatal("incompatibility should only pace retries")
+		}
+		if node.identityRequiresV2(peerIdentityOf(t, peer)) || node.secureSessions.store.endpointRequiresV2(addr) {
+			t.Fatal("incompatible welcome acquired an identity or endpoint pin")
+		}
+	})
+	t.Run("inbound", func(t *testing.T) {
+		dialer := newTestService(t, config.NodeTypeFull)
+		hello := dialer.nodeHelloFrame()
+		hello.Capabilities = []string{string(domain.CapOverlayFindNodeV1), string(domain.CapOverlayResponderV1)}
+		assertTLSRefusedBeforePin(t, node, node.cfg.ListenAddress, dialer, hello)
+	})
+}
+
 func TestFloor33RefusesPlaintextProbeAndFullHello(t *testing.T) {
 	t.Parallel()
 	_, address, stop := listenerNode(t, nil)
@@ -130,6 +188,11 @@ func TestFloor33RefusesOldVersionOverTLSBeforePin(t *testing.T) {
 	dialer := newTestService(t, config.NodeTypeFull)
 	hello := dialer.nodeHelloFrame()
 	hello.Version, hello.MinimumProtocolVersion = 32, 32
+	assertTLSRefusedBeforePin(t, listener, address, dialer, hello)
+}
+
+func assertTLSRefusedBeforePin(t *testing.T, listener *Service, address string, dialer *Service, hello protocol.Frame) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	raw, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
@@ -139,7 +202,7 @@ func TestFloor33RefusesOldVersionOverTLSBeforePin(t *testing.T) {
 	defer func() { _ = raw.Close() }()
 	session, err := sessionv2.Dial(ctx, raw, dialer.secureSessions.local, hello, sessionv2.ExpectedPeer{}, sessionv2.DefaultTimeouts)
 	if err != nil {
-		t.Fatalf("establish TLS proof before version refusal: %v", err)
+		t.Fatalf("establish TLS proof before refusal: %v", err)
 	}
 	wire, err := session.Conn()
 	if err != nil {
@@ -150,12 +213,12 @@ func TestFloor33RefusesOldVersionOverTLSBeforePin(t *testing.T) {
 	}
 	var one [1]byte
 	if n, err := wire.Read(one[:]); n != 0 || err == nil {
-		t.Fatalf("unsupported version received a session frame: n=%d err=%v", n, err)
+		t.Fatalf("incompatible peer received a session frame: n=%d err=%v", n, err)
 	} else if timeout, ok := err.(net.Error); ok && timeout.Timeout() {
-		t.Fatalf("unsupported version left its session open: %v", err)
+		t.Fatalf("incompatible peer left its session open: %v", err)
 	}
 	if listener.identityRequiresV2(domain.PeerIdentityFromWire(dialer.Address())) {
-		t.Fatal("unsupported version acquired an identity pin")
+		t.Fatal("incompatible peer acquired an identity pin")
 	}
 }
 

@@ -14,6 +14,34 @@ import (
 	"github.com/piratecash/corsa/internal/core/protocol"
 )
 
+func TestD64IdentityResolutionWithoutMesh(t *testing.T) {
+	a, _, _, _, kb := lightChainWith(t, false, nil)
+	peer := domain.PeerIdentityFromWire(kb.Address)
+	release := blockD5Circuits(t, a, peer)
+	r := a.identityResolver
+	state, err := r.StartResolution(peer, identityIntentReason{Type: identityIntentReasonUIChat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, "blocked DHT identity resolution", func() bool {
+		result, found := r.StateByID(state.ResolutionID)
+		return found && result.NoRoute && !result.Lifecycle.Terminal()
+	})
+	if a.DHTStats().LookupSuccesses != 0 || r.CurrentAttemptGen() != 0 {
+		t.Fatal("blocked identity lookup spent an attempt")
+	}
+	release()
+	waitFor(t, 8*time.Second, "authoritative DHT identity record", func() bool {
+		result, found := r.StateByID(state.ResolutionID)
+		return found && result.Lifecycle == domain.IdentityResolutionSucceeded &&
+			result.Authority == domain.IdentityAuthorityAuthoritative &&
+			result.Usable && result.DMAvailable == domain.DMAvailabilityYes && result.AnswerAttemptGen > 0
+	})
+	if box, known := a.knownBoxKey(kb.Address); !known || box != identity.BoxPublicKeyBase64(kb.BoxPublicKey) || a.DHTStats().LookupSuccesses != 1 {
+		t.Fatal("DHT did not supply the new contact's verified box key")
+	}
+}
+
 func TestD6Presence(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -83,7 +111,16 @@ func TestD6ControlDM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply := a.storeMessageFrame(t.Context(), protocol.Frame{Type: "send_control_message", Topic: protocol.TopicControlDM, ID: string(id), Flag: string(protocol.MessageFlagSenderDelete), Body: body, Address: ka.Address, Recipient: kb.Address, CreatedAt: at.Format(time.RFC3339)})
+	frame := protocol.Frame{Type: "send_control_message", Topic: protocol.TopicControlDM, ID: string(id), Flag: string(protocol.MessageFlagSenderDelete), Body: body, Address: ka.Address, Recipient: kb.Address, CreatedAt: at.Format(time.RFC3339)}
+	release := blockD5Circuits(t, a, target)
+	if reply := a.storeMessageFrame(t.Context(), frame); reply.Type != "error" || reply.Code != protocol.ErrCodeStoreDeferred {
+		t.Fatalf("busy D4 accepted the control message: %+v", reply)
+	}
+	if a.seen.Has(admissionRef(incomingMessage{ID: id, Topic: protocol.TopicControlDM, Sender: ka.Address, Recipient: kb.Address}).Key()) {
+		t.Fatal("deferred control poisoned deduplication")
+	}
+	release()
+	reply := a.storeMessageFrame(t.Context(), frame)
 	if reply.Type != "message_stored" {
 		t.Fatalf("send: %+v", reply)
 	}
@@ -151,7 +188,10 @@ func TestD6Reaction(t *testing.T) {
 	}
 
 	blockD5Circuits(t, a, target)
-	if verdict := sender.sendOne(t.Context(), target, dmControlFrame{plain: plain}); verdict != sendDelivered || mesh != 1 {
+	if verdict := sender.sendOne(t.Context(), target, dmControlFrame{plain: plain}); verdict != sendThisFrameOnly || mesh != 0 {
 		t.Fatalf("blocked DHT: verdict %v, mesh sends %d", verdict, mesh)
+	}
+	if a.DHTStats().LookupSuccesses != 1 {
+		t.Fatal("blocked reaction spent another lookup")
 	}
 }

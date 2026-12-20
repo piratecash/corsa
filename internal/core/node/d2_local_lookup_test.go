@@ -331,7 +331,7 @@ func TestLocalD2RejectsUnboundAnswer(t *testing.T) {
 	}
 }
 
-func TestXORLookupSkipsCloserD1ResponderUnlessExact(t *testing.T) {
+func TestXORLookupSkipsCloserLightClientUnlessExact(t *testing.T) {
 	cfg, key := readyTestInputs(t)
 	initiator, err := NewXORLookupService(cfg, key, nil)
 	if err != nil {
@@ -343,19 +343,20 @@ func TestXORLookupSkipsCloserD1ResponderUnlessExact(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, key = readyTestInputs(t)
-	responder, err := NewD1ResponderService(cfg, key, nil)
+	cfg.Type = domain.NodeTypeClient
+	light, err := NewLightDHTService(cfg, key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	localRolePair(t, initiator, responder)
+	localRolePair(t, initiator, light)
 	localRolePair(t, initiator, relay)
-	plain := domain.PeerIdentityFromWire(responder.Address())
+	plain := domain.PeerIdentityFromWire(light.Address())
 	xor := domain.PeerIdentityFromWire(relay.Address())
 	if got := initiator.d2NextHop(domain.PeerIdentity{}, plain).id; got != plain {
-		t.Fatalf("direct D1 target: got %s, want %s", got, plain)
+		t.Fatalf("direct light target: got %s, want %s", got, plain)
 	}
 
-	// Choose a different target closer to the D1 responder than the XOR relay.
+	// Choose a different target closer to the light client than the XOR relay.
 	near := plain
 	near[len(near)-1] ^= 1
 	if !d2Closer(plain, xor, near) {
@@ -363,7 +364,7 @@ func TestXORLookupSkipsCloserD1ResponderUnlessExact(t *testing.T) {
 		near[0] ^= 0x80
 	}
 	if got := initiator.d2NextHop(domain.PeerIdentity{}, near).id; got != xor {
-		t.Fatalf("non-exact target: got %s, want XOR relay %s over closer D1 responder %s", got, xor, plain)
+		t.Fatalf("non-exact target: got %s, want XOR relay %s over closer light client %s", got, xor, plain)
 	}
 }
 

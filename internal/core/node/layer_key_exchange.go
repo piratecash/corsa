@@ -438,6 +438,13 @@ func (s *Service) RequestLayerKey(ctx context.Context, target domain.PeerIdentit
 	if want.Gen != domain.MainnetLayerGeneration {
 		return domain.LayerPublicKey{}, ErrLayerKeyRequestInvalid
 	}
+	if s.dhtPrimary() {
+		result, err := s.EnsureLayerKey(ctx, domain.LayerKeyRequest{
+			Network: s.LayerNetwork(), Peer: target, Kind: want.Kind, Pinned: domain.Some(want),
+		})
+		key, _ := result.Key.Get()
+		return key, err
+	}
 	layer := s.datagramLayer()
 	if layer == nil || layer.pipeline == nil || layer.layerKeys == nil {
 		return domain.LayerPublicKey{}, ErrLayerKeyChannelUnavailable

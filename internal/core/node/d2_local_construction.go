@@ -24,6 +24,19 @@ func NewLocalD2Service(cfg config.Node, id *identity.Identity, bus *ebus.Bus, ne
 	return newD2LookupService(cfg, id, bus, false, slices.Clone(neighbors))
 }
 
+// NewDHTService selects the mandatory role for a production node. The
+// embedded SDK uses the same constructors without reading process settings.
+func NewDHTService(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*Service, error) {
+	switch cfg.Type {
+	case config.NodeTypeFull:
+		return NewXORLookupService(cfg, id, bus)
+	case config.NodeTypeClient:
+		return NewLightDHTService(cfg, id, bus)
+	default:
+		return nil, errors.New("DHT requires a full or client node")
+	}
+}
+
 // NewLightDHTService uses existing client connections for local lookups
 // and delivery. It neither samples contacts nor opens extra DHT connections.
 func NewLightDHTService(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*Service, error) {
@@ -36,13 +49,13 @@ func NewLightDHTService(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (
 }
 
 // NewXORLookupService enables bounded FIND_NODE routing over established
-// authenticated sessions of an explicitly selected headless responder.
+// authenticated sessions of a full node.
 func NewXORLookupService(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*Service, error) {
 	return newD2LookupService(cfg, id, bus, true, nil)
 }
 
 func newD2LookupService(cfg config.Node, id *identity.Identity, bus *ebus.Bus, xorRelay bool, neighbors []domain.PeerIdentity) (*Service, error) {
-	s, err := NewD1ResponderService(cfg, id, bus)
+	s, err := newFindNodeReadyFullResponderCandidateService(cfg, id, bus)
 	if err != nil {
 		return nil, err
 	}

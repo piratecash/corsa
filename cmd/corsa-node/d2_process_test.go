@@ -142,10 +142,6 @@ func testStockD2Lookup(t *testing.T, repair, cold bool) {
 			"CORSA_RPC_HOST=127.0.0.1", "CORSA_RPC_PORT=" + rpcPort,
 			"CORSA_RPC_USERNAME=test", "CORSA_RPC_PASSWORD=" + password,
 		}
-		// Current full nodes must initiate and relay with no role override.
-		if i == target {
-			cmd.Env = append(cmd.Env, "CORSA_D1_ROLE=responder")
-		}
 		var diagnostic bytes.Buffer
 		cmd.Stderr = &diagnostic
 		_ = peer[i].Close()
@@ -265,8 +261,8 @@ func testStockD2Lookup(t *testing.T, repair, cold bool) {
 	if err := call(t.Context(), a, "findNode", map[string]string{"target": keys[a].Address}, http.StatusBadRequest, nil); err != nil {
 		t.Fatalf("initiator accepted its own identity or returned the wrong error: %v", err)
 	}
-	if err := call(t.Context(), target, "findNode", map[string]string{"target": keys[a].Address}, http.StatusNotFound, nil); err != nil {
-		t.Fatalf("ordinary responder lookup RPC: %v", err)
+	if err := call(t.Context(), target, "findNode", map[string]string{"target": keys[target].Address}, http.StatusBadRequest, nil); err != nil {
+		t.Fatalf("target must expose the same lookup RPC: %v", err)
 	}
 	lookup := func() protocol.FindNodeRequest {
 		t.Helper()
@@ -301,11 +297,7 @@ func testStockD2Lookup(t *testing.T, repair, cold bool) {
 			if err := call(t.Context(), i, "getDHTStats", nil, http.StatusOK, &stats); err != nil {
 				t.Fatal(err)
 			}
-			role := "xor"
-			if i == target {
-				role = "responder"
-			}
-			if stats.Role != role || stats.XORNeighbors < 1 || stats.BytesSent == 0 || stats.BytesReceived == 0 ||
+			if stats.Role != "xor" || stats.XORNeighbors < 1 || stats.BytesSent == 0 || stats.BytesReceived == 0 ||
 				stats.LookupFailures != 0 || (i == a && (stats.LookupSuccesses != 1 || stats.AverageLookupMS <= 0)) ||
 				(i != a && stats.LookupSuccesses != 0) {
 				t.Fatalf("%s after signed lookup: %+v", names[i], stats)

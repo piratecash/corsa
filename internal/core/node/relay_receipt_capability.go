@@ -16,7 +16,7 @@ const relayReceiptProbeWait = 750 * time.Millisecond
 // datagram route. A proof applies only to this send and the recipient box key
 // it will use. The question waits at most relayReceiptProbeWait.
 func (s *Service) ProveRelaySignedReceipts(ctx context.Context, to domain.PeerIdentity, boxKey string) bool {
-	if to.IsZero() || boxKey == "" {
+	if s.dhtPrimary() || to.IsZero() || boxKey == "" {
 		return false
 	}
 	_, err := s.askTargetProof(ctx, targetProofQuestion{

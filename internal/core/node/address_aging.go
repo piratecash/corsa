@@ -103,6 +103,11 @@ var localAddressDialOutcomes = []error{
 }
 
 func localAddressDialOutcome(err error) bool {
+	// A proven protocol-33 endpoint can legitimately have DHT disabled.
+	// Pace retries without aging a working address as unreachable.
+	if incompatible, ok := errors.AsType[*incompatibleProtocolError](err); ok && incompatible.Cause == errDHTPeerRequired {
+		return true
+	}
 	for _, local := range localAddressDialOutcomes {
 		if errors.Is(err, local) {
 			return true

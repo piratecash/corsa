@@ -69,6 +69,9 @@ func incompatibleVersionOf(frame protocol.Frame, evidence versionEvidence, cause
 // Error names the versions only: the client version is whatever the remote
 // side wrote, and an error travels into logs.
 func (e *incompatibleProtocolError) Error() string {
+	if e.Cause == errDHTPeerRequired {
+		return errDHTPeerRequired.Error()
+	}
 	return fmt.Sprintf("incompatible protocol version: peer=%d, min=%d: %v",
 		e.PeerVersion, e.PeerMinimum, e.Cause)
 }

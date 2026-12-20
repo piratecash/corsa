@@ -189,7 +189,10 @@ func TestOwnDMRuntimeOriginalSDKSQLiteAndNonContactHopR(t *testing.T) {
 	ownDMRuntimeAssertLoopbackConfig(t, xCfg, []string{})
 	ownDMRuntimeAssertLoopbackConfig(t, yCfg, []string{xCfg.Node.ListenAddress})
 	ownDMRuntimeAssertLoopbackConfig(t, cCfg, []string{yCfg.Node.ListenAddress})
-	x, err := New(xCfg)
+	// All three participants use the private provenance instrument. The
+	// production SDK requires DHT peers, whereas this test exercises the
+	// isolated route-provenance construction with no DHT advertisement.
+	x, err := newWithOwnDMRuntime(t.Context(), xCfg, ownDMRuntimeProfile())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +218,7 @@ func TestOwnDMRuntimeOriginalSDKSQLiteAndNonContactHopR(t *testing.T) {
 	if err := x.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	y, err := New(yCfg)
+	y, err := newWithOwnDMRuntime(t.Context(), yCfg, ownDMRuntimeProfile())
 	if err != nil {
 		t.Fatal(err)
 	}

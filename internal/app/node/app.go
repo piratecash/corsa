@@ -40,9 +40,9 @@ func New() *App {
 	return a
 }
 
-// NewFromEnvironment selects the headless node's D1 role before constructing its service.
+// NewFromEnvironment validates the headless node's DHT role before constructing its service.
 func NewFromEnvironment() (*App, error) {
-	return newHeadlessApp(node.ObservationOptions{}, "")
+	return newHeadlessApp(node.ObservationOptions{}, false)
 }
 
 // NewWithAdvertisedConnectionObservation selects only the original typed
@@ -198,10 +198,10 @@ func newApp(key *node.PendingObservationKey) (*App, error) {
 
 // One fixed construction envelope; no public combination-factory family.
 func newAppWithObservations(options node.ObservationOptions) (*App, error) {
-	return newHeadlessApp(options, "off")
+	return newHeadlessApp(options, true)
 }
 
-func newHeadlessApp(options node.ObservationOptions, role string) (*App, error) {
+func newHeadlessApp(options node.ObservationOptions, observationOnly bool) (*App, error) {
 	// Freeze before config/identity I/O; only scalar values are retained.
 	if options.AdvertisedConnections != nil {
 		request := *options.AdvertisedConnections
@@ -219,21 +219,10 @@ func newHeadlessApp(options node.ObservationOptions, role string) (*App, error) 
 		options.RegisteredProvenV2 = &request
 	}
 	cfg := config.Default()
-	if role == "" {
-		role = config.D1RoleFromEnv(cfg.Node.NormalizedType())
-	}
-	switch role {
-	case "off":
-	case "light":
-		if !cfg.Node.NormalizedType().IsClient() {
-			return nil, fmt.Errorf("CORSA_D1_ROLE=light requires a client node")
+	if !observationOnly {
+		if err := config.ValidateDHTRoleFromEnv(cfg.Node.Type); err != nil {
+			return nil, err
 		}
-	case "responder", "xor":
-		if cfg.Node.NormalizedType().IsClient() {
-			return nil, fmt.Errorf("CORSA_D1_ROLE must be light or off for client")
-		}
-	default:
-		return nil, fmt.Errorf("CORSA_D1_ROLE must be off, light, responder or xor")
 	}
 	// Headless override: the shared config zero value keeps DMs enabled
 	// for the desktop client, but a console node has no user reading
@@ -253,22 +242,17 @@ func newHeadlessApp(options node.ObservationOptions, role string) (*App, error) 
 	bus := ebus.New()
 	var service *node.Service
 	var readouts node.ObservationReadouts
-	switch role {
-	case "light":
-		service, err = node.NewLightDHTService(cfg.Node, id, bus)
-	case "xor":
-		service, err = node.NewXORLookupService(cfg.Node, id, bus)
-	case "responder":
-		service, err = node.NewD1ResponderService(cfg.Node, id, bus)
-	default:
+	if observationOnly {
 		service, readouts, err = node.NewServiceWithObservations(cfg.Node, id, bus, options)
+	} else {
+		service, err = node.NewDHTService(cfg.Node, id, bus)
 	}
 	if err != nil {
 		bus.Shutdown()
 		return nil, err
 	}
 	return &App{
-		cfg: cfg, service: service, xorLookup: role == "xor" || role == "light",
+		cfg: cfg, service: service, xorLookup: !observationOnly,
 		advertisedConnectionObservation: readouts.AdvertisedConnections,
 		rawPinMembershipObservation:     readouts.RawPinMembership,
 		registeredProvenV2Observation:   readouts.RegisteredProvenV2,

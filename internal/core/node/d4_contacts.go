@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"time"
 
 	"github.com/piratecash/corsa/internal/core/datagram"
 	"github.com/piratecash/corsa/internal/core/directmsg"
@@ -20,7 +21,7 @@ const (
 
 // The control sender owns its retries. Keep its RPC off the lookup path,
 // and never create a chat row or a pending delivered receipt for a command.
-func (s *Service) startD4Control(e protocol.Envelope) bool {
+func (s *Service) startD4Control(e protocol.Envelope, seenID protocol.MessageID) bool {
 	if !s.dhtPrimary() || s.runCtx == nil || e.Sender != s.Address() || directmsg.HasV2EnvelopePrefix(e.Payload) {
 		return false
 	}
@@ -30,7 +31,7 @@ func (s *Service) startD4Control(e protocol.Envelope) bool {
 	}
 	d := &s.localD2.delivery
 	d.mu.Lock()
-	if d.controlSending {
+	if d.controlSending || !d.originAvailable(time.Now()) {
 		d.mu.Unlock()
 		return false
 	}
@@ -41,9 +42,18 @@ func (s *Service) startD4Control(e protocol.Envelope) bool {
 		defer release()
 		frame := ownDMFrame(e)
 		frame.Type = "send_control_message"
-		wrote, _ := s.d4Contact(s.runCtx, target, frame)
-		if !wrote && s.runCtx.Err() == nil {
-			s.dispatchEnvelopeRetry(e, s.deliveryNow())
+		_, raw := s.d4Exchange(s.runCtx, target, frame, seenID != "")
+		if seenID == "" {
+			return
+		}
+		var answer protocol.ReceiptFrame
+		if json.Unmarshal(raw, &answer) != nil {
+			return // The previous v33 build replies true and sends a separate ACK.
+		}
+		ack, err := receiptFromReceiptFrame(answer)
+		if err == nil && ack.Status == protocol.ReceiptStatusSeenAck && ack.MessageID == seenID &&
+			ack.Sender == e.Recipient && ack.Recipient == e.Sender && ack.Signature != "" {
+			s.storePeerDeliveryReceipt(s.runCtx, ack, nil)
 		}
 	}) {
 		release()

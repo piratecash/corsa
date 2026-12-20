@@ -21,9 +21,9 @@ import (
 
 // identity_resolver.go is the initiator engine of the identity lookup
 // (docs/protocol/identity-lookup.md, design §4.3): the two-phase retry
-// machine that sends get_identity datagrams, correlates post_identity
-// answers by the one-shot attempt label, verifies proof and merges the
-// record.
+// machine asks the authenticated D4 target for a signed record and matching
+// key. A standalone datagram resolver instead correlates get_identity and
+// post_identity by one-shot attempt label and verifies the target proof.
 //
 // Reliability lives here and nowhere else: relays only forward, the network
 // signals no refusals, silence is cured by a retry with a FRESH label and
@@ -59,10 +59,8 @@ const (
 	// when the config does not override it.
 	identityLookupDefaultBGAttempts = 20
 
-	// identityLookupSendSlots is the global concurrent-send cap. A slot is
-	// held only for the synchronous enqueue, never for the attempt window —
-	// otherwise three attempts of one resolution would own the whole pool
-	// for a minute.
+	// identityLookupSendSlots bounds concurrent D4 requests (one per target)
+	// or synchronous datagram enqueues. Neither holds a slot during backoff.
 	identityLookupSendSlots = 3
 )
 
@@ -695,7 +693,9 @@ func (r *identityResolver) advanceOwnedResolution(ctx context.Context, owner *id
 	// route query machinery, which today only starts on a failed forward
 	// the gated lookup would never reach.
 	if !r.canAttempt(target) {
-		r.svc.SendRouteQuery(target)
+		if !r.svc.dhtPrimary() {
+			r.svc.SendRouteQuery(target)
+		}
 		r.mu.Lock()
 		res, ok := r.resolutions[target]
 		if !ok || res != owner || r.unavailableLocked() {
@@ -729,11 +729,11 @@ func (r *identityResolver) advanceOwnedResolution(ctx context.Context, owner *id
 	r.sendOwnedAttempt(ctx, owner, now)
 }
 
-// canAttempt reads the routing snapshot: the mesh-era resolver answer to
-// "is a network attempt worth a slot". In the DHT era this becomes a
-// lookup-structure question, which is why it is a method and not an inline
-// condition.
+// Do not consume a lookup attempt while the DHT lacks a neighbor or budget.
 func (r *identityResolver) canAttempt(target domain.PeerIdentity) bool {
+	if r.svc.dhtPrimary() {
+		return r.svc.d4ReadyForRetry(target.String())
+	}
 	if r.svc.datagramLayer() == nil {
 		return false
 	}
@@ -741,8 +741,80 @@ func (r *identityResolver) canAttempt(target domain.PeerIdentity) bool {
 	return best != nil && best.Source != routing.RouteSourceLocal
 }
 
-// sendAttempt performs one send: fresh label, payload, frame, enqueue. The
-// global send-slot cap is held only around the enqueue.
+// D4 already authenticates the answering node and checks its signed record
+// and KID together. It supplies no datagram target proof, so it cannot create
+// a relation-pin claim. Keep the existing intent, retry and recovery watermark.
+func (r *identityResolver) sendD4Attempt(ctx context.Context, owner *identityResolution) {
+	r.mu.Lock()
+	if r.unavailableLocked() || ctx.Err() != nil || r.resolutions[owner.dst] != owner {
+		r.mu.Unlock()
+		return
+	}
+	now := r.clock()
+	owner.nextSendAt = now.Add(identityLookupGateRetry)
+	if owner.openAttempts != 0 || r.attemptGen == math.MaxUint64 || r.svc.runCtx == nil {
+		r.mu.Unlock()
+		return
+	}
+	select {
+	case r.sendSlots <- struct{}{}:
+	default:
+		r.mu.Unlock()
+		return
+	}
+	r.attemptGen++
+	gen := r.attemptGen
+	owner.openAttempts++
+	owner.lifecycle = domain.IdentityResolutionActive
+	r.scheduleNextSendLocked(owner, now)
+	var snapshot *identityIntentSnapshot
+	if owner.phase == identityPhaseBackground {
+		var err error
+		snapshot, err = r.intents.recordAttemptMemory(owner.dst)
+		if err != nil {
+			log.Warn().Err(err).Str("target", owner.dst.String()).Msg("identity_lookup_intent_mutation_failed")
+		}
+		owner.bgAttempts++
+	}
+	state := owner.stateLocked()
+	r.mu.Unlock()
+	r.persistIntent(snapshot, owner.dst)
+	r.emit(state, owner)
+
+	if !r.svc.goOwnedRunWorker(r.svc.runCtx.Done(), func() {
+		defer func() { <-r.sendSlots }()
+		req := domain.LayerKeyRequest{Network: r.network, Peer: owner.dst, Kind: domain.LayerKindMLKEM768}
+		result, err := r.svc.EnsureLayerKey(ctx, req)
+		record, found := result.Record.Get()
+		r.mu.Lock()
+		owner.openAttempts--
+		if err != nil || !found || !result.Key.Present() || !record.LiveAnswer.Valid() ||
+			record.Seq < owner.minSeq || ctx.Err() != nil || r.unavailableLocked() || r.resolutions[owner.dst] != owner {
+			r.mu.Unlock()
+			return
+		}
+		_, finished, saved := r.finishLocked(owner, domain.IdentityResolutionSucceeded, nil)
+		if !finished {
+			r.mu.Unlock()
+			return
+		}
+		owner.authority = domain.IdentityAuthorityAuthoritative
+		owner.dmAvailable = domain.DMAvailabilityYes
+		owner.usable = true
+		owner.answerAttemptGen = gen
+		completed := owner.stateLocked()
+		r.mu.Unlock()
+		r.emit(completed, owner)
+		r.persistIntent(saved, owner.dst)
+	}) {
+		<-r.sendSlots
+		r.mu.Lock()
+		owner.openAttempts--
+		r.mu.Unlock()
+	}
+}
+
+// sendAttempt performs one send for the current resolution.
 func (r *identityResolver) sendAttempt(ctx context.Context, target domain.PeerIdentity, now time.Time) {
 	r.mu.Lock()
 	owner := r.resolutions[target]
@@ -752,6 +824,10 @@ func (r *identityResolver) sendAttempt(ctx context.Context, target domain.PeerId
 	}
 }
 func (r *identityResolver) sendOwnedAttempt(ctx context.Context, owner *identityResolution, _ time.Time) {
+	if r.svc.dhtPrimary() {
+		r.sendD4Attempt(ctx, owner)
+		return
+	}
 	layer := r.svc.datagramLayer()
 	if layer == nil {
 		return

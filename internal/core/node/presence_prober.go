@@ -308,7 +308,7 @@ func (p *presenceProber) probeDue(ctx context.Context, now presenceInstant) {
 			p.deferNext(contact, now)
 			continue
 		}
-		if p.svc.dhtPrimary() && !p.dhtProbeDue(now) && !p.svc.meshPresenceReachable(contact) {
+		if p.svc.dhtPrimary() && !p.dhtProbeDue(now) {
 			// Leave this contact due for the next window.
 			continue
 		}
@@ -463,8 +463,12 @@ func (p *presenceProber) sendProbe(ctx context.Context, target domain.PeerIdenti
 	}
 	p.mu.Unlock()
 
-	if p.startDHTProbe(ctx, frame, now) {
-		return true
+	if p.svc.dhtPrimary() {
+		if p.startDHTProbe(ctx, frame, now) {
+			return true
+		}
+		p.dropAttempt(label)
+		return false
 	}
 	return p.sendMeshProbe(ctx, frame)
 }
@@ -472,7 +476,7 @@ func (p *presenceProber) sendProbe(ctx context.Context, target domain.PeerIdenti
 func (p *presenceProber) sendMeshProbe(ctx context.Context, frame protocol.DatagramFrame) bool {
 	label, target := frame.Src, frame.Dst
 	layer := p.svc.datagramLayer()
-	if layer == nil || layer.pipeline == nil || ctx.Err() != nil || (p.svc.dhtPrimary() && (!p.ownsAttempt(label) || !p.svc.meshPresenceReachable(target))) {
+	if layer == nil || layer.pipeline == nil || ctx.Err() != nil {
 		p.dropAttempt(label)
 		return false
 	}

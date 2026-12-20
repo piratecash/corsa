@@ -1491,17 +1491,20 @@ func (r RPC) AuthEnabled() bool {
 	return r.Username != "" && r.Password != ""
 }
 
-// D1RoleFromEnv applies the shared desktop/headless default. Mobile always
-// runs as a client and ignores this setting at its application boundary.
-func D1RoleFromEnv(kind NodeType) string {
-	if role := strings.ToLower(strings.TrimSpace(os.Getenv("CORSA_D1_ROLE"))); role != "" {
-		return role
-	}
+// ValidateDHTRoleFromEnv keeps the operator's explicit role as a startup
+// constraint. Silently changing "off" to "xor" would turn on transit.
+func ValidateDHTRoleFromEnv(kind NodeType) error {
+	var want string
 	switch kind {
 	case NodeTypeFull:
-		return "xor"
+		want = "xor"
 	case NodeTypeClient:
-		return "light"
+		want = "light"
+	default:
+		return fmt.Errorf("unsupported DHT node type %q", kind)
 	}
-	return "off"
+	if role := strings.TrimSpace(os.Getenv("CORSA_D1_ROLE")); role != "" && !strings.EqualFold(role, want) {
+		return fmt.Errorf("DHT is required for %s nodes: unset CORSA_D1_ROLE or set it to %s", kind, want)
+	}
+	return nil
 }

@@ -24,10 +24,12 @@ type d4Message struct {
 	Secret  [32]byte                `json:"secret"`
 	Ticket  protocol.FindNodeAnswer `json:"ticket"`
 	Message protocol.Frame          `json:"message"`
+	// Older v33 endpoints ignore this hint and send the ACK separately.
+	ReplySeen bool `json:"reply_seen,omitempty"`
 }
 
 func (s *Service) d4Eligible(e protocol.Envelope) bool {
-	return s.dhtPrimary() && len(e.Payload) < protocol.MaxFrameLine && e.Topic == "dm" && e.Sender == s.identity.Address &&
+	return s.dhtPrimary() && e.Topic == "dm" && e.Sender == s.identity.Address &&
 		e.Recipient != s.identity.Address && !domain.PeerIdentityFromWire(e.Recipient).IsZero() && !directmsg.HasV2EnvelopePrefix(e.Payload)
 }
 
@@ -40,6 +42,18 @@ func d4FrameFits(frame protocol.Frame) bool {
 	return err == nil && len(encoded)+header < protocol.MaxFrameLine
 }
 
+// Check under d.mu before spending a shared lookup on an unusable ticket.
+// The authoritative check after the lookup remains in d4Reserve.
+func (d *d4Delivery) originAvailable(now time.Time) bool {
+	busy := 0
+	for _, path := range d.paths {
+		if path.up == nil && path.down != nil && path.expires.After(now) {
+			busy++
+		}
+	}
+	return busy < d4PerUpstreamLimit
+}
+
 // Check only the oldest blocked row once per retry pass. This does no
 // I/O and spends no starts. The actual lookup still enforces both limits.
 func (s *Service) d4ReadyForRetry(recipient string) bool {
@@ -48,7 +62,7 @@ func (s *Service) d4ReadyForRetry(recipient string) bool {
 	}
 	d := s.localD2
 	d.delivery.mu.Lock()
-	idle := d.delivery.sending == (messageIdentity{})
+	idle := d.delivery.sending == (messageIdentity{}) && d.delivery.originAvailable(time.Now())
 	d.delivery.mu.Unlock()
 	d.mu.Lock()
 	budget := d.hasBudget(time.Now(), nil)
@@ -58,7 +72,7 @@ func (s *Service) d4ReadyForRetry(recipient string) bool {
 }
 
 // One local DM lookup at a time. A second dispatch for the same row
-// joins the pending attempt. Other rows may immediately use mesh.
+// joins the pending attempt. Other rows wait for the next available slot.
 func (s *Service) startD4(due dueDispatch) bool {
 	if s.runCtx == nil {
 		return false
@@ -72,15 +86,19 @@ func (s *Service) startD4(due dueDispatch) bool {
 		d.mu.Unlock()
 		return same
 	}
+	if !d.originAvailable(time.Now()) {
+		d.mu.Unlock()
+		return false
+	}
 	d.sending = id
 	d.mu.Unlock()
 	release := func() { d.mu.Lock(); d.sending = messageIdentity{}; d.mu.Unlock() }
 	if !s.goOwnedRunWorker(s.runCtx.Done(), func() {
 		defer release()
 		stage := "size"
-		// Before claiming a write we may safely try a fresh mesh route.
-		// Once a write might have happened only the outbox may retry it.
-		fallback := true
+		// Keep the durable never-emitted claim until the actual D4 write.
+		// Only the outbox may retry an attempt that reached the writer.
+		park := true
 		current := func() bool {
 			s.deliveryMu.RLock()
 			defer s.deliveryMu.RUnlock()
@@ -89,13 +107,12 @@ func (s *Service) startD4(due dueDispatch) bool {
 		}
 		defer func() {
 			log.Debug().Str("stage", stage).Msg("dht_dm_primary")
-			if fallback && s.runCtx.Err() == nil && current() {
-				s.dht.fallbacks.Add(1)
-				s.emitMeshDueDelivery(due, s.deliveryNow())
+			if park && s.runCtx.Err() == nil && current() {
+				s.holdDeliveryRetry(due, s.deliveryNow(), holdUnreachable, emissionClaimRollback{})
 			}
 		}()
 		if !current() {
-			fallback = false
+			park = false
 			return
 		}
 		message := ownDMFrame(e)
@@ -111,6 +128,7 @@ func (s *Service) startD4(due dueDispatch) bool {
 		stage = "session"
 		p := &d4Path{request: result.Request, down: first.core}
 		if !s.d4Reserve(p) {
+			due.waitingD4 = true
 			return
 		}
 		s.d4Session(s.runCtx, p, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer) {
@@ -119,12 +137,12 @@ func (s *Service) startD4(due dueDispatch) bool {
 			if err != nil || len(packet) >= protocol.MaxFrameLine || peer.Identity.String() != e.Recipient {
 				return
 			}
-			// Lookup and TLS may outlive a cancellation, a receipt or a mesh
-			// reconnect. Claim only here, immediately before sending the DM.
+			// Lookup and TLS may outlive a cancellation or a receipt.
+			// Claim only here, immediately before sending the DM.
 			if !current() || ctx.Err() != nil {
 				return
 			}
-			fallback = false
+			park = false
 			dispatched := s.deliveryNow()
 			if cleared, _, _ := s.claimEnvelopeForDispatch(e, due.claimedAt, dispatched); !cleared {
 				return
@@ -198,6 +216,19 @@ func (s *Service) d4Accept(p *d4Path) {
 		msg.SenderPubKey, msg.SenderBoxKey, msg.SenderBoxSig = peer.Intro.PubKey, peer.Intro.BoxKey, peer.Intro.BoxSig
 		msg.ViaIdentity = peer.Identity
 		if control {
+			if packet.ReplySeen {
+				reply := make(chan protocol.DeliveryReceipt, 1)
+				msg.d4Receipt = reply
+				if ok, _, code := s.storeIncomingMessage(ctx, msg, true); !ok || code != "" {
+					return
+				}
+				select {
+				case ack := <-reply:
+					_ = json.NewEncoder(conn).Encode(receiptFrame(ack))
+				case <-ctx.Done():
+				}
+				return
+			}
 			// Control DMs belong to the application. No chat row,
 			// delivery receipt or sender-owned data retry is created.
 			if _, _, code := s.storeIncomingMessage(ctx, msg, true); code == "" {
@@ -228,9 +259,26 @@ func (s *Service) d4Reply(ctx context.Context, msg incomingMessage) {
 	}
 }
 
-// One operation on a fresh, authenticated D4 path. Once a write might have
-// reached the target the caller must not send a parallel copy via mesh.
-func (s *Service) d4Contact(parent context.Context, target domain.PeerIdentity, frame protocol.Frame) (wrote bool, reply []byte) {
+// Do not consume a shared FIND_NODE start for a contact operation while
+// all local circuits are busy. The final reservation is still authoritative.
+func (s *Service) d4CanOpen() bool {
+	if !s.dhtPrimary() || s.runCtx == nil {
+		return false
+	}
+	d := &s.localD2.delivery
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.originAvailable(time.Now())
+}
+
+func (s *Service) d4Contact(parent context.Context, target domain.PeerIdentity, frame protocol.Frame) (bool, []byte) {
+	if !s.d4CanOpen() {
+		return false, nil
+	}
+	return s.d4Exchange(parent, target, frame, false)
+}
+
+func (s *Service) d4Exchange(parent context.Context, target domain.PeerIdentity, frame protocol.Frame, replySeen bool) (wrote bool, reply []byte) {
 	if !s.dhtPrimary() || s.runCtx == nil || target.IsZero() || s.isSelfIdentity(target) || !d4FrameFits(frame) {
 		return
 	}
@@ -270,7 +318,7 @@ func (s *Service) d4Contact(parent context.Context, target domain.PeerIdentity, 
 		if frame.Type == d4Presence && !s.contactForPresence(target) {
 			return
 		}
-		packet, err := json.Marshal(d4Message{Secret: secret, Ticket: result.Answer, Message: frame})
+		packet, err := json.Marshal(d4Message{Secret: secret, Ticket: result.Answer, Message: frame, ReplySeen: replySeen})
 		if err != nil || len(packet) >= protocol.MaxFrameLine {
 			return
 		}

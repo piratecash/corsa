@@ -26,26 +26,13 @@ type desktopNodeFactory func(config.Node, *identity.Identity, *ebus.Bus) (*node.
 // Select the role before opening any files. Android shares Run but is
 // always a light client and must never advertise an overlay relay.
 func desktopNodeFromEnvironment(kind config.NodeType, mobile bool) (desktopNodeFactory, error) {
-	role := config.D1RoleFromEnv(kind)
-	if mobile || (kind == config.NodeTypeClient && role == "light") {
+	if mobile {
 		return node.NewLightDHTService, nil
 	}
-	if role == "off" {
-		return func(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*node.Service, error) {
-			return node.NewService(cfg, id, bus), nil
-		}, nil
+	if err := config.ValidateDHTRoleFromEnv(kind); err != nil {
+		return nil, err
 	}
-	if kind != config.NodeTypeFull {
-		return nil, fmt.Errorf("CORSA_D1_ROLE must be light or off for client")
-	}
-	switch role {
-	case "xor":
-		return node.NewXORLookupService, nil
-	case "responder":
-		return node.NewD1ResponderService, nil
-	default:
-		return nil, fmt.Errorf("CORSA_D1_ROLE must be off, responder or xor for full")
-	}
+	return node.NewDHTService, nil
 }
 
 func Run() error {

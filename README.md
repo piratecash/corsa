@@ -2,7 +2,7 @@
 
 ## English
 
-**CORSA** is a decentralized messenger and a communication layer for decentralized exchanges (DEXs). Full nodes use [DHT](docs/protocol/overlay_find_node.md) by default to find contact keys and deliver encrypted direct messages. If lookup or session setup fails, they can fall back to mesh. Clients use mesh.
+**CORSA** is a decentralized messenger and a communication layer for decentralized exchanges (DEXs). [DHT](docs/protocol/overlay_find_node.md) is required for peer sessions. Full nodes relay traffic in `xor` mode. Clients use `light` for their own lookups and transfers.
 
 Corsa requires protocol 33. Sessions, key records and messages use `corsa-mainnet`. Saved contact links can still be imported offline.
 
@@ -17,7 +17,7 @@ Current repository status:
 - mesh-style peer sync between local nodes
 - node role model: `full` or `client`
 - identity based on public-key fingerprint addresses
-- signed and encrypted direct addressed messages over the mesh
+- signed and encrypted direct messages over DHT
 - signed box-key discovery with local TOFU trust pinning
 - every message carries a UUID, deletion flag, timestamp, and optional TTL
 - messages outside the allowed clock drift are rejected and not forwarded
@@ -124,12 +124,12 @@ For public or VPS nodes, the practical network settings are:
 - `CORSA_SECURE_SESSION_STORE_PATH` — downgrade protection of the secure session v2; default `secure-sessions-<port>.json` next to the peers file
 - `CORSA_NODE_TYPE` — `full` or `client`
   - Full nodes keep the full mesh table. Clients cache up to 256 transit destinations when every session supports mesh route queries and the peer signs its XOR relay and DHT messaging capabilities. Direct links, address book contacts and withdrawal records are separate.
-  - A client can request missing routes from its neighbors. It resumes full synchronization when a peer lacks this support. Recovery follows the mesh sync limits. This does not enable D1 on the client.
-- `CORSA_D1_ROLE` — full `corsa-node` and Desktop Full nodes default to `xor`, including on upgrade. They initiate DHT lookups and relay overlay traffic. Set `responder` to answer FIND_NODE without initiating XOR lookups, or `off` to disable DHT. Restart after changing the role. Client nodes default to `light`. Android always uses `light`. These clients use existing connections to look up peers, exchange keys and deliver their own messages and files. They never relay DHT traffic or exchange lists of XOR neighbors.
-  In `xor` mode the node selects the next hop by XOR distance among established authenticated sessions. The headless `corsa-node` exposes the loopback RPC `findNode` with argument `target` (40 lowercase hex digits). It returns the request and the verified signed answer. Intermediate nodes on a multihop path advertise `overlay_xor_relay_v1`; the target can use `responder`.
+  - A client can request missing routes from its neighbors. It resumes full synchronization when a peer lacks this support. Recovery follows the mesh sync limits.
+- `CORSA_D1_ROLE` is optional. Full nodes require `xor`, clients require `light`. Remove old `off` or `responder` overrides before starting Desktop or `corsa-node`. To avoid relaying traffic, use `CORSA_NODE_TYPE=client`. Android always uses `light`.
+  In `xor` mode the node selects the next hop by XOR distance among established authenticated sessions. The headless `corsa-node` exposes the loopback RPC `findNode` with argument `target` (40 lowercase hex digits). It returns the request and the verified signed answer. Intermediate nodes on a multihop path advertise `overlay_xor_relay_v1`. Both roles can be targets.
   In `xor` mode, a full node with a public or wildcard listener can also negotiate `overlay_xor_sample_v1`. It can share its confirmed public neighbors’ endpoints and signed identity records with compatible relays. An unpinned node fills XOR ranges at startup and after disconnects within its existing connection budget. Proxy and private peering configurations disable public sampling. Local development uses a separate loopback-only protocol. See [D2 discovery](docs/protocol/overlay_find_node.md#xor-neighbor-discovery).
-  Full `xor` nodes try [DHT first for messages and contact keys](docs/protocol/overlay_find_node.md#messages-and-keys) and use mesh when lookup or session setup fails. Every DHT hop needs `overlay_dm_v1`. Desktop accepts DMs by default. Receiving headless nodes need `CORSA_ACCEPT_DM=1`. Relays see the target ID.
-  For [downloads](docs/protocol/overlay_find_node.md#file-downloads), two upgraded full `xor` nodes with each other's trusted keys try DHT first. Direct connections and mesh remain available if the stream cannot be established. Relays see the file sender's ID.
+  [Messages and contact keys](docs/protocol/overlay_find_node.md#messages-and-keys) use DHT. Busy or unavailable routes leave messages in the outbox. Desktop accepts DMs by default. Receiving headless nodes need `CORSA_ACCEPT_DM=1`. Relays see the target ID.
+  [Downloads](docs/protocol/overlay_find_node.md#file-downloads) wait for a trusted DHT stream and resume from a verified offset. Mesh routing tables and transit for existing peers remain during the transition.
   Use [`getDHTStats`](docs/rpc/routing.md#getdhtstats) in the Desktop console or `corsa-cli getDHTStats` to check the actual role, signed XOR neighbors, lookups, confirmed deliveries, traffic and mesh table size.
 - `CORSA_MAX_OUTGOING_PEERS` — max outbound peer sessions, default `8`
 - `CORSA_RESERVED_PIN_PEERS` — exact 40-character lowercase peer identities, separated by commas or whitespace, that the operator approves to use reserved permanent pin capacity. Each peer still needs a verified TLS identity proof.
@@ -256,7 +256,7 @@ Source: [pirate.cash/en/donate](https://pirate.cash/en/donate/)
 
 ## Русский
 
-**CORSA** — децентрализованный мессенджер и средство связи для децентрализованных бирж (DEX). Полные узлы по умолчанию используют [DHT](docs/protocol/overlay_find_node.md) для поиска ключей и доставки зашифрованных личных сообщений. Если найти маршрут или открыть сессию не удалось, доступен резервный путь через mesh. Клиенты используют mesh.
+**CORSA** — децентрализованный мессенджер и средство связи для децентрализованных бирж (DEX). Для соединений между узлами обязательна [DHT](docs/protocol/overlay_find_node.md). Полные узлы пересылают трафик в режиме `xor`. Клиенты используют `light` для своих запросов и передачи данных.
 
 Corsa требует протокол 33. Сессии, записи ключей и сообщения используют `corsa-mainnet`. Сохранённые ссылки контактов можно импортировать офлайн.
 
@@ -271,7 +271,7 @@ Corsa требует протокол 33. Сессии, записи ключе�
 - mesh-синхронизация между локальными узлами
 - модель ролей узла: `full` или `client`
 - identity через адрес как fingerprint публичного ключа
-- подписанные и зашифрованные адресные direct-сообщения поверх mesh
+- подписанные и зашифрованные личные сообщения через DHT
 - подписанное распространение box key и локальный TOFU trust pinning
 - каждое сообщение несет UUID, флаг удаления, timestamp и опциональный TTL
 - сообщения вне допустимого дрейфа времени отклоняются и не форвардятся
@@ -373,12 +373,12 @@ CORSA_LISTEN_ADDRESS=127.0.0.1:64647 CORSA_ADVERTISE_PORT=64647 CORSA_BOOTSTRAP_
 - `CORSA_SECURE_SESSION_STORE_PATH` — защита от понижения защищённой сессии v2; по умолчанию `secure-sessions-<port>.json` рядом с файлом пиров
 - `CORSA_NODE_TYPE` — `full` или `client`
   - Узлы `full` хранят полную таблицу mesh. Клиент хранит до 256 транзитных направлений, если во всех сессиях доступен запрос маршрута mesh и каждый сосед подписью подтвердил поддержку XOR и сообщений через DHT. Прямые связи, контакты адресной книги и записи об отзыве маршрутов учитываются отдельно.
-  - Клиент запрашивает недостающие маршруты у соседей. При появлении соседа без этой поддержки он возобновляет полную синхронизацию с учётом лимитов mesh. Роль D1 на клиенте не включается.
-- `CORSA_D1_ROLE` — полные узлы `corsa-node` и Desktop Full по умолчанию работают в режиме `xor`, включая обновление существующей установки. Они запускают поиск DHT и пересылают чужой трафик. Роль `responder` позволяет отвечать на FIND_NODE без собственного XOR-поиска. Чтобы отключить DHT, укажите `off` и перезапустите узел. В режиме `client` по умолчанию действует `light`. Android всегда использует `light`. Для поиска, обмена ключами и доставки собственных сообщений и файлов клиент использует уже открытые соединения. Он не пересылает чужой трафик DHT и не обменивается списками XOR-соседей.
-  Значение `xor` включает выбор следующего узла по XOR-расстоянию среди установленных аутентифицированных сессий. В консольном `corsa-node` доступен локальный RPC `findNode`. Он принимает `target` (40 шестнадцатеричных цифр в нижнем регистре) и возвращает запрос и проверенный подписанный ответ. Посредники объявляют `overlay_xor_relay_v1`, а для цели достаточно роли `responder`.
+  - Клиент запрашивает недостающие маршруты у соседей. При появлении соседа без этой поддержки он возобновляет полную синхронизацию с учётом лимитов mesh.
+- `CORSA_D1_ROLE` можно не задавать. Для полных узлов доступна только роль `xor`, для клиентов — `light`. Перед запуском Desktop или `corsa-node` уберите старые значения `off` и `responder`. Чтобы не пересылать чужой трафик, выберите `CORSA_NODE_TYPE=client`. Android всегда использует `light`.
+  Значение `xor` включает выбор следующего узла по XOR-расстоянию среди установленных аутентифицированных сессий. В консольном `corsa-node` доступен локальный RPC `findNode`. Он принимает `target` (40 шестнадцатеричных цифр в нижнем регистре) и возвращает запрос и проверенный подписанный ответ. Посредники объявляют `overlay_xor_relay_v1`. Получателем может быть узел в любой из двух ролей.
   В роли `xor` полный узел, слушающий на публичном IP или на всех интерфейсах, может согласовать `overlay_xor_sample_v1`. Он передаёт совместимым соседям подтверждённые публичные адреса других участников и их подписанные записи. Без `CORSA_CONNECT_ONLY` узел пополняет XOR-диапазоны при старте и после разрывов в пределах текущего лимита соединений. Прокси и режим частной сети отключают публичный обмен. Для loopback действует отдельный протокол. [Подробнее о D2](docs/protocol/overlay_find_node.md#подбор-xor-соседей).
-  В роли `xor` полный узел сначала ищет путь для [личных сообщений и ключей контакта через DHT](docs/protocol/overlay_find_node.md#сообщения-и-ключи). При неудаче поиска или установки сессии он использует mesh. На каждом участке пути DHT требуется `overlay_dm_v1`. Desktop принимает сообщения по умолчанию. На принимающем `corsa-node` требуется `CORSA_ACCEPT_DM=1`. Посредники видят ID цели.
-  При [скачивании файлов](docs/protocol/overlay_find_node.md#скачивание-файлов) два обновлённых полных узла `xor` с доверенными ключами друг друга сначала пробуют DHT. Если открыть поток не удалось, доступны прямая связь и mesh. Посредники видят ID отправителя файла.
+  [Личные сообщения и ключи контактов](docs/protocol/overlay_find_node.md#сообщения-и-ключи) передаются через DHT. Если путь занят или недоступен, сообщения ждут отправки в очереди. Desktop принимает сообщения по умолчанию. На принимающем `corsa-node` требуется `CORSA_ACCEPT_DM=1`. Посредники видят ID цели.
+  [Загрузка файла](docs/protocol/overlay_find_node.md#скачивание-файлов) ждёт защищённого потока DHT и возобновляется с проверенного смещения. На время перехода сохраняются таблицы mesh и транзит для существующих пиров.
   Команда [`getDHTStats`](docs/rpc/routing.md#getdhtstats-1) в консоли Desktop или `corsa-cli getDHTStats` показывает фактическую роль, число XOR-соседей, результаты поиска, подтверждённые доставки, трафик и размер таблицы mesh.
 - `CORSA_MAX_OUTGOING_PEERS` — максимум исходящих peer-session, по умолчанию `8`
 - `CORSA_MAX_INCOMING_PEERS` — опциональный лимит на входящие peer-соединения; `0` означает без app-level лимита

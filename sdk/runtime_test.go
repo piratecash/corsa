@@ -17,6 +17,24 @@ import (
 	"github.com/piratecash/corsa/internal/core/rpc"
 )
 
+func TestSDKDHTRole(t *testing.T) {
+	// SDK configuration is explicit. Never inherit headless process overrides.
+	t.Setenv("CORSA_D1_ROLE", "off")
+	for _, tc := range []struct {
+		kind NodeType
+		want string
+	}{{NodeTypeFull, "xor"}, {NodeTypeClient, "light"}} {
+		t.Run(string(tc.kind), func(t *testing.T) {
+			cfg := testRuntimeConfig(t)
+			cfg.Node.Type = tc.kind
+			r := newReceiptSigningRuntime(t, cfg)
+			if role := r.nodeService.DHTStats().Role; role != tc.want {
+				t.Fatalf("got %s, want %s", role, tc.want)
+			}
+		})
+	}
+}
+
 func TestRuntimeExecuteHelp(t *testing.T) {
 	t.Parallel()
 

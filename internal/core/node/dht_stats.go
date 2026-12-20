@@ -20,7 +20,6 @@ const (
 
 type dhtCounters struct {
 	received         atomic.Uint64
-	fallbacks        atomic.Uint64
 	deliveredDHT     atomic.Uint64
 	deliveredMesh    atomic.Uint64
 	deliveredUnknown atomic.Uint64
@@ -63,7 +62,7 @@ func (s *Service) DHTStats() domain.DHTStats {
 		RouteEntries: routes.TotalEntries, ActiveRouteEntries: routes.ActiveEntries,
 		BytesSent: s.transportTotals.DHTBytesSent(), BytesReceived: c.received.Load(),
 		DeliveredDHT: c.deliveredDHT.Load(), DeliveredMesh: c.deliveredMesh.Load(),
-		DeliveredUnknown: c.deliveredUnknown.Load(), MeshFallbacks: c.fallbacks.Load(),
+		DeliveredUnknown: c.deliveredUnknown.Load(),
 	}
 	if s.lightDHT() {
 		stats.Role = "light"

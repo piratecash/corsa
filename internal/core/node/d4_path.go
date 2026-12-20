@@ -22,13 +22,14 @@ import (
 // hop-local FIND_NODE id. The remaining bits are random at every hop.
 // Normal lookups neither reserve a circuit nor pay for an inner handshake.
 const (
-	d4Mask      domain.FindNodeRequestID = 0xffff000000000000
-	d4Prefix    domain.FindNodeRequestID = 0xd401000000000000
-	d4Data                               = "overlay_dm_data"
-	d4Lifetime                           = 20 * time.Second
-	d4Chunk                              = 24 << 10
-	d4MaxBytes                           = 192 << 10
-	d4MaxChunks                          = 48
+	d4Mask             domain.FindNodeRequestID = 0xffff000000000000
+	d4Prefix           domain.FindNodeRequestID = 0xd401000000000000
+	d4Data                                      = "overlay_dm_data"
+	d4Lifetime                                  = 20 * time.Second
+	d4Chunk                                     = 24 << 10
+	d4MaxBytes                                  = 192 << 10
+	d4MaxChunks                                 = 48
+	d4PerUpstreamLimit                          = 2
 )
 
 func d4Challenge(secret [32]byte) domain.FindNodeChallenge {
@@ -122,7 +123,7 @@ func (s *Service) d4Reserve(path *d4Path) bool {
 			}
 		}
 	}
-	if d.paths[id] != nil || same >= 8 || shared >= 2 {
+	if d.paths[id] != nil || same >= 8 || shared >= d4PerUpstreamLimit {
 		return false
 	}
 	if down == nil && !d.issue(req.Challenge, path.source, now) {

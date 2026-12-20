@@ -10,7 +10,17 @@ import (
 	"github.com/piratecash/corsa/internal/core/identity"
 )
 
-// Normal Runtime construction, still zero-origin. The cleanup belongs to the
+// NewDHTServiceForRuntime gives the SDK an error-returning constructor
+// and a cleanup handle for failures before the first Run.
+func NewDHTServiceForRuntime(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*Service, context.CancelFunc, error) {
+	s, err := NewDHTService(cfg, id, bus)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s, newUnstartedRuntimeCleanup(s, s.runCancel), nil
+}
+
+// Loadstand-only construction. The cleanup belongs to the
 // constructor's ORIGINAL Service and is used only before Run has started.
 // No Service method or RPC/wire operation exposes background admission control.
 func NewServiceForRuntime(cfg config.Node, id *identity.Identity, bus *ebus.Bus) (*Service, context.CancelFunc) {

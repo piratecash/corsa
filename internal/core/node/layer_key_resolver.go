@@ -132,8 +132,8 @@ func (s *trustStore) storedRecordFor(network domain.NetworkID, identity domain.P
 // another network than the node's — fails with ErrLayerKeyRequestInvalid
 // before either step.
 //
-// On XOR nodes first ask the authenticated target for the record and
-// key together. Reserve at least half the caller's time for mesh repair.
+// On DHT nodes only the authenticated target can supply the pair over D4.
+// A failed lookup may still return the stored record to preserve its policy.
 func (s *Service) EnsureLayerKey(ctx context.Context, request domain.LayerKeyRequest) (domain.LayerKeyResult, error) {
 	resolver := layerKeyResolution{
 		network: s.LayerNetwork(),
@@ -141,7 +141,7 @@ func (s *Service) EnsureLayerKey(ctx context.Context, request domain.LayerKeyReq
 		record:  s.VerifiedRecord,
 		fetch:   s.RequestLayerKey,
 	}
-	if s.dhtPrimary() && s.runCtx != nil && !s.isSelfIdentity(request.Peer) {
+	if s.dhtPrimary() {
 		resolver.primary = s.d4ResolveKeys
 	}
 	return resolver.ensure(ctx, request)
@@ -220,11 +220,7 @@ func (r layerKeyResolution) ensure(ctx context.Context, request domain.LayerKeyR
 	}
 
 	if r.primary != nil {
-		budget := peerRequestTimeout
-		if deadline, ok := ctx.Deadline(); ok {
-			budget = min(budget, time.Until(deadline)/2)
-		}
-		attempt, cancel := context.WithTimeout(ctx, budget)
+		attempt, cancel := context.WithTimeout(ctx, peerRequestTimeout)
 		resolved, ok := r.primary(attempt, request)
 		cancel()
 		if ok {
@@ -233,6 +229,11 @@ func (r layerKeyResolution) ensure(ctx context.Context, request domain.LayerKeyR
 		if err := ctx.Err(); err != nil {
 			return domain.LayerKeyResult{}, err
 		}
+		var result domain.LayerKeyResult
+		if stored, found := r.record(request.Network, request.Peer); found {
+			result.Record = domain.Some(stored)
+		}
+		return result, ErrLayerKeyNotReceived
 	}
 	result := domain.LayerKeyResult{Record: r.findRecord(ctx, request)}
 	want, err := layerKeyToFetch(request, result.Record)

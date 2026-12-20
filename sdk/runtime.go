@@ -290,7 +290,11 @@ func newWithContext(ctx context.Context, cfg Config, profile *corsanode.OwnDMRun
 		}
 	}()
 	if profile == nil {
-		nodeService, cancelConstruction = corsanode.NewServiceForRuntime(internalCfg.Node, id, eventBus)
+		nodeService, cancelConstruction, err = corsanode.NewDHTServiceForRuntime(internalCfg.Node, id, eventBus)
+		if err != nil {
+			abandon()
+			return nil, fmt.Errorf("prepare DHT runtime: %w", err)
+		}
 	} else {
 		nodeService, port, cancelConstruction, err = corsanode.NewInactiveOwnDMRuntimeCandidate(internalCfg.Node, id, eventBus, *profile)
 		if err != nil {

@@ -10,12 +10,12 @@ returning peer identities. Counters start at zero on each service start.
 
 | Fields | Meaning |
 |---|---|
-| `role` | Full nodes default to `xor` and also support `responder` or `off`. Clients default to `light` and can select `off`. Android always uses `light`. Light endpoints do not relay traffic or count toward `xor_neighbors`. |
+| `role` | Full nodes use `xor`. Clients, including Android, use `light` and do not relay DHT traffic or count toward `xor_neighbors`. |
 | `started_at`, `read_at` | UTC timestamps. Only compare readings from the same start. |
-| `xor_neighbors` | Distinct connected identities with signed responder and `overlay_xor_relay_v1` capabilities. A relay may still be busy or lack the DM capability. |
+| `xor_neighbors` | Distinct connected identities with signed responder and `overlay_xor_relay_v1` capabilities. A relay may still be busy or have no path to the target. |
 | `lookup_successes`, `lookup_failures` | Completed local FIND_NODE operations, including contact probes and control traffic. A verified target signature counts as success. Both attempts together count once. No eligible neighbor, exhausted budget and timeout count as failures. Forwarded requests are excluded. |
 | `average_lookup_ms` | Mean duration across successful and failed local lookups, zero before the first result. |
-| `mesh_fallbacks` | Eligible data DM attempts handed back to mesh, including a busy DHT sender or a message held until a route appears. Retries can increase this count. |
+| `mesh_fallbacks` | Retained for RPC compatibility. Always zero with mandatory DHT delivery. |
 | `delivered_dht`, `delivered_mesh`, `delivered_unknown` | Local outbox messages settled by an accepted delivered or seen receipt, counted once. Attribution uses confirmed sends observed during this run. Mixed paths or no observed send count as unknown. Mesh includes ordinary sends. |
 | `dht_delivery_share` | `delivered_dht / (delivered_dht + delivered_mesh)`, from 0 to 1. Zero if no deliveries have a known path. |
 | `bytes_sent`, `bytes_received` | DHT frame bytes including line endings, discovery, FIND_NODE, encrypted circuits and relay traffic. Counts actual writes and recognized inbound lines before validation on enabled nodes. Excludes outer TLS and socket overhead. |
@@ -676,12 +676,12 @@ All routing commands require `RoutingProvider`. When the provider is nil (e.g., 
 
 | Поля | Что показывают |
 |---|---|
-| `role` | Полный узел по умолчанию использует `xor`, также доступны `responder` и `off`. Клиент по умолчанию использует `light`, можно выбрать `off`. На Android всегда действует `light`. Клиенты `light` не пересылают чужой трафик и не входят в `xor_neighbors`. |
+| `role` | Полный узел использует `xor`. Клиенты, включая Android, используют `light`, не пересылают чужой трафик DHT и не входят в `xor_neighbors`. |
 | `started_at`, `read_at` | Время запуска и чтения в UTC. Сравнивайте показания с одинаковым временем запуска. |
-| `xor_neighbors` | Число уникальных подключённых пиров с подписанными признаками responder и `overlay_xor_relay_v1`. Сосед может быть занят или не поддерживать пересылку сообщений. |
+| `xor_neighbors` | Число уникальных подключённых пиров с подписанными признаками responder и `overlay_xor_relay_v1`. Сосед может быть занят или не иметь пути до цели. |
 | `lookup_successes`, `lookup_failures` | Завершённые локальные поиски FIND_NODE, включая проверки статуса и служебные сообщения. Успех требует проверенной подписи цели. Две попытки считаются одним поиском. Отсутствие соседей, исчерпание лимита и таймаут считаются неудачами. Чужие запросы исключены. |
 | `average_lookup_ms` | Среднее время всех завершённых локальных поисков в миллисекундах. До первого результата равно нулю. |
-| `mesh_fallbacks` | Сколько попыток отправки личного сообщения перешло с DHT на mesh, включая занятость отправителя и ожидание маршрута. Повторы могут увеличивать счётчик. Проверки статуса и служебные сообщения сюда не входят. |
+| `mesh_fallbacks` | Поле сохранено для совместимости RPC. При обязательной доставке через DHT всегда равно нулю. |
 | `delivered_dht`, `delivered_mesh`, `delivered_unknown` | Исходящие сообщения, для которых квитанция delivered или seen завершила повторы. Каждое учитывается один раз по подтверждённым отправкам за этот запуск. Если использованы оба пути или отправка не наблюдалась, путь неизвестен. Mesh включает и обычные отправки. |
 | `dht_delivery_share` | Доля от 0 до 1 по формуле `delivered_dht / (delivered_dht + delivered_mesh)`. При отсутствии доставок с известным путём равна нулю. |
 | `bytes_sent`, `bytes_received` | Байты кадров DHT с переводами строк, включая поиск, обмен соседями, зашифрованные каналы и транзит. Учитываются фактические записи и распознанные входящие строки до проверки на узлах с активной ролью. Накладные расходы внешнего TLS и сокета исключены. |

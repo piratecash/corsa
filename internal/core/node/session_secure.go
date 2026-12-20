@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -178,6 +179,29 @@ func (s *Service) sessionMode() sessionv2.Mode {
 // A plaintext protocol response cannot establish a peer session.
 var errV1RefusedV2Only = errors.New("secure session: a v1 connection on a v2-only node")
 
+var errDHTPeerRequired = errors.New("secure session: a light or XOR DHT peer is required")
+
+// Protocol 33 peers may still have the overlay disabled or only answer
+// FIND_NODE. Use the peer's original TLS-authenticated intro, before pinning
+// or publishing it. Negotiated capabilities omit the relay flags on a light
+// client. Nested D4 sessions use a different intro and never enter this path.
+func (s *Service) validatePeerHandshake(frame protocol.Frame) error {
+	if err := validateProtocolHandshake(frame); err != nil {
+		return err
+	}
+	if !s.dhtPrimary() {
+		return nil
+	}
+	has := func(capability domain.Capability) bool {
+		return slices.Contains(frame.Capabilities, string(capability))
+	}
+	if !has(domain.CapOverlayFindNodeV1) || !has(domain.CapOverlayDMV1) ||
+		has(domain.CapOverlayResponderV1) != has(domain.CapOverlayXORRelayV1) {
+		return errDHTPeerRequired
+	}
+	return nil
+}
+
 // openInboundTransport completes TLS and verifies the peer before registration.
 func (s *Service) openInboundTransport(metered *netcore.MeteredConn, source io.Reader) (net.Conn, *bufio.Reader, *sessionv2.Peer, error) {
 	reader := bufio.NewReader(source)
@@ -258,7 +282,7 @@ func (s *Service) acceptSecureInbound(metered *netcore.MeteredConn, reader *bufi
 	if err != nil {
 		return nil, sessionv2.Peer{}, err
 	}
-	if err := validateProtocolHandshake(peer.Intro); err != nil {
+	if err := s.validatePeerHandshake(peer.Intro); err != nil {
 		_ = conn.Close()
 		return nil, sessionv2.Peer{}, err
 	}
@@ -409,7 +433,7 @@ func (c *peekedConn) NetConn() net.Conn { return c.Conn }
 // starts delivery after the connection has been registered.
 func (s *Service) acceptProvenInboundOwned(connID domain.ConnID, peer sessionv2.Peer, remoteAddr string, owner *proofTransportOwner) bool {
 	hello := peer.Intro
-	if err := validateProtocolHandshake(hello); err != nil {
+	if err := s.validatePeerHandshake(hello); err != nil {
 		owner.end()
 		log.Warn().Err(err).Uint64("conn_id", uint64(connID)).Str("addr", remoteAddr).Msg("secure_session_inbound_version_refused")
 		return false
@@ -714,7 +738,7 @@ func (s *Service) provenTransport(ctx context.Context, transport *dialledTranspo
 	if err != nil {
 		return nil, err
 	}
-	if err := validateProtocolHandshake(peer.Intro); err != nil {
+	if err := s.validatePeerHandshake(peer.Intro); err != nil {
 		_ = wire.Close()
 		return nil, incompatibleVersionOf(peer.Intro, versionProven, err)
 	}

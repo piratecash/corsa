@@ -134,7 +134,11 @@ func TestRuntimeUnstartedCleanupClosesOriginalGateBeforeWait(t *testing.T) {
 			var s *Service
 			var cleanup context.CancelFunc
 			if kind == "normal" {
-				s, cleanup = NewServiceForRuntime(cfg, id, nil)
+				var err error
+				s, cleanup, err = NewDHTServiceForRuntime(cfg, id, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				var err error
 				s, _, cleanup, err = NewInactiveOwnDMRuntimeCandidate(cfg, id, nil, ownDMRuntimeTestProfile())

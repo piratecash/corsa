@@ -5,10 +5,11 @@ import "testing"
 func TestHeadlessDHTRole(t *testing.T) {
 	for _, tc := range []struct{ kind, role, want string }{
 		{"full", "", "xor"},
-		{"full", " OFF ", "off"},
-		{"full", "responder", "responder"},
+		{"full", " XOR ", "xor"},
+		{"full", " OFF ", ""},
+		{"full", "responder", ""},
 		{"client", "", "light"},
-		{"client", "off", "off"},
+		{"client", "off", ""},
 		{"client", "light", "light"},
 		{"client", "xor", ""},
 		{"client", "responder", ""},
@@ -31,7 +32,7 @@ func TestHeadlessDHTRole(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(a.service.WaitBackground)
-			if got := a.service.DHTStats().Role; got != tc.want || a.xorLookup != (tc.want == "xor" || tc.want == "light") || !a.cfg.Node.DisableDirectMessages {
+			if got := a.service.DHTStats().Role; got != tc.want || !a.xorLookup || !a.cfg.Node.DisableDirectMessages {
 				t.Fatalf("got %q, findNode=%v, disabled DM=%v", got, a.xorLookup, a.cfg.Node.DisableDirectMessages)
 			}
 		})

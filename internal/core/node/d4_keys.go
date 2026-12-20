@@ -38,6 +38,9 @@ func (s *Service) d4AnswerKeys(conn net.Conn) {
 }
 
 func (s *Service) d4ResolveKeys(parent context.Context, req domain.LayerKeyRequest) (domain.LayerKeyResult, bool) {
+	if s.isSelfIdentity(req.Peer) || !s.d4CanOpen() {
+		return domain.LayerKeyResult{}, false
+	}
 	ctx, cancel := context.WithTimeout(parent, d4Lifetime)
 	defer cancel()
 	stop := context.AfterFunc(s.runCtx, cancel)

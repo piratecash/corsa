@@ -7591,6 +7591,9 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 			if plain != nil && msg.Topic == protocol.TopicControlDM && plain.Command == signedReceiptControlCommand {
 				return s.acceptSignedReceiptControl(ctx, msg, plain)
 			}
+			if msg.Topic == protocol.TopicControlDM && msg.d4Receipt != nil {
+				return false, 0, protocol.ErrCodeInvalidSendDeliveryReceipt
+			}
 		} else {
 			// Transit: this node reads neither copy, and a receipt for the
 			// message is never addressed to it. The policy is stated rather
@@ -7765,6 +7768,13 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 	// up the desktop UI.
 	isLocal := s.isLocalMessage(msg)
 
+	// A D4 ticket and the JSON framing must fit the receiving v33 stream.
+	// Reject before dedup or persistence rather than queuing an unsendable DM.
+	if msg.Via == "" && s.d4Eligible(envelope) && !d4FrameFits(ownDMFrame(envelope)) {
+		s.unlockMessageAdmission(msg.ID, admission, "lock_released")
+		return false, 0, protocol.ErrCodeFrameTooLarge
+	}
+
 	// Persist message via the registered MessageStore (owned by the desktop
 	// layer) BEFORE adding to s.topics. The store result determines whether
 	// the message enters in-memory state:
@@ -7883,6 +7893,19 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 		log.Info().Str("id", string(msg.ID)).Str("recipient", msg.Recipient).Msg("own_replacement_discarded_row_gone")
 		return false, count, protocol.ErrCodeStoreDiscarded
 	}
+	// A refused local control operation must remain retryable with the
+	// same ID. Only mark it after handing it to the bounded D4 worker.
+	if routesStored && ownAuthored && msg.Via == "" && msg.Topic == protocol.TopicControlDM && s.dhtPrimary() {
+		count := len(s.topics[msg.Topic])
+		s.unlockMessageAdmission(msg.ID, admission, "lock_released")
+		if !s.startD4Control(envelope, "") {
+			return false, count, protocol.ErrCodeStoreDeferred
+		}
+		s.gossipMu.Lock()
+		s.seen.Add(admissionRef(msg).Key())
+		s.gossipMu.Unlock()
+		return true, count, ""
+	}
 	s.seen.Add(admissionRef(msg).Key())
 	if storeResult == StoreDuplicate {
 		// The store confirms this exact local tuple, including after restart.
@@ -7957,16 +7980,11 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 	if r2a != nil && ownAuthored && msg.Topic == "dm" && storeResult == StoreInserted {
 		s.registerR2aOrigin(r2a, envelope)
 	}
-	// Keep transit, direct-only and synchronous provenance dispatches
-	// on their existing paths. A normal local DM must not start mesh
-	// discovery or gossip while its primary lookup is pending.
-	localDispatch := routesStored && ownAuthored && msg.Via == "" && storeResult == StoreInserted && r2a == nil
-	if localDispatch && msg.Topic == protocol.TopicControlDM && s.startD4Control(envelope) {
-		return true, count, ""
-	}
-	primary := localDispatch && s.d4Eligible(envelope)
+	// The DHT outbox owns both the initial send and all retries.
+	primary := routesStored && ownAuthored && msg.Via == "" && storeResult == StoreInserted && s.d4Eligible(envelope)
 	var decision RoutingDecision
-	if !primary {
+	dhtOwned := ownAuthored && protocol.IsDMTopic(msg.Topic) && s.dhtPrimary()
+	if !primary && !dhtOwned {
 		decision = s.router.Route(envelope)
 	}
 
@@ -8767,7 +8785,8 @@ func (s *Service) finishReceipt(key string, receipt protocol.DeliveryReceipt, en
 	// seen_ack is scheduler plumbing, not a deliverable artefact: dedupe it
 	// via seenReceipts but never store it in s.receipts, so it cannot leak
 	// through fetch_delivery_receipts or the auth-time backlog replay.
-	if receipt.Status != protocol.ReceiptStatusSeenAck && !receipt.NegotiatedSignature && !s.isDirectDMV2OwnSeen(receipt) {
+	localDHT := s.dhtPrimary() && receipt.Sender == s.identity.Address
+	if !localDHT && receipt.Status != protocol.ReceiptStatusSeenAck && !receipt.NegotiatedSignature && !s.isDirectDMV2OwnSeen(receipt) {
 		list := append(s.receipts[receipt.Recipient], receipt)
 		// Hard-cap every recipient's backlog. Own-identity receipts are never
 		// drained by ack_delete (that only fires for relay/forward recipients),
@@ -9556,6 +9575,10 @@ func (s *Service) fetchInboxFrame(topic, recipient string) protocol.Frame {
 	items := make([]protocol.MessageFrame, 0, len(messages))
 	for _, msg := range messages {
 		if topic == "dm" && msg.Recipient == recipient {
+			// A reconnect must not replay a queued DHT message via push.
+			if s.d4Eligible(msg) {
+				continue
+			}
 			// Receipt lookup is a delivery-domain read — taken as a
 			// separate lock window after the gossipMu snapshot was
 			// already released, so no nested-lock concern.
