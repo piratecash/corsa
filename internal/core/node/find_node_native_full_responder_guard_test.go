@@ -20,7 +20,7 @@ func TestNativeFullResponderTaggedFactorySourceClosure(t *testing.T) {
 		"internal/core/node/service.go":                                        "21b38164c06b3f7d1bfb41b20015525bc5004070a94c0d67927a5ba64a6b7635",
 		"internal/core/node/find_node_connection.go":                           "38304b96fa0839f33efb9d8f06540ceecf83322a2a8246140f4df006e8807f00",
 		"internal/core/node/find_node_native_full_responder.go":                "899ff68356f0fdca3d37905e634c1fe886f58f1e766d585a558b50f641bf30eb",
-		"internal/testutil/loadstand/fullnode/main.go":                         "7bebd79ba4f3cad76487f694d3b392122c94aa141622943d576967c6b7fe5eec",
+		"internal/testutil/loadstand/fullnode/main.go":                         "8305f2ca7ffc9c33f6e86e3548d598b730b440b53de4f5d542ee110f52375bcf",
 		"internal/testutil/loadstand/fullnode/route_wire_factory_stock.go":     "2402c39d8be8a7ee9af1c0b022bfbec404023c472a24211a92734dbf7fecaa42",
 		"internal/testutil/loadstand/fullnode/route_wire_factory_responder.go": "965dbb9338ffb3e827ddb103635d4e266393bfa9b2f1bb282bb12a6ca6ebc139"}
 	for name, want := range pins {

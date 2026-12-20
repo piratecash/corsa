@@ -94,7 +94,12 @@ func run(ctx context.Context) (result error) {
 		bounds = plan.RouteWire.Bounds
 	}
 	if bounds == (loadstand.RouteWireWindowBounds{}) {
-		service, unstartedCleanup = node.NewServiceForRuntime(cfg, own, ebus.New())
+		bus := ebus.New()
+		service, unstartedCleanup, err = node.NewDHTServiceForRuntime(cfg, own, bus)
+		if err != nil {
+			bus.Shutdown()
+			return err
+		}
 	} else {
 		service, census, unstartedCleanup, candidateLiveGuard, err = newRouteWireFullNode(cfg, own, ebus.New(), plan.RouteWire.MaxEndpoints, [32]byte(plan.RouteWire.Window), plan.RouteWire.SeedRoutes, plan.RouteWire.DialRole)
 		if err != nil {

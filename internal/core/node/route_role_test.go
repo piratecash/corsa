@@ -20,7 +20,7 @@ func TestD5ClientAndMeshBridge(t *testing.T) {
 
 func testD5RouteRoles(t *testing.T, v3 bool) {
 	const destinations = routing.EdgeTransitLimit + 24
-	start := func(kind domain.NodeType, xor bool, upstream string) (*Service, func()) {
+	start := func(kind domain.NodeType, upstream string) (*Service, func()) {
 		t.Helper()
 		cfg, id := readyTestInputs(t)
 		cfg.Type, cfg.ListenAddress = kind, freeAddress(t)
@@ -33,15 +33,9 @@ func testD5RouteRoles(t *testing.T, v3 bool) {
 			cfg.ConnectOnly = upstream
 			cfg.BootstrapPeers = []string{upstream}
 		}
-		var s *Service
-		if xor {
-			var err error
-			s, err = NewXORLookupService(cfg, id, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-		} else {
-			s = NewService(cfg, id, nil)
+		s, err := NewDHTService(cfg, id, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
 		if upstream == "" {
 			s.connManager.config.MaxSlotsFn = func() int { return 0 }
@@ -55,8 +49,8 @@ func testD5RouteRoles(t *testing.T, v3 bool) {
 		t.Cleanup(stop)
 		return s, stop
 	}
-	bridge, _ := start(domain.NodeTypeFull, true, "")
-	client, _ := start(domain.NodeTypeClient, false, bridge.cfg.ListenAddress)
+	bridge, _ := start(domain.NodeTypeFull, "")
+	client, _ := start(domain.NodeTypeClient, bridge.cfg.ListenAddress)
 	count := func(s *Service) int {
 		n := 0
 		for i := 1; i <= destinations; i++ {
@@ -87,15 +81,17 @@ func testD5RouteRoles(t *testing.T, v3 bool) {
 	waitFor(t, 5*time.Second, "queried route replaces cold route", func() bool {
 		return len(client.routingTable.Lookup(missing)) > 0 && count(client) == routing.EdgeTransitLimit
 	})
-	legacy, stopLegacy := start(domain.NodeTypeFull, false, client.cfg.ListenAddress)
-	waitFor(t, 10*time.Second, "non-overlay neighbor restores full admission and resync", func() bool {
+	// A light peer speaks DHT but cannot relay. Compact routing requires
+	// every neighbor to support XOR relay on its authenticated session.
+	light, stopLight := start(domain.NodeTypeClient, client.cfg.ListenAddress)
+	waitFor(t, 10*time.Second, "light neighbor restores full admission and resync", func() bool {
 		return !client.routingTable.EdgeRoutes() && count(client) == destinations
 	})
-	waitFor(t, 10*time.Second, "non-overlay neighbor receives full mesh view", func() bool {
-		return count(legacy) == destinations
+	waitFor(t, 10*time.Second, "light neighbor receives full mesh view", func() bool {
+		return count(light) == destinations
 	})
-	stopLegacy()
-	waitFor(t, 12*time.Second, "compact again after last legacy session closes", func() bool {
+	stopLight()
+	waitFor(t, 12*time.Second, "compact again after light session closes", func() bool {
 		return client.routingTable.EdgeRoutes() && count(client) == routing.EdgeTransitLimit
 	})
 }

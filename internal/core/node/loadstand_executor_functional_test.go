@@ -99,6 +99,24 @@ func TestLoadStandExecutorRealFullLifecycle(t *testing.T) {
 	}
 }
 
+// A shared hub gives both clients a DHT path independent of random XOR
+// ordering. The second full node still has to receive every global replica.
+// The publisher is known to both full nodes. The other SDK sends DMs
+// at 0.6s and 3.8s across its restart. This fits two D4 starts per minute
+// even when both incarnations select the same first hop.
+func loadStandSDKRestartOptions(gossip bool) loadStandPlanOpts {
+	opts := loadStandPlanOpts{
+		Seed: 11006, FullNodes: 2, Hubs: 2, EdgeNodes: 2, EdgeUplinks: 1, Contacts: 1,
+		Duration: 4500 * time.Millisecond, Settle: 200 * time.Millisecond, SampleInterval: 500 * time.Millisecond,
+		Churn:   loadStandChurnOpts{Profile: loadStandChurnFlap, Flap: &loadStandFlapOpts{Percent: 50, Up: 4 * time.Second, Down: 500 * time.Millisecond}},
+		Traffic: loadStandTrafficOpts{DirectMessages: &loadStandDMOpts{MeanInterval: 4100 * time.Millisecond}},
+	}
+	if gossip {
+		opts.Traffic.Gossip = &loadStandGossipOpts{Interval: time.Second}
+	}
+	return opts
+}
+
 func TestLoadStandExecutorSDKDMRestartJournal(t *testing.T)       { runLoadStandSDKTimeline(t, false) }
 func TestLoadStandExecutorSDKGlobalDMRestartJournal(t *testing.T) { runLoadStandSDKTimeline(t, true) }
 func runLoadStandSDKTimeline(t *testing.T, gossip bool) {
@@ -120,15 +138,12 @@ func runLoadStandSDKTimeline(t *testing.T, gossip bool) {
 	if raw, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build SDK fixture: %v: %s", err, raw)
 	}
-	opts := loadStandPlanOpts{Seed: 1, FullNodes: 2, Hubs: 2, EdgeNodes: 2, EdgeUplinks: 2, Contacts: 1, Duration: 4500 * time.Millisecond, Settle: 200 * time.Millisecond, SampleInterval: 500 * time.Millisecond, Churn: loadStandChurnOpts{Profile: loadStandChurnFlap, Flap: &loadStandFlapOpts{Percent: 50, Up: 4 * time.Second, Down: 500 * time.Millisecond}}, Traffic: loadStandTrafficOpts{DirectMessages: &loadStandDMOpts{MeanInterval: 500 * time.Millisecond}}}
-	if gossip {
-		opts.Traffic.Gossip = &loadStandGossipOpts{Interval: time.Second}
-	}
+	opts := loadStandSDKRestartOptions(gossip)
 	e := loadStandFunctionalExecutor(t, opts, binary)
 	journal := loadStandExecutorJournal(t, ctx)
 	report, err := e.runJournal(ctx, journal)
 	if err != nil {
-		t.Fatalf("functional SDK executor: %v; expected=%+v received=%+v", err, e.expected, report.Receipts)
+		t.Fatalf("functional SDK executor: %v; expected=%+v received=%+v global replicas=%d/%d", err, e.expected, report.Receipts, len(report.GlobalObservations), len(e.globals))
 	}
 	if gossip {
 		planned := 0

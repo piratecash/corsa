@@ -466,7 +466,7 @@ func (n *loadStandNode) CheckBanFree(now time.Time, policy loadStandBanPolicy) e
 
 // Start runs a new incarnation of the node under ctx — cancelling ctx stops
 // it as Stop would, without waiting. It is built the way production builds a
-// node: a fresh event bus, PrimeBootstrapPeers between NewService and Run.
+// node: a fresh event bus, PrimeBootstrapPeers between NewDHTService and Run.
 //
 // Start returns once the incarnation is ready in the sense of
 // runningTestService.AwaitReady — for EVERY role, Run has finished its
@@ -500,7 +500,11 @@ func (n *loadStandNode) startWithReadiness(ctx, readiness context.Context) error
 	// internal/app/node gives every node a bus; the identity resolver
 	// subscribes to it, so a nil bus would silently switch that work off.
 	bus := ebus.New()
-	svc := NewService(n.cfg, keys, bus)
+	svc, err := NewDHTService(n.cfg, keys, bus)
+	if err != nil {
+		bus.Shutdown()
+		return fmt.Errorf("load stand node %s: DHT: %w", n.id, err)
+	}
 	n.hooks.applyToService(svc)
 	svc.PrimeBootstrapPeers()
 
