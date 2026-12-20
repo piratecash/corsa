@@ -10,7 +10,51 @@ An unsigned receipt counts for a DM v1 only when the TLS session that carried it
 
 ### Receipt signature policy
 
-Each direct message has one receipt policy (`domain.ReceiptSignaturePolicy`), decided when it is admitted and stored with it on both sides ([chatlog.md](../chatlog.md)): `unsigned` (a legacy DM v1), `negotiated` (a DM v1 that asks for signed receipts — the exception above applies), `strict` (DM v2: signed only, never through the negotiated channel) and `layered_strict` (a DM v1 envelope under a layer profile). `layered_strict` is decided from the envelope's classification alone, without decryption; it accepts only a signed receipt, and the exception for a peer that did not negotiate `signed_direct_receipts_v1` does not apply to it, because every build that reads the profile signs. Its signed receipts may travel through the negotiated channel like `negotiated` ones. An unsigned receipt for such a message changes neither its status nor its retry, including after a restart. A node without a message store keeps the policy in memory from admission. Sending under a layer profile is not enabled yet; see [layered-encryption.md](layered-encryption.md) §15.
+Each direct message has one receipt policy (`domain.ReceiptSignaturePolicy`), decided when it is admitted and stored with it on both sides ([chatlog.md](../chatlog.md)): `unsigned` (a legacy DM v1), `negotiated` (a DM v1 that asks for signed receipts — the exception above applies), `strict` (DM v2: signed only, never through the negotiated channel) and `layered_strict` (a DM v1 envelope under a layer profile). `layered_strict` is decided from the envelope's classification alone, without decryption; it accepts only a signed receipt, and the exception for a peer that did not negotiate `signed_direct_receipts_v1` does not apply to it, because every build that reads the profile signs. Its signed receipts may travel through the negotiated channel like `negotiated` ones. An unsigned receipt for such a message changes neither its status nor its retry, including after a restart. A node without a message store keeps the policy in memory from admission. For layer profiles see [layered-encryption.md](layered-encryption.md) §15.
+
+### Encrypted receipt datagrams
+
+With datagrams enabled, the node declares `delivery_receipt` in the
+handshake and its signed [identity record](identity-lookup.md). The default
+is **receive only**. Normal sends, retries and replies to `seen` keep their
+existing transport. A test can select one destination explicitly after
+confirming its declaration. Protocol version 33 alone does not imply support.
+
+A [routed datagram](datagram.md) in class `control` carries a sealed
+234-byte payload before transport encoding. The source signs the frame.
+Relays can see the type, endpoints, timing and size. Encryption hides the
+message ID, status, timestamp and envelope fingerprint. All three statuses
+have the same wire length.
+
+| Bytes | Field inside the sealed payload |
+| --- | --- |
+| 1 | Format version 1 |
+| 1 | 1 = `delivered`, 2 = `seen`, 3 = `seen_ack` |
+| 36 | Original DM UUID in ASCII |
+| 8 | Signed big-endian Unix seconds, UTC |
+| 32 | Fingerprint of the signed original envelope |
+| 32 | Receipt author's Ed25519 public key |
+| 64 | Ed25519 receipt signature v2 |
+
+The seal uses the recipient's box key, ephemeral X25519 and AES-256-GCM.
+The label is `corsa-delivery-receipt-v1|<network>|<src>|<dst>`.
+The payload contains the 32-byte ephemeral public key, a 12-byte nonce,
+the 174 encrypted bytes above and a 16-byte tag.
+
+The receiver checks the author against the signed frame source. For
+`delivered` and `seen` the DM recipient signs. For `seen_ack` the original
+author signs and the receiver must have a pending `seen`. The v2 signature
+binds the network, full DM reference, timestamp, status and fingerprint.
+The endpoint independently matches the fingerprint against its authenticated
+local history or original envelope, including any active retry. This applies
+to classic and layered DM v1. Direct DM v2 keeps its session-bound path.
+A memory-only node rejects a receipt once it loses the original binding.
+
+The existing delivery state machine handles duplicates and preserves
+`seen` after a late `delivered`. A failed store or journal write leaves
+the retry pending and releases the datagram replay reservation. A fresh
+copy of a committed `seen` can trigger another ordinary acknowledgement.
+Datagrams create no relay receipt queue or `ack_delete`.
 
 ## Commands
 
@@ -207,7 +251,52 @@ sequenceDiagram
 
 ### Политика подписи квитанций
 
-У каждого личного сообщения одна политика квитанций (`domain.ReceiptSignaturePolicy`): она определяется при приёме и хранится вместе с ним у обеих сторон ([chatlog.md](../chatlog.md)): `unsigned` (старый DM v1), `negotiated` (DM v1, требующий подписанных квитанций, — действует исключение выше), `strict` (DM v2: только подписанные и никогда через согласованный канал) и `layered_strict` (конверт DM v1 под профилем слоя). `layered_strict` определяется одной классификацией конверта, без расшифровки; она принимает только подписанную квитанцию, и исключение для пира без согласованной `signed_direct_receipts_v1` к ней не применяется: любая сборка, читающая профиль, подписывает. Её подписанные квитанции могут идти через согласованный канал, как у `negotiated`. Неподписанная квитанция для такого сообщения не меняет ни статус, ни повторы, в том числе после перезапуска. Узел без хранилища сообщений держит политику в памяти с момента приёма. Отправка под профилем слоя пока не включена; см. [layered-encryption.md](layered-encryption.md) §15.
+У каждого личного сообщения одна политика квитанций (`domain.ReceiptSignaturePolicy`): она определяется при приёме и хранится вместе с ним у обеих сторон ([chatlog.md](../chatlog.md)): `unsigned` (старый DM v1), `negotiated` (DM v1, требующий подписанных квитанций, — действует исключение выше), `strict` (DM v2: только подписанные и никогда через согласованный канал) и `layered_strict` (конверт DM v1 под профилем слоя). `layered_strict` определяется одной классификацией конверта, без расшифровки; она принимает только подписанную квитанцию, и исключение для пира без согласованной `signed_direct_receipts_v1` к ней не применяется: любая сборка, читающая профиль, подписывает. Её подписанные квитанции могут идти через согласованный канал, как у `negotiated`. Неподписанная квитанция для такого сообщения не меняет ни статус, ни повторы, в том числе после перезапуска. Узел без хранилища сообщений держит политику в памяти с момента приёма. Профили описаны в [layered-encryption.md](layered-encryption.md) §15.
+
+### Зашифрованные квитанции в датаграммах
+
+При включённых датаграммах узел объявляет `delivery_receipt` в рукопожатии
+и подписанной [записи узла](identity-lookup.md). По умолчанию включён
+**только приём**. Отправка, повторы и ответы на `seen` идут прежним путём.
+В тестах можно явно выбрать получателя, который объявил поддержку типа.
+Версии протокола 33 для этого недостаточно.
+
+Подписанная [датаграмма](datagram.md) режима `routed` и класса `control`
+несёт 234 байта до транспортного кодирования. Посредники видят тип,
+адреса сторон, время прохождения и размер кадра. Идентификатор сообщения,
+статус, время события и отпечаток конверта зашифрованы. Все три статуса
+имеют одинаковый размер.
+
+| Байт | Поле внутри зашифрованной части |
+| --- | --- |
+| 1 | Версия формата 1 |
+| 1 | 1 = `delivered`, 2 = `seen`, 3 = `seen_ack` |
+| 36 | UUID исходного сообщения в ASCII |
+| 8 | Секунды Unix в UTC, целое со знаком, старший байт первым |
+| 32 | Отпечаток исходного подписанного конверта |
+| 32 | Открытый ключ Ed25519 автора квитанции |
+| 64 | Подпись квитанции Ed25519 версии 2 |
+
+Применяются ключ шифрования получателя, одноразовый ключ X25519 и
+AES-256-GCM с меткой `corsa-delivery-receipt-v1|<network>|<src>|<dst>`.
+В полезную нагрузку входят открытый одноразовый ключ (32 байта), nonce
+(12 байт), зашифрованные данные из таблицы (174 байта) и тег (16 байт).
+
+Узел сверяет автора квитанции с подписанным источником датаграммы.
+`delivered` и `seen` подписывает получатель сообщения. `seen_ack` подписывает
+автор сообщения, а у второй стороны должна быть ожидающая подтверждения
+квитанция `seen`. Подпись v2 связывает сеть, полную ссылку на сообщение,
+время, статус и отпечаток. Узел независимо сверяет отпечаток с защищённой
+локальной историей или исходным конвертом, включая активную запись повтора.
+Правило действует для классических и многослойных DM v1. Для прямых DM v2
+сохраняется привязка к сессии. Узел без постоянной истории отклоняет
+квитанцию, если уже утратил сведения об исходном конверте.
+
+Оба транспорта используют общую обработку дубликатов. Запоздалое
+«доставлено» сохраняет статус «просмотрено». Сбой записи в историю или
+журнал сохраняет ожидающий повтор и позволяет заново принять датаграмму.
+Повтор `seen` в новом кадре может вызвать ещё одно обычное подтверждение.
+Датаграмма не создаёт очередь квитанций у посредника и не требует `ack_delete`.
 
 ## Команды
 

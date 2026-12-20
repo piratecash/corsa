@@ -2057,13 +2057,14 @@ because the name states only that the envelope is understood (§6);
 node does not forward. What the registry decides is the `dtypes` field, not a
 capability.
 
-**This build ships exactly six types, and the set is fixed.** With the flag on,
+**This build ships exactly seven types, and the set is fixed.** With the flag on,
 the plane is fully assembled — the conveyor is connected to the node ingress on
 both network directions, the scheduler runs over the node's route and session
 adapters, and the queue, the reverse table and the replay cache are swept on
 their own schedules — and the type registry holds exactly `get_identity`,
 `post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`),
-`dm_control`, `file_transfer` ([file commands](file_transfer.md)) and `key_material` (`docs/protocol/layered-encryption.md` §17 —
+`dm_control`, `delivery_receipt` ([encrypted receipts](delivery.md)),
+`file_transfer` ([file commands](file_transfer.md)) and `key_material` (`docs/protocol/layered-encryption.md` §17 —
 one self-paired type in the `request` and `response` modes, `AnswersTo` naming
 itself). A datagram addressed to this node with any other `dtype` ends as
 an unknown `dtype`: a silent drop on a live connection, with a metric and
@@ -2076,7 +2077,7 @@ memory is the in-memory cache; nothing else keeps a frame anywhere.
 **The type set follows the registry; the capability follows the flag.** The
 `dtypes` field is always derived from the real registry: an empty registry is
 emitted as an explicitly empty array, anything else in full. With the layer
-enabled, Full and Client declare all six types and advertise
+enabled, Full and Client declare all seven types and advertise
 `mesh_datagram_v1`. Only Full advertises `mesh_datagram_transit_v1`.
 A Full node with an empty registry would declare `"dtypes": []` — it relays other
 nodes' frames, it accepts frames addressed to it at the transport level, and it
@@ -4133,13 +4134,14 @@ payload, а по одному заголовку эту проверку сде�
 дополнительно требует полного узла, поскольку клиентская нода не форвардит. От
 реестра зависит поле `dtypes`, а не возможность.
 
-**Эта сборка выпускает ровно шесть типов, и набор зафиксирован.** При включённом
+**Эта сборка выпускает ровно семь типов, и набор зафиксирован.** При включённом
 флаге плоскость собрана полностью: конвейер соединён с ingress узла на обоих
 сетевых направлениях, планировщик работает поверх узловых адаптеров маршрутов и
 сессий, а очередь, таблица reverse-состояния и кэш реплея подчищаются по
 собственным расписаниям, — и реестр типов содержит ровно `get_identity`,
 `post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`),
-`dm_control`, `file_transfer` ([файловые команды](file_transfer.md)) и `key_material` (`docs/protocol/layered-encryption.md` §17 —
+`dm_control`, `delivery_receipt` ([зашифрованные квитанции](delivery.md)),
+`file_transfer` ([файловые команды](file_transfer.md)) и `key_material` (`docs/protocol/layered-encryption.md` §17 —
 один тип в паре сам с собой, в режимах `request` и `response`, `AnswersTo`
 называет его самого). Датаграмма, адресованная этому узлу с любым другим `dtype`,
 заканчивается незнакомым `dtype`: молчаливый дроп на живом соединении, с
@@ -4153,7 +4155,7 @@ payload, а по одному заголовку эту проверку сде�
 **Набор типов следует за реестром, возможность — за флагом.** Поле `dtypes`
 всегда выводится из реального реестра: пустой реестр — явный пустой массив,
 всё остальное — полный список. При включённом транспорте Full и Client
-объявляют все шесть типов и `mesh_datagram_v1`. Только Full объявляет
+объявляют все семь типов и `mesh_datagram_v1`. Только Full объявляет
 `mesh_datagram_transit_v1`. Узел Full с пустым реестром объявил бы
 `"dtypes": []`: она носит чужие кадры, принимает адресованные ей на
 транспортном уровне и не обещает ни одного обработчика, которого у неё нет.

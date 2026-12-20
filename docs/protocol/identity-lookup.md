@@ -91,6 +91,8 @@ Rules:
   never issues a record that breaks these bounds: a list of more than 8 names
   is an explicit error at issue time, because every receiver would read it as
   declaring no type at all.
+  The `delivery_receipt` type declares support for receiving [encrypted
+  receipts](delivery.md). It leaves the normal outgoing transport unchanged.
   The registered `file_transfer` type declares that the owner accepts signed
   routed file commands. It does not change how the owner initiates transfers.
   Neither the protocol version nor `file_transfer_v1` implies this type.
@@ -1003,6 +1005,8 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   всегда приоритетнее записи. Владелец никогда не выпускает запись, нарушающую
   эти границы: список из более чем 8 имён — явная ошибка при выпуске, потому
   что любой получатель прочитал бы его как отсутствие объявленных типов.
+  Тип `delivery_receipt` объявляет приём [зашифрованных квитанций](delivery.md).
+  Штатный способ отправки при этом сохраняется.
   Тип `file_transfer` в записи означает готовность принимать подписанные
   файловые датаграммы. Он не меняет исходящий транспорт владельца.
   Номер протокола и `file_transfer_v1` сами по себе эту поддержку не подтверждают.

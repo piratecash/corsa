@@ -8716,6 +8716,12 @@ const (
 func (s *Service) finishReceipt(key string, receipt protocol.DeliveryReceipt, endsRetry bool) (
 	count int, deltas []ebus.PeerPendingDelta, aggregate domain.AggregateStatusSnapshot, result commitResult,
 ) {
+	return s.finishBoundReceipt(key, receipt, endsRetry, nil)
+}
+
+func (s *Service) finishBoundReceipt(key string, receipt protocol.DeliveryReceipt, endsRetry bool, binding *receiptDatagramBinding) (
+	count int, deltas []ebus.PeerPendingDelta, aggregate domain.AggregateStatusSnapshot, result commitResult,
+) {
 	id := madeByMessageRecipient(receipt)
 	now := time.Now().UTC()
 	s.deliveryMu.Lock()
@@ -8732,6 +8738,11 @@ func (s *Service) finishReceipt(key string, receipt protocol.DeliveryReceipt, en
 	// inside its write, and then both append to the backlog.
 	if s.seenReceipts.Has(key) {
 		return len(s.receipts[receipt.Recipient]), nil, aggregate, committedElsewhere
+	}
+	// The store runs outside deliveryMu. Its completion cannot retire a
+	// different retry installed under the same message reference meanwhile.
+	if binding != nil && !binding.stillCurrentLocked(s, receipt) {
+		return len(s.receipts[receipt.Recipient]), nil, aggregate, droppedAtCommit
 	}
 	// Same for the recipient: a subscriber that disconnects while the
 	// write runs takes its backlog with it, and a list created after that
@@ -8858,6 +8869,9 @@ func (s *Service) receiptAlreadySeen(receipt protocol.DeliveryReceipt) bool {
 // whose durable consequence this node failed to record would destroy the
 // only remaining copy of that fact. Every path that acks must consult it.
 type receiptOutcome struct {
+	// duplicate distinguishes an already committed receipt from a permanent
+	// refusal. Both stop legacy hop retries, only the former was accepted.
+	duplicate bool
 	// stored is "accepted now", as opposed to a duplicate or a rejection.
 	stored bool
 	// count is the recipient's receipt backlog after this one.
@@ -8916,6 +8930,13 @@ func (s *Service) storeDeliveryReceiptFrom(ctx context.Context, receipt protocol
 	if !s.authenticateReceiptSignature(ctx, &receipt) {
 		return receiptOutcome{}
 	}
+	return s.storeAuthenticatedReceipt(ctx, receipt, directReply, receiptWriter, nil)
+}
+
+// Legacy receipts arrive after authenticateReceiptSignature. The only other
+// caller has verified the routed signature, the sealed v2 signature and the
+// local envelope. Both paths share the commit, dedup and retry state.
+func (s *Service) storeAuthenticatedReceipt(ctx context.Context, receipt protocol.DeliveryReceipt, directReply func(protocol.DeliveryReceipt), receiptWriter func(legacyOnly bool) *netcore.NetCore, binding *receiptDatagramBinding) receiptOutcome {
 	unsignedLocal := receipt.Signature == "" && receipt.Recipient == s.identity.Address
 	var requiredSignature bool
 	if unsignedLocal {
@@ -8947,6 +8968,11 @@ func (s *Service) storeDeliveryReceiptFrom(ctx context.Context, receipt protocol
 	log.Trace().Str("site", "storeDeliveryReceipt").Str("phase", "lock_wait").Str("msg_id", string(receipt.MessageID)).Msg("delivery_mu_writer")
 	s.deliveryMu.Lock()
 	log.Trace().Str("site", "storeDeliveryReceipt").Str("phase", "lock_held").Str("msg_id", string(receipt.MessageID)).Msg("delivery_mu_writer")
+	if binding != nil && !binding.stillCurrentLocked(s, receipt) {
+		s.deliveryMu.Unlock()
+		s.peerMu.Unlock()
+		return receiptOutcome{ackable: true}
+	}
 	if s.missingLiveEnvelopeBindingLocked(receipt) || (unsignedLocal && s.requiresLiveReceiptSignatureLocked(receipt, receiptWriter != nil)) {
 		s.deliveryMu.Unlock()
 		s.peerMu.Unlock()
@@ -8986,7 +9012,7 @@ func (s *Service) storeDeliveryReceiptFrom(ctx context.Context, receipt protocol
 		if receipt.Status == protocol.ReceiptStatusSeen && receipt.Recipient == s.identity.Address {
 			s.goBackground(func() { s.sendSeenAckVia(s.runCtx, receipt, directReply) })
 		}
-		return receiptOutcome{count: count, ackable: true}
+		return receiptOutcome{count: count, ackable: true, duplicate: true}
 	}
 	// Sender binding for delivered/seen addressed to us: a receipt says
 	// "I, the recipient, have it", so the only identity whose word counts
@@ -9045,7 +9071,8 @@ func (s *Service) storeDeliveryReceiptFrom(ctx context.Context, receipt protocol
 	_, stillAwaiting := s.awaitingDelivered[madeByMessageRecipient(receipt)]
 	if receipt.Recipient == s.identity.Address &&
 		(receipt.Status == protocol.ReceiptStatusDelivered || receipt.Status == protocol.ReceiptStatusSeen) &&
-		!stillAwaiting && !s.sentDMIDs.Has(deliveryMessageRef(madeByMessageRecipient(receipt)).Key()) {
+		!stillAwaiting && !s.sentDMIDs.Has(deliveryMessageRef(madeByMessageRecipient(receipt)).Key()) &&
+		(binding == nil || !binding.durable) {
 		count := len(s.receipts[receipt.Recipient])
 		s.deliveryMu.Unlock()
 		log.Trace().Str("site", "storeDeliveryReceipt").Str("phase", "lock_released_unsolicited").Str("msg_id", string(receipt.MessageID)).Msg("delivery_mu_writer")
@@ -9174,7 +9201,7 @@ func (s *Service) storeDeliveryReceiptFrom(ctx context.Context, receipt protocol
 		// stored.
 		var deltas []ebus.PeerPendingDelta
 		var aggregate domain.AggregateStatusSnapshot
-		count, deltas, aggregate, result = s.finishReceipt(key, receipt, endsRetry)
+		count, deltas, aggregate, result = s.finishBoundReceipt(key, receipt, endsRetry, binding)
 		// Announced only for a commit that happened, and only after it:
 		// these counters are what the UI draws, and a drop or a losing
 		// race must leave them exactly as they were.
@@ -9194,7 +9221,7 @@ func (s *Service) storeDeliveryReceiptFrom(ctx context.Context, receipt protocol
 	// cannot leave one behind.)
 	switch result {
 	case committedElsewhere:
-		return receiptOutcome{count: count, ackable: true}
+		return receiptOutcome{count: count, ackable: true, duplicate: true}
 	case droppedAtCommit:
 		return receiptOutcome{count: count, ackable: true}
 	}

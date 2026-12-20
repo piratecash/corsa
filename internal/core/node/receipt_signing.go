@@ -51,7 +51,7 @@ func (s *Service) liveReceiptSignaturePolicy(ref domain.MessageRef) domain.Recei
 	seen := s.awaitingSeenAck[id]
 	protectedSeen := seen != nil && seen.Receipt.NegotiatedSignature
 	s.deliveryMu.RUnlock()
-	if sent {
+	if sent && sentPolicy.policy.RequiresSignature() {
 		return sentPolicy.policy
 	}
 	if policy, held := s.heldReceiptSignaturePolicy(ref); held {
@@ -124,6 +124,9 @@ func (s *Service) receiptEnvelope(ctx context.Context, ref domain.MessageRef, po
 		s.deliveryMu.RLock()
 		sent := s.signedSentDMIDs[ref.Key()]
 		id := messageIdentity{MessageID: protocol.MessageID(ref.ID), Sender: ref.Sender, Recipient: ref.Recipient}
+		if sent.policy != domain.ReceiptSignatureLayeredStrict {
+			sent.envelope = receiptEnvelope{}
+		}
 		if pending := s.awaitingDelivered[id]; pending != nil && sent.envelope.fingerprint.IsZero() {
 			body = string(pending.Envelope.Payload)
 		}
@@ -162,8 +165,15 @@ func (s *Service) layeredReceiptEnvelope(ref domain.MessageRef, body string) (re
 // sent id may admit a late receipt, even after delivered clears its retry.
 // The caller holds deliveryMu, which also protects the sent-id LRU callback.
 func (s *Service) rememberSentReceiptPolicyLocked(message protocol.Envelope) {
+	// A repeated registration cannot replace the envelope of an active
+	// retry. Late seen still needs this binding after delivered retires it.
+	if active := s.awaitingDelivered[messageIdentityOf(message)]; active != nil {
+		message = active.Envelope
+	}
 	key := envelopeRef(message).Key()
-	if message.ReceiptSignature.RequiresSignature() {
+	cacheClassic := s.messageStore == nil && s.cfg.EnableDatagramV1 &&
+		(message.ReceiptSignature == domain.ReceiptSignatureNegotiated || message.ReceiptSignature == domain.ReceiptSignatureUnsigned)
+	if message.ReceiptSignature.RequiresSignature() || cacheClassic {
 		if s.signedSentDMIDs == nil {
 			s.signedSentDMIDs = make(map[string]sentReceiptBinding)
 			s.sentDMIDs.onEvict = func(key string) { delete(s.signedSentDMIDs, key) }
@@ -172,6 +182,9 @@ func (s *Service) rememberSentReceiptPolicyLocked(message protocol.Envelope) {
 		if s.messageStore == nil && binding.policy == domain.ReceiptSignatureLayeredStrict {
 			// Keep the strict policy even if a damaged envelope has no usable fingerprint.
 			binding.envelope, _ = s.layeredReceiptEnvelope(envelopeRef(message), string(message.Payload))
+		}
+		if cacheClassic {
+			binding.envelope.fingerprint, _ = s.receiptDatagramFingerprint(envelopeRef(message), string(message.Payload), "")
 		}
 		s.signedSentDMIDs[key] = binding
 	}

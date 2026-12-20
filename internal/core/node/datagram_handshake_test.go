@@ -164,7 +164,7 @@ func TestNodeWithAnEmptyRegistryAdvertisesTheEnvelopeAndDeclaresTheEmptySet(t *t
 	if len(*names) != len(registered) {
 		t.Fatalf("declared %v, want every registered type %v", *names, registered)
 	}
-	if !containsString(*names, "file_transfer") {
+	if !containsString(*names, "file_transfer") || !containsString(*names, "delivery_receipt") {
 		t.Fatalf("declared %v, missing the type the node really handles", *names)
 	}
 }

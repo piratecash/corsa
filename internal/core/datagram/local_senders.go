@@ -47,6 +47,8 @@ const (
 	LocalSenderKeyMaterial
 	// LocalSenderFileTransfer sends encrypted file commands.
 	LocalSenderFileTransfer
+	// LocalSenderDeliveryReceipt sends an explicitly selected encrypted receipt.
+	LocalSenderDeliveryReceipt
 
 	// localSenderBound is one past the last sender; new senders go above it.
 	localSenderBound
@@ -63,6 +65,7 @@ var localSenderNames = map[LocalSender]string{
 	LocalSenderDMControl:         "dm_control",
 	LocalSenderKeyMaterial:       "key_material",
 	LocalSenderFileTransfer:      "file_transfer",
+	LocalSenderDeliveryReceipt:   "delivery_receipt",
 }
 
 // ErrLocalSenderUnset is the error of a SendLocal call that named no sender.

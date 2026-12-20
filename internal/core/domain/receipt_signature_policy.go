@@ -20,6 +20,9 @@ var ErrInvalidReceiptSignaturePolicy = errors.New("domain: invalid receipt signa
 // confirm a message that may have demanded a signature.
 type ReceiptSignaturePolicy uint8
 
+// DTypeDeliveryReceipt carries encrypted, envelope-bound DM receipts.
+const DTypeDeliveryReceipt DType = "delivery_receipt"
+
 // ReceiptSignatureUnset names the lost answer where code produces one on
 // purpose (a stored policy that no longer parses), so a reader sees the
 // decision instead of a bare zero. It is not a policy.

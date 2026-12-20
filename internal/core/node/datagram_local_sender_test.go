@@ -23,6 +23,7 @@ import (
 // that no longer calls it.
 var localSenderOfFile = map[string]string{
 	"file_datagram_send.go": "LocalSenderFileTransfer",
+	"receipt_datagram.go":   "LocalSenderDeliveryReceipt",
 	"identity_resolver.go":  "LocalSenderIdentityResolver",
 	"presence_prober.go":    "LocalSenderPresenceProber",
 	"target_proof_probe.go": "LocalSenderIdentityResolver",

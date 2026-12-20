@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 	"sync"
 	"time"
 
@@ -138,51 +137,6 @@ func (f *fileDatagramSender) countAttempt(action domain.FileAction, useDatagram 
 	}
 }
 
-// A proven, live direct declaration takes precedence over a record that
-// may describe an older build. Otherwise only use the current verified
-// record of the destination itself, never a relay's announcement.
-func (s *Service) fileTypeConfirmed(layer *datagramLayer, peer domain.PeerIdentity, after time.Time) bool {
-	if live, supports := s.fileDirectSupport(peer, after); live || !after.IsZero() || s.trust == nil {
-		return supports
-	}
-	_, body, ok := s.trust.recordFor(layer.network, peer)
-	return ok && body.DM && slices.Contains(body.DTypes.Types(), domain.DTypeFileTransfer)
-}
-
-// Check *all* live sessions before consulting records. Filtering by capability
-// first would mistake a connected older build for an indirect destination.
-func (s *Service) fileDirectSupport(peer domain.PeerIdentity, after time.Time) (live, supports bool) {
-	s.peerMu.RLock()
-	defer s.peerMu.RUnlock()
-	now := time.Now()
-	for _, sess := range s.sessions {
-		if sess == nil || sess.peerIdentity != peer || !s.peerSessionSendableLocked(sess, now) {
-			continue
-		}
-		live = true
-		if _, ok := sess.provenIdentity(); !ok || !hasCapability(sess.capabilities, domain.CapMeshDatagramV1) {
-			continue
-		}
-		health := s.health[s.resolveHealthAddress(sess.address)]
-		if (after.IsZero() || health != nil && health.LastConnectedAt.After(after)) && datagramDeclaredDTypes(sess.declarations).Supports(domain.DTypeFileTransfer) {
-			return true, true
-		}
-	}
-	s.forEachInboundConnLocked(func(info connInfo) bool {
-		if info.identity != peer || !s.inboundConnSendableLocked(info, now) {
-			return true
-		}
-		live = true
-		if !s.connProvenLocked(info.id) || !info.HasCapability(domain.CapMeshDatagramV1) {
-			return true
-		}
-		health := s.health[s.resolveHealthAddress(info.address)]
-		supports = (after.IsZero() || health != nil && health.LastConnectedAt.After(after)) && s.sendableDeclarationsLocked(peerSendableConnection{inboundID: info.id}).Supports(domain.DTypeFileTransfer)
-		return !supports
-	})
-	return live, supports
-}
-
 func (s *Service) fileCanary(layer *datagramLayer, peer domain.PeerIdentity) *fileCanaryPeer {
 	if layer == nil {
 		return nil
@@ -204,7 +158,7 @@ func (s *Service) fileCanary(layer *datagramLayer, peer domain.PeerIdentity) *fi
 			after = time.Time{}
 		}
 	}
-	if !s.fileTypeConfirmed(layer, peer, after) {
+	if !s.datagramTypeConfirmed(layer, peer, domain.DTypeFileTransfer, after) {
 		return nil
 	}
 	f.mu.Lock()

@@ -179,7 +179,7 @@ func newDatagramPlaneParts(svc *Service, metrics *datagram.Metrics, opts datagra
 
 	// The registry starts with the identity-discovery kit
 	// (docs/protocol/identity-lookup.md): get_identity / post_identity /
-	// push_identity, dm_control, file_transfer and key_material. Registration happens
+	// push_identity, dm_control, file_transfer, delivery_receipt and key_material. Registration happens
 	// HERE — before any handshake can run — because docs/protocol/datagram.md
 	// §6.1 fixes the declared dtype set for the lifetime of a session, and the
 	// self identity record issued later in NewService declares this very set.
@@ -191,6 +191,9 @@ func newDatagramPlaneParts(svc *Service, metrics *datagram.Metrics, opts datagra
 		return datagramPlaneParts{}, err
 	}
 	if err := registerFileDatagrams(types, svc); err != nil {
+		return datagramPlaneParts{}, err
+	}
+	if err := registerReceiptDatagrams(types, svc, network); err != nil {
 		return datagramPlaneParts{}, err
 	}
 	layerKeys, err := newServiceLayerKeyExchange(svc, network, localID, clock, opts.layerKeyTimers)
