@@ -223,7 +223,7 @@ func cacheVerifiedLayerKey(current domain.ContactLayerRequirement, key domain.La
 func verifiedCachedKey(r domain.ContactLayerRequirement) domain.Optional[domain.LayerPublicKey] {
 	cached, present := r.CachedKey.Get()
 	gen, kid, pinned := r.BestPinned()
-	if !present || !pinned || cached.Kind != r.Key.Kind || cached.Gen != gen || cached.Validate() != nil || domain.LayerKeyIDOf(cached.EK) != kid {
+	if !present || !pinned || (r.Key.Network == domain.MainnetID && gen != domain.MainnetLayerGeneration) || cached.Kind != r.Key.Kind || cached.Gen != gen || cached.Validate() != nil || domain.LayerKeyIDOf(cached.EK) != kid {
 		return domain.None[domain.LayerPublicKey]()
 	}
 	return domain.Some(cached)

@@ -337,7 +337,7 @@ func (d *localD2Lookup) accept(life *proofTransportLifetime, wire string) bool {
 	if q == nil || q.next.life != life {
 		return false
 	}
-	if protocol.VerifyFindNodeAnswer(answer, q.request, answer.SigningNetwork()) != nil {
+	if protocol.VerifyFindNodeAnswer(answer, q.request, networkName) != nil {
 		return false
 	}
 	select {
@@ -395,9 +395,6 @@ func (s *Service) lookupD2(ctx context.Context, target domain.PeerIdentity, deli
 }
 
 func (s *Service) lookupD2Attempts(ctx context.Context, target domain.PeerIdentity, delivery bool, attempts int) (LocalD2Result, localD2Link, [32]byte, error) {
-	return s.lookupForNetwork(ctx, target, delivery, attempts, networkName)
-}
-func (s *Service) lookupForNetwork(ctx context.Context, target domain.PeerIdentity, delivery bool, attempts int, network domain.NetworkID) (LocalD2Result, localD2Link, [32]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, peerRequestTimeout)
 	defer cancel()
 	started := time.Now()
@@ -408,7 +405,7 @@ func (s *Service) lookupForNetwork(ctx context.Context, target domain.PeerIdenti
 		rand.Read(secret[:])
 		request := protocol.FindNodeRequest{Target: target, Challenge: secret}
 		if delivery {
-			request.Challenge = challengeForNetwork(network, secret)
+			request.Challenge = d4Challenge(secret)
 		}
 		q, err := s.startD2Via(ctx, domain.PeerIdentity{}, request, exclude, delivery)
 		if err != nil {

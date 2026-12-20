@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/chatlog"
+	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/protocol"
@@ -504,7 +505,7 @@ func decryptDirectMessagesWithOpener(id *identity.Identity, opener applicationDM
 			senderPubKey = identity.PublicKeyBase64(id.PublicKey)
 		} else {
 			contact, ok := contacts[sender]
-			if !ok || contact.PubKey == "" {
+			if (!ok || contact.PubKey == "") && !directmsg.IsLocalHistory(item.Body) {
 				note(missingSenderKeyFailure(item.ID, sender, recipient))
 				continue
 			}

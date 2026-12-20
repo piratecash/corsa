@@ -150,6 +150,9 @@ func (r *DMRouter) announceOwnUndeliverable(ctx context.Context, refs []domain.M
 		if err := r.stopOwnDelivery(context.WithoutCancel(ctx), ref, reason); err != nil {
 			log.Warn().Err(err).Str("message_id", ref.ID).Str("peer", ref.Recipient).Str("reason", reason.String()).Msg("terminal_status_delivery_not_stopped")
 		}
+		if r.client != nil {
+			r.client.store.archiveSettled(ctx, ref)
+		}
 		event := ebus.MessageUndeliverable{Ref: ref, Reason: reason}
 		r.showUndeliverable(event)
 		ebus.PublishMessageUndeliverable(r.eventBus, event)

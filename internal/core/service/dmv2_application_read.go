@@ -80,9 +80,20 @@ type openedDM struct {
 // A live event still has the author's flag. The stored flag represents local
 // deletion policy and must not be substituted for the signed wire value.
 func (o applicationDMOpener) open(id *identity.Identity, ref domain.MessageRef, authorKey, body string, createdAt time.Time, liveFlag *string) (openedDM, error) {
+	if liveFlag == nil && directmsg.IsLocalHistory(body) {
+		h, err := directmsg.OpenLocalHistory(id, ref, body)
+		if err != nil {
+			return openedDM{}, err
+		}
+		return openedDM{plain: h.Message, protection: h.Protection}, nil
+	}
 	network := o.v2Network
 	if network == "" || !strings.HasPrefix(body, directmsg.V2EnvelopePrefix) {
-		opened, err := o.envelopes.OpenForMessage(id, ref, authorKey, body)
+		reader := o.envelopes
+		if liveFlag == nil && o.pendingNetwork == domain.MainnetID {
+			reader = directmsg.StoredEnvelopeReader()
+		}
+		opened, err := reader.OpenForMessage(id, ref, authorKey, body)
 		if err != nil {
 			return openedDM{}, err
 		}

@@ -23,7 +23,7 @@ import (
 )
 
 // Build ./cmd/corsa-node and set CORSA_TEST_NODE_BINARY to its path. Every
-// daemon has its own data directory. Only R1 in the repair case is unpinned.
+// daemon has its own data directory. Only R1 in repair and cold start is unpinned.
 func TestStockD2FourProcessLookup(t *testing.T) {
 	testStockD2Lookup(t, false, false)
 }
@@ -90,6 +90,17 @@ func testStockD2Lookup(t *testing.T, repair, cold bool) {
 				t.Fatal(err)
 			}
 			ids[i] = domain.PeerIdentityFromWire(keys[i].Address)
+			if repair && (i == r1 || i == r2 || i == r3) {
+				// Keep the repair range outside the startup sweep (bits
+				// 0..7). Otherwise W can introduce R3 before R2 has
+				// connected on a slow start. R1 differs from
+				// T at bit 8, both relays match T through that bit.
+				diff := ids[i][1] ^ ids[target][1]
+				if ids[i][0] == ids[target][0] && (diff&0x80 != 0) == (i == r1) {
+					break
+				}
+				continue
+			}
 			if (ids[i][0]^ids[target][0])&0xc0 == prefix[i] {
 				break
 			}
@@ -112,6 +123,12 @@ func testStockD2Lookup(t *testing.T, repair, cold bool) {
 		pin := next
 		if (repair || cold) && i == r1 {
 			pin = ""
+		} else if repair && i == r2 {
+			// R2 → R1 → W → R3 → T → R2 is a cycle. Start R2
+			// listen-only, then close the cycle once A has reached R1.
+			// Dialing R1's reserved socket before it starts can put
+			// R2 in reconnect backoff for the whole test.
+			pin = peer[r2].Addr().String()
 		}
 		_, peerPort, _ := net.SplitHostPort(peer[i].Addr().String())
 		_, rpcPort, _ := net.SplitHostPort(control[i].Addr().String())
@@ -178,6 +195,7 @@ func testStockD2Lookup(t *testing.T, repair, cold bool) {
 		return json.NewDecoder(resp.Body).Decode(out)
 	}
 	lost := cold
+	connectR2 := repair
 	checkChain := func(ctx context.Context) error {
 		for i := range names {
 			if lost && i == r2 {
@@ -217,6 +235,12 @@ func testStockD2Lookup(t *testing.T, repair, cold bool) {
 			slices.Sort(got)
 			if !slices.Equal(got, want) {
 				return fmt.Errorf("%s peers %v, want %v", names[i], got, want)
+			}
+			if i == a && connectR2 {
+				if err := call(ctx, r2, "connectOnly", map[string]string{"address": peer[r1].Addr().String()}, http.StatusOK, nil); err != nil {
+					return err
+				}
+				connectR2 = false
 			}
 		}
 		return nil
@@ -259,8 +283,8 @@ func testStockD2Lookup(t *testing.T, repair, cold bool) {
 			t.Fatal(err)
 		}
 		want := domain.NetworkID(domain.MainnetID)
-		if !request.Mainnet || answer.SigningNetwork() != want {
-			t.Fatalf("first hop mainnet=%t, answer network=%s", request.Mainnet, answer.SigningNetwork())
+		if !request.Mainnet || !answer.Mainnet {
+			t.Fatalf("first hop mainnet=%t, answer mainnet=%t", request.Mainnet, answer.Mainnet)
 		}
 		if err := protocol.VerifyFindNodeAnswer(answer, request, want); err != nil {
 			t.Fatalf("T signature for A's challenge: %v", err)

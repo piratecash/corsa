@@ -38,7 +38,7 @@ func runSDKDirectDMV2Wake(t *testing.T, staleArm, inbound, realTimer bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	cfg := testRuntimeConfig(t)
-	cfg.App.Network = "gazeta-devnet"
+	cfg.App.Network = "corsa-mainnet"
 	cfg.Node.Type = NodeTypeFull
 	cfg.Node.AllowPrivatePeers = true
 	runtime, err := New(cfg)
@@ -98,11 +98,11 @@ func runSDKDirectDMV2Wake(t *testing.T, staleArm, inbound, realTimer bool) {
 		return row
 	}
 	original := readRow()
-	local, err := sessionv2.NewLocal(author, domain.NetworkID(cfg.App.Network))
+	local, err := sessionv2.NewMainnetLocal(author)
 	if err != nil {
 		t.Fatal(err)
 	}
-	remote, err := sessionv2.NewLocal(recipient, domain.NetworkID(cfg.App.Network))
+	remote, err := sessionv2.NewMainnetLocal(recipient)
 	if err != nil {
 		t.Fatal(err)
 	}

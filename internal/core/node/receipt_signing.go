@@ -85,14 +85,6 @@ type sentReceiptBinding struct {
 // A peer, including a relay, cannot choose it via a receipt frame.
 type receiptEnvelope struct {
 	fingerprint domain.EnvelopeFingerprint
-	mainnet     bool
-}
-
-func (e receiptEnvelope) network() domain.NetworkID {
-	if !e.fingerprint.IsZero() && !e.mainnet {
-		return domain.LegacyMainnetID
-	}
-	return networkName
 }
 
 // A store which accepts layered messages must return the actual persisted
@@ -117,6 +109,16 @@ func (s *Service) receiptEnvelope(ctx context.Context, ref domain.MessageRef, po
 		body, err = store.LayeredReceiptBody(ctx, ref)
 		if err != nil {
 			return receiptEnvelope{}, err
+		}
+		if directmsg.IsLocalHistory(body) {
+			h, err := directmsg.OpenLocalHistory(s.identity, ref, body)
+			if err != nil || h.ReceiptPolicy != policy || h.Fingerprint.IsZero() {
+				return receiptEnvelope{}, protocol.ErrReceiptSignature
+			}
+			if _, layered := h.Protection.LayerProfile(); !layered {
+				return receiptEnvelope{}, protocol.ErrReceiptSignature
+			}
+			return receiptEnvelope{fingerprint: h.Fingerprint}, nil
 		}
 	} else {
 		s.deliveryMu.RLock()
@@ -153,7 +155,7 @@ func (s *Service) layeredReceiptEnvelope(ref domain.MessageRef, body string) (re
 	if _, ok := inspection.Protection.LayerProfile(); err != nil || !ok || inspection.Fingerprint.IsZero() {
 		return receiptEnvelope{}, protocol.ErrReceiptSignature
 	}
-	return receiptEnvelope{fingerprint: inspection.Fingerprint, mainnet: inspection.Mainnet}, nil
+	return receiptEnvelope{fingerprint: inspection.Fingerprint}, nil
 }
 
 // rememberSentReceiptPolicyLocked keeps the requirement alive as long as the
@@ -394,11 +396,7 @@ func (s *Service) prepareOwnDeliveryReceipt(ctx context.Context, receipt protoco
 	}
 	receipt.DeliveredAt = receipt.DeliveredAt.UTC().Truncate(time.Second)
 	receipt.EnvelopeFingerprint = envelope.fingerprint
-	network := envelope.network()
-	if envelope.fingerprint.IsZero() {
-		network = s.endpointNetwork(domain.PeerIdentityFromWire(receipt.Recipient))
-	}
-	signature, err := protocol.SignDeliveryReceipt(network, ref, receipt, s.identity)
+	signature, err := protocol.SignDeliveryReceipt(networkName, ref, receipt, s.identity)
 	if err != nil {
 		log.Warn().Str("message_id", ref.ID).Err(err).Msg("receipt_signing_failed")
 		return receipt, false
@@ -444,15 +442,7 @@ func (s *Service) authenticateReceiptSignature(ctx context.Context, receipt *pro
 		}
 		receipt.EnvelopeFingerprint = envelope.fingerprint
 	}
-	network := envelope.network()
-	if envelope.fingerprint.IsZero() {
-		remote := receipt.Sender
-		if remote == s.identity.Address {
-			remote = receipt.Recipient
-		}
-		network = s.endpointNetwork(domain.PeerIdentityFromWire(remote))
-	}
-	if protocol.VerifyDeliveryReceipt(network, ref, *receipt, pubKey, receipt.Signature) != nil {
+	if protocol.VerifyDeliveryReceipt(networkName, ref, *receipt, pubKey, receipt.Signature) != nil {
 		receipt.EnvelopeFingerprint = domain.EnvelopeFingerprint{}
 		return false
 	}

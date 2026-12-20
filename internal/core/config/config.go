@@ -517,7 +517,7 @@ const (
 	ClientVersionBuild = 78
 	// Mainnet peers must support the dedicated TLS proof domain.
 	ProtocolVersion        = 33
-	MinimumProtocolVersion = 32
+	MinimumProtocolVersion = 33
 	DefaultOutgoingPeers   = 8
 	DefaultPeerPort        = "64646"
 	// MainnetID is the only outer peer session proof domain.

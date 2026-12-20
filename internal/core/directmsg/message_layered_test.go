@@ -907,7 +907,7 @@ func TestMainnetLayeredMessageContexts(t *testing.T) {
 	author, recipient := newEnvelopeIdentity(t), newEnvelopeIdentity(t)
 	ref := layeredRef(author, recipient)
 	pub := identity.PublicKeyBase64(author.PublicKey)
-	reader := layerReaderForTest(t, domain.MainnetID)
+	reader := StoredEnvelopeReader()
 	msg := domain.OutgoingDM{Body: "transition", CreatedAt: domain.TimeOf(layerTestCreatedAt)}
 	for _, tc := range []struct {
 		network  domain.NetworkID
@@ -935,6 +935,12 @@ func TestMainnetLayeredMessageContexts(t *testing.T) {
 		if err != nil || inspection.Mainnet != mainnet {
 			t.Fatalf("want mainnet=%t, got %t err=%v", mainnet, inspection.Mainnet, err)
 		}
+		if from != nativePrefix {
+			live := layerReaderForTest(t, domain.MainnetID)
+			if _, err := live.DecryptForMessage(recipient, ref, pub, encoded); err == nil {
+				t.Fatal("historical layer accepted on live mainnet")
+			}
+		}
 		for _, id := range []*identity.Identity{author, recipient} {
 			plain, err := reader.DecryptForMessage(id, ref, pub, encoded)
 			if err != nil || plain.Body != msg.Body {
@@ -957,6 +963,63 @@ func TestMainnetLayeredMessageContexts(t *testing.T) {
 		})
 		if _, err := reader.DecryptForMessage(recipient, ref, pub, swapped); err == nil {
 			t.Fatal("relabelled envelope opened")
+		}
+	}
+}
+
+// Both signed copies must name the generation of mp2, including the
+// copy a recipient does not open and the two copies in transit.
+func TestMainnetLayerGenerationBoundToBothCopies(t *testing.T) {
+	author, recipient := newEnvelopeIdentity(t), newEnvelopeIdentity(t)
+	ref := layeredRef(author, recipient)
+	pub := identity.PublicKeyBase64(author.PublicKey)
+	reader := layerReaderForTest(t, domain.MainnetID)
+	msg := domain.OutgoingDM{Body: "current", CreatedAt: domain.TimeOf(layerTestCreatedAt)}
+	key := func(id *identity.Identity, gen domain.LayerGeneration) domain.LayerPublicKey {
+		k, err := id.LayerEncapsulationKey(domain.MainnetID, domain.LayerKindMLKEM768, gen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	opts := LayeredMessageOpts{Network: domain.MainnetID, MessageID: layerTestID,
+		AuthorLayerKey: key(author, 2), RecipientLayerKey: key(recipient, 2)}
+	encoded, err := EncryptLayeredForMessage(author, dmRecipientOf(recipient), msg, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyEnvelope(ref.Sender, pub, ref.Recipient, encoded); err != nil {
+		t.Fatal(err)
+	}
+	for _, senderCopy := range []bool{false, true} {
+		stale := opts
+		if senderCopy {
+			stale.AuthorLayerKey = key(author, 1)
+		} else {
+			stale.RecipientLayerKey = key(recipient, 1)
+		}
+		if _, err := EncryptLayeredForMessage(author, dmRecipientOf(recipient), msg, stale); !errors.Is(err, ErrLayeredSendInvalid) {
+			t.Fatalf("senderCopy=%t seal accepted a stale generation: %v", senderCopy, err)
+		}
+		changed := resignForTest(t, author, encoded, func(e *sealedEnvelope) {
+			part := &e.Recipient
+			if senderCopy {
+				part = &e.Sender
+			}
+			raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(part.Data, nativePrefix))
+			if err != nil {
+				t.Fatal(err)
+			}
+			binary.BigEndian.PutUint64(raw[1:9], 1)
+			part.Data = nativePrefix + base64.RawURLEncoding.EncodeToString(raw)
+		})
+		if err := VerifyEnvelope(ref.Sender, pub, ref.Recipient, changed); !errors.Is(err, ErrLayerEnvelopeInvalid) {
+			t.Fatalf("senderCopy=%t relay accepted stale generation: %v", senderCopy, err)
+		}
+		for _, readerID := range []*identity.Identity{author, recipient} {
+			if _, err := reader.DecryptForMessage(readerID, ref, pub, changed); !errors.Is(err, ErrLayerEnvelopeInvalid) {
+				t.Fatalf("senderCopy=%t endpoint accepted stale generation: %v", senderCopy, err)
+			}
 		}
 	}
 }

@@ -43,10 +43,10 @@ func ProvenPeer(t testing.TB, owner *identity.Identity) sessionv2.Peer {
 	}
 	done := make(chan result, 1)
 	go func() {
-		session, err := sessionv2.Accept(ctx, accepted, listenerLocal, protocol.Frame{Version: 32}, certificates, timeouts)
+		session, err := sessionv2.Accept(ctx, accepted, listenerLocal, protocol.Frame{Version: 33}, certificates, timeouts)
 		done <- result{session, err}
 	}()
-	if _, err := sessionv2.Dial(ctx, dialed, dialerLocal, protocol.Frame{Version: 32}, sessionv2.AnyPeer(), timeouts); err != nil {
+	if _, err := sessionv2.Dial(ctx, dialed, dialerLocal, protocol.Frame{Version: 33}, sessionv2.AnyPeer(), timeouts); err != nil {
 		t.Fatalf("sessionv2test: dial: %v", err)
 	}
 	got := <-done

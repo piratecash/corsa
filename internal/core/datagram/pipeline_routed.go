@@ -32,7 +32,7 @@ func (p *Pipeline) handleRouted(ctx context.Context, arrival inboundFrame) Inbou
 	if err != nil {
 		return droppedWithBan(DropMalformed, err)
 	}
-	transcript, err := protocol.BuildDatagramTranscript(frame, frame.Version.Network(p.network))
+	transcript, err := protocol.BuildDatagramTranscript(frame, p.network)
 	if err != nil {
 		return dropped(DropTranscript, err)
 	}
@@ -187,7 +187,7 @@ func (p *Pipeline) verifyRouted(
 	if !p.chargeVerify(arrival.budgetKey) {
 		return Deadlines{}, dropped(DropCryptoBudget, nil), true
 	}
-	if err := protocol.VerifyDatagramSignature(frame, frame.Version.Network(p.network)); err != nil {
+	if err := protocol.VerifyDatagramSignature(frame, p.network); err != nil {
 		return Deadlines{}, droppedWithBan(DropSignature, err), true
 	}
 	return deadlines, InboundResult{}, false

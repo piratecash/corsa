@@ -4,11 +4,8 @@
 
 ### Protocol 33 on mainnet
 
-Version 3 binds the datagram to `corsa-mainnet`. Version 2 selects the
-protocol 32 compatibility domain. The authenticated header includes the
-version. A reply uses the request format. The v2 examples below describe
-the compatibility format. A 32 relay drops a native v3 datagram. D4 carries
-its endpoint traffic inside the circuit, so it can still cross that relay.
+The only accepted header version is 3. It is part of the authenticated
+transcript bound to `corsa-mainnet`. Other versions are dropped before forwarding.
 
 ### 1. Purpose and scope
 
@@ -511,15 +508,15 @@ values are refused there.
 
 An independent implementation must reproduce this byte for byte. The vector is
 the golden fixture of this build
-(`internal/core/protocol/testdata/datagram_vector_v2.json`): header `v = 2`,
+(`internal/core/protocol/testdata/datagram_vector_v3.json`): header `v = 3`,
 base auth profile `av = 1`. Every segment of the transcript is exercised,
-because the v2 transcript has no optional segments left — the four that were
+because the v3 transcript has no optional segments left — the four that were
 optional belonged to `req_caps` and `ext` (§2.3).
 
 Network id:
 
 ```
-gazeta-devnet
+corsa-mainnet
 ```
 
 Private key seed (32 bytes, hex) and the public key derived from it:
@@ -537,7 +534,7 @@ readability, and the actual frame is the concatenation of these lines with no
 added whitespace and no line breaks, followed by a single terminating newline.
 
 ```json
-{"type":"datagram","v":2,"mode":"routed","class":"control",
+{"type":"datagram","v":3,"mode":"routed","class":"control",
 "src":"56475aa75463474c0285df5dbf2bcab73da65135",
 "dst":"00f39d89f345eb1613bb2fa02ee883a214a6a697",
 "ttl":10,"route_policy":"best","dtype":"delivery_receipt",
@@ -546,7 +543,7 @@ added whitespace and no line breaks, followed by a single terminating newline.
 "pubkey":"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
 "salt":"oKGio6SlpqeoqaqrrK2urw",
 "max_ttl":10,"time":1780000000,
-"sig":"Sfr2Hw9RmWy0DnmS33ow61vwZP4RMz3z1ummTq3ZQkLPA_si-_KWVCwG9q6xxZ1L9hg1ehr1Xw2WFFa6T37XCA"}}
+"sig":"R_lAdUb6PukE-j7FrEnJBVTvdL9B5qYq4yKaP_KTKi50gAi1EvaAz9-sMuiv5fGJX5lnBKWzfVQ5AcIQLS0dAA"}}
 ```
 
 The canonical line is 479 bytes of JSON plus one newline.
@@ -563,8 +560,8 @@ The transcript is 240 bytes (480 hex characters; the lines below are one value
 and are concatenated without separators):
 
 ```
-636f7273612d646174616772616d2d617574682d76310000000001010000000d67617a65
-74612d6465766e6574000000010200000006726f7574656400000007636f6e74726f6c00
+636f7273612d646174616772616d2d617574682d76310000000001010000000d636f7273
+612d6d61696e6e6574000000010300000006726f7574656400000007636f6e74726f6c00
 000004626573740000001456475aa75463474c0285df5dbf2bcab73da651350000001400
 f39d89f345eb1613bb2fa02ee883a214a6a6970000001064656c69766572795f72656365
 697074000000010a00000008000000006a18a50000000010a0a1a2a3a4a5a6a7a8a9aaab
@@ -578,8 +575,8 @@ Segment by segment, so a mismatch can be localised:
 |---|---|
 | domain tag + `0x00` | `636f7273612d646174616772616d2d617574682d7631` `00` |
 | `lp(av)` | `00000001` `01` |
-| `lp(network_id)` | `0000000d` `67617a6574612d6465766e6574` |
-| `lp(v)` | `00000001` `02` |
+| `lp(network_id)` | `0000000d` `636f7273612d6d61696e6e6574` |
+| `lp(v)` | `00000001` `03` |
 | `lp(mode)` | `00000006` `726f75746564` |
 | `lp(class)` | `00000007` `636f6e74726f6c` |
 | `lp(route_policy)` | `00000004` `62657374` |
@@ -600,8 +597,8 @@ and v2 transcripts of the same fields differ.
 Results:
 
 ```
-sha256(transcript) = 3c02e70a010a6f190c02fc4aa951e776638b7fb16436228a2397ee1a2796f2a6
-sig (base64url)    = Sfr2Hw9RmWy0DnmS33ow61vwZP4RMz3z1ummTq3ZQkLPA_si-_KWVCwG9q6xxZ1L9hg1ehr1Xw2WFFa6T37XCA
+sha256(transcript) = 78e53479e8373de9a213bed11ba528bb1532dfb3ee12dc78c6ab1ce8e6615bd8
+sig (base64url)    = R_lAdUb6PukE-j7FrEnJBVTvdL9B5qYq4yKaP_KTKi50gAi1EvaAz9-sMuiv5fGJX5lnBKWzfVQ5AcIQLS0dAA
 ```
 
 `sha256(transcript)` is the anti-replay key of this frame; `sig` is
@@ -2016,7 +2013,7 @@ whole type travels `routed`.
 
 **Wire-normative constants of this version** (a mismatch between two
 implementations shows up as a frame one node accepts and its neighbour drops):
-header `v = 3` (or `v = 2` for protocol 32), the mode/class matrix of §2.1; payload ceilings 4 KiB and
+header `v = 3`, the mode/class matrix of §2.1; payload ceilings 4 KiB and
 64 KiB; `MaxFrameLine` 128 KiB counted with the newline; hop budget and clamp
 10; the transcript of §3.2; the freshness window of `av = 1` ±5 minutes; the
 base replay window 5 minutes measured from `auth.time`; queue residence and
@@ -2118,11 +2115,8 @@ already carries the owner's set; nothing reads it for routing yet.
 
 ### Протокол 33 в основной сети
 
-Версия 3 привязывает датаграмму к `corsa-mainnet`. Версия 2 выбирает
-область совместимости с протоколом 32. Версия входит в подписанный заголовок.
-Ответ использует формат запроса. Примеры v2 ниже описывают совместимость.
-Посредник 32 отбрасывает датаграмму v3. Канал D4 передаёт данные внутри
-туннеля и может проходить через такого посредника.
+Узел принимает только версию заголовка 3. Версия входит в подписанный
+транскрипт с ID сети `corsa-mainnet`. Остальные версии отбрасываются до пересылки.
 
 ### 1. Назначение и границы
 
@@ -2621,15 +2615,15 @@ sig        = ed25519(sk_src, transcript)
 
 Независимая реализация обязана воспроизвести его побайтово. Вектор —
 эталонная фикстура этой сборки
-(`internal/core/protocol/testdata/datagram_vector_v2.json`): заголовок `v = 2`,
+(`internal/core/protocol/testdata/datagram_vector_v3.json`): заголовок `v = 3`,
 базовая версия аутентификации `av = 1`. Задействован каждый сегмент транскрипта,
-потому что в v2 опциональных сегментов не осталось: те четыре принадлежали
+потому что в v3 опциональных сегментов не осталось: те четыре принадлежали
 `req_caps` и `ext` (§2.3).
 
 Идентификатор сети:
 
 ```
-gazeta-devnet
+corsa-mainnet
 ```
 
 Seed приватного ключа (32 байта, hex) и выведенный из него публичный ключ:
@@ -2647,7 +2641,7 @@ pubkey = 03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8
 переводов строки, с одним завершающим переводом строки в конце.
 
 ```json
-{"type":"datagram","v":2,"mode":"routed","class":"control",
+{"type":"datagram","v":3,"mode":"routed","class":"control",
 "src":"56475aa75463474c0285df5dbf2bcab73da65135",
 "dst":"00f39d89f345eb1613bb2fa02ee883a214a6a697",
 "ttl":10,"route_policy":"best","dtype":"delivery_receipt",
@@ -2656,7 +2650,7 @@ pubkey = 03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8
 "pubkey":"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
 "salt":"oKGio6SlpqeoqaqrrK2urw",
 "max_ttl":10,"time":1780000000,
-"sig":"Sfr2Hw9RmWy0DnmS33ow61vwZP4RMz3z1ummTq3ZQkLPA_si-_KWVCwG9q6xxZ1L9hg1ehr1Xw2WFFa6T37XCA"}}
+"sig":"R_lAdUb6PukE-j7FrEnJBVTvdL9B5qYq4yKaP_KTKi50gAi1EvaAz9-sMuiv5fGJX5lnBKWzfVQ5AcIQLS0dAA"}}
 ```
 
 Каноническая строка — 479 байт JSON плюс один перевод строки.
@@ -2673,8 +2667,8 @@ pubkey = 03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8
 склеиваются без разделителей):
 
 ```
-636f7273612d646174616772616d2d617574682d76310000000001010000000d67617a65
-74612d6465766e6574000000010200000006726f7574656400000007636f6e74726f6c00
+636f7273612d646174616772616d2d617574682d76310000000001010000000d636f7273
+612d6d61696e6e6574000000010300000006726f7574656400000007636f6e74726f6c00
 000004626573740000001456475aa75463474c0285df5dbf2bcab73da651350000001400
 f39d89f345eb1613bb2fa02ee883a214a6a6970000001064656c69766572795f72656365
 697074000000010a00000008000000006a18a50000000010a0a1a2a3a4a5a6a7a8a9aaab
@@ -2688,8 +2682,8 @@ acadaeaf0000002003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664
 |---|---|
 | доменный тег + `0x00` | `636f7273612d646174616772616d2d617574682d7631` `00` |
 | `lp(av)` | `00000001` `01` |
-| `lp(network_id)` | `0000000d` `67617a6574612d6465766e6574` |
-| `lp(v)` | `00000001` `02` |
+| `lp(network_id)` | `0000000d` `636f7273612d6d61696e6e6574` |
+| `lp(v)` | `00000001` `03` |
 | `lp(mode)` | `00000006` `726f75746564` |
 | `lp(class)` | `00000007` `636f6e74726f6c` |
 | `lp(route_policy)` | `00000004` `62657374` |
@@ -2710,8 +2704,8 @@ acadaeaf0000002003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664
 Результаты:
 
 ```
-sha256(transcript) = 3c02e70a010a6f190c02fc4aa951e776638b7fb16436228a2397ee1a2796f2a6
-sig (base64url)    = Sfr2Hw9RmWy0DnmS33ow61vwZP4RMz3z1ummTq3ZQkLPA_si-_KWVCwG9q6xxZ1L9hg1ehr1Xw2WFFa6T37XCA
+sha256(transcript) = 78e53479e8373de9a213bed11ba528bb1532dfb3ee12dc78c6ab1ce8e6615bd8
+sig (base64url)    = R_lAdUb6PukE-j7FrEnJBVTvdL9B5qYq4yKaP_KTKi50gAi1EvaAz9-sMuiv5fGJX5lnBKWzfVQ5AcIQLS0dAA
 ```
 
 `sha256(transcript)` — анти-реплей-ключ этого кадра; `sig` —
@@ -4103,7 +4097,7 @@ payload, а по одному заголовку эту проверку сде�
 
 **Wire-нормативные константы этой версии** (расхождение двух реализаций
 проявляется как кадр, который один узел принял, а сосед дропнул): версия
-заголовка `v = 3` (для протокола 32 используется `v = 2`), матрица режимов и классов §2.1; потолки payload 4 КиБ и
+заголовка `v = 3`, матрица режимов и классов §2.1; потолки payload 4 КиБ и
 64 КиБ; `MaxFrameLine` 128 КиБ с учётом перевода строки; бюджет хопов и кламп 10;
 транскрипт §3.2; окно свежести профиля `av = 1` ±5 минут; базовое окно реплея
 5 минут от `auth.time`; queue residence и write grace 5 с (`control`) и 30 с

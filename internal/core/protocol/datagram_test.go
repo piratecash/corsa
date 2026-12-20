@@ -14,12 +14,12 @@ import (
 )
 
 // Shared wire fragments. They are the canonical spellings of the golden
-// vector (testdata/datagram_vector_v2.json), so a reject test differs from
+// vector (testdata/datagram_vector_v3.json), so a reject test differs from
 // an accept test by exactly the fragment under test.
 const (
 	// testDatagramNetwork is the network id of the golden vector
-	// (testdata/datagram_vector_v2.json) and today's node-level network name.
-	testDatagramNetwork = domain.NetworkID("gazeta-devnet")
+	// (testdata/datagram_vector_v3.json) and today's node-level network name.
+	testDatagramNetwork = domain.NetworkID(domain.MainnetID)
 
 	testDatagramSrcHex = "56475aa75463474c0285df5dbf2bcab73da65135"
 	testDatagramDstHex = "00f39d89f345eb1613bb2fa02ee883a214a6a697"
@@ -33,7 +33,7 @@ const (
 	testDatagramSig = "iBwfrY2oV0ak9ldu8lQaExBcGWT8F8ikGEaDNzw6xiNzqzbs7IYioCMoLsXMO3lVIim4-hlJCtX5qrTL6ChoCw"
 
 	fragType         = `"type":"datagram"`
-	fragVersion      = `"v":2`
+	fragVersion      = `"v":3`
 	fragModeRouted   = `"mode":"routed"`
 	fragModeRequest  = `"mode":"request"`
 	fragModeResponse = `"mode":"response"`

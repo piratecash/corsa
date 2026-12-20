@@ -344,7 +344,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		}
 		f := advertisedActualPair(t, s, peer)
 		v2 := advertisedFactFor(t, advertisedActualSnapshot(t, s), f.inbound.id, "inbound")
-		if !v2.ClaimSeen || v2.Identity.IsZero() || v2.Version < 32 {
+		if !v2.ClaimSeen || v2.Identity.IsZero() || v2.Version < 33 {
 			t.Fatal("genuine v2 original metadata missing", v2)
 		}
 		// Actual prepublication dialled Core is already a connection owner. This
@@ -403,14 +403,14 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		s.markPeerConnected(reverse.outbound.address, domain.PeerDirectionOutbound)
 		both := advertisedActualSnapshot(t, s)
 		out := advertisedFactFor(t, both, reverse.outbound.connID, "outbound")
-		if out.Identity != v2.Identity || out.Version < 32 {
+		if out.Identity != v2.Identity || out.Version < 33 {
 			t.Fatal("original outbound claim absent", out, v2)
 		}
 		s.rememberConnPeerAddr(f.inbound.id, protocol.Frame{Address: out.Identity.String(), Version: 30}, "127.0.0.1:64001")
 		conflict := advertisedActualSnapshot(t, s)
 		inbound := advertisedFactFor(t, conflict, f.inbound.id, "inbound")
 		outbound := advertisedFactFor(t, conflict, reverse.outbound.connID, "outbound")
-		if inbound.Identity != outbound.Identity || inbound.Version != 30 || outbound.Version < 32 || !inbound.Connected || !outbound.Connected || conflict.PeerOwnersAtCut < 3 {
+		if inbound.Identity != outbound.Identity || inbound.Version != 30 || outbound.Version < 33 || !inbound.Connected || !outbound.Connected || conflict.PeerOwnersAtCut < 3 {
 			t.Fatal("same-identity disagreement was collapsed", inbound, outbound, conflict)
 		}
 		// Auth-only mirror is not another announcement. Neither a real proof nor
@@ -449,14 +449,14 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		clock := newK3ActualClock()
 		request := advertisedActualRequest(clock.read, 32, 8, 256)
 		s := advertisedActualService(t, &request)
-		wire, core, id := advertisedActualInbound(t, s, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		wire, core, id := advertisedActualInbound(t, s, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		first := advertisedFactFor(t, advertisedActualSnapshot(t, s), id, "inbound")
-		if first.Identity != idPeerB || first.Version != 32 {
+		if first.Identity != idPeerB || first.Version != 33 {
 			t.Fatal("known raw claim absent", first)
 		}
 		s.applyK3AdvertisedInboundOpts(id, core, netcore.Options{LastActivity: time.Now()}, k3AdvertisedRawClaim{})
 		partial := advertisedFactFor(t, advertisedActualSnapshot(t, s), id, "inbound")
-		if !partial.ClaimSeen || partial.Identity != idPeerB || partial.Version != 32 {
+		if !partial.ClaimSeen || partial.Identity != idPeerB || partial.Version != 33 {
 			t.Fatal("partial metadata was treated as a new zero announcement", partial)
 		}
 		s.rememberConnPeerAddr(id, protocol.Frame{}, "10.0.0.9:5001")
@@ -465,7 +465,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		if !raw.ClaimSeen || !raw.Identity.IsZero() || raw.Version != 0 || zero.Status == "UNKNOWN" {
 			t.Fatal("raw absent input was masked or made a source gap", raw, zero)
 		}
-		if core.ProtocolVersion() != 32 || core.Identity() != idPeerB {
+		if core.ProtocolVersion() != 33 || core.Identity() != idPeerB {
 			t.Fatal("original ApplyOpts zero-skip policy changed")
 		}
 		registryUnregister(s, wire)
@@ -475,7 +475,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		s.registerInboundConnLocked(replacementWire, replacement, nil, nil)
 		s.peerMu.Unlock()
 		t.Cleanup(func() { replacement.Close(); registryUnregister(s, replacementWire) })
-		s.rememberConnPeerAddr(id, protocol.Frame{Address: idTargetX.String(), Version: 32}, "10.0.0.10:5002")
+		s.rememberConnPeerAddr(id, protocol.Frame{Address: idTargetX.String(), Version: 33}, "10.0.0.10:5002")
 		before := advertisedActualSnapshot(t, s)
 		// Actual production helper after its original lookup: old Core is deliberately
 		// supplied after genuine unregister/registry replacement. No test callback,
@@ -483,7 +483,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		s.applyK3AdvertisedInboundOpts(id, core, netcore.Options{Identity: idPeerB, ProtocolVersion: 30}, k3AdvertisedRawClaim{Seen: true, Identity: idPeerB, Version: 30})
 		after := advertisedActualSnapshot(t, s)
 		last := advertisedFactFor(t, after, id, "inbound")
-		if replacement.Identity() != idTargetX || replacement.ProtocolVersion() != 32 || last.Identity != idTargetX || last.Version != 32 || after.CompletedSequence != before.CompletedSequence {
+		if replacement.Identity() != idTargetX || replacement.ProtocolVersion() != 33 || last.Identity != idTargetX || last.Version != 33 || after.CompletedSequence != before.CompletedSequence {
 			t.Fatal("stale original lookup rewrote replacement metadata or observation", last, before, after)
 		}
 		// A completely late ConnID is also a no-op, never a new member.
@@ -584,7 +584,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		clock := newK3ActualClock()
 		request := advertisedActualRequest(clock.read, 32, 8, 256)
 		s := advertisedActualService(t, &request)
-		_, _, id := advertisedActualInbound(t, s, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		_, _, id := advertisedActualInbound(t, s, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		fallback := advertisedFactFor(t, advertisedActualSnapshot(t, s), id, "inbound")
 		if fallback.HealthPresent || !fallback.Connected {
 			t.Fatal("original inbound-only no-health fallback lost", fallback)
@@ -728,7 +728,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		clock := &advertisedProgramClock{}
 		request := advertisedActualRequest(clock.read, 32, 8, 256)
 		s := advertisedActualService(t, &request)
-		_, _, id := advertisedActualInbound(t, s, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		_, _, id := advertisedActualInbound(t, s, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		before := advertisedActualSnapshot(t, s)
 		t.Cleanup(s.connManager.shutdown)
 		run, wait, release := advertisedOwnedTasks(t)
@@ -801,7 +801,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		idleDone := run(func() { raced = s.k3AdvertisedSnapshot() })
 		wait(idleHit)
 		mutationDone := run(func() {
-			s.rememberConnPeerAddr(id, protocol.Frame{Address: idPeerB.String(), Version: 32}, "10.0.0.9:5001")
+			s.rememberConnPeerAddr(id, protocol.Frame{Address: idPeerB.String(), Version: 33}, "10.0.0.9:5001")
 		})
 		wait(mutationDone)
 		release(allowIdle)
@@ -816,7 +816,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		clock := &advertisedProgramClock{}
 		request := advertisedActualRequest(clock.read, 32, 8, 256)
 		s := advertisedActualService(t, &request)
-		_, core, id := advertisedActualInbound(t, s, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		_, core, id := advertisedActualInbound(t, s, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		_ = advertisedActualSnapshot(t, s)
 		detached := advertisedActualSnapshot(t, s)
 		if len(detached.Facts) == 0 {
@@ -872,7 +872,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		capClock := newK3ActualClock()
 		capReq := advertisedActualRequest(capClock.read, 1, 8, 64)
 		limited := advertisedActualService(t, &capReq)
-		advertisedActualInbound(t, limited, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		advertisedActualInbound(t, limited, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		capBefore := advertisedActualSnapshot(t, limited)
 		_, _, second := advertisedActualInbound(t, limited, protocol.Frame{Address: idTargetX.String(), Version: 30})
 		capAfter := advertisedActualSnapshot(t, limited)
@@ -909,7 +909,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		panicClock := &advertisedProgramClock{}
 		panicReq := advertisedActualRequest(panicClock.read, 8, 8, 64)
 		panicSvc := advertisedActualService(t, &panicReq)
-		_, panicCore, panicID := advertisedActualInbound(t, panicSvc, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		_, panicCore, panicID := advertisedActualInbound(t, panicSvc, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		panicBefore := advertisedActualSnapshot(t, panicSvc)
 		panicClock.set(advertisedClockStep{value: 1000 * time.Second}, advertisedClockStep{value: 1001 * time.Second, hook: func() { panic("controlled actual After clock panic") }})
 		didPanic := func() (panicked bool) {
@@ -925,7 +925,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		unwindClock := newK3ActualClock()
 		unwindReq := advertisedActualRequest(unwindClock.read, 8, 8, 64)
 		unwindSvc := advertisedActualService(t, &unwindReq)
-		advertisedActualInbound(t, unwindSvc, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		advertisedActualInbound(t, unwindSvc, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		unwindBefore := advertisedActualSnapshot(t, unwindSvc)
 		badWire := newNoIOConn(t, &net.TCPAddr{IP: net.IPv4(10, 0, 0, 80), Port: 5003})
 		badID := unwindSvc.allocateConnID("advertised_negative_unwind", "10.0.0.80:64646")
@@ -1010,7 +1010,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		regressClock := newK3ActualClock()
 		regressReq := advertisedActualRequest(regressClock.read, 8, 8, 64)
 		regressSvc := advertisedActualService(t, &regressReq)
-		_, regressCore, regressID := advertisedActualInbound(t, regressSvc, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		_, regressCore, regressID := advertisedActualInbound(t, regressSvc, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		regressBefore := advertisedActualSnapshot(t, regressSvc)
 		regressClock.configure(0, 0, nil)
 		regressSvc.rememberConnPeerAddr(regressID, protocol.Frame{Address: idPeerB.String(), Version: 30}, "10.0.0.9:5001")
@@ -1022,7 +1022,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		cutClock := &advertisedProgramClock{}
 		cutReq := advertisedActualRequest(cutClock.read, 8, 8, 64)
 		cutSvc := advertisedActualService(t, &cutReq)
-		_, cutCore, cutID := advertisedActualInbound(t, cutSvc, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		_, cutCore, cutID := advertisedActualInbound(t, cutSvc, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		cutClock.set(advertisedClockStep{value: 1000 * time.Second})
 		closedCut := advertisedActualSnapshot(t, cutSvc)
 		if closedCut.Cut.After != 1000*time.Second {
@@ -1043,7 +1043,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		crossSvc := advertisedActualService(t, &crossReq)
 		crossCM := crossSvc.connManager
 		t.Cleanup(crossCM.shutdown)
-		_, crossCore, crossID := advertisedActualInbound(t, crossSvc, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		_, crossCore, crossID := advertisedActualInbound(t, crossSvc, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		crossBefore := advertisedActualSnapshot(t, crossSvc)
 		// The CM transaction has ALREADY completed before the new peer Begin.
 		// No idle Snapshot closes a newer cut between them. The new Before must
@@ -1073,7 +1073,7 @@ func TestK3AdvertisedActualOwners(t *testing.T) {
 		equalClock.configure(0, 0, nil)
 		equalReq := advertisedActualRequest(equalClock.read, 8, 8, 64)
 		equalSvc := advertisedActualService(t, &equalReq)
-		advertisedActualInbound(t, equalSvc, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		advertisedActualInbound(t, equalSvc, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		if equal := advertisedActualSnapshot(t, equalSvc); equal.Status != "NO_PROGRESS" || equal.CoveredSequence == 0 {
 			t.Fatal("equal clocks were a gap or falsely positive temporal progress", equal)
 		}

@@ -130,7 +130,7 @@ func (d DatagramFrame) Validate() error {
 // signing, where the signature is the value being produced and the
 // transcript covers everything except it (docs/protocol/datagram.md §3.2).
 func (d DatagramFrame) validate(requireSig bool) error {
-	if d.Version != domain.DatagramHeaderVersion && d.Version != domain.DatagramVersion32 {
+	if d.Version != domain.DatagramHeaderVersion {
 		return fmt.Errorf("%w: %d", ErrDatagramUnknownVersion, d.Version)
 	}
 	rule, ok := domain.DatagramModeRuleFor(d.Mode)

@@ -20,8 +20,6 @@ var ErrInvalidLayerKeyRequest = errors.New("domain: invalid layer key request")
 // decision reads it: whose it is, its seq, its layer_keys statement, and
 // where it came from.
 type VerifiedRecordView struct {
-	// Mainnet confirms the owner also signed this key record for protocol 32.
-	Mainnet   bool
 	Peer      PeerIdentity
 	Seq       IdentityRecordSeq
 	LayerKeys RecordLayerKeys
@@ -40,10 +38,9 @@ type VerifiedRecordView struct {
 // LayerKeyRequest names the layer key the service wants for one contact.
 //
 // Pinned is the key id the service has already pinned for the contact's
-// best generation, when it has one. The node then fetches exactly that key,
-// whatever the record it reads now announces: a generation's key never
-// changes, so a record naming another id is a conflict the service counts,
-// never a key to fetch.
+// best generation, when it has one. A pinned generation can only be
+// fetched under its exact KID. A verified higher generation can supersede
+// the previous one, including during local profile upgrades.
 type LayerKeyRequest struct {
 	Network NetworkID
 	Peer    PeerIdentity

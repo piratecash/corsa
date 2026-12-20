@@ -22,12 +22,12 @@ type d4Keys struct {
 	Material []byte                        `json:"key_material"`
 }
 
-func (s *Service) d4AnswerKeys(conn net.Conn, network domain.NetworkID) {
-	record, body := s.recordForNetwork(network)
+func (s *Service) d4AnswerKeys(conn net.Conn) {
+	record, body := s.SelfIdentityRecord()
 	if s.cfg.DisableDirectMessages || !body.DM {
 		return
 	}
-	key, err := s.identity.LayerEncapsulationKey(network, domain.LayerKindMLKEM768, domain.PublishedGeneration(network))
+	key, err := s.OwnLayerKey()
 	if err != nil {
 		return
 	}
@@ -42,12 +42,20 @@ func (s *Service) d4ResolveKeys(parent context.Context, req domain.LayerKeyReque
 	defer cancel()
 	stop := context.AfterFunc(s.runCtx, cancel)
 	defer stop()
+	lookup, first, secret, err := s.lookupD2(ctx, req.Peer, true)
+	if err != nil {
+		return domain.LayerKeyResult{}, false
+	}
+	p := &d4Path{request: lookup.Request, down: first.core}
+	if !s.d4Reserve(p) {
+		return domain.LayerKeyResult{}, false
+	}
 	var result domain.LayerKeyResult
-	_ = s.dialD4(ctx, req.Peer, 2, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer, packet d4Message) {
+	s.d4Session(ctx, p, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer) {
 		if ctx.Err() != nil || peer.Identity != req.Peer {
 			return
 		}
-		packet.Message = protocol.Frame{Type: d4GetKeys}
+		packet := d4Message{Secret: secret, Ticket: lookup.Answer, Message: protocol.Frame{Type: d4GetKeys}}
 		if err := json.NewEncoder(conn).Encode(packet); err != nil {
 			return
 		}
@@ -56,7 +64,7 @@ func (s *Service) d4ResolveKeys(parent context.Context, req domain.LayerKeyReque
 		if err != nil || json.Unmarshal(raw, &answer) != nil || ctx.Err() != nil {
 			return
 		}
-		result = s.adoptD4KeysFor(req, answer, domain.PeerNetwork(peer.Intro.Version))
+		result = s.d4AdoptKeys(req, answer)
 	})
 	return result, result.Key.Present()
 }
@@ -65,19 +73,16 @@ func (s *Service) d4ResolveKeys(parent context.Context, req domain.LayerKeyReque
 // before publishing even the box key. Absence, a stale record or a pin
 // conflict cannot authorize sending a classic-only message.
 func (s *Service) d4AdoptKeys(req domain.LayerKeyRequest, answer d4Keys) domain.LayerKeyResult {
-	return s.adoptD4KeysFor(req, answer, req.Network)
-}
-func (s *Service) adoptD4KeysFor(req domain.LayerKeyRequest, answer d4Keys, network domain.NetworkID) domain.LayerKeyResult {
 	var material protocol.KeyMaterialResponse
 	if req.Network != s.LayerNetwork() || req.Kind != domain.LayerKindMLKEM768 || material.UnmarshalBinary(answer.Material) != nil {
 		return domain.LayerKeyResult{}
 	}
-	body, err := protocol.VerifyIdentityRecord(answer.Record, network, req.Peer)
+	body, err := protocol.VerifyIdentityRecord(answer.Record, req.Network, req.Peer)
 	if err != nil || !body.DM {
 		return domain.LayerKeyResult{}
 	}
 	advertised, ok := body.LayerKeys.ForKind(req.Kind).BestSupported()
-	if !ok || material.Key.Gen != domain.PublishedGeneration(network) || !advertised.Names(material.Key) {
+	if !ok || material.Key.Gen != domain.PublishedGeneration(req.Network) || !advertised.Names(material.Key) {
 		return domain.LayerKeyResult{}
 	}
 	if pin, pinned := req.Pinned.Get(); pinned && material.Key.Gen <= pin.Gen && !pin.Names(material.Key) {
@@ -86,7 +91,7 @@ func (s *Service) adoptD4KeysFor(req domain.LayerKeyRequest, answer d4Keys, netw
 	if _, err := mlkem.NewEncapsulationKey768(material.Key.EK); err != nil {
 		return domain.LayerKeyResult{}
 	}
-	view, err := s.adoptLiveLayerRecord(network, answer.Record, body, time.Now())
+	view, err := s.adoptLiveLayerRecord(req.Network, answer.Record, body, time.Now())
 	if err != nil {
 		return domain.LayerKeyResult{}
 	}

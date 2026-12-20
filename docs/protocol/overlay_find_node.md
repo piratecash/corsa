@@ -1,11 +1,11 @@
-# FIND_NODE v1 / v2
+# FIND_NODE v2
 
 ```mermaid
 sequenceDiagram
-    participant A as A (light, 32)
-    participant R1 as R1 (xor, 32)
-    participant R2 as R2 (xor, 32)
-    participant T as T (light, 32)
+    participant A as A (light, 33)
+    participant R1 as R1 (xor, 33)
+    participant R2 as R2 (xor, 33)
+    participant T as T (light, 33)
     A->>R1: Connect
     T->>R2: Connect
     A->>R1: FIND_NODE v2 · C
@@ -176,21 +176,14 @@ decryption and file hash checks still apply. Loss of the path parks an
 unfinished download if mesh is still absent. The periodic sweep can open
 a fresh session and resume from the validated partial file.
 
-### Protocols 33 and 32
+### Protocol 33
 
-Peer sessions require protocol 32 or later. A local lookup sends FIND_NODE v2 over
+Peer sessions require protocol 33 or later. A local lookup sends FIND_NODE v2 over
 `corsa-mainnet`. Each relay preserves the request version, target and challenge.
 It restores the hop ID on the way back. At each hop `answer.v` must equal
 `request.v`. Verification uses one domain and proves possession of T's key.
-The v1 frame format remains distinct from v2 even for the same challenge.
-Frame versions are independent of peer protocol numbers.
-
-The D4 target checks the ticket against the version of the reserved request.
-D4 binds its ticket secret and nested TLS proof to `corsa-mainnet` between
-33 endpoints, including through a 32 relay. A 32 endpoint requires the
-`gazeta-devnet` base. If the authenticated version corrects the initial
-estimate, the initiator requests a fresh ticket within the same budget
-before sending any data. This can delay first contact until the window resets.
+Mainnet rejects v1 requests. D4 checks the ticket against the reserved request.
+The ticket secret and nested TLS proof both use `corsa-mainnet`.
 A failed proof ends the attempt.
 The DM envelope has its [own end-to-end choice](layered-encryption.md).
 
@@ -205,7 +198,7 @@ versions are refused. Field names are case sensitive. Marshaling emits exactly t
 | `find_node` | `type`, `v`, `id`, `target`, `challenge` |
 | `find_node_answer` | `type`, `v`, `id`, `target`, `pubkey`, `sig` |
 
-`v` is 1 or 2. `id` is an unsigned 64-bit integer local to a session and direction, including 0; it must
+On mainnet `v` is 2. `id` is an unsigned 64-bit integer local to a session and direction, including 0; it must
 be present. `target` is a nonzero 20-byte identity encoded as 40 lowercase hexadecimal characters.
 `challenge` is exactly 32 public bytes in canonical unpadded URL base64 (43 characters). `pubkey`
 is exactly 32 bytes in canonical standard padded base64 (44 characters). `sig` is exactly 64 bytes
@@ -241,12 +234,9 @@ The initiator verifies the returned body against its retained request and sessio
 across up to three recipients, while each reply uses its own session's request ID. A local reservation,
 consumed permit or composed diagnostic sample is not AdmittedAtT or a network answer acknowledgement.
 
-With the same target and challenge, the v2 transcript for `corsa-mainnet` is 93 bytes.
-Its SHA-256 is `da2bb2a284d6d571b9a9f875f32bdd532982dc34f976fc16df478f0281486408`.
-
-The v1 test vector uses network `gazeta-devnet`, ID 1, target
-`ba8112fa4ba3d6f934b2ad2aa06966023d56e1ee` and challenge bytes `30` through `4f` (hex). The transcript
-is 93 bytes; its SHA-256 is `5cb7e64704431c96f0eb7883b6b6909a26bf115f2b02f48878c6e8852c6c0dfe`.
+The v2 test vector (signing seed `00` through `1f` in hex) uses network `corsa-mainnet`, ID 1, target
+`56475aa75463474c0285df5dbf2bcab73da65135` and challenge bytes `30` through `4f` (hex). The transcript
+is 93 bytes; its SHA-256 is `076c943f3a4931bc6e89401b82b1c849d7e3dd6e3cb000935a89bb81c69836af`.
 Exact request/answer bytes and the published target signature are pinned by
 `internal/core/protocol/find_node_test.go`. Negative cases include changed network, ID, target and
 challenge, small-order keys, null/overflow fields, unknown fields and noncanonical base64.
@@ -399,31 +389,15 @@ ID, подпись, разрешение на приём сообщений, п�
 загрузку на паузу. При следующей успешной попытке она продолжается
 с проверенного смещения в частичном файле.
 
-### Протоколы 33 и 32
+### Протокол 33
 
-Для соединения нужен протокол 32 или выше. Локальный поиск отправляет FIND_NODE v2
+Для соединения нужен протокол 33 или выше. Локальный поиск отправляет FIND_NODE v2
 через `corsa-mainnet`. Посредник сохраняет версию, цель и challenge запроса.
 На обратном пути он восстанавливает локальный ID. На каждом участке `answer.v`
 должно совпадать с `request.v`. Подпись проверяется в одной области и подтверждает
-владение ключом T. Даже при одинаковом challenge задания v1 и v2 разделены.
-У кадров и протокола соединения своя нумерация версий.
-
-В D4 цель проверяет билет по сохранённому запросу. Для хеша секрета и
-вложенной TLS-сессии между двумя узлами 33 используется `corsa-mainnet`,
-в том числе через посредника 32. Если один из участников переписки работает
-на 32, нужен `gazeta-devnet`. При расхождении предполагаемой и подтверждённой
-версий инициатор до отправки данных запрашивает новый билет в пределах общего
-лимита. Первая доставка может ждать обновления лимита. Ошибка проверки
-подписи завершает попытку.
-
-```mermaid
-flowchart TD
-    A["A · 33"] --> R["FIND_NODE v2 · посредник 32 или 33"]
-    R --> T["Проверить версию T во вложенной TLS-сессии"]
-    T -->|33| M["corsa-mainnet · запись v2 · поколение 2"]
-    T -->|32| C["Совместимость 32 · запись v1 · поколение 1"]
-    T -->|Ошибка| X["Остановить попытку"]
-```
+владение ключом T. Основная сеть отклоняет запросы v1.
+В D4 цель проверяет билет по сохранённому запросу. Хеш секрета билета и
+вложенная TLS-сессия используют `corsa-mainnet`. Ошибка проверки подписи завершает попытку.
 [Формат личного сообщения](layered-encryption.md) выбирают сами участники переписки.
 
 ### Кодирование кадров
@@ -437,7 +411,7 @@ flowchart TD
 | `find_node` | `type`, `v`, `id`, `target`, `challenge` |
 | `find_node_answer` | `type`, `v`, `id`, `target`, `pubkey`, `sig` |
 
-`v` равен 1 или 2. `id` — обязательное беззнаковое 64-битное число, локальное сессии и направлению;
+В основной сети `v` равен 2. `id` — обязательное беззнаковое 64-битное число, локальное сессии и направлению;
 значение 0 допустимо. `target` — ненулевая identity из 20 байт, 40 строчных hex-символов. `challenge`
 содержит ровно 32 публичных байта в каноническом URL base64 без padding (43 символа). `pubkey` —
 32 байта в каноническом стандартном base64 с padding (44 символа). `sig` — 64 байта в каноническом
@@ -473,12 +447,9 @@ URL base64 без padding (86 символов). Полей `issued_at`, адр�
 трёх получателей, envelope ID каждого ответа соответствует его сессии. Локальный reservation,
 consumed permit или diagnostic snapshot не являются AdmittedAtT либо сетевым подтверждением ответа.
 
-Для той же цели и challenge транскрипт v2 с ID `corsa-mainnet` занимает 93 байта.
-Его SHA-256 равен `da2bb2a284d6d571b9a9f875f32bdd532982dc34f976fc16df478f0281486408`.
-
-Вектор v1 использует сеть `gazeta-devnet`, ID 1, цель `ba8112fa4ba3d6f934b2ad2aa06966023d56e1ee`, challenge —
+Вектор v2 (байты seed от `00` до `1f` в hex) использует сеть `corsa-mainnet`, ID 1, цель `56475aa75463474c0285df5dbf2bcab73da65135`, challenge —
 байты от `30` до `4f` включительно (hex). Транскрипт имеет 93 байта; SHA-256 равен
-`5cb7e64704431c96f0eb7883b6b6909a26bf115f2b02f48878c6e8852c6c0dfe`. Точные JSON и опубликованная
+`076c943f3a4931bc6e89401b82b1c849d7e3dd6e3cb000935a89bb81c69836af`. Точные JSON и опубликованная
 подпись цели закреплены в `internal/core/protocol/find_node_test.go`. Негативные случаи проверяют
 смену сети, ID, цели и вызова, ключи малого порядка, null/overflow, неизвестные поля и неканонический
 base64.

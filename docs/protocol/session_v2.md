@@ -8,18 +8,14 @@ The [measurement scope](../operations/d1-release-decision-proposal.md#measuremen
 
 ## English
 
-### Protocols 33 and 32 on mainnet
+### Protocol 33 on mainnet
 
 Ordinary peer sessions require TLS 1.3 and offer only `corsa/2/mainnet`.
 The two introductions and exporter-bound proofs use `corsa-mainnet`.
-Each side rejects an introduction with a version below 32 before trusting
-the peer. A peer running 32 may still advertise a lower minimum.
-Plaintext probes receive no reply. A failed proof ends the connection.
-
-Nested D4 sessions prefer `corsa/2/overlay/mainnet` with the proof domain
-`corsa-mainnet/overlay_dm_v1/<challenge hex>`. Only a peer proving version 32
-may negotiate `corsa/2` and the corresponding v32 domain. A version mismatch
-terminates the handshake.
+The minimum protocol version is 33. Both endpoints check the peer's version
+before establishing trust. Plaintext probes receive no reply.
+Nested D4 sessions require `corsa/2/overlay/mainnet` with the proof domain
+`corsa-mainnet/overlay_dm_v1/<challenge hex>`. A failed proof ends the connection.
 [Key records](identity-lookup.md), [messages and receipts](layered-encryption.md)
 and [FIND_NODE](overlay_find_node.md) have independent format versions.
 Saved links remain importable. New QR codes, clipboard links and local
@@ -338,15 +334,15 @@ Go never initiates TLS `KeyUpdate`. Each end counts its own records as `writes +
 
 ### Vectors
 
-Listener seed `01…20`, dialer seed `21…40`, `E = 55…74`, network `gazeta-devnet`.
+Listener seed `01…20`, dialer seed `21…40`, `E = 55…74`, network `corsa-mainnet`.
 
 ```
-P_L (71 B) = 636f7273612d73657373696f6e2d76322d70726f6f6600000d67617a6574612d6465766e65740255565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374
-sig L      = 74e805b8cf5ef320a547f1511ec1468f0694bd2a8719444db76aca4512adef006f8be1d5429b9fe913cb9d7a7e641208a9de09e3c480f19df2c8d9de831e680a
-{"type":"session_proof","signature":"dOgFuM9e8yClR_FRHsFGjwaUvSqHGURNt2rKRRKt7wBvi-HVQpuf6RPLnXp-ZBIIqd4J48SA8Z3yyNnegx5oCg"}
-P_D (71 B) = 636f7273612d73657373696f6e2d76322d70726f6f6600000d67617a6574612d6465766e65740155565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374
-sig D      = 914a3f9ae1cf2b98e50fd76ece8d65eb528a0d497b94e56deb1dd12c89cb612e9d8eff853a45fde89b34ec940b1450fac3059f8b09bf7dc29dcdae556d9a200f
-{"type":"session_proof","signature":"kUo_muHPK5jlD9duzo1l61KKDUl7lOVt6x3RLInLYS6djv-FOkX96Js07JQLFFD6wwWfiwm_fcKdza5VbZogDw"}
+P_L (71 B) = 636f7273612d73657373696f6e2d76322d70726f6f6600000d636f7273612d6d61696e6e65740255565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374
+sig L      = 7935f74486139445d5537c50e6d451c94ec24b63aadf5f526ee7f6551cd688ec78593dcb5c118d37a7410a242d33fd62052f06bbe380825baaaacb739a5b5001
+{"type":"session_proof","signature":"eTX3RIYTlEXVU3xQ5tRRyU7CS2Oq319Sbuf2VRzWiOx4WT3LXBGNN6dBCiQtM_1iBS8Gu-OAgluqqstzmltQAQ"}
+P_D (71 B) = 636f7273612d73657373696f6e2d76322d70726f6f6600000d636f7273612d6d61696e6e65740155565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374
+sig D      = 68cf9c63209dea1c2f16f282fa2bf7bdbd28f536fb547ca884620bf2906d5956a2fd6a933e6a17575db6b93188ede9669afcdf99cd4d8810ac785da20819de08
+{"type":"session_proof","signature":"aM-cYyCd6hwvFvKC-iv3vb0o9Tb7VHyohGIL8pBtWVai_WqTPmoXV122uTGI7elmmvzfmc1NiBCseF2iCBneCA"}
 ```
 
 Each of these must verify `false`:
@@ -431,18 +427,14 @@ Local business ports are implemented and tested separately. Public confirm and v
 
 ## Русский
 
-### Протоколы 33 и 32 в основной сети
+### Протокол 33 в основной сети
 
 Пиры устанавливают TLS 1.3 и предлагают только `corsa/2/mainnet`.
 Обе стороны используют `corsa-mainnet` в приветствиях и доказательствах,
-привязанных к TLS. Узел отклоняет версию ниже 32 до установления доверия.
-Пир с версией 32 может объявлять меньший минимум. Открытые пробы остаются
-без ответа. При ошибке проверки узел закрывает соединение.
-
-Вложенная сессия D4 предпочитает ALPN `corsa/2/overlay/mainnet` с областью подписи
-`corsa-mainnet/overlay_dm_v1/<challenge в hex>`. Вариант `corsa/2` с прежним ID
-допустим только для пира, подтвердившего версию 32. Несоответствие версии
-прерывает установку сессии.
+привязанных к TLS. Узел отклоняет версию ниже 33 до установления доверия.
+Открытые пробы остаются без ответа. Вложенная сессия D4 требует ALPN
+`corsa/2/overlay/mainnet` с областью подписи `corsa-mainnet/overlay_dm_v1/<challenge в hex>`.
+При ошибке проверки узел закрывает соединение.
 [Записи ключей](identity-lookup.md), [сообщения и квитанции](layered-encryption.md)
 и [FIND_NODE](overlay_find_node.md) используют свои версии форматов.
 Сохранённые ссылки можно импортировать. Новые QR-коды, копируемые ссылки
@@ -762,15 +754,15 @@ Go никогда не инициирует TLS `KeyUpdate`. Каждая сто
 
 ### Векторы
 
-Seed слушателя `01…20`, seed дозвонившегося `21…40`, `E = 55…74`, сеть `gazeta-devnet`.
+Seed слушателя `01…20`, seed дозвонившегося `21…40`, `E = 55…74`, сеть `corsa-mainnet`.
 
 ```
-P_L (71 B) = 636f7273612d73657373696f6e2d76322d70726f6f6600000d67617a6574612d6465766e65740255565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374
-sig L      = 74e805b8cf5ef320a547f1511ec1468f0694bd2a8719444db76aca4512adef006f8be1d5429b9fe913cb9d7a7e641208a9de09e3c480f19df2c8d9de831e680a
-{"type":"session_proof","signature":"dOgFuM9e8yClR_FRHsFGjwaUvSqHGURNt2rKRRKt7wBvi-HVQpuf6RPLnXp-ZBIIqd4J48SA8Z3yyNnegx5oCg"}
-P_D (71 B) = 636f7273612d73657373696f6e2d76322d70726f6f6600000d67617a6574612d6465766e65740155565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374
-sig D      = 914a3f9ae1cf2b98e50fd76ece8d65eb528a0d497b94e56deb1dd12c89cb612e9d8eff853a45fde89b34ec940b1450fac3059f8b09bf7dc29dcdae556d9a200f
-{"type":"session_proof","signature":"kUo_muHPK5jlD9duzo1l61KKDUl7lOVt6x3RLInLYS6djv-FOkX96Js07JQLFFD6wwWfiwm_fcKdza5VbZogDw"}
+P_L (71 B) = 636f7273612d73657373696f6e2d76322d70726f6f6600000d636f7273612d6d61696e6e65740255565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374
+sig L      = 7935f74486139445d5537c50e6d451c94ec24b63aadf5f526ee7f6551cd688ec78593dcb5c118d37a7410a242d33fd62052f06bbe380825baaaacb739a5b5001
+{"type":"session_proof","signature":"eTX3RIYTlEXVU3xQ5tRRyU7CS2Oq319Sbuf2VRzWiOx4WT3LXBGNN6dBCiQtM_1iBS8Gu-OAgluqqstzmltQAQ"}
+P_D (71 B) = 636f7273612d73657373696f6e2d76322d70726f6f6600000d636f7273612d6d61696e6e65740155565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374
+sig D      = 68cf9c63209dea1c2f16f282fa2bf7bdbd28f536fb547ca884620bf2906d5956a2fd6a933e6a17575db6b93188ede9669afcdf99cd4d8810ac785da20819de08
+{"type":"session_proof","signature":"aM-cYyCd6hwvFvKC-iv3vb0o9Tb7VHyohGIL8pBtWVai_WqTPmoXV122uTGI7elmmvzfmc1NiBCseF2iCBneCA"}
 ```
 
 

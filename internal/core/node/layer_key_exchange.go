@@ -111,27 +111,18 @@ type layerKeySlot struct {
 // would only turn a request into CPU work for whoever sends it.
 type servedLayerKeyAnswers map[layerKeySlot][]byte
 
-// servedLayerKeys derives this node's own answers for every generation it
-// supports. Only public keys leave the derivation; the seeds stay inside
-// the identity.
+// Only the published generation is served. Earlier keys are for local archive reads.
 func servedLayerKeys(id *identity.Identity, network domain.NetworkID) (servedLayerKeyAnswers, error) {
-	served := make(servedLayerKeyAnswers, int(domain.MaxSupportedLayerGen))
-	for gen := domain.FirstLayerGeneration; gen <= domain.MaxSupportedLayerGen; gen++ {
-		keyNetwork := network
-		if network == domain.MainnetID && gen == domain.FirstLayerGeneration {
-			keyNetwork = domain.LegacyMainnetID
-		}
-		key, err := id.LayerEncapsulationKey(keyNetwork, domain.LayerKindMLKEM768, gen)
-		if err != nil {
-			return nil, fmt.Errorf("key_material: derive the served key of generation %d: %w", uint64(gen), err)
-		}
-		answer, err := protocol.KeyMaterialResponse{Key: key}.MarshalBinary()
-		if err != nil {
-			return nil, fmt.Errorf("key_material: encode the served key of generation %d: %w", uint64(gen), err)
-		}
-		served[layerKeySlot{kind: key.Kind, gen: key.Gen}] = answer
+	gen := domain.PublishedGeneration(network)
+	key, err := id.LayerEncapsulationKey(network, domain.LayerKindMLKEM768, gen)
+	if err != nil {
+		return nil, fmt.Errorf("key_material: derive the served key of generation %d: %w", uint64(gen), err)
 	}
-	return served, nil
+	answer, err := protocol.KeyMaterialResponse{Key: key}.MarshalBinary()
+	if err != nil {
+		return nil, fmt.Errorf("key_material: encode the served key of generation %d: %w", uint64(gen), err)
+	}
+	return servedLayerKeyAnswers{{kind: key.Kind, gen: key.Gen}: answer}, nil
 }
 
 // layerKeyTimers is where a fetch waits. Production waits on the runtime's
@@ -444,6 +435,9 @@ type layerKeyFetch struct {
 // request, ErrLayerKeyNotReceived when the budget ran out, or the error of
 // ctx (or of the node stopping).
 func (s *Service) RequestLayerKey(ctx context.Context, target domain.PeerIdentity, want domain.LayerKeyAnnouncement) (domain.LayerPublicKey, error) {
+	if want.Gen != domain.MainnetLayerGeneration {
+		return domain.LayerPublicKey{}, ErrLayerKeyRequestInvalid
+	}
 	layer := s.datagramLayer()
 	if layer == nil || layer.pipeline == nil || layer.layerKeys == nil {
 		return domain.LayerPublicKey{}, ErrLayerKeyChannelUnavailable
@@ -544,12 +538,8 @@ func (x *layerKeyExchange) sendRequest(
 	if err != nil {
 		return keyMaterialSendResult{}, err
 	}
-	version := domain.DatagramHeaderVersion
-	if req.want.Gen == domain.FirstLayerGeneration {
-		version = domain.DatagramVersion32
-	}
 	frame := protocol.DatagramFrame{
-		Version: version, Mode: domain.DatagramModeRequest, Class: domain.DatagramClassControl,
+		Version: domain.DatagramHeaderVersion, Mode: domain.DatagramModeRequest, Class: domain.DatagramClassControl,
 		Src: label, Dst: req.target, TTL: domain.DatagramDefaultMaxHops, RoutePolicy: domain.RoutePolicyBest,
 		DType: domain.DTypeKeyMaterial, Payload: payload,
 	}

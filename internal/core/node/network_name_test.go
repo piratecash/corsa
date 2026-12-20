@@ -20,13 +20,13 @@ func TestLocalNetworkNameByClientVersion(t *testing.T) {
 		network        string
 	}{
 		{"ping", "pong", 0, config.DefaultNetwork},
-		{"hello", "error", 31, ""},
-		{"ping", "pong", 32, config.DefaultNetwork},
-		{"hello", "welcome", 32, config.DefaultNetwork},
+		{"hello", "error", 32, ""},
+		{"ping", "pong", 33, config.DefaultNetwork},
+		{"hello", "welcome", 33, config.DefaultNetwork},
 	} {
 		got := svc.HandleLocalFrame(protocol.Frame{Type: tc.command, Version: tc.version})
-		if tc.reply == "error" && (got.Code != protocol.ErrCodeIncompatibleProtocol || got.MinimumProtocolVersion != 32) {
-			t.Fatalf("protocol 31 was not refused at floor 32: %+v", got)
+		if tc.reply == "error" && (got.Code != protocol.ErrCodeIncompatibleProtocol || got.MinimumProtocolVersion != 33) {
+			t.Fatalf("protocol 32 was not refused at floor 33: %+v", got)
 		}
 		if got.Type != tc.reply || got.Network != tc.network {
 			t.Fatalf("%s v%d returned %s for %q", tc.command, tc.version, got.Type, got.Network)

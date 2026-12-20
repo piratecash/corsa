@@ -4,17 +4,37 @@
 
 ### Protocol 33 on mainnet
 
-The recipient's verified generation selects the format. Generation 2 uses
-`corsa-mainnet` for ML-KEM key derivation, KIDs, the HPKE context and
-the v2 receipt. Both signed copies carry `mp2.`. Generation 1 selects
-the 32 compatibility keys. A matching v1 record with the mainnet proof
-selects `mp1.` (mainnet HPKE and receipt), otherwise `lp1.` applies.
-Relays cannot select the format. A failed authentication ends the attempt.
+Mainnet requires protocol 33. Both signed copies of a layered DM use `mp2.`.
+ML-KEM keys (generation 2), KIDs, the HPKE context and v2 receipts use
+`corsa-mainnet`. A generation-one pin still prevents a downgrade. The sender
+needs a verified current key to send under the layer. The prior contact
+policy and pins are imported transactionally on first write.
 
-The first write imports the prior contact policy and pins transactionally.
-The original rows remain intact. Mainnet queue entries use `pd2.`. Read
-old `pd1.` entries with their original ID. Retries reuse sealed bytes.
-History stays readable without rewriting messages.
+#### Local history and upgrade
+
+Before upgrading, stop Corsa and back up the profile. Storage version 0011
+marks the new history format. Restore the entire backup to roll back.
+Each endpoint verifies the original signature and opens its own copy before
+accepting a new DM. An unreadable incoming DM gets no history row or delivery
+confirmation. The sender retains the signed transport envelope only while
+delivery needs it. Relays do not archive transit messages as their own.
+
+A `hist1.` row holds one local copy protected by X25519/AES-GCM and ML-KEM-768
+on mainnet generation 2, including for classic transport. The original level
+of protection, receipt policy and fingerprint travel inside the encrypted
+record. The owner signs the full message reference and sealed copy under a
+local domain. This authenticates local storage. Independent verification of
+the original sender's signature requires the original envelope. A local
+record cannot be sent as a DM or used to select a new receipt fingerprint.
+
+Before retries start, startup processes existing rows in batches. It reads
+`lp1.` and `mp1.` with the original keys, then seals, reopens and compares
+the local copy before replacing the unchanged row. Unknown or unreadable
+old data stays intact for recovery. Unconfirmed generation-one sends become
+undeliverable (`no_signed_receipt`) instead of replaying obsolete bytes.
+Current sends keep their exact bytes until settled. Pending `pd1.` rows
+are resealed as `pd2.` with the same protection decision. The prefix tables
+below also describe historical encodings for import.
 
 ### 1. Status
 
@@ -244,6 +264,9 @@ base64url and the four-byte prefix. The text form of a copy is
 
 The golden files were generated once and are never regenerated; the HKDF output and `H` in them
 were cross-checked against an independent implementation.
+
+**Historical compatibility tests.** Rows about v2.6.72 and step 3 below
+describe earlier builds. Mainnet protocol 33 rejects those peer versions.
 
 **End to end and across versions.** In the tests named `TestLayered…` and `TestLayerKeys…` the
 message is sealed by a test helper, which fixes its key; everything after the seal is the production
@@ -682,7 +705,7 @@ the node hands out.
 - **Not in links.** A `corsa:` link and its QR stay the key triple of
   [identity-lookup.md](identity-lookup.md) §9; neither carries `layer_keys`.
 
-**Compatibility with v2.6.72** (the last release that predates the field), on the released binary
+**Historical compatibility with v2.6.72** (the last release that predates the field), on the released binary
 (§9): the release parses the record with its unknown field, merges it from `push_identity` without
 closing the session, and stores body and signature verbatim — a contact's record lands in its trust
 store byte for byte. It never answers `get_identity` with another node's record (only the owner
@@ -1375,17 +1398,37 @@ confirm, authenticated loopback only); `internal/core/storage/migrations/layered
 
 ### Протокол 33 в основной сети
 
-Формат выбирается по подтверждённому поколению ключа получателя. Для поколения 2
-вывод ключей ML-KEM, KID, контекст HPKE и квитанция v2 используют `corsa-mainnet`.
-Обе подписанные копии несут префикс `mp2.`. Поколение 1 выбирает ключи для 32.
-Если запись v1 подтверждает этот ключ и поддержку основной сети, используется
-`mp1.` с контекстом HPKE и квитанцией основной сети. Иначе используется `lp1.`.
-Посредник формат не выбирает. Ошибка проверки завершает попытку.
+Минимальная версия протокола основной сети — 33. Обе подписанные копии
+многослойного сообщения используют `mp2.`. Ключи ML-KEM поколения 2, KID,
+контекст HPKE и квитанции v2 привязаны к `corsa-mainnet`. При первой записи
+политика и привязки ключей контакта переносятся в одной транзакции. Старая
+привязка по-прежнему защищает от снижения уровня защиты. Для отправки под
+внешним слоем требуется проверенный ключ актуального поколения.
 
-При первой записи политика и привязки ключей контакта переносятся в одной
-транзакции. Исходные строки сохраняются. Новые строки очереди используют
-`pd2.`. Строки `pd1.` читаются с исходным ID. Готовые конверты повторно
-отправляются без изменений. История доступна без перезаписи сообщений.
+#### Локальная история и обновление
+
+Перед обновлением остановите Corsa и сохраните копию профиля. Версия хранилища
+0011 отмечает переход на новый формат. Для отката восстановите весь профиль
+из копии. Каждый участник проверяет подпись и открывает свою копию. Если новое
+сообщение не читается, оно не записывается в историю и не получает подтверждения
+доставки. Посредники не сохраняют транзит в личной истории.
+
+Запись `hist1.` содержит одну локальную копию под защитой X25519/AES-GCM и
+ML-KEM-768 поколения 2, в том числе для классических сообщений. Внутри хранятся
+исходный уровень защиты, правила квитанций и отпечаток конверта. Владелец
+подписывает полную ссылку на сообщение и шифротекст в отдельном контексте.
+Подпись подтверждает целостность локальной записи. Для независимой перепроверки
+подписи собеседника понадобится исходный конверт. Архив не участвует в пересылке.
+
+До запуска повторной доставки приложение обрабатывает историю порциями. Для
+`lp1.` и `mp1.` оно выводит исходные ключи, создаёт новую копию, открывает её
+и сравнивает содержимое. Замена возможна, только если исходная запись не
+изменилась. Старые нечитаемые строки сохраняются для восстановления. Старые
+неподтверждённые сообщения первого поколения переходят в `undeliverable`
+с причиной `no_signed_receipt`. Для актуальных отправлений точный сетевой
+конверт нужен до окончания повторов. Очередь `pd1.` переносится в `pd2.`
+с прежними требованиями к защите. Таблицы ниже включают исторические форматы
+для импорта.
 
 ### 1. Статус
 
@@ -1620,6 +1663,9 @@ base64url и четырёхбайтового префикса. Текстова
 
 «Золотые» файлы сгенерированы один раз и никогда не перегенерируются; выход HKDF и `H` в них сверены
 с независимой реализацией.
+
+**Архив совместимости.** Строки о v2.6.72 и шаге 3 ниже описывают прежние
+сборки. Протокол 33 основной сети отклоняет соединения с этими версиями.
 
 **Сквозные проверки и проверки между версиями.** В тестах `TestLayered…` и `TestLayerKeys…`
 сообщение запечатывает тестовый помощник, который фиксирует его ключ; всё, что после запечатывания, —
@@ -2066,7 +2112,7 @@ control-команду `layer_rejected` ([dm-commands.md](../dm-commands.md)) с
 - **Не в ссылках.** Ссылка `corsa:` и её QR остаются тройкой ключей из
   [identity-lookup.md](identity-lookup.md) §9; `layer_keys` не несёт ни то, ни другое.
 
-**Совместимость с v2.6.72** (последний выпуск до поля), на выпущенном бинаре (§9): выпуск разбирает
+**Архив проверки совместимости с v2.6.72** (последний выпуск до поля), на выпущенном бинаре (§9): выпуск разбирает
 запись с незнакомым ему полем, принимает её из `push_identity`, не закрывая сессию, и хранит тело и
 подпись как есть — запись контакта попадает в его хранилище доверия байт в байт. На `get_identity`
 чужой записью он не отвечает никогда (отвечает только владелец), поэтому третий узел получает запись

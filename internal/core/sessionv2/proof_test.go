@@ -13,9 +13,9 @@ import (
 
 // proof_test.go pins the session_proof bytes against the published vectors
 // (docs/protocol/session_v2.md, "Vectors"): seed 01…20 is the listener,
-// 21…40 the dialer, the exporter is 55…74, the network gazeta-devnet.
+// 21…40 the dialer, the exporter is 55…74, the network corsa-mainnet.
 
-const vectorNetwork = domain.NetworkID("gazeta-devnet")
+const vectorNetwork = domain.NetworkID("corsa-mainnet")
 
 func byteRun(from byte, n int) []byte {
 	out := make([]byte, n)
@@ -49,17 +49,17 @@ func TestProofPayloadAndSignaturesMatchTheVectors(t *testing.T) {
 			name:    "listener",
 			seed:    0x01,
 			role:    RoleListener,
-			payload: "636f7273612d73657373696f6e2d76322d70726f6f6600000d67617a6574612d6465766e65740255565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374",
-			sig:     "74e805b8cf5ef320a547f1511ec1468f0694bd2a8719444db76aca4512adef006f8be1d5429b9fe913cb9d7a7e641208a9de09e3c480f19df2c8d9de831e680a",
-			frame:   `{"type":"session_proof","signature":"dOgFuM9e8yClR_FRHsFGjwaUvSqHGURNt2rKRRKt7wBvi-HVQpuf6RPLnXp-ZBIIqd4J48SA8Z3yyNnegx5oCg"}`,
+			payload: "636f7273612d73657373696f6e2d76322d70726f6f6600000d636f7273612d6d61696e6e65740255565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374",
+			sig:     "7935f74486139445d5537c50e6d451c94ec24b63aadf5f526ee7f6551cd688ec78593dcb5c118d37a7410a242d33fd62052f06bbe380825baaaacb739a5b5001",
+			frame:   `{"type":"session_proof","signature":"eTX3RIYTlEXVU3xQ5tRRyU7CS2Oq319Sbuf2VRzWiOx4WT3LXBGNN6dBCiQtM_1iBS8Gu-OAgluqqstzmltQAQ"}`,
 		},
 		{
 			name:    "dialer",
 			seed:    0x21,
 			role:    RoleDialer,
-			payload: "636f7273612d73657373696f6e2d76322d70726f6f6600000d67617a6574612d6465766e65740155565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374",
-			sig:     "914a3f9ae1cf2b98e50fd76ece8d65eb528a0d497b94e56deb1dd12c89cb612e9d8eff853a45fde89b34ec940b1450fac3059f8b09bf7dc29dcdae556d9a200f",
-			frame:   `{"type":"session_proof","signature":"kUo_muHPK5jlD9duzo1l61KKDUl7lOVt6x3RLInLYS6djv-FOkX96Js07JQLFFD6wwWfiwm_fcKdza5VbZogDw"}`,
+			payload: "636f7273612d73657373696f6e2d76322d70726f6f6600000d636f7273612d6d61696e6e65740155565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374",
+			sig:     "68cf9c63209dea1c2f16f282fa2bf7bdbd28f536fb547ca884620bf2906d5956a2fd6a933e6a17575db6b93188ede9669afcdf99cd4d8810ac785da20819de08",
+			frame:   `{"type":"session_proof","signature":"aM-cYyCd6hwvFvKC-iv3vb0o9Tb7VHyohGIL8pBtWVai_WqTPmoXV122uTGI7elmmvzfmc1NiBCseF2iCBneCA"}`,
 		},
 	}
 	for _, tc := range cases {
@@ -116,18 +116,18 @@ func TestProofRefusesTheNegativeVectors(t *testing.T) {
 // The proof frame is parsed strictly: exactly type and signature, an
 // 86-character unpadded base64url signature of 64 bytes.
 func TestProofFrameIsParsedStrictly(t *testing.T) {
-	good := `{"type":"session_proof","signature":"dOgFuM9e8yClR_FRHsFGjwaUvSqHGURNt2rKRRKt7wBvi-HVQpuf6RPLnXp-ZBIIqd4J48SA8Z3yyNnegx5oCg"}`
+	good := `{"type":"session_proof","signature":"eTX3RIYTlEXVU3xQ5tRRyU7CS2Oq319Sbuf2VRzWiOx4WT3LXBGNN6dBCiQtM_1iBS8Gu-OAgluqqstzmltQAQ"}`
 	if _, err := parseProofFrame([]byte(good)); err != nil {
 		t.Fatalf("good frame refused: %v", err)
 	}
 	bad := map[string]string{
-		"extra field":      `{"type":"session_proof","signature":"dOgFuM9e8yClR_FRHsFGjwaUvSqHGURNt2rKRRKt7wBvi-HVQpuf6RPLnXp-ZBIIqd4J48SA8Z3yyNnegx5oCg","address":"x"}`,
-		"other type":       `{"type":"auth_session","signature":"dOgFuM9e8yClR_FRHsFGjwaUvSqHGURNt2rKRRKt7wBvi-HVQpuf6RPLnXp-ZBIIqd4J48SA8Z3yyNnegx5oCg"}`,
-		"padded signature": `{"type":"session_proof","signature":"dOgFuM9e8yClR_FRHsFGjwaUvSqHGURNt2rKRRKt7wBvi-HVQpuf6RPLnXp-ZBIIqd4J48SA8Z3yyNnegx5oCg=="}`,
+		"extra field":      `{"type":"session_proof","signature":"eTX3RIYTlEXVU3xQ5tRRyU7CS2Oq319Sbuf2VRzWiOx4WT3LXBGNN6dBCiQtM_1iBS8Gu-OAgluqqstzmltQAQ","address":"x"}`,
+		"other type":       `{"type":"auth_session","signature":"eTX3RIYTlEXVU3xQ5tRRyU7CS2Oq319Sbuf2VRzWiOx4WT3LXBGNN6dBCiQtM_1iBS8Gu-OAgluqqstzmltQAQ"}`,
+		"padded signature": `{"type":"session_proof","signature":"eTX3RIYTlEXVU3xQ5tRRyU7CS2Oq319Sbuf2VRzWiOx4WT3LXBGNN6dBCiQtM_1iBS8Gu-OAgluqqstzmltQAQ=="}`,
 		"std alphabet":     `{"type":"session_proof","signature":"dOgFuM9e8yClR/FRHsFGjwaUvSqHGURNt2rKRRKt7wBvi+HVQpuf6RPLnXp+ZBIIqd4J48SA8Z3yyNnegx5oCg"}`,
 		"short signature":  `{"type":"session_proof","signature":"dOgFuM9e8yClR_FRHsFGjwaUvSqHGURNt2rKRRKt7wBvi-HVQpuf6RPLnXp-ZBIIqd4J48SA8Z3yyNnegx5o"}`,
 		"no signature":     `{"type":"session_proof"}`,
-		"trailing data":    `{"type":"session_proof","signature":"dOgFuM9e8yClR_FRHsFGjwaUvSqHGURNt2rKRRKt7wBvi-HVQpuf6RPLnXp-ZBIIqd4J48SA8Z3yyNnegx5oCg"} {}`,
+		"trailing data":    `{"type":"session_proof","signature":"eTX3RIYTlEXVU3xQ5tRRyU7CS2Oq319Sbuf2VRzWiOx4WT3LXBGNN6dBCiQtM_1iBS8Gu-OAgluqqstzmltQAQ"} {}`,
 	}
 	for name, raw := range bad {
 		if _, err := parseProofFrame([]byte(raw)); err == nil {

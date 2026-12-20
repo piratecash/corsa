@@ -22,7 +22,7 @@ var updateGoldenVector = flag.Bool("update-golden", false,
 // with the spec. The name carries the header version, so a bump means a NEW
 // file rather than an edited one: an implementation that still speaks the old
 // version keeps a vector to check itself against.
-const datagramGoldenVectorFile = "datagram_vector_v2.json"
+const datagramGoldenVectorFile = "datagram_vector_v3.json"
 
 // TestWriteDatagramGoldenVector regenerates the golden vector from the same
 // reference frame the rest of this package signs.
@@ -58,7 +58,7 @@ func TestWriteDatagramGoldenVector(t *testing.T) {
 	}
 
 	vector := datagramGoldenVector{
-		Description: "corsa datagram transport golden vector, header v2, base auth profile (av=1). " +
+		Description: "corsa datagram transport golden vector, header v3, base auth profile (av=1). " +
 			"The v1 envelope carried req_caps and ext; both are gone, and with them four transcript " +
 			"segments. Reference: docs/protocol/datagram.md §3.2.",
 		Frame:         string(line),

@@ -291,8 +291,8 @@ func TestParseDatagramReadsVersionBeforeTheClosedFieldSet(t *testing.T) {
 // closed key set cannot cover: a version this build does not implement owns its
 // own SHAPE as well as its own key names.
 //
-// maxDatagramJSONDepth is the nesting a version-2 frame needs plus slack. It is
-// a v2 number, so applying it to a v3 frame prices a lawful future structure as
+// maxDatagramJSONDepth is the nesting a version-3 frame needs plus slack. It is
+// a v3 number, so applying it to a future frame prices a lawful future structure as
 // ErrDatagramMalformed — which parseRefusal (datagram/pipeline.go) and
 // datagramBanWorthy (node) both read as a stable-header violation and charge ban
 // points for. The neighbour that handed the frame over did not write it, so
@@ -306,7 +306,7 @@ func TestParseDatagramReadsVersionBeforeTheClosedFieldSet(t *testing.T) {
 func TestParseDatagramReadsVersionBeforeTheStructureItJudges(t *testing.T) {
 	t.Parallel()
 
-	// One container deeper than a version-2 frame is allowed to be: the frame
+	// One container deeper than a version-3 frame is allowed to be: the frame
 	// object plus four more levels.
 	deepObject := `"pad":` + strings.Repeat(`{"a":`, maxDatagramJSONDepth) + `1` +
 		strings.Repeat(`}`, maxDatagramJSONDepth)

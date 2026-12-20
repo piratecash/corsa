@@ -18,11 +18,11 @@ import (
 )
 
 // layerNoticeNetwork is the network the node harness binds its reader to.
-const layerNoticeNetwork = domain.NetworkID("gazeta-devnet")
+const layerNoticeNetwork = domain.NetworkID(domain.MainnetID)
 
 func layerKeyOfForTest(t *testing.T, owner *identity.Identity) domain.LayerPublicKey {
 	t.Helper()
-	key, err := owner.LayerEncapsulationKey(layerNoticeNetwork, domain.LayerKindMLKEM768, 1)
+	key, err := owner.LayerEncapsulationKey(layerNoticeNetwork, domain.LayerKindMLKEM768, domain.MainnetLayerGeneration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,7 +534,7 @@ func TestDecryptFailedAboutAV2OriginalIsNamedAsV2(t *testing.T) {
 	sealed, err := directmsg.SealV2(id, domain.DMRecipient{
 		Address: domain.PeerIdentityFromWire(recipient.Address), BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 	}, directmsg.V2Metadata{
-		V2Binding: directmsg.V2Binding{Network: "gazeta-devnet", ID: v2ID, Topic: "dm",
+		V2Binding: directmsg.V2Binding{Network: string(layerNoticeNetwork), ID: v2ID, Topic: "dm",
 			Flag: string(protocol.MessageFlagAnyDelete), Sender: id.Address, Recipient: recipient.Address},
 		CreatedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(),
 	}, directmsg.PlainMessage{Body: "v2"})

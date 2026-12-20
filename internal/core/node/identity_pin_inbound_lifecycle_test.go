@@ -1185,7 +1185,7 @@ func TestInboundN1InitialPushActualQueueFaultEndsBeforeCallback(t *testing.T) {
 			if kind != "no-callback" {
 				closeSession = func() { called = true; n1AssertTerminal(t, f.owner) }
 			}
-			f.service.sendInitialIdentityPushOwned(t.Context(), peer, closeSession, f.owner, 33)
+			f.service.sendInitialIdentityPushOwned(t.Context(), peer, closeSession, f.owner)
 			f.owner.life.mu.Lock()
 			terminal := f.owner.life.nin.phase == inboundTerminal
 			f.owner.life.mu.Unlock()

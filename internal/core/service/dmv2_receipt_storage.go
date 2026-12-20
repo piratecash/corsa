@@ -58,6 +58,7 @@ func (a *MessageStoreAdapter) storeDirectDMV2ForReceipt(ctx context.Context, env
 	// successful insert here comes from the real adapter, never from the
 	// generic node path's default in-memory result.
 	envelope.Payload = []byte(encoded)
+	envelope.LocalAuthorKey = authorPublicKey
 	switch a.StoreMessage(ctx, envelope, node.StoreModeIncoming) {
 	case node.StoreInserted:
 		return directDMV2Inserted, nil
@@ -68,7 +69,7 @@ func (a *MessageStoreAdapter) storeDirectDMV2ForReceipt(ctx context.Context, env
 		}
 		// The exact same bytes have already passed OpenV2 above. The row's
 		// status may have advanced to seen since the initial insert.
-		if found && row.Body == encoded &&
+		if found && a.sameV2Body(ref, row.Body, encoded) &&
 			(row.DeliveryStatus == chatlog.StatusDelivered || row.DeliveryStatus == chatlog.StatusSeen) {
 			return directDMV2AlreadyStored, nil
 		}
@@ -101,7 +102,7 @@ func (a *MessageStoreAdapter) StoredDirectDMV2Outgoing(ctx context.Context, ref 
 		return "", false, err
 	}
 	row, found, err := a.chatlog.Store().EntryByRef(ctx, ref)
-	if err != nil || !found || row.Body != body {
+	if err != nil || !found || !a.sameV2Body(ref, row.Body, body) {
 		return "", false, err
 	}
 	if row.DeliveryStatus == chatlog.StatusSent && awaitingWire(row.Metadata) {

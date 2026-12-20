@@ -38,7 +38,6 @@ func (s *Service) SelfIdentityRecord() (protocol.SignedIdentityRecord, protocol.
 // type so the comparison "would re-issuing change anything?" is a plain
 // field-by-field check.
 type selfRecordSpec struct {
-	mainnet    bool
 	dtypes     domain.DeclaredDTypeSet
 	network    domain.NetworkID
 	minSession domain.IdentityRecordMinSession
@@ -209,7 +208,6 @@ func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec 
 		seq = storedBody.Seq
 	}
 	record, err := protocol.BuildSignedIdentityRecord(owner, protocol.IdentityRecordSpec{
-		Mainnet:    spec.mainnet,
 		Network:    spec.network,
 		DM:         spec.dm,
 		DTypes:     spec.dtypes,
@@ -260,9 +258,6 @@ func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec 
 // issued_at and seq are excluded — they describe the issue event, not the
 // content.
 func selfRecordMatchesSpec(stored protocol.IdentityRecordBody, owner *identity.Identity, spec selfRecordSpec, layerKeys domain.RecordLayerKeys) bool {
-	if stored.Mainnet != spec.mainnet {
-		return false
-	}
 	if stored.DM != spec.dm || stored.MinSession != spec.minSession {
 		return false
 	}

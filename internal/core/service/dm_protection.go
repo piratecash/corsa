@@ -331,32 +331,14 @@ func (p *DMProtection) sealLayeredDM(recipient domain.DMRecipient, msg domain.Ou
 	if pinned.IsZero() || domain.LayerKeyIDOf(recipientKey.EK) != pinned || recipientKey.KID != pinned {
 		return sealedDM{}, errLayerKeyNotPinnedAtSeal
 	}
-	// Only the recipient's verified record can opt into the new context.
-	// A relay's protocol version says nothing about either endpoint.
-	mainnet := false
-	network, author := p.network, p.authorLayerKey
-	if network == domain.MainnetID && recipientKey.Gen == domain.FirstLayerGeneration {
-		network = domain.LegacyMainnetID
-		var err error
-		author, err = p.identity.LayerEncapsulationKey(network, recipientKey.Kind, domain.FirstLayerGeneration)
-		if err != nil {
-			return sealedDM{}, err
-		}
-	}
-	if network == domain.LegacyMainnetID {
-		if recipient.Address == p.self {
-			mainnet = true
-		} else if record, ok := p.resolution.resolver.VerifiedRecord(p.network, recipient.Address); ok && record.Mainnet && record.Peer == recipient.Address {
-			key, listed := record.LayerKeys.ForKind(recipientKey.Kind).BestSupported()
-			mainnet = listed && key.Names(recipientKey)
-		}
+	if p.network == domain.MainnetID && recipientKey.Gen != domain.MainnetLayerGeneration {
+		return sealedDM{}, errLayerKeyNotPinnedAtSeal
 	}
 	ciphertext, err := directmsg.EncryptLayeredForMessage(p.identity, recipient, msg, directmsg.LayeredMessageOpts{
-		Mainnet:           mainnet,
-		Network:           network,
+		Network:           p.network,
 		MessageID:         id,
 		RecipientLayerKey: recipientKey,
-		AuthorLayerKey:    author,
+		AuthorLayerKey:    p.authorLayerKey,
 	})
 	if err != nil {
 		return sealedDM{}, err

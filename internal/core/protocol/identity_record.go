@@ -467,8 +467,7 @@ func VerifyIdentityRecord(record SignedIdentityRecord, network domain.NetworkID,
 // IdentityRecordSpec is what the owner states when issuing a record; keys
 // and address come from the identity itself.
 type IdentityRecordSpec struct {
-	// Mainnet adds the mainnet signature inside the outer signed body.
-	Mainnet bool
+
 	// DTypes is the declared handler set (docs/protocol/datagram.md §6.1
 	// mechanism 2). Absent when the datagram plane is disabled; explicitly
 	// empty when the plane is up with no handlers.
@@ -537,15 +536,6 @@ func BuildSignedIdentityRecord(owner *identity.Identity, spec IdentityRecordSpec
 	body, err := json.Marshal(wire)
 	if err != nil {
 		return SignedIdentityRecord{}, fmt.Errorf("marshal identity record body: %w", err)
-	}
-	if spec.Mainnet {
-		if spec.Network != domain.LegacyMainnetID {
-			return SignedIdentityRecord{}, ErrIdentityRecordMalformed
-		}
-		sig := ed25519.Sign(owner.PrivateKey, identityRecordSignedBytes(domain.MainnetID, body))
-		body = append(body[:len(body)-1], mainnetRecordSuffix...)
-		body = base64.RawURLEncoding.AppendEncode(body, sig)
-		body = append(body, '"', '}')
 	}
 	if len(body) > domain.MaxIdentityRecordBodyBytes {
 		return SignedIdentityRecord{}, fmt.Errorf("%w: issued body %d bytes exceeds %d",

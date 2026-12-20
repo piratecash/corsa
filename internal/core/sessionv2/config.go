@@ -7,7 +7,7 @@ import "crypto/tls"
 // handshake and never stored in a field: a stored tls.Config is one print
 // away from showing whatever certificate someone later puts into it.
 
-// ALPN is the original v2 protocol, also used by purpose-bound D4 sessions.
+// ALPN is used by private networks.
 const ALPN = "corsa/2"
 
 // Mainnet peers use a distinct ALPN. The nested D4 handshake and
@@ -26,9 +26,6 @@ func (l Local) alpn() string {
 
 func (l Local) configureTLS(cfg *tls.Config) *tls.Config {
 	cfg.NextProtos = []string{l.alpn()}
-	if l.d4Path != "" {
-		cfg.NextProtos = append(cfg.NextProtos, ALPN)
-	}
 	return cfg
 }
 

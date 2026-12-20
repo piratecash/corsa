@@ -23,7 +23,7 @@ func p0TargetObservationFixture(t *testing.T) ownedLocalFixtureState {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local, err := f.intake.NewLocalTargetWithTiming(public, domain.NetworkID("gazeta-devnet"), SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: 8}, OwnedTargetTimingProfile{ServiceBound: 2 * time.Second, RuntimeReserve: 500 * time.Millisecond})
+	local, err := f.intake.NewLocalTargetWithTiming(public, domain.NetworkID("test-network"), SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: 8}, OwnedTargetTimingProfile{ServiceBound: 2 * time.Second, RuntimeReserve: 500 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestOwnedTargetTimingOriginalSpanObservation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		local, err := intake.NewLocalTargetWithTiming(public, domain.NetworkID("gazeta-devnet"), SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: 8}, OwnedTargetTimingProfile{ServiceBound: 2 * time.Second, RuntimeReserve: 500 * time.Millisecond})
+		local, err := intake.NewLocalTargetWithTiming(public, domain.NetworkID("test-network"), SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: 8}, OwnedTargetTimingProfile{ServiceBound: 2 * time.Second, RuntimeReserve: 500 * time.Millisecond})
 		if err != nil {
 			t.Fatal(err)
 		}

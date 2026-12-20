@@ -15,7 +15,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/domain"
 )
 
-// datagramGoldenVector mirrors testdata/datagram_vector_v2.json field for
+// datagramGoldenVector mirrors testdata/datagram_vector_v3.json field for
 // field; the file name lives in datagramGoldenVectorFile. The file is the
 // artefact docs/protocol/datagram.md §3.3 requires to ship with the spec, so it
 // is kept as data rather than as Go literals: it can be copied into the

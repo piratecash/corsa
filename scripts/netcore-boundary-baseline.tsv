@@ -99,9 +99,8 @@ legacy_import	internal/core/node/registered_proven_v2_observation.go | "net"
 
 # D2 address parsing and D4 inner TLS over net.Pipe. Peer writes still use NetCore.
 conn	internal/core/node/d4_files.go | func (s *Service) d4FileSession(conn net.Conn, peer domain.PeerIdentity, dialer bool)
-conn	internal/core/node/d4_keys.go | func (s *Service) d4AnswerKeys(conn net.Conn, network domain.NetworkID)
+conn	internal/core/node/d4_keys.go | func (s *Service) d4AnswerKeys(conn net.Conn)
 conn	internal/core/node/d4_path.go | func (s *Service) d4Session(parent context.Context, p *d4Path, use func(context.Context, net.Conn, sessionv2.Peer))
-conn	internal/core/node/d4_path.go | func (s *Service) dialD4(ctx context.Context, target domain.PeerIdentity, attempts int, use func(context.Context, net.Conn, sessionv2.Peer, d4Message)) error
 legacy_import	internal/core/node/d2_public_discovery.go | "net"
 legacy_import	internal/core/node/d4_delivery.go | "net"
 legacy_import	internal/core/node/d4_files.go | "net"

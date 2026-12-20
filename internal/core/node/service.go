@@ -723,8 +723,6 @@ type Service struct {
 	boxSigs        map[string]string
 	selfRecord     protocol.SignedIdentityRecord
 	selfRecordBody protocol.IdentityRecordBody
-	peerFormats    peerFormats32
-	compatRecord   func() (protocol.SignedIdentityRecord, protocol.IdentityRecordBody)
 
 	// gossipMu guards the "mesh-propagation" domain: the per-topic message
 	// backlog, its dedup set, the subscriber fan-out, ephemeral notices,
@@ -2918,7 +2916,6 @@ func newServiceWithConstruction(cfg config.Node, id *identity.Identity, eventBus
 	}
 	svc.selfRecord = selfRecord
 	svc.selfRecordBody = selfRecordBody
-	svc.compatRecord = sync.OnceValues(svc.compatibilityRecord32)
 
 	// The combined session-only candidate retains its original early resolver.
 	// Identity lookup engine: constructed after the self-record so the
@@ -5831,9 +5828,7 @@ func (s *Service) startInboundSessionDeliveryOwned(connID domain.ConnID, backlog
 	// behind auth_ok for the same reason as the backlog below. The proven
 	// inbound identity is the push's addressee; the send path skips peers
 	// without the plane and closes the connection on an enqueue fault.
-	if hello, verified := s.authenticatedAddressForConn(connID); verified && !domain.PeerIdentityFromWire(hello.Address).IsZero() {
-		pushPeer := domain.PeerIdentityFromWire(hello.Address)
-		s.rememberEndpoint(pushPeer, hello.Version)
+	if pushPeer := s.authenticatedInboundPeerIdentity(connID); !pushPeer.IsZero() {
 		// A fresh session re-declares what the peer can receive, so what we
 		// believed about its build is now stale — see forgetDMControlRefusal
 		// — and it is the moment this conversation's own reactions are
@@ -5845,7 +5840,7 @@ func (s *Service) startInboundSessionDeliveryOwned(connID domain.ConnID, backlog
 		// SendLocal enqueue; the close callback is a NetCore close, not a
 		// goroutine.
 		s.goBackground(func() {
-			s.sendInitialIdentityPushOwned(s.runCtx, pushPeer, func() { _ = s.Network().Close(s.runCtx, connID) }, owner, hello.Version)
+			s.sendInitialIdentityPushOwned(s.runCtx, pushPeer, func() { _ = s.Network().Close(s.runCtx, connID) }, owner)
 		})
 	}
 	// Auto-subscribe backlog replay — strictly AFTER auth_ok has been
@@ -7518,6 +7513,7 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 		}
 	}
 
+	var localAuthorKey string
 	// Control DMs (topic == TopicControlDM) share the DM envelope shape
 	// and must satisfy the same signature/boxkey-binding contract as
 	// regular DMs. See docs/dm-commands.md.
@@ -7577,6 +7573,7 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 				log.Warn().Str("node", s.identity.Address).Str("id", string(msg.ID)).Str("sender", msg.Sender).Msg("cached_boxkey_binding_invalid_superseded_by_attached")
 			}
 		}
+		localAuthorKey = senderPubKey
 		var verifyErr error
 		if msg.Topic == "dm" && msg.Recipient == s.identity.Address {
 			var admission directmsg.DataEnvelopeAdmission
@@ -7805,6 +7802,7 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 		// Unlock before calling into the store — it may do SQLite I/O.
 		s.unlockMessageAdmission(msg.ID, admission, "lock_released_mid")
 		storedEnvelope := envelope
+		storedEnvelope.LocalAuthorKey = localAuthorKey
 		if r2a != nil {
 			storedEnvelope.Payload = append([]byte(nil), envelope.Payload...)
 		}
@@ -8254,8 +8252,11 @@ func (s *Service) bloomDuplicateLocked(msg incomingMessage) bloomDuplicateVerdic
 	confirmedPresent := false
 	if s.owesDeliveryReceipt(msg) {
 		for i := range s.topics[msg.Topic] {
-			if envelopeRef(s.topics[msg.Topic][i]) == admissionRef(msg) {
-				confirmedPresent = true
+			envelope := s.topics[msg.Topic][i]
+			if envelopeRef(envelope) == admissionRef(msg) {
+				// Only the same wire envelope may reuse an in-memory receipt.
+				// A conflicting reference requires verified durable evidence.
+				confirmedPresent = string(envelope.Payload) == msg.Body
 				break
 			}
 		}

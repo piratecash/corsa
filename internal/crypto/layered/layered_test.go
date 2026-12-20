@@ -533,3 +533,22 @@ func TestOpenSeparatesOpenerFailure(t *testing.T) {
 		t.Fatalf("Open with a foreign key = %v, want ErrLayerOpenFailed only", err)
 	}
 }
+
+func TestCheckGenerationUsesProfileHeader(t *testing.T) {
+	header := make([]byte, blobHeaderSize)
+	header[0] = byte(domain.LayerKindMLKEM768)
+	binary.BigEndian.PutUint64(header[1:], 2)
+	encoded := blobEncoding.EncodeToString(header)
+	if err := CheckGeneration(domain.LayerProfile1, encoded, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckGeneration(domain.LayerProfile1, encoded, 1); !errors.Is(err, ErrLayerBlobInvalid) {
+		t.Fatal("wrong generation accepted")
+	}
+	header[0] = byte(domain.LayerKindClassic)
+	for _, raw := range []string{"", encoded[:len(encoded)-1], encoded[:2] + "\n" + encoded[2:], "#" + encoded[1:], blobEncoding.EncodeToString(header)} {
+		if err := CheckGeneration(domain.LayerProfile1, raw, 2); !errors.Is(err, ErrLayerBlobInvalid) {
+			t.Fatal("invalid header accepted")
+		}
+	}
+}

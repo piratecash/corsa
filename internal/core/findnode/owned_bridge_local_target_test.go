@@ -102,7 +102,7 @@ func ownedLocalFixture(t *testing.T, n int, profiles ...SigningProfile) ownedLoc
 	if len(profiles) == 1 {
 		profile = profiles[0]
 	}
-	local, err := intake.NewLocalTarget(public, domain.NetworkID("gazeta-devnet"), profile)
+	local, err := intake.NewLocalTarget(public, domain.NetworkID("test-network"), profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestOwnedLocalTargetOriginalReceiveAndSingleCalendar(t *testing.T) {
 	f := ownedLocalFixture(t, 1)
 	source := f.sources[0]
 	public, _ := identity.ParsePublicKey(f.key.PublicKey)
-	if _, err := f.intake.NewLocalTarget(public, domain.NetworkID("gazeta-devnet"), SigningProfile{NodeSpacing: time.Second, MaxReservations: 8}); !errors.Is(err, ErrInvalid) {
+	if _, err := f.intake.NewLocalTarget(public, domain.NetworkID("test-network"), SigningProfile{NodeSpacing: time.Second, MaxReservations: 8}); !errors.Is(err, ErrInvalid) {
 		t.Fatal("second local calendar minted", err)
 	}
 	input := f.received(t, source, 11, 1)
@@ -436,7 +436,7 @@ func TestOwnedLocalTargetRuntimeConstructingAndForeignObserver(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			local, err := intake.NewLocalTarget(public, domain.NetworkID("gazeta-devnet"), profile)
+			local, err := intake.NewLocalTarget(public, domain.NetworkID("test-network"), profile)
 			if foreign {
 				if !errors.Is(err, ErrUnauthenticated) || local.local != nil || intake.dormantOwner.localTarget != nil {
 					t.Fatal("foreign original observer constructed local clock authority", err)

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
 	"github.com/piratecash/corsa/internal/core/chatlog"
 	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/contactlink"
@@ -510,6 +512,13 @@ func newDesktopClient(appCfg config.App, nodeCfg config.Node, id *identity.Ident
 	}
 	if err := c.wireSubServicesWithOwnDM(port); err != nil {
 		return nil, err
+	}
+	if store != nil && (c.NetworkName() == domain.MainnetID || c.NetworkName() == "") {
+		c.store.history = c.dm
+		if err := c.migrateHistory(context.Background()); err != nil {
+			// Only verified replacements commit. Retry the rest next launch.
+			log.Warn().Err(err).Msg("local history migration incomplete")
+		}
 	}
 	if localNode != nil {
 		localNode.RegisterMessageStore(c.store)

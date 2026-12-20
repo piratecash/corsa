@@ -4,7 +4,9 @@
 
 **CORSA** is a decentralized messenger and a communication layer for decentralized exchanges (DEXs). Full nodes use [DHT](docs/protocol/overlay_find_node.md) by default to find contact keys and deliver encrypted direct messages. If lookup or session setup fails, they can fall back to mesh. Clients use mesh.
 
-Corsa advertises protocol 33 and accepts peers from 32. New 33-to-33 sessions, key records and messages use `corsa-mainnet`. New contact links and QR codes use `corsa-mainnet`. You can still import saved links.
+Corsa requires protocol 33. Sessions, key records and messages use `corsa-mainnet`. Saved contact links can still be imported offline.
+
+**Before upgrading**, stop Corsa and back up the entire profile directory. On startup Corsa converts readable direct messages into encrypted, owner-only [local history](docs/protocol/layered-encryption.md#protocol-33-on-mainnet). Older builds cannot read the upgraded database. Unconfirmed generation-one messages stop retrying. Check their status before sending a new message.
 
 Current repository status:
 
@@ -256,7 +258,9 @@ Source: [pirate.cash/en/donate](https://pirate.cash/en/donate/)
 
 **CORSA** — децентрализованный мессенджер и средство связи для децентрализованных бирж (DEX). Полные узлы по умолчанию используют [DHT](docs/protocol/overlay_find_node.md) для поиска ключей и доставки зашифрованных личных сообщений. Если найти маршрут или открыть сессию не удалось, доступен резервный путь через mesh. Клиенты используют mesh.
 
-Corsa объявляет протокол 33 и принимает пиров начиная с 32. Новые сессии, записи ключей и сообщения между узлами 33 используют `corsa-mainnet`. Новые ссылки и QR-коды контактов используют `corsa-mainnet`. Сохранённые ссылки можно импортировать.
+Corsa требует протокол 33. Сессии, записи ключей и сообщения используют `corsa-mainnet`. Сохранённые ссылки контактов можно импортировать офлайн.
+
+**Перед обновлением** остановите Corsa и сохраните резервную копию всего каталога профиля. При запуске Corsa переносит читаемые личные сообщения в зашифрованную [локальную историю](docs/protocol/layered-encryption.md#протокол-33-в-основной-сети) владельца. Старые сборки не смогут прочитать обновлённую базу. Повторы неподтверждённых сообщений первого поколения прекратятся. Проверьте их статус перед повторной отправкой вручную.
 
 Текущее состояние репозитория:
 

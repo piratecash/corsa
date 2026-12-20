@@ -27,7 +27,7 @@ func targetOwnerFixture(t *testing.T, limit int, start Instant) (*TargetCoordina
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := NewTargetCoordinator(key, domain.NetworkID("gazeta-devnet"), SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: limit}, start)
+	o, err := NewTargetCoordinator(key, domain.NetworkID("test-network"), SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: limit}, start)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -671,7 +671,7 @@ func TestTargetCoordinatorSeparatesFindNodeNetworks(t *testing.T) {
 	refuse(forwarded)
 	answer.Mainnet = false
 	req.Mainnet = false
-	if err := protocol.VerifyFindNodeAnswer(answer, req, domain.LegacyMainnetID); !errors.Is(err, protocol.ErrFindNodeSignature) {
+	if err := protocol.VerifyFindNodeAnswer(answer, req, "test-network"); !errors.Is(err, protocol.ErrFindNodeSignature) {
 		t.Fatalf("relabelled signature: %v", err)
 	}
 }

@@ -79,15 +79,10 @@ func (s *Service) OwnLayerKey() (domain.LayerPublicKey, error) {
 // received it (EnsureLayerKey).
 func (s *Service) VerifiedRecord(network domain.NetworkID, peer domain.PeerIdentity) (domain.VerifiedRecordView, bool) {
 	body, storedAt, found := s.trust.storedRecordFor(network, peer)
-	if !found && network == domain.MainnetID {
-		network = domain.LegacyMainnetID
-		body, storedAt, found = s.trust.storedRecordFor(network, peer)
-	}
 	if !found {
 		return domain.VerifiedRecordView{}, false
 	}
 	view := domain.VerifiedRecordView{
-		Mainnet:   body.Mainnet,
 		Peer:      body.Address,
 		Seq:       body.Seq,
 		LayerKeys: body.LayerKeys,
@@ -171,9 +166,6 @@ func (s *Service) liveLayerRecord(ctx context.Context, network domain.NetworkID,
 	if err != nil {
 		return domain.VerifiedRecordView{}, fmt.Errorf("layer key: read the live answer of %s: %w", peer, err)
 	}
-	if answer.Record.Version == domain.IdentityRecordVersion && network == domain.MainnetID {
-		network = domain.LegacyMainnetID
-	}
 	body, err := protocol.VerifyIdentityRecord(answer.Record, network, peer)
 	if err != nil {
 		return domain.VerifiedRecordView{}, fmt.Errorf("layer key: verify the live answer of %s: %w", peer, err)
@@ -249,6 +241,9 @@ func (r layerKeyResolution) ensure(ctx context.Context, request domain.LayerKeyR
 		return result, err
 	}
 
+	if request.Network == domain.MainnetID && want.Gen != domain.MainnetLayerGeneration {
+		return result, ErrLayerKeyNotAnnounced
+	}
 	key, err := r.fetch(ctx, request.Peer, want)
 	if err != nil {
 		log.Debug().Str("peer", request.Peer.String()).Uint64("gen", uint64(want.Gen)).Err(err).Msg("layer_key_not_resolved")
@@ -282,9 +277,8 @@ func (r layerKeyResolution) findRecord(ctx context.Context, request domain.Layer
 	return domain.None[domain.VerifiedRecordView]()
 }
 
-// layerKeyToFetch is the key step B asks for: the pin when the service has
-// one — a generation's key never changes, so the pin is the key whatever
-// the record says now — otherwise the best generation the record lists.
+// A pin selects an exact KID until a verified higher generation appears.
+// An archived pin alone cannot trigger a request for retired key material.
 func layerKeyToFetch(request domain.LayerKeyRequest, record domain.Optional[domain.VerifiedRecordView]) (domain.LayerKeyAnnouncement, error) {
 	if pinned, present := request.Pinned.Get(); present {
 		if view, ok := record.Get(); ok && request.Network == domain.MainnetID {

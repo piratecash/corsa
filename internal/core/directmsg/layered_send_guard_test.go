@@ -27,6 +27,7 @@ type sealCaller struct {
 // layers around that check, or a classic message where the requirement
 // says two layers.
 var layeredSealPath = map[string]sealCaller{
+	"history.Seal":             {dir: "internal/core/directmsg", name: "SealLocalHistory"},
 	"EncryptLayeredForMessage": {dir: "internal/core/service", name: "sealLayeredDM"},
 	"sealLayeredEnvelope":      {dir: "internal/core/directmsg", name: "EncryptLayeredForMessage"},
 	"sealLayeredCopy":          {dir: "internal/core/directmsg", name: "sealLayeredEnvelope"},
@@ -76,6 +77,9 @@ func layeredSealReferences(sources map[string][]byte) (layeredSealReport, error)
 				}
 			}
 			note := func(link string) {
+				if link == "layered.Seal" && caller == "SealLocalHistory" {
+					link = "history.Seal"
+				}
 				if allowed := layeredSealPath[link]; allowed.dir == dir && allowed.name == caller {
 					report.allowed[link]++
 					return

@@ -45,7 +45,7 @@ func TestSignedReceiptPolicySurvivesOutboxReopenAndDamagedBody(t *testing.T) {
 	payload, err := directmsg.SealV2(author, domain.DMRecipient{
 		Address: domain.PeerIdentityFromWire(recipient.Address), BoxKeyBase64: identity.BoxPublicKeyBase64(recipient.BoxPublicKey),
 	}, directmsg.V2Metadata{
-		V2Binding: directmsg.V2Binding{Network: "gazeta-devnet", ID: ref.ID, Topic: ref.Topic,
+		V2Binding: directmsg.V2Binding{Network: domain.MainnetID, ID: ref.ID, Topic: ref.Topic,
 			Flag: string(protocol.MessageFlagAnyDelete), Sender: ref.Sender, Recipient: ref.Recipient},
 		CreatedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(),
 	}, directmsg.PlainMessage{Body: "fixture"})

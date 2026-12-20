@@ -388,28 +388,3 @@ func TestContactLinksCarryNoLayerKey(t *testing.T) {
 		}
 	}
 }
-
-func TestMainnetSelfRecordUpgradeKeepsLayerKeyAndAdvancesOnce(t *testing.T) {
-	t.Parallel()
-	store, _ := newRecordTestStore(t)
-	owner := generatedIdentity(t)
-	now := time.Unix(1780000000, 0)
-	spec := layerKeysSelfRecordSpec(selfRecordLayerKeysPublished)
-	spec.network = domain.LegacyMainnetID
-	_, old, err := ensureSelfIdentityRecord(store, owner, spec, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec.mainnet = true
-	_, current, err := ensureSelfIdentityRecord(store, owner, spec, now.Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if old.Mainnet || !current.Mainnet || current.Seq != old.Seq.Next() || !current.LayerKeys.SameStatement(old.LayerKeys) {
-		t.Fatal("upgrading must add one signature without rotating the recipient's key")
-	}
-	_, again, err := ensureSelfIdentityRecord(store, owner, spec, now.Add(2*time.Hour))
-	if err != nil || !again.Mainnet || again.Seq != current.Seq {
-		t.Fatalf("restart changed the signed statement: seq=%d err=%v", again.Seq, err)
-	}
-}

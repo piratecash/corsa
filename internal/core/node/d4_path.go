@@ -31,10 +31,10 @@ const (
 	d4MaxChunks                          = 48
 )
 
-func challengeForNetwork(network domain.NetworkID, secret [32]byte) domain.FindNodeChallenge {
+func d4Challenge(secret [32]byte) domain.FindNodeChallenge {
 	b := []byte("corsa-find-node-challenge-v1\x00")
-	b = binary.BigEndian.AppendUint16(b, uint16(len(network)))
-	b = append(b, network...)
+	b = binary.BigEndian.AppendUint16(b, uint16(len(networkName)))
+	b = append(b, networkName...)
 	return sha256.Sum256(append(b, secret[:]...))
 }
 
@@ -309,40 +309,5 @@ func (s *Service) d4Session(parent context.Context, p *d4Path, use func(context.
 	if err != nil || conn.SetDeadline(p.expires) != nil {
 		return
 	}
-	s.rememberEndpoint(peer.Identity, peer.Intro.Version)
 	use(ctx, conn, peer)
-}
-
-// If a previously unknown endpoint proves a different version, discard the
-// unused ticket and pay for a fresh lookup. Never retry a failed proof or
-// transmit application data twice. Both lookups use the normal D2 budget.
-func (s *Service) dialD4(ctx context.Context, target domain.PeerIdentity, attempts int, use func(context.Context, net.Conn, sessionv2.Peer, d4Message)) error {
-	network := s.endpointNetwork(target)
-	for i := 0; i < 2; i++ {
-		lookup, first, secret, err := s.lookupForNetwork(ctx, target, true, attempts, network)
-		if err != nil {
-			return err
-		}
-		path := &d4Path{request: lookup.Request, down: first.core}
-		if !s.d4Reserve(path) {
-			return errD2Busy
-		}
-		changed := false
-		s.d4Session(ctx, path, func(ctx context.Context, conn net.Conn, peer sessionv2.Peer) {
-			if peer.Identity != target {
-				return
-			}
-			if actual := domain.PeerNetwork(peer.Intro.Version); actual != network {
-				network = actual
-				changed = true
-				return
-			}
-			use(ctx, conn, peer, d4Message{Secret: secret, Ticket: lookup.Answer})
-		})
-		if !changed {
-			return nil
-		}
-		attempts = 1
-	}
-	return errD2NoNeighbor
 }

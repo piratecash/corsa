@@ -68,6 +68,26 @@ type blob struct {
 	outer []byte
 }
 
+// CheckGeneration checks the public header after the caller has verified
+// and removed the signed format marker. This lets a relay check both
+// copies without opening either or decoding the full ciphertext. Open
+// still validates the entire blob before using it.
+func CheckGeneration(profile domain.LayerProfileID, payload string, want domain.LayerGeneration) error {
+	n := blobEncoding.EncodedLen(blobHeaderSize)
+	if len(payload) < n {
+		return ErrLayerBlobInvalid
+	}
+	header, err := blobEncoding.DecodeString(payload[:n])
+	if err != nil || len(header) != blobHeaderSize {
+		return ErrLayerBlobInvalid
+	}
+	_, gen, err := parseBlobHeader(profile, header)
+	if err != nil || gen != want {
+		return ErrLayerBlobInvalid
+	}
+	return nil
+}
+
 // parseBlob accepts exactly the encoding encode produces for profile.
 func parseBlob(profile domain.LayerProfileID, data string) (blob, error) {
 	prefix, err := profile.WirePrefix()

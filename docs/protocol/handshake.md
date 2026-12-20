@@ -2,7 +2,7 @@
 
 ## English
 
-Current peer sessions require [TLS, protocol 32 or later and `corsa-mainnet`](session_v2.md).
+Current peer sessions require [TLS, protocol 33 or later and `corsa-mainnet`](session_v2.md).
 The plaintext handshake examples below document the retired transport. Current listeners close plaintext connections.
 
 ### Overview
@@ -84,7 +84,7 @@ The handshake commands establish peer connections, negotiate protocol version co
   "version": 31,
   "minimum_protocol_version": 28,
   "node": "corsa",
-  "network": "gazeta-devnet",
+  "network": "corsa-mainnet",
   "challenge": "<random-string>",
   "listener": "1",
   "advertise_port": 64646,
@@ -109,7 +109,7 @@ The handshake commands establish peer connections, negotiate protocol version co
 | `version` | integer | Responder's protocol version |
 | `minimum_protocol_version` | integer | Minimum version responder accepts |
 | `node` | string | Server implementation name (e.g., `"corsa"`, `"gossip"`) |
-| `network` | string | Logical network identifier (e.g., `"gazeta-devnet"`, `"mainnet"`) |
+| `network` | string | Logical network identifier (e.g., `"corsa-mainnet"`, `"mainnet"`) |
 | `challenge` | string | Random opaque string for authentication. **Included whenever the `hello` carries all four identity fields** (`address`, `pubkey`, `boxkey`, `boxsig`) and they verify — every node-to-node `hello` does. A dialling node therefore treats a `welcome` without a `challenge` as a refusal: see [Authentication](#authentication-node-and-desktop-connections) |
 | `listener` | string | Same as in `hello` |
 | `advertise_port` | integer | Same as in `hello`. The responder's self-reported listening port; receivers fall back to `config.DefaultPeerPort` on absent / out-of-range / non-integer values |
@@ -192,7 +192,7 @@ Heartbeat command. Each side pings on its own schedule: the side that dialled th
 {
   "type": "pong",
   "node": "corsa",
-  "network": "gazeta-devnet"
+  "network": "corsa-mainnet"
 }
 ```
 
@@ -564,7 +564,7 @@ stateDiagram-v2
 
 ## Русский
 
-Для соединения с пиром нужны [TLS, протокол 32 или выше и `corsa-mainnet`](session_v2.md).
+Для соединения с пиром нужны [TLS, протокол 33 или выше и `corsa-mainnet`](session_v2.md).
 Примеры ниже описывают прежнее открытое рукопожатие. Сейчас узел закрывает такие соединения.
 
 ### Обзор
@@ -646,7 +646,7 @@ stateDiagram-v2
   "version": 31,
   "minimum_protocol_version": 28,
   "node": "corsa",
-  "network": "gazeta-devnet",
+  "network": "corsa-mainnet",
   "challenge": "<random-string>",
   "listener": "1",
   "advertise_port": 64646,
@@ -671,7 +671,7 @@ stateDiagram-v2
 | `version` | integer | Версия протокола ответчика |
 | `minimum_protocol_version` | integer | Минимальная версия, которую ответчик принимает |
 | `node` | string | Имя реализации сервера (например, `"corsa"`, `"gossip"`) |
-| `network` | string | Идентификатор логической сети (например, `"gazeta-devnet"`, `"mainnet"`) |
+| `network` | string | Идентификатор логической сети (например, `"corsa-mainnet"`, `"mainnet"`) |
 | `challenge` | string | Случайная непрозрачная строка для аутентификации. **Включается всегда, когда `hello` несёт все четыре поля identity** (`address`, `pubkey`, `boxkey`, `boxsig`) и они проходят проверку — так делает каждый node-to-node `hello`. Поэтому дозванивающийся узел считает `welcome` без `challenge` отказом: см. [Аутентификация](#аутентификация-node-и-desktop-соединения) |
 | `listener` | string | Аналогично полю в `hello` |
 | `advertise_port` | integer | Аналогично полю в `hello`. Self-reported слушающий порт ответчика; получатели фолбэчат к `config.DefaultPeerPort` при отсутствии / значении вне диапазона / нецелочисленном значении |
@@ -754,7 +754,7 @@ Heartbeat-команда. Каждая сторона пингует по сво
 {
   "type": "pong",
   "node": "corsa",
-  "network": "gazeta-devnet"
+  "network": "corsa-mainnet"
 }
 ```
 

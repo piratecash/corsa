@@ -1064,7 +1064,7 @@ func (d *DMCrypto) FetchConversationPreviews(ctx context.Context) ([]Conversatio
 			senderPubKey = identity.PublicKeyBase64(d.id.PublicKey)
 		} else {
 			contact, ok := decryptContacts[senderRaw]
-			if !ok || contact.PubKey == "" {
+			if (!ok || contact.PubKey == "") && !directmsg.IsLocalHistory(entry.Body) {
 				// The sidebar render is one of the §4.10 entry points:
 				// without this report, recovery for a never-opened chat
 				// would not start at all.
@@ -1144,7 +1144,7 @@ func (d *DMCrypto) FetchSinglePreview(ctx context.Context, peerAddress domain.Pe
 		senderPubKey = identity.PublicKeyBase64(d.id.PublicKey)
 	} else {
 		contact, ok := contacts[senderRaw]
-		if !ok || contact.PubKey == "" {
+		if (!ok || contact.PubKey == "") && !directmsg.IsLocalHistory(entry.Body) {
 			d.noteDecryptFailure(missingSenderKeyFailure(entry.ID, entry.Sender, entry.Recipient))
 			ts := previewTimestamp(entry)
 			return &ConversationPreview{

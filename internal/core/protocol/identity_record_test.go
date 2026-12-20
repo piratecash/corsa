@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,7 +13,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/identity"
 )
 
-const testRecordNetwork = domain.NetworkID("gazeta-devnet")
+const testRecordNetwork = domain.NetworkID(domain.LegacyMainnetID)
 
 func newTestRecordOwner(t *testing.T) *identity.Identity {
 	t.Helper()
@@ -453,7 +454,17 @@ func TestBuildSignedIdentityRecordRefusesTooManyDTypes(t *testing.T) {
 	})
 }
 
-func TestMainnetIdentityRecordBindsBothDomains(t *testing.T) {
+// Build a pre-upgrade record solely to check local import.
+func archivedDualRecord(t *testing.T, owner *identity.Identity, spec IdentityRecordSpec) SignedIdentityRecord {
+	t.Helper()
+	body := buildTestRecord(t, owner, spec).Body
+	sig := ed25519.Sign(owner.PrivateKey, identityRecordSignedBytes(domain.MainnetID, body))
+	body = append(body[:len(body)-1], mainnetRecordSuffix...)
+	body = base64.RawURLEncoding.AppendEncode(body, sig)
+	return signRawBody(owner, append(body, '"', '}'))
+}
+
+func TestArchivedIdentityRecordBindsBothDomains(t *testing.T) {
 	owner := newTestRecordOwner(t)
 	peer := ownerPeerIdentity(t, owner)
 	spec := defaultRecordSpec()
@@ -461,8 +472,7 @@ func TestMainnetIdentityRecordBindsBothDomains(t *testing.T) {
 	if body, err := VerifyIdentityRecord(old, testRecordNetwork, peer); err != nil || body.Mainnet {
 		t.Fatalf("legacy record: mainnet=%t err=%v", body.Mainnet, err)
 	}
-	spec.Mainnet = true
-	record := buildTestRecord(t, owner, spec)
+	record := archivedDualRecord(t, owner, spec)
 	body, err := VerifyIdentityRecord(record, testRecordNetwork, peer)
 	if err != nil || !body.Mainnet {
 		t.Fatalf("dual record: mainnet=%t err=%v", body.Mainnet, err)
@@ -490,14 +500,12 @@ func TestMainnet33RecordsSeparateFromInnerSignature32(t *testing.T) {
 	owner := newTestRecordOwner(t)
 	peer := ownerPeerIdentity(t, owner)
 	spec := defaultRecordSpec()
-	spec.Mainnet = true
-	old := buildTestRecord(t, owner, spec)
+	old := archivedDualRecord(t, owner, spec)
 	unsigned, sig, ok := splitMainnetRecord(old.Body)
 	if !ok {
 		t.Fatal("missing v32 inner signature")
 	}
 	spec.Network = domain.MainnetID
-	spec.Mainnet = false
 	current := buildTestRecord(t, owner, spec)
 	if current.Version != 2 || string(current.Body) != string(unsigned) {
 		t.Fatal("expected a single signature over the unextended body")

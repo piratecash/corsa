@@ -28,13 +28,13 @@ func TestLayeredMessageReadsBackAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	network := domain.NetworkID("gazeta-devnet")
+	network := domain.NetworkID(domain.MainnetID)
 	reader, err := directmsg.NewEnvelopeReader(network)
 	if err != nil {
 		t.Fatal(err)
 	}
 	layerKey := func(id *identity.Identity) domain.LayerPublicKey {
-		key, err := id.LayerEncapsulationKey(network, domain.LayerKindMLKEM768, 1)
+		key, err := id.LayerEncapsulationKey(network, domain.LayerKindMLKEM768, domain.MainnetLayerGeneration)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -179,10 +179,10 @@ func waitForSignedReceipt(t *testing.T, from, to *Service, ref domain.MessageRef
 				t.Fatal(err)
 			}
 			receipt.EnvelopeFingerprint = binding.fingerprint
-			if binding.mainnet && protocol.VerifyDeliveryReceipt(domain.LegacyMainnetID, ref, receipt, key, frame.Signature) == nil {
-				t.Fatal("mainnet receipt also verified in legacy domain")
+			if protocol.VerifyDeliveryReceipt("other-network", ref, receipt, key, frame.Signature) == nil {
+				t.Fatal("mainnet receipt also verified in another domain")
 			}
-			if err := protocol.VerifyDeliveryReceipt(binding.network(), ref, receipt, key, frame.Signature); err != nil {
+			if err := protocol.VerifyDeliveryReceipt(networkName, ref, receipt, key, frame.Signature); err != nil {
 				t.Fatalf("%s receipt signature: %v", status, err)
 			}
 			return true

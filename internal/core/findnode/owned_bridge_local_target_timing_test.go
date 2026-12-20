@@ -27,7 +27,7 @@ func ownedTimedFixture(t *testing.T, n int) ownedLocalFixtureState {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local, err := intake.NewLocalTargetWithTiming(public, domain.NetworkID("gazeta-devnet"), SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: 8}, OwnedTargetTimingProfile{ServiceBound: 375 * time.Millisecond, RuntimeReserve: 62500 * time.Microsecond})
+	local, err := intake.NewLocalTargetWithTiming(public, domain.NetworkID("test-network"), SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: 8}, OwnedTargetTimingProfile{ServiceBound: 375 * time.Millisecond, RuntimeReserve: 62500 * time.Microsecond})
 	if err != nil {
 		t.Fatal(err)
 	}

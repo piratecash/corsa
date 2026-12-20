@@ -696,11 +696,6 @@ func (d *dmControlSender) sendOne(ctx context.Context, peer domain.PeerIdentity,
 		return sendThisFrameOnly
 	}
 	builder, err := d.frameBuilder(layer)
-	if layer.network == domain.MainnetID && d.svc.endpointNetwork(peer) == domain.LegacyMainnetID {
-		builder, err = datagram.NewRoutedFrameBuilder(datagram.RoutedFrameBuilderConfig{
-			Network: domain.LegacyMainnetID, LocalID: self, PrivateKey: d.svc.identity.PrivateKey, Clock: d.clock,
-		})
-	}
 	if err != nil {
 		log.Warn().Err(err).Msg("dm_control_frame_builder_unavailable")
 		return sendThisFrameOnly
@@ -719,19 +714,7 @@ func (d *dmControlSender) sendOne(ctx context.Context, peer domain.PeerIdentity,
 
 	if d.svc.dhtPrimary() {
 		if line, err := protocol.MarshalDatagramFrameLine(built); err == nil {
-			wrote, reply := d.svc.d4Contact(ctx, peer, protocol.Frame{Type: d4Reactions, Body: line}, func(network domain.NetworkID) (string, bool) {
-				if built.Version == network.DatagramVersion() {
-					return line, true
-				}
-				rebound := built
-				rebound.Version = network.DatagramVersion()
-				signed, err := protocol.SignDatagram(rebound, network, d.svc.identity.PrivateKey)
-				if err != nil {
-					return "", false
-				}
-				wire, err := protocol.MarshalDatagramFrameLine(signed)
-				return wire, err == nil
-			})
+			wrote, reply := d.svc.d4Contact(ctx, peer, protocol.Frame{Type: d4Reactions, Body: line})
 			if string(reply) == "true\n" {
 				return sendDelivered
 			}

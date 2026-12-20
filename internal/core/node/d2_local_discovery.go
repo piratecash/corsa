@@ -398,7 +398,7 @@ func (s *Service) answerLocalD2Sample(source domain.ConnID, frame protocol.Frame
 	reply := protocol.Frame{Type: s.d2ReplyType(), ID: frame.ID}
 	if s.localD2.publicDiscovery {
 		var err error
-		reply.XORContacts, err = s.d2PublicContacts(best[:], domain.PeerNetwork(int(in.core.ProtocolVersion())))
+		reply.XORContacts, err = s.d2PublicContacts(best[:])
 		if err != nil {
 			return
 		}

@@ -1297,7 +1297,8 @@ func (m *recoveryManager) tryResend(root domain.MessageRef) {
 	}
 	self := m.router.client.id
 	ref := domain.MessageRef{Topic: "dm", ID: entry.ID, Sender: entry.Sender, Recipient: entry.Recipient}
-	plain, err := m.router.client.dm.envelopes.DecryptForMessage(self, ref, identity.PublicKeyBase64(self.PublicKey), entry.Body)
+	opened, err := m.router.client.dm.applicationOpener().open(self, ref, identity.PublicKeyBase64(self.PublicKey), entry.Body, time.Time{}, nil)
+	plain := opened.plain
 	if err != nil {
 		log.Warn().Err(err).Str("message_id", entry.ID).Msg("decrypt_recovery_own_copy_unreadable")
 		m.releaseResendOwned(store, root)

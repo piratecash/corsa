@@ -38,7 +38,7 @@ type node struct {
 
 // testIntro is the metadata a node puts into its hello or welcome; the
 // identity fields are stamped by the package.
-func testIntro() protocol.Frame { return protocol.Frame{Version: 32} }
+func testIntro() protocol.Frame { return protocol.Frame{Version: 33} }
 
 func newNode(t *testing.T) node {
 	t.Helper()
@@ -156,7 +156,7 @@ func TestMainnetNegotiatesOneProofDomainPerSession(t *testing.T) {
 		}
 		return local
 	}
-	d32, l32 := mainnet(dialer), mainnet(listener)
+	outerDial, outerAccept := mainnet(dialer), mainnet(listener)
 	ticket := domain.FindNodeChallenge{1, 2, 3}
 	d33, err := NewD4Local(dialer.id, ticket)
 	if err != nil {
@@ -166,31 +166,17 @@ func TestMainnetNegotiatesOneProofDomainPerSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := domain.NetworkID(domain.LegacyMainnetID + d33.d4Path)
-	oldDial, err := NewLocal(dialer.id, old)
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldAccept, err := NewLocal(listener.id, old)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
 		name   string
 		d, l   Local
 		dv, lv int
 		want   string
 	}{
-		{"32-32", d32, l32, 32, 32, "corsa-mainnet"},
-		{"outer-33-32", d32, l32, 33, 32, domain.MainnetID},
-		{"outer-33-33", d32, l32, 33, 33, domain.MainnetID},
+		{"below-floor", outerDial, outerAccept, 32, 33, ""},
+		{"outer-33-33", outerDial, outerAccept, 33, 33, domain.MainnetID},
 		{"overlay-33-33", d33, l33, 33, 33, domain.MainnetID + d33.d4Path},
-		{"overlay-32-33", oldDial, l33, 32, 33, old.String()},
-		{"overlay-33-32", d33, oldAccept, 33, 32, old.String()},
-		{"overlay-refuse-downgrade", d33, oldAccept, 33, 33, ""},
-		{"31-only-intro", d32, l32, 31, 32, ""},
-		{"32-old-alpn", d32, listener.local, 32, 32, ""},
-		{"old-alpn-32", dialer.local, l32, 32, 32, ""},
+		{"overlay-wrong-alpn", d33, listener.local, 33, 33, ""},
+		{"wrong-client-alpn", dialer.local, outerAccept, 33, 33, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dc, lc := connPair(t)
@@ -235,15 +221,15 @@ func TestMainnetRejectsLegacyIntroOrProofAfterNegotiation(t *testing.T) {
 		version       int
 		want          error
 	}{
-		{"wrong network", "gazeta-devnet", 32, ErrIntro},
-		{"old version", "corsa-mainnet", 31, ErrIntro},
-		{"legacy signature", "corsa-mainnet", 32, ErrProofInvalid},
+		{"wrong network", "other-network", 33, ErrIntro},
+		{"old version", "corsa-mainnet", 32, ErrIntro},
+		{"legacy signature", "corsa-mainnet", 33, ErrProofInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dc, lc := connPair(t)
 			done := make(chan error, 1)
 			go func() {
-				_, err := Dial(t.Context(), dc, local, protocol.Frame{Version: 32}, ExpectPeer(listener.peer), testTimeouts)
+				_, err := Dial(t.Context(), dc, local, protocol.Frame{Version: 33}, ExpectPeer(listener.peer), testTimeouts)
 				done <- err
 			}()
 			cfg := listenerConfig(listener.certs)
@@ -255,7 +241,7 @@ func TestMainnetRejectsLegacyIntroOrProofAfterNegotiation(t *testing.T) {
 			welcome := welcomeOf(t, listener)
 			welcome.Network, welcome.Version = tc.network, tc.version
 			// The exporter is correct, the proof domain is not.
-			proof, err := marshalProofFrame(ed25519.Sign(listener.id.PrivateKey, proofPayload(domain.LegacyMainnetID, RoleListener, exporterOf(t, server))))
+			proof, err := marshalProofFrame(ed25519.Sign(listener.id.PrivateKey, proofPayload("other-network", RoleListener, exporterOf(t, server))))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -454,7 +440,7 @@ func TestDialRejectsInconsistentVersionRange(t *testing.T) {
 		_ = serverConn.Close()
 	})
 	welcome := welcomeOf(t, listener)
-	welcome.Version = 32
+	welcome.Version = 33
 	welcome.MinimumProtocolVersion = 99
 	line := frameLine(t, welcome)
 	fakeListener(t, serverConn, listener.certs, func(conn *tls.Conn, exporter []byte) {

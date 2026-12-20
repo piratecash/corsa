@@ -103,7 +103,7 @@ func (s *Service) takeOwnedFindNodeReceive(ctx context.Context, receipt ownedFin
 	if err != nil {
 		return ownedFindNodeIngress{}, err
 	}
-	if !found || source.ConnID() != cell.transport.id || (request.Mainnet && !source.Mainnet()) {
+	if !found || source.ConnID() != cell.transport.id || !request.Mainnet || !source.Mainnet() {
 		return ownedFindNodeIngress{}, findnode.ErrUnauthenticated
 	}
 	return ownedFindNodeIngress{capture: cell.capture, transport: cell.transport, source: source, stamp: cell.stamp, received: cell.received, request: request, wire: cell.wire}, nil

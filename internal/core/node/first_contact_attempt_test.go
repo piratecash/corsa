@@ -102,7 +102,7 @@ func TestFirstContactTLSTimeoutLogsPhaseAndDialOutcome(t *testing.T) {
 		wire, peer := net.Pipe()
 		t.Cleanup(func() { _ = wire.Close(); _ = peer.Close() })
 		ctx := beginFirstContactAttempt(context.Background())
-		_, err = dialSessionV2(ctx, connID, wire, local, protocol.Frame{Version: 32}, sessionv2.AnyPeer(),
+		_, err = dialSessionV2(ctx, connID, wire, local, protocol.Frame{Version: 33}, sessionv2.AnyPeer(),
 			sessionv2.Timeouts{TLS: budget, Proof: time.Second})
 		if !errors.Is(err, sessionv2.ErrNotV2) {
 			t.Fatalf("dial error = %v, want ErrNotV2", err)

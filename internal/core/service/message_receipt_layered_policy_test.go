@@ -29,9 +29,9 @@ func TestLayeredReceiptPolicyPersistsWithoutDecryption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	network := domain.NetworkID("gazeta-devnet")
+	network := domain.NetworkID(domain.MainnetID)
 	layerKey := func(id *identity.Identity) domain.LayerPublicKey {
-		key, err := id.LayerEncapsulationKey(network, domain.LayerKindMLKEM768, 1)
+		key, err := id.LayerEncapsulationKey(network, domain.LayerKindMLKEM768, domain.MainnetLayerGeneration)
 		if err != nil {
 			t.Fatal(err)
 		}

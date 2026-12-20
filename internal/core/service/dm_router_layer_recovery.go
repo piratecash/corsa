@@ -77,6 +77,17 @@ func (m *recoveryManager) noticeCandidate(flagged []chatlog.Entry) (chatlog.Entr
 // own stored copy and without decrypting it.
 func (r *DMRouter) ownEnvelopeProtection(entry chatlog.Entry) (directmsg.EnvelopeInspection, error) {
 	self := r.client.id
+	if directmsg.IsLocalHistory(entry.Body) {
+		h, err := directmsg.OpenLocalHistory(self, historyMessageRef(entry), entry.Body)
+		if err != nil {
+			return directmsg.EnvelopeInspection{}, err
+		}
+		p := domain.ClassicEnvelopeProtection()
+		if profile, ok := h.Protection.LayerProfile(); ok {
+			p, err = domain.LayeredEnvelopeProtection(profile)
+		}
+		return directmsg.EnvelopeInspection{Fingerprint: h.Fingerprint, Protection: p}, err
+	}
 	return directmsg.InspectEnvelope(self.Address, identity.PublicKeyBase64(self.PublicKey), entry.Recipient, entry.Body)
 }
 
@@ -102,6 +113,19 @@ const (
 // and without decrypting it. A dm-v2 body is recognised by its prefix
 // before the dm-v1 classifier is asked, which would only fail to parse it.
 func (r *DMRouter) classifyOwnOriginal(entry chatlog.Entry) ownOriginalForm {
+	if directmsg.IsLocalHistory(entry.Body) {
+		h, err := directmsg.OpenLocalHistory(r.client.id, historyMessageRef(entry), entry.Body)
+		if err != nil {
+			return ownOriginalUnclassified
+		}
+		if h.V2 {
+			return ownOriginalV2
+		}
+		if h.Protection.IsClassic() {
+			return ownOriginalClassic
+		}
+		return ownOriginalLayered
+	}
 	if directmsg.HasV2EnvelopePrefix([]byte(entry.Body)) {
 		return ownOriginalV2
 	}

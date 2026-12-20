@@ -55,7 +55,7 @@ func TestFrameBuilderNeverRendersPrivateKey(t *testing.T) {
 	}
 	localID := domain.PeerIdentityFromWire(hex.EncodeToString(public[:20]))
 	cfg := RoutedFrameBuilderConfig{
-		Network:    domain.NetworkID("gazeta-devnet"),
+		Network:    domain.NetworkID(domain.MainnetID),
 		LocalID:    localID,
 		PrivateKey: private,
 	}

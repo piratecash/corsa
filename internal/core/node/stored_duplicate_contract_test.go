@@ -136,3 +136,20 @@ func TestBloomWithoutPositiveWitnessCannotAcceptDeferredStore(t *testing.T) {
 		t.Fatalf("deferred store emitted arrivals: %v", events)
 	}
 }
+
+func TestBloomConflictingCiphertextNeedsDurableVerification(t *testing.T) {
+	f := newCrossPathFixture(t)
+	msg := incomingMessage{ID: "e8016eac-8135-428b-96fe-3d42e25f9201", Topic: "dm", Sender: f.sender.Address, Recipient: f.svc.Address(), Body: "first"}
+	svc := f.svc
+	svc.gossipMu.Lock()
+	defer svc.gossipMu.Unlock()
+	svc.seen.Add(admissionRef(msg).Key())
+	svc.topics[msg.Topic] = append(svc.topics[msg.Topic], protocol.Envelope{ID: msg.ID, Topic: msg.Topic, Sender: msg.Sender, Recipient: msg.Recipient, Payload: []byte(msg.Body)})
+	if v := svc.bloomDuplicateLocked(msg); !v.final || !v.resendReceipt {
+		t.Fatalf("exact retry: %+v", v)
+	}
+	msg.Body = "second"
+	if v := svc.bloomDuplicateLocked(msg); v.final || v.resendReceipt {
+		t.Fatalf("conflicting duplicate bypassed storage: %+v", v)
+	}
+}

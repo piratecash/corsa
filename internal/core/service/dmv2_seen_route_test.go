@@ -51,7 +51,7 @@ func testDirectDMV2SeenRoute(t *testing.T, readerDials, offline bool) {
 	}
 	author, reader := newIdentity(), newIdentity()
 	owner := domain.PeerIdentityFromWire(reader.Address)
-	const network = "gazeta-devnet"
+	const network = domain.MainnetID
 	app := config.App{Version: "test", Network: network}
 	openFactory := func(id *identity.Identity) func() seenTransportNode {
 		cfg := configtest.WithTempDataDirs(t, config.Node{Type: domain.NodeTypeFull, ListenAddress: "127.0.0.1:0", AllowPrivatePeers: true, DeliveryRetryMaxAttempts: 2})
@@ -95,6 +95,7 @@ func testDirectDMV2SeenRoute(t *testing.T, readerDials, offline bool) {
 	envelope := protocol.Envelope{
 		Topic: ref.Topic, ID: protocol.MessageID(ref.ID), Sender: ref.Sender, Recipient: ref.Recipient,
 		Flag: flag, Payload: []byte(sealed), CreatedAt: created, TTLSeconds: 3600,
+		LocalAuthorKey: identity.PublicKeyBase64(author.PublicKey),
 	}
 	if sender.client.store.StoreMessage(t.Context(), envelope, node.StoreModeOwnOutgoing) != node.StoreInserted ||
 		receiver.client.store.StoreMessage(t.Context(), envelope, node.StoreModeIncoming) != node.StoreInserted {

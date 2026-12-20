@@ -43,6 +43,10 @@ type Envelope struct {
 	// domain.ReceiptSignaturePolicy for how that is read.
 	ReceiptSignature domain.ReceiptSignaturePolicy
 
+	// LocalAuthorKey is populated only on the copy handed to durable storage.
+	// It also covers first contact before the address book learns the key.
+	LocalAuthorKey string `json:"-"`
+
 	// Hops is the remaining propagation budget THIS node may stamp on
 	// outbound gossip for the message (already decremented at
 	// admission for transit; full default budget for locally

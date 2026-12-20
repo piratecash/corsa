@@ -4,6 +4,7 @@ package sdk
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"net"
@@ -63,13 +64,13 @@ func TestSDKDirectDMV2LifecycleOverLoopbackTCP(t *testing.T) {
 		t.Fatalf("wait for the SDK message: %v", ctx.Err())
 	}
 	inbox, found, err := readerStore.EntryByRef(ctx, ref)
-	if err != nil || !found || inbox.Body != before.Body || inbox.DeliveryStatus != chatlog.StatusDelivered {
-		t.Fatalf("recipient did not commit the original sealed message: found=%v err=%v", found, err)
+	if err != nil || !found || !directmsg.IsLocalHistory(inbox.Body) || inbox.DeliveryStatus != chatlog.StatusDelivered {
+		t.Fatalf("recipient did not commit the local archive: found=%v err=%v", found, err)
 	}
 	waitDirectDMV2TCP(t, ctx, "author did not store delivered", func() (bool, error) {
 		row, found, err := authorStore.EntryByRef(ctx, ref)
 		onWire, known := chatlog.OnWire(row.Metadata)
-		return found && row.DeliveryStatus == chatlog.StatusDelivered && known && onWire, err
+		return found && row.DeliveryStatus == chatlog.StatusDelivered && known && onWire && directmsg.IsLocalHistory(row.Body), err
 	})
 	if !author.nodeService.DirectDMV2TCPWriterTest(ref.Recipient, true) ||
 		!reader.nodeService.DirectDMV2TCPWriterTest(ref.Sender, false) {
@@ -94,10 +95,18 @@ func TestSDKDirectDMV2LifecycleOverLoopbackTCP(t *testing.T) {
 		_, pending := reader.nodeService.DirectDMV2SeenRetryTest(ref)
 		return acknowledged == 1 && !pending, err
 	})
-	for _, store := range []*chatlog.Store{authorStore, readerStore} {
+	for store, cfg := range map[*chatlog.Store]Config{authorStore: authorCfg, readerStore: readerCfg} {
 		row, found, err := store.EntryByRef(ctx, ref)
 		if err != nil || !found || row.DeliveryStatus != chatlog.StatusSeen {
 			t.Fatalf("both persisted messages must be seen: found=%v err=%v", found, err)
+		}
+		id, err := resolveIdentity(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		local, err := directmsg.OpenLocalHistory(id, ref, row.Body)
+		if err != nil || !local.V2 || local.WireHash != sha256.Sum256([]byte(before.Body)) || local.Message.Body != body {
+			t.Fatalf("local history lost its text or transport binding: %v", err)
 		}
 	}
 	for _, runtime := range []*Runtime{author, reader} {
@@ -123,7 +132,7 @@ func directDMV2TCPConfig(t *testing.T, seeds []string) Config {
 	if err := probe.Close(); err != nil {
 		t.Fatal(err)
 	}
-	cfg.App.Network = "gazeta-devnet"
+	cfg.App.Network = "corsa-mainnet"
 	cfg.Node.Type = NodeTypeFull
 	cfg.Node.AllowPrivatePeers = true
 	cfg.Node.MaxOutgoingPeers = 1

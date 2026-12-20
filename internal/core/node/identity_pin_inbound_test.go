@@ -79,10 +79,10 @@ func ninProofForFixture(t *testing.T, s *secureSessionStore, c *ninFixtureClock,
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	go func() {
-		session, err := sessionv2.Accept(ctx, server, serverLocal, protocol.Frame{Version: 32}, certs, sessionv2.DefaultTimeouts)
+		session, err := sessionv2.Accept(ctx, server, serverLocal, protocol.Frame{Version: 33}, certs, sessionv2.DefaultTimeouts)
 		done <- result{session, err}
 	}()
-	dialed, err := sessionv2.Dial(ctx, client, clientLocal, protocol.Frame{Version: 32}, sessionv2.AnyPeer(), sessionv2.DefaultTimeouts)
+	dialed, err := sessionv2.Dial(ctx, client, clientLocal, protocol.Frame{Version: 33}, sessionv2.AnyPeer(), sessionv2.DefaultTimeouts)
 	if err != nil {
 		t.Fatal(err)
 	}

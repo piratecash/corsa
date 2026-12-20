@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/chatlog"
+	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/protocol"
 	"github.com/piratecash/corsa/internal/core/service"
@@ -42,7 +43,8 @@ func TestSDKDirectMessageRequiresSignedReceiptsBeforeAndAfterConnecting(t *testi
 	}
 	authorStore := author.client.ChatlogGateway().Store()
 	readerStore := reader.client.ChatlogGateway().Store()
-	queued := send("sealed before either endpoint starts")
+	const before, after = "sealed before either endpoint starts", "sealed after both endpoints connect"
+	queued := send(before)
 	row, found, err := authorStore.EntryByRef(ctx, queued)
 	if err != nil || !found {
 		t.Fatalf("queued message must be stored, found=%v err=%v", found, err)
@@ -58,7 +60,7 @@ func TestSDKDirectMessageRequiresSignedReceiptsBeforeAndAfterConnecting(t *testi
 	ownDMRuntimeWait(t, "SDK peers did not establish their TLS session", func() bool {
 		return author.nodeService.SessionKindStats().OutboundV2 > 0 && reader.nodeService.SessionKindStats().InboundV2 > 0
 	})
-	connected := send("sealed after both endpoints connect")
+	connected := send(after)
 	_, readerRecord := reader.nodeService.SelfIdentityRecord()
 	for _, ref := range []domain.MessageRef{queued, connected} {
 		waitForSDKSignedReceipt(t, author, ref, string(readerRecord.PubKey), protocol.ReceiptStatusDelivered)
@@ -70,8 +72,32 @@ func TestSDKDirectMessageRequiresSignedReceiptsBeforeAndAfterConnecting(t *testi
 				}
 				delivered := row.DeliveryStatus == chatlog.StatusDelivered || row.DeliveryStatus == chatlog.StatusSeen
 				policy, err := chatlog.ReceiptSignaturePolicyFromMetadata(row.Metadata)
-				return found && delivered && err == nil && policy == domain.ReceiptSignatureNegotiated
+				return found && delivered && err == nil && policy == domain.ReceiptSignatureNegotiated && directmsg.IsLocalHistory(row.Body)
 			})
+		}
+	}
+
+	// Reopen both profiles offline, with no pending events or wire history.
+	for _, runtime := range []*Runtime{author, reader} {
+		if err := runtime.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]string{queued.ID: before, connected.ID: after}
+	for _, cfg := range []Config{authorCfg, readerCfg} {
+		reopened := newReceiptSigningRuntime(t, cfg)
+		peer := queued.Sender
+		if reopened.Address() == peer {
+			peer = queued.Recipient
+		}
+		messages, err := reopened.client.FetchConversation(ctx, domain.PeerIdentityFromWire(peer))
+		if err != nil || len(messages) != 2 || messages[0].ID == messages[1].ID {
+			t.Fatalf("reopened history: %d messages, %v", len(messages), err)
+		}
+		for _, msg := range messages {
+			if text, ok := want[msg.ID]; !ok || msg.Body != text || !msg.Protection.IsClassic() {
+				t.Fatal("local history lost a message or its original protection")
+			}
 		}
 	}
 }
@@ -221,8 +247,8 @@ func waitForSDKSignedReceipt(t *testing.T, author *Runtime, ref domain.MessageRe
 			if err := protocol.VerifyDeliveryReceipt(domain.MainnetID, ref, receipt, key, frame.Signature); err != nil {
 				t.Fatalf("%s receipt signature: %v", status, err)
 			}
-			if protocol.VerifyDeliveryReceipt(domain.LegacyMainnetID, ref, receipt, key, frame.Signature) == nil {
-				t.Fatalf("%s receipt also verified in the protocol 32 domain", status)
+			if protocol.VerifyDeliveryReceipt("other-network", ref, receipt, key, frame.Signature) == nil {
+				t.Fatalf("%s receipt also verified in a different network domain", status)
 			}
 			return true
 		}

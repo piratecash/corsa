@@ -83,6 +83,8 @@ func (o LayeredMessageOpts) validate(sender *identity.Identity, msg domain.Outgo
 		return fmt.Errorf("%w: %w", ErrLayeredSendInvalid, err)
 	}
 	switch {
+	case o.Network == domain.MainnetID && (o.AuthorLayerKey.Gen != domain.MainnetLayerGeneration || o.RecipientLayerKey.Gen != domain.MainnetLayerGeneration):
+		return fmt.Errorf("%w: unexpected mainnet layer generation", ErrLayeredSendInvalid)
 	case !o.MessageID.IsValid():
 		return fmt.Errorf("%w: message id is not a UUID v4", ErrLayeredSendInvalid)
 	case msg.Command.IsControl():
@@ -296,7 +298,13 @@ func copyPrefix(data string) string {
 }
 
 func classifyCopy(data string) (domain.EnvelopeProtection, error) {
-	if strings.HasPrefix(data, mainnetPrefix) || strings.HasPrefix(data, nativePrefix) {
+	if payload, ok := strings.CutPrefix(data, nativePrefix); ok {
+		if err := layered.CheckGeneration(dmLayerProfile, payload, domain.MainnetLayerGeneration); err != nil {
+			return domain.EnvelopeProtection{}, fmt.Errorf("%w: %w", ErrLayerEnvelopeInvalid, err)
+		}
+		return domain.LayeredEnvelopeProtection(dmLayerProfile)
+	}
+	if strings.HasPrefix(data, mainnetPrefix) {
 		return domain.LayeredEnvelopeProtection(domain.LayerProfile1)
 	}
 	prefix, _, marked := strings.Cut(data, layerPrefixSeparator)
@@ -361,6 +369,7 @@ func (unboundLayers) openLayered(*identity.Identity, verifiedEnvelope, domain.La
 
 // networkLayers opens the outer layer for one validated network.
 type networkLayers struct {
+	stored  bool
 	network domain.NetworkID
 }
 
@@ -385,6 +394,12 @@ func NewEnvelopeReader(network domain.NetworkID) (EnvelopeReader, error) {
 		return EnvelopeReader{}, err
 	}
 	return EnvelopeReader{layers: networkLayers{network: network}}, nil
+}
+
+// StoredEnvelopeReader is limited to importing pre-33 mainnet history.
+// It must never be used for peer input or for forwarding.
+func StoredEnvelopeReader() EnvelopeReader {
+	return EnvelopeReader{layers: networkLayers{network: domain.MainnetID, stored: true}}
 }
 
 // ReadsLayers reports whether the reader was built for a network and so
@@ -427,6 +442,25 @@ func (r EnvelopeReader) OpenForMessage(id *identity.Identity, ref domain.Message
 		return OpenedEnvelope{}, err
 	}
 	return OpenedEnvelope{Message: read.message, Protection: read.protection}, nil
+}
+
+// OpenHistorySource authenticates and opens both incoming and outgoing
+// data DMs before storage. Evidence and plaintext come from a single parse.
+// The bool identifies a retired layer that cannot be replayed by the outbox.
+func (r EnvelopeReader) OpenHistorySource(id *identity.Identity, ref domain.MessageRef, authorKey, body string) (LocalHistory, bool, error) {
+	read, err := readEnvelope(id, ref, authorKey, body, r.opener())
+	if err != nil {
+		return LocalHistory{}, false, err
+	}
+	if domain.DMCommand(read.message.Command).IsControl() {
+		return LocalHistory{}, false, ErrEnvelopeAuth
+	}
+	return LocalHistory{
+		Message:       read.message,
+		Fingerprint:   read.fingerprint,
+		Protection:    domain.MessageProtectionOfEnvelope(read.protection),
+		ReceiptPolicy: receiptPolicyOf(read.protection, read.message),
+	}, read.legacyLayer, nil
 }
 
 // ReadForMessage is DecryptForMessage together with the envelope's receipt
@@ -576,6 +610,9 @@ func (r networkLayers) openOuterLayer(opener layered.Opener, envelope sealedEnve
 		}
 		data = legacyPrefix + payload
 	} else if r.network == domain.MainnetID {
+		if !r.stored {
+			return innerSealContext{}, nil, ErrLayerEnvelopeInvalid
+		}
 		binding.Network = domain.LegacyMainnetID
 	}
 	if payload, ok := strings.CutPrefix(data, mainnetPrefix); ok {

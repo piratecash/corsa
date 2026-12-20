@@ -93,11 +93,19 @@ func (s *Service) discoverFileRoute(peer domain.PeerIdentity) bool {
 	}
 	if !s.goOwnedRunWorker(s.runCtx.Done(), func() {
 		defer release()
-		_ = s.dialD4(s.runCtx, peer, 2, func(ctx context.Context, conn net.Conn, remote sessionv2.Peer, packet d4Message) {
+		lookup, first, secret, err := s.lookupD2(s.runCtx, peer, true)
+		if err != nil {
+			return
+		}
+		p := &d4Path{request: lookup.Request, down: first.core}
+		if !s.d4Reserve(p) {
+			return
+		}
+		s.d4Session(s.runCtx, p, func(ctx context.Context, conn net.Conn, remote sessionv2.Peer) {
 			if ctx.Err() != nil || remote.Identity != peer {
 				return
 			}
-			packet.Message = protocol.Frame{Type: d4FileOpen}
+			packet := d4Message{Secret: secret, Ticket: lookup.Answer, Message: protocol.Frame{Type: d4FileOpen}}
 			if json.NewEncoder(conn).Encode(packet) == nil {
 				s.d4FileSession(conn, peer, true)
 			}

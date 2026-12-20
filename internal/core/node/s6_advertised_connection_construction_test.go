@@ -152,7 +152,7 @@ func TestAdvertisedConnectionConstruction(t *testing.T) {
 		}
 		ownTerminalConstruction(t, pendingSvc, time.Now().Add(10*time.Second))
 		pendingSvc.routeWithdrawalGracePeriodTest = -1
-		_, _, ownerID := advertisedActualInbound(t, pendingSvc, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		_, _, ownerID := advertisedActualInbound(t, pendingSvc, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		before := pr.AdvertisedConnections.Snapshot()
 		t.Cleanup(pendingSvc.connManager.shutdown)
 		run, wait, release := advertisedOwnedTasks(t)
@@ -266,7 +266,7 @@ func TestAdvertisedConnectionConstruction(t *testing.T) {
 		if initial.StartupRefusal() != nil {
 			t.Fatal("initial clock changed startup")
 		}
-		_, core, ownerID := advertisedActualInbound(t, s, protocol.Frame{Address: idPeerB.String(), Version: 32})
+		_, core, ownerID := advertisedActualInbound(t, s, protocol.Frame{Address: idPeerB.String(), Version: 33})
 		before := o.Snapshot()
 		clock.configure(time.Hour, 0, errors.New("later observer clock refusal"))
 		s.rememberConnPeerAddr(ownerID, protocol.Frame{Address: idPeerB.String(), Version: 30}, "10.0.0.9:5001")

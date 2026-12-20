@@ -19,7 +19,7 @@ import (
 
 func TestIdentityRestoreWithPriorRecord(t *testing.T) {
 	t.Parallel()
-	const networkName = "gazeta-devnet"
+	const networkName = domain.LegacyMainnetID
 	dataDir := t.TempDir()
 	cfg := config.Node{
 		ListenAddress:     "127.0.0.1:64646",

@@ -5,28 +5,11 @@
 ### Protocol 33 on mainnet
 
 The native v2 record signs the body once under `corsa-mainnet` with the
-`corsa-identity-record-v2` tag. The v1 extension below is forbidden in v2.
-On first upgrade, the node saves a `.pre-v33` copy of its v32 trust file,
-preserves old records and advances the self sequence. It issues the v1
-compatibility view on demand with the same sequence and issue time.
-Each record is checked in exactly one domain.
-
-### Protocol 32 on mainnet
-
-A mainnet issuer first builds the ordinary v1 body B. It signs the existing
-record transcript over the exact bytes of B with network `corsa-mainnet`.
-Replace only the final `}` of B with `,"mainnet_sig":"S"}`, where S is the
-unpadded base64url Ed25519 signature. The outer v1 signature covers this
-extended body with network `gazeta-devnet`. The issuer advances the sequence once on upgrade
-and retains the same layer key announcement.
-
-After verifying the outer signature, a protocol 32 reader that finds
-`mainnet_sig` requires the exact suffix above, restores the closing brace
-without reserializing JSON, and verifies the second signature. A malformed
-or invalid proof rejects the record. Only a verified record with this proof
-and the selected key enables `mp1.` for a remote recipient. Absence of the
-field preserves the legacy format. Private networks do not use this proof.
-
+`corsa-identity-record-v2` tag. Only v2 records are accepted on mainnet.
+On first upgrade the node saves a `.pre-v33` copy of its old trust file,
+preserves verified local contacts and advances the self sequence. Reading
+earlier records from disk still checks both signatures if `mainnet_sig`
+is present. A stored generation 1 key cannot authorize a new send.
 
 ### 1. Purpose and scope
 
@@ -438,7 +421,7 @@ this method.
 ```sh
 donor_trust=/path/to/trust-64646.json
 recovery_address=your_40_hex_identity
-recovery_network=gazeta-devnet
+recovery_network=corsa-mainnet
 record=$(jq -cse --arg network "$recovery_network" --arg address "$recovery_address" '
 if length != 1 or (.[0] | type) != "object" then
   error("expected one trust snapshot")
@@ -880,7 +863,7 @@ outside the network:
 corsa:<address>?v=1&net=<network_id>&pk=<b64url ed25519>&bk=<b64url x25519>&bs=<b64url boxsig>
 ```
 
-During the protocol 32 transition, the default mainnet client imports v1
+The offline importer accepts saved v1
 links labelled `gazeta-devnet` or `corsa-mainnet`. Both require the complete
 key checks and use the same local contact store under `corsa-mainnet`.
 Own and verified peer links use `corsa-mainnet` for QR codes and clipboard export.
@@ -918,28 +901,11 @@ by kind. See [../deeplinks.md](../deeplinks.md).
 ### Протокол 33 в основной сети
 
 Запись v2 содержит одну подпись тела с ID `corsa-mainnet` и меткой
-`corsa-identity-record-v2`. Расширение v1 в ней запрещено. При первом
-обновлении узел сохраняет копию файла доверия 32 с суффиксом `.pre-v33`,
-оставляет прежние записи и увеличивает номер собственной записи. Для 32
-по запросу формируется запись v1 с тем же номером и временем выпуска.
-Каждая запись проверяется в одной области подписи.
-
-### Протокол 32 в основной сети
-
-Узел формирует обычное тело B версии 1 и подписывает его исходные байты
-по прежней схеме с ID `corsa-mainnet`. Затем заменяет только последнюю
-скобку `}` на `,"mainnet_sig":"S"}`, где S — подпись Ed25519 в base64url
-без дополнения. Внешняя подпись v1 охватывает всё расширенное тело с ID
-`gazeta-devnet`.
-При обновлении автор один раз увеличивает номер записи и сохраняет ключ слоя.
-
-После проверки внешней подписи узел на 32 при наличии `mainnet_sig`
-проверяет точное окончание тела, возвращает закрывающую скобку без повторной
-сериализации JSON и проверяет вторую подпись. Любая ошибка отклоняет запись.
-Для отправки `mp1.` другому узлу нужна проверенная запись с обеими подписями
-и выбранным ключом. Без этого поля сохраняется прежний формат. В частных
-сетях такое подтверждение не используется.
-
+`corsa-identity-record-v2`. Узел принимает из основной сети только записи v2.
+При первом обновлении узел сохраняет копию прежнего файла доверия с суффиксом
+`.pre-v33`, оставляет проверенные контакты и увеличивает номер собственной записи.
+При чтении старых записей с диска при наличии `mainnet_sig` проверяются обе подписи.
+Сохранённый ключ первого поколения нельзя использовать для новой отправки.
 
 ### 1. Назначение и границы
 
@@ -1764,7 +1730,7 @@ established-контактами — отклоняется, поэтому фл
 corsa:<address>?v=1&net=<network_id>&pk=<b64url ed25519>&bk=<b64url x25519>&bs=<b64url boxsig>
 ```
 
-При переходе на протокол 32 клиент основной сети импортирует ссылки v1
+Локальный импорт поддерживает сохранённые ссылки v1
 с метками `gazeta-devnet` и `corsa-mainnet`. Обе проходят полную проверку
 ключей и попадают в одно хранилище контактов под ID `corsa-mainnet`.
 Для своих и проверенных чужих контактов QR-код и копируемая ссылка используют `corsa-mainnet`.

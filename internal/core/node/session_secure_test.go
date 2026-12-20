@@ -85,12 +85,12 @@ func TestTwoNewNodesConnectOverV2(t *testing.T) {
 	}
 }
 
-func TestFloor32RefusesPlaintextProbeAndFullHello(t *testing.T) {
+func TestFloor33RefusesPlaintextProbeAndFullHello(t *testing.T) {
 	t.Parallel()
 	_, address, stop := listenerNode(t, nil)
 	defer stop()
 	probe, err := protocol.MarshalFrameLineBytes(protocol.Frame{
-		Type: "hello", Version: 31, Client: "node", Network: domain.LegacyMainnetID,
+		Type: "hello", Version: 32, Client: "node", Network: config.MainnetID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -123,13 +123,13 @@ func TestFloor32RefusesPlaintextProbeAndFullHello(t *testing.T) {
 	}
 }
 
-func TestFloor32RefusesOldVersionOverTLSBeforePin(t *testing.T) {
+func TestFloor33RefusesOldVersionOverTLSBeforePin(t *testing.T) {
 	t.Parallel()
 	listener, address, stop := listenerNode(t, nil)
 	defer stop()
 	dialer := newTestService(t, config.NodeTypeFull)
 	hello := dialer.nodeHelloFrame()
-	hello.Version, hello.MinimumProtocolVersion = 31, 31
+	hello.Version, hello.MinimumProtocolVersion = 32, 32
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	raw, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)

@@ -102,8 +102,7 @@ const (
 
 // presenceProbeAttempt is one question in flight.
 type presenceProbeAttempt struct {
-	version domain.DatagramVersion
-	target  domain.PeerIdentity
+	target domain.PeerIdentity
 	// firstHop is the neighbour the layer handed this probe to. Remembered so
 	// a verified answer can confirm THAT hop — the only moment at which a
 	// first hop is known to have really carried our traffic.
@@ -408,11 +407,7 @@ func (p *presenceProber) sendProbe(ctx context.Context, target domain.PeerIdenti
 	// and this line. presenceContactIsProbeable refuses such a contact for
 	// the same reason; this is the second half of that rule, at the only
 	// place that can still be sure.
-	network := p.svc.endpointNetwork(target)
-	if layer := p.svc.datagramLayer(); layer != nil && layer.network != domain.MainnetID {
-		network = layer.network
-	}
-	sealed, ok := p.svc.sealLivenessClaim(target, label, now, network)
+	sealed, ok := p.svc.sealLivenessClaim(target, label, now)
 	if !ok {
 		log.Debug().Str("identity", target.String()).Msg("presence_probe_no_claim")
 		return false
@@ -447,7 +442,7 @@ func (p *presenceProber) sendProbe(ctx context.Context, target domain.PeerIdenti
 	// muteness as three missed probes and call a live contact gone.
 
 	frame := protocol.DatagramFrame{
-		Version:     network.DatagramVersion(),
+		Version:     domain.DatagramHeaderVersion,
 		Mode:        domain.DatagramModeRequest,
 		Class:       domain.DatagramClassControl,
 		Src:         label,
@@ -461,7 +456,7 @@ func (p *presenceProber) sendProbe(ctx context.Context, target domain.PeerIdenti
 	// Register before the enqueue: on a short path the answer can arrive
 	// before SendLocal returns.
 	p.mu.Lock()
-	p.attempts[label] = presenceProbeAttempt{version: frame.Version,
+	p.attempts[label] = presenceProbeAttempt{
 		target: target,
 		qHash:  sha256.Sum256(payload),
 		sentAt: now,
@@ -615,7 +610,6 @@ func (p *presenceProber) HandleAnswer(label datagram.Label, payload []byte) bool
 		log.Debug().Err(err).Str("identity", attempt.target.String()).Msg("presence_probe_answer_unparsable")
 		return true
 	}
-	network = attempt.version.Network(network)
 	body, err := protocol.VerifyIdentityRecord(parsed.Record, network, attempt.target)
 	if err != nil {
 		log.Debug().Err(err).Str("identity", attempt.target.String()).Msg("presence_probe_answer_record_invalid")

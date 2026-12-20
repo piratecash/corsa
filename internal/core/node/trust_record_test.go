@@ -332,7 +332,7 @@ func TestTrustStoreLegacyMigration(t *testing.T) {
 func TestTrustStoreSkipsTornRecordRow(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "trust.json")
-	corrupt := `{"version":2,"contacts":{},"records":[{"network":"gazeta-devnet",` +
+	corrupt := `{"version":2,"contacts":{},"records":[{"network":"corsa-mainnet",` +
 		`"address":"aabbccddeeff00112233445566778899aabbccdd","v":1,"body":"%%%not-base64%%%","sig":"","stored_at":"2024-01-01T00:00:00Z"}]}`
 	if err := os.WriteFile(path, []byte(corrupt), 0o600); err != nil {
 		t.Fatalf("write corrupt file: %v", err)
@@ -593,7 +593,6 @@ func TestMainnet33UpgradeExistingTrustStore(t *testing.T) {
 	owner := generatedIdentity(t)
 	spec := layerKeysSelfRecordSpec(selfRecordLayerKeysPublished)
 	spec.network = domain.LegacyMainnetID
-	spec.mainnet = true
 	now := time.Now()
 	old, prior, err := ensureSelfIdentityRecord(store, owner, spec, now)
 	if err != nil {
@@ -613,7 +612,6 @@ func TestMainnet33UpgradeExistingTrustStore(t *testing.T) {
 		t.Fatalf("missing original trust file: %v", err)
 	}
 	spec.network = domain.MainnetID
-	spec.mainnet = false
 	native, body, err := ensureSelfIdentityRecord(store, owner, spec, now)
 	if err != nil || native.Version != 2 || body.Seq != prior.Seq.Next() || body.LayerKeys.SameStatement(prior.LayerKeys) {
 		t.Fatalf("bad upgrade: %v", err)

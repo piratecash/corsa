@@ -141,7 +141,7 @@ func (b *RoutedFrameBuilder) Build(opts RoutedFrameOpts) (protocol.DatagramFrame
 	}
 
 	frame := protocol.DatagramFrame{
-		Version: b.network.DatagramVersion(),
+		Version: domain.DatagramHeaderVersion,
 		Mode:    domain.DatagramModeRouted,
 		Class:   opts.Class,
 		Src:     b.localID,

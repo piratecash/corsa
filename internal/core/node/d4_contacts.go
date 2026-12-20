@@ -41,7 +41,7 @@ func (s *Service) startD4Control(e protocol.Envelope) bool {
 		defer release()
 		frame := ownDMFrame(e)
 		frame.Type = "send_control_message"
-		wrote, _ := s.d4Contact(s.runCtx, target, frame, nil)
+		wrote, _ := s.d4Contact(s.runCtx, target, frame)
 		if !wrote && s.runCtx.Err() == nil {
 			s.dispatchEnvelopeRetry(e, s.deliveryNow())
 		}
@@ -62,7 +62,7 @@ func (s *Service) acceptD4Reaction(ctx context.Context, conn io.Writer, p *d4Pat
 		return
 	}
 	frame, err := protocol.ParseDatagramFrameLine(line)
-	if err != nil || frame.Version != domain.PeerNetwork(peer.Intro.Version).DatagramVersion() || frame.Mode != domain.DatagramModeRouted || frame.DType != domain.DTypeDMControl || frame.Class != domain.DatagramClassControl || frame.Src != peer.Identity || frame.Dst != layer.localID {
+	if err != nil || frame.Mode != domain.DatagramModeRouted || frame.DType != domain.DTypeDMControl || frame.Class != domain.DatagramClassControl || frame.Src != peer.Identity || frame.Dst != layer.localID {
 		return
 	}
 	key := datagram.ProvenIdentityKey(proof)

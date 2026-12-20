@@ -579,3 +579,26 @@ func TestEnsureLayerKeyAsksTheOwnerLiveBetweenTwoNodes(t *testing.T) {
 		t.Fatal("A resolved a key other than B's own")
 	}
 }
+
+func TestMainnetOnlyFetchesPublishedGeneration(t *testing.T) {
+	t.Parallel()
+	contact := mustGenerateIdentity(t)
+	peer := domain.PeerIdentityFromWire(contact.Address)
+	current := layerKeyOf(t, contact)
+	old := announcementOf(layerKeyOf(t, mustGenerateIdentity(t)))
+	old.Gen = domain.FirstLayerGeneration
+	request := layerKeyRequestFor(t, peer, domain.Some(old))
+	fetch := &scriptedLayerKeyFetch{key: current}
+	stale := recordViewAnnouncing(peer, 1, old)
+	if _, err := resolutionWith(storedRecordLookup(stale, true), fetch.fetch).ensure(t.Context(), request); !errors.Is(err, ErrLayerKeyNotAnnounced) || len(fetch.wanted) != 0 {
+		t.Fatalf("archived pin triggered a remote fetch: %v, %v", fetch.wanted, err)
+	}
+	next := recordViewAnnouncing(peer, 2, announcementOf(current))
+	if _, err := resolutionWith(storedRecordLookup(next, true), fetch.fetch).ensure(t.Context(), request); err != nil || len(fetch.wanted) != 1 || fetch.wanted[0] != announcementOf(current) {
+		t.Fatalf("published key not fetched on upgrade: %v, %v", fetch.wanted, err)
+	}
+	answers, err := servedLayerKeys(contact, domain.MainnetID)
+	if err != nil || len(answers) != 1 || len(answers[layerKeySlot{kind: current.Kind, gen: current.Gen}]) == 0 {
+		t.Fatalf("expected exactly the generation 2 key: %d material slots, %v", len(answers), err)
+	}
+}

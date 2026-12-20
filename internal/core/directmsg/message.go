@@ -257,7 +257,8 @@ func DecryptForMessage(id *identity.Identity, ref domain.MessageRef, senderPubli
 // envelopeRead is what one read of an envelope learned, kept together so a
 // caller that has to act on a failure does not read the envelope again.
 type envelopeRead struct {
-	message *PlainMessage
+	legacyLayer bool
+	message     *PlainMessage
 	// protection is set once the verified envelope classified.
 	protection domain.EnvelopeProtection
 	// fingerprint is set once the signature verified, also when the
@@ -284,6 +285,7 @@ func readEnvelope(id *identity.Identity, ref domain.MessageRef, senderPublicKeyB
 		read.message, err = decryptClassicEnvelope(id, verified.envelope, ref)
 		return read, err
 	}
+	read.legacyLayer = copyPrefix(verified.envelope.Recipient.Data) != nativePrefix
 	read.message, err = layers.openLayered(id, verified, profile, ref)
 	return read, err
 }
@@ -382,8 +384,20 @@ func receiptPolicyOf(protection domain.EnvelopeProtection, message *PlainMessage
 }
 
 func VerifyEnvelope(senderAddress, senderPublicKeyBase64, recipientAddress, encoded string) error {
-	_, err := verifyEnvelope(senderAddress, senderPublicKeyBase64, recipientAddress, encoded)
-	return err
+	envelope, err := verifyEnvelope(senderAddress, senderPublicKeyBase64, recipientAddress, encoded)
+	if err != nil {
+		return err
+	}
+	for _, data := range []string{envelope.Sender.Data, envelope.Recipient.Data} {
+		switch copyPrefix(data) {
+		case legacyPrefix, mainnetPrefix:
+			return ErrLayerEnvelopeInvalid
+		case nativePrefix:
+			_, err := classifyEnvelope(envelope)
+			return err
+		}
+	}
+	return nil
 }
 
 // verifiedEnvelope is one parse of an envelope together with the exact

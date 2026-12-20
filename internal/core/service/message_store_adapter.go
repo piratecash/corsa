@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"sync/atomic"
@@ -26,6 +27,7 @@ import (
 // with the local identity (needed for sender/recipient disambiguation in
 // delivery-receipt updates).
 type MessageStoreAdapter struct {
+	history *DMCrypto
 	chatlog *ChatlogGateway
 	id      *identity.Identity
 
@@ -243,6 +245,11 @@ func (a *MessageStoreAdapter) StoreMessage(ctx context.Context, envelope protoco
 	}
 	defer releaseWrite()
 
+	if a.history != nil && envelope.Topic == "dm" {
+		if !a.prepareHistory(&envelope, mode) {
+			return node.StoreDeferred
+		}
+	}
 	switch mode {
 	case node.StoreModeIncoming, node.StoreModeOwnOutgoing:
 		return a.appendMessage(ctx, envelope, mode == node.StoreModeOwnOutgoing)
@@ -338,6 +345,9 @@ func (a *MessageStoreAdapter) appendMessage(ctx context.Context, envelope protoc
 			return node.StoreDeferred
 		}
 		return node.StoreFailed
+	}
+	if !inserted && !isOutgoing && a.history != nil && envelope.Topic == "dm" && !a.sameIncomingHistory(ctx, entry, envelope.LocalAuthorKey) {
+		return node.StoreDeferred
 	}
 	// Released on a duplicate too, and that is not belt-and-braces. The message
 	// EXISTS in both cases, which is the only thing a held reaction is waiting
@@ -496,6 +506,19 @@ func (a *MessageStoreAdapter) ReceiptSignaturePolicy(ctx context.Context, ref do
 	if err != nil {
 		return 0, err
 	}
+	if a.history != nil {
+		body, err := a.chatlog.Store().LayeredReceiptBody(ctx, ref)
+		if err == nil && directmsg.IsLocalHistory(body) {
+			h, err := directmsg.OpenLocalHistory(a.id, ref, body)
+			if err != nil {
+				return 0, err
+			}
+			return h.ReceiptPolicy, nil
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+	}
 	return a.chatlog.Store().ReceiptSignaturePolicy(ctx, ref)
 }
 
@@ -565,6 +588,9 @@ func (a *MessageStoreAdapter) UpdateDeliveryStatus(ctx context.Context, receipt 
 			return false
 		}
 	}
+	if updated {
+		a.archiveSettled(ctx, ref)
+	}
 	return true
 }
 
@@ -632,6 +658,7 @@ func (a *MessageStoreAdapter) RecordUnsignedDelivered(ctx context.Context, ref d
 		// signed receipt confirmed it, or it was deleted. Nothing to stop.
 		return node.UnsignedDeliveredNotApplicable, nil
 	}
+	a.archiveSettled(ctx, ref)
 	return node.UnsignedDeliveredSettled, nil
 }
 
@@ -695,6 +722,9 @@ func (a *MessageStoreAdapter) UndeliveredOutgoing() ([]node.OutboxEntry, error) 
 	}
 	rows := make([]node.OutboxEntry, 0, len(entries))
 	for _, entry := range entries {
+		if directmsg.IsLocalHistory(entry.Body) || (a.history != nil && !a.currentOutbox(entry)) {
+			continue
+		}
 		createdAt, err := time.Parse(time.RFC3339Nano, entry.CreatedAt)
 		if err != nil {
 			if createdAt, err = time.Parse(time.RFC3339, entry.CreatedAt); err != nil {

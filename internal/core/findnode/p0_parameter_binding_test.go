@@ -125,7 +125,7 @@ func TestInactiveP0ParameterBinding(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		local, err := f.intake.NewLocalTargetWithTiming(public, domain.NetworkID("gazeta-devnet"), SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: 8}, OwnedTargetTimingProfile{ServiceBound: 2 * time.Second, RuntimeReserve: 500 * time.Millisecond})
+		local, err := f.intake.NewLocalTargetWithTiming(public, domain.NetworkID("test-network"), SigningProfile{NodeSpacing: 250 * time.Millisecond, MaxReservations: 8}, OwnedTargetTimingProfile{ServiceBound: 2 * time.Second, RuntimeReserve: 500 * time.Millisecond})
 		if err != nil {
 			t.Fatal("explicit P0 timed target", err)
 		}

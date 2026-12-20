@@ -82,7 +82,7 @@ func ParseDatagramFrameLine(line string) (DatagramFrame, error) {
 //
 // The stable header is read FIRST, off the raw bytes and by a pass that knows
 // no version-specific rule (peekDatagramStableHeader). Everything below it
-// judges version 2 — the closed key sets, the nesting bound, the type of every
+// judges version 3 — the closed key sets, the nesting bound, the type of every
 // value — so none of it may run for a frame this build cannot claim to
 // understand: judging a future frame by this version's schema prices the
 // extension mechanism as a stable-header violation, and the neighbour that
@@ -164,7 +164,7 @@ func parseDatagramVersion(raw json.RawMessage) (domain.DatagramVersion, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", ErrDatagramMalformed, err)
 	}
-	if version != domain.DatagramHeaderVersion && version != domain.DatagramVersion32 {
+	if version != domain.DatagramHeaderVersion {
 		return 0, fmt.Errorf("%w: %d", ErrDatagramUnknownVersion, version)
 	}
 	return version, nil

@@ -117,7 +117,7 @@ type Local struct {
 	boxSig   string
 }
 
-// NewMainnetLocal opts the outer peer session into protocol 32. NewLocal
+// NewMainnetLocal uses the mainnet proof domain. NewLocal
 // stays strictly bound to its single supplied ID, even for private networks
 // with the same spelling and for the nested D4 handshake.
 func NewMainnetLocal(id *identity.Identity) (Local, error) {
@@ -130,7 +130,6 @@ func NewMainnetLocal(id *identity.Identity) (Local, error) {
 }
 
 // NewD4Local negotiates the endpoint domain inside the TLS transcript.
-// Only a proven v32 peer can use the original ALPN on an overlay path.
 func NewD4Local(id *identity.Identity, ticket domain.FindNodeChallenge) (Local, error) {
 	path := fmt.Sprintf("/overlay_dm_v1/%x", ticket[:])
 	l, err := NewLocal(id, domain.NetworkID(domain.MainnetID+path))
@@ -394,12 +393,7 @@ func runHandshake(ctx context.Context, conn *tls.Conn, deadlines *handshakeDeadl
 		return ProvenSession{}, fmt.Errorf("%w: %v", ErrNotV2, err)
 	}
 	state := conn.ConnectionState()
-	compat32 := local.d4Path != "" && state.NegotiatedProtocol == ALPN
-	if compat32 {
-		local.network = domain.NetworkID(domain.LegacyMainnetID + local.d4Path)
-		intro.Network = local.network.String()
-	}
-	if state.Version != tls.VersionTLS13 || (!compat32 && state.NegotiatedProtocol != local.alpn()) {
+	if state.Version != tls.VersionTLS13 || state.NegotiatedProtocol != local.alpn() {
 		return ProvenSession{}, ErrNotV2
 	}
 	exporter, err := state.ExportKeyingMaterial(ExporterLabel, nil, ExporterLength)
@@ -424,15 +418,9 @@ func runHandshake(ctx context.Context, conn *tls.Conn, deadlines *handshakeDeadl
 		if peer, err = receiveProvenPeer(conn, local, role, expect, exporter); err != nil {
 			return ProvenSession{}, err
 		}
-		if local.d4Path != "" && compat32 != (peer.Intro.Version == 32) {
-			return ProvenSession{}, ErrIntro
-		}
 	} else {
 		if peer, err = receiveProvenPeer(conn, local, role, expect, exporter); err != nil {
 			return ProvenSession{}, err
-		}
-		if local.d4Path != "" && compat32 != (peer.Intro.Version == 32) {
-			return ProvenSession{}, ErrIntro
 		}
 		if err := sendIntroAndProof(sconn, local, intro, role, exporter); err != nil {
 			return ProvenSession{}, err

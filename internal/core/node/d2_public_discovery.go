@@ -129,7 +129,7 @@ type d2Contact struct {
 	Record  protocol.SignedIdentityRecord `json:"record"`
 }
 
-func (s *Service) d2PublicContacts(best []d2Candidate, network domain.NetworkID) (json.RawMessage, error) {
+func (s *Service) d2PublicContacts(best []d2Candidate) (json.RawMessage, error) {
 	contacts := make([]d2Contact, 0, len(best))
 	var groups []string
 	for _, peer := range best {
@@ -141,7 +141,7 @@ func (s *Service) d2PublicContacts(best []d2Candidate, network domain.NetworkID)
 		if group == "" || slices.Contains(groups, group) {
 			continue
 		}
-		record, _, ok := s.trust.recordFor(network, peer.id)
+		record, _, ok := s.trust.recordFor(domain.NetworkID(networkName), peer.id)
 		if ok {
 			groups = append(groups, group)
 			contacts = append(contacts, d2Contact{string(peer.addr), peer.id, record})
@@ -173,11 +173,7 @@ func d2VerifiedContacts(raw json.RawMessage, self, source domain.PeerIdentity, b
 		if group == "" || slices.Contains(groups, group) || slices.ContainsFunc(contacts, func(other d2Contact) bool { return other.ID == c.ID }) {
 			return nil, false
 		}
-		network := domain.NetworkID(networkName)
-		if c.Record.Version == domain.IdentityRecordVersion {
-			network = domain.LegacyMainnetID
-		}
-		if _, err := protocol.VerifyIdentityRecord(c.Record, network, c.ID); err != nil {
+		if _, err := protocol.VerifyIdentityRecord(c.Record, domain.NetworkID(networkName), c.ID); err != nil {
 			return nil, false
 		}
 		groups = append(groups, group)

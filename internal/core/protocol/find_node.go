@@ -68,15 +68,6 @@ func findNodeVersion(mainnet bool) uint8 {
 	return 1
 }
 
-// SigningNetwork identifies the one mainnet transcript to verify. The
-// signature binds this choice through the length-prefixed network ID.
-func (a FindNodeAnswer) SigningNetwork() domain.NetworkID {
-	if a.Mainnet {
-		return domain.MainnetID
-	}
-	return domain.LegacyMainnetID
-}
-
 func parseFindNodeFields(raw []byte, frameType string, names ...string) (map[string]json.RawMessage, bool, error) {
 	if len(raw) > MaxFindNodeFrameBytes {
 		return nil, false, fmt.Errorf("%w: size cap exceeded", ErrFindNodeMalformed)

@@ -74,9 +74,9 @@ func provenNetworkFixture(t *testing.T, connID domain.ConnID, group domain.Sourc
 	t.Cleanup(func() { _ = dial.Close(); _ = other.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	intro := protocol.Frame{Version: 32, Capabilities: []string{string(domain.CapOverlayFindNodeV1)}}
+	intro := protocol.Frame{Version: 33, Capabilities: []string{string(domain.CapOverlayFindNodeV1)}}
 	if mainnet {
-		intro.MinimumProtocolVersion = 32
+		intro.MinimumProtocolVersion = 33
 	}
 	type result struct {
 		s   sessionv2.ProvenSession

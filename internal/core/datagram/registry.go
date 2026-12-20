@@ -96,7 +96,6 @@ var (
 // unauthenticated modes" (docs/protocol/datagram.md §7) a property of the type:
 // in those modes there is no accessor that returns src as a sender at all.
 type DeliveryHeader struct {
-	version     domain.DatagramVersion
 	mode        domain.DatagramMode
 	class       domain.DatagramClass
 	dtype       domain.DType
@@ -114,7 +113,6 @@ func NewDeliveryHeader(frame protocol.DatagramFrame) (DeliveryHeader, error) {
 		return DeliveryHeader{}, err
 	}
 	header := DeliveryHeader{
-		version:     frame.Version,
 		mode:        frame.Mode,
 		class:       frame.Class,
 		dtype:       frame.DType,
@@ -135,11 +133,6 @@ func NewDeliveryHeader(frame protocol.DatagramFrame) (DeliveryHeader, error) {
 		return DeliveryHeader{}, fmt.Errorf("%w: mode %q", protocol.ErrDatagramModeMatrix, frame.Mode.String())
 	}
 	return header, nil
-}
-
-// Network selects the transcript associated with the wire version.
-func (h DeliveryHeader) Network(local domain.NetworkID) domain.NetworkID {
-	return h.version.Network(local)
 }
 
 // Mode returns the routing plane of the frame.

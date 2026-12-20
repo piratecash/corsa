@@ -38,7 +38,7 @@ func ModeFor(protocolVersion, minimumProtocolVersion int) (Mode, error) {
 	if minimumProtocolVersion > protocolVersion {
 		return 0, fmt.Errorf("%w: %d > %d", ErrVersionOrder, minimumProtocolVersion, protocolVersion)
 	}
-	if minimumProtocolVersion < 32 {
+	if minimumProtocolVersion < 33 {
 		return 0, fmt.Errorf("sessionv2: unsupported minimum protocol version %d", minimumProtocolVersion)
 	}
 	return ModeV2Only, nil
