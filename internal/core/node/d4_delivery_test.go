@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/config"
+	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/protocol"
@@ -263,6 +264,62 @@ func testD4(t *testing.T, cut bool, pause *d4PauseStore) {
 		if !ok {
 			t.Fatalf("node %d: %d messages", i, len(msgs))
 		}
+	}
+}
+
+func TestD4UnreadableDMWithoutStoreStaysPending(t *testing.T) {
+	nodes, keys, _ := d4TestChain(t, nil, 0)
+	author, target := nodes[0], nodes[3]
+	send := func(boxKey []byte) incomingMessage {
+		t.Helper()
+		id, err := protocol.NewMessageID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg := incomingMessage{ID: id, Topic: "dm", Sender: author.Address(), Recipient: target.Address(),
+			Flag: protocol.MessageFlagImmutable, CreatedAt: time.Now().UTC().Truncate(time.Second)}
+		// The outer layer and identity are current even when the box key is stale.
+		to := &identity.Identity{Address: target.Address(), BoxPublicKey: boxKey}
+		msg.Body = sealLayeredDMToKeyForTest(t, keys[0], to, layerKeyForTest(t, keys[3]), admissionRef(msg), layeredDMBody, msg.CreatedAt)
+		if ok, _, code := author.storeIncomingMessage(t.Context(), msg, true); !ok || code != "" {
+			t.Fatalf("send: %v %s", ok, code)
+		}
+		return msg
+	}
+	idle := func() bool {
+		d := &author.localD2.delivery
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return d.sending == (messageIdentity{})
+	}
+	good := send(keys[3].BoxPublicKey)
+	waitFor(t, 12*time.Second, "readable D4 message acknowledged", func() bool {
+		return author.DHTStats().DeliveredDHT == 1 && idle()
+	})
+	bad := send(mustGenerateIdentity(t).BoxPublicKey)
+	_, err := target.envelopeReader.OpenForMessage(keys[3], admissionRef(bad), identity.PublicKeyBase64(keys[0].PublicKey), bad.Body)
+	if outcome, ok := directmsg.SealedUnreadableOutcome(err); !ok || outcome != domain.LayerOpenOuterOpened {
+		t.Fatalf("expected authentic envelope with unreadable inner copy: %v", err)
+	}
+	id := author.ownMessageIdentity(bad.ID, target.Address())
+	waitFor(t, d4Lifetime+10*time.Second, "second D4 write and end of receipt wait", func() bool {
+		author.deliveryMu.RLock()
+		entry := author.awaitingDelivered[id]
+		written := entry == nil || entry.confirmed()
+		author.deliveryMu.RUnlock()
+		return written && idle()
+	})
+	author.deliveryMu.RLock()
+	entry := author.awaitingDelivered[id]
+	pending := entry != nil && entry.confirmed() && entry.Attempts == 1 && !entry.NextAttemptAt.IsZero()
+	author.deliveryMu.RUnlock()
+	if stats := author.DHTStats(); !pending || stats.DeliveredDHT != 1 || stats.DeliveredMesh+stats.DeliveredUnknown != 0 {
+		t.Fatalf("unreadable message lost its retry or got a receipt: pending=%v stats=%+v", pending, stats)
+	}
+	target.gossipMu.RLock()
+	defer target.gossipMu.RUnlock()
+	if msgs := target.topics["dm"]; len(msgs) != 1 || msgs[0].ID != good.ID || target.seen.Has(admissionRef(bad).Key()) {
+		t.Fatal("unreadable message was retained or marked as seen")
 	}
 }
 

@@ -229,9 +229,10 @@ func (s *Service) d4Accept(p *d4Path) {
 				}
 				return
 			}
-			// Control DMs belong to the application. No chat row,
-			// delivery receipt or sender-owned data retry is created.
-			if _, _, code := s.storeIncomingMessage(ctx, msg, true); code == "" {
+			// An opted-out node silently drops ordinary controls with the
+			// same result as a duplicate. Only acknowledge accepted receipts
+			// there. Enabled inboxes can acknowledge readable duplicates.
+			if ok, _, code := s.storeIncomingMessage(ctx, msg, true); code == "" && (ok || !s.dropsInboundDM(msg)) {
 				_ = json.NewEncoder(conn).Encode(true)
 			}
 			return

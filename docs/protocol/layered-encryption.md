@@ -577,6 +577,13 @@ value that is not a policy — the zero value, an unknown number, a lost answer 
 
 ### 16. Refusal notice and decrypt recovery
 
+A recipient that cannot open the classic copy of an authentic new DM
+(`ErrSealedUnreadable`) silently drops it. This includes an unreadable inner
+copy after the outer layer opened. Even without a database the node sends
+no receipt or control notice. The `decrypt_failed` rules below cover existing
+history rows and notices from other builds. A final refusal of the outer
+layer follows §15 and the separate `layer_rejected` rules.
+
 **`layer_rejected`.** The node that refuses an envelope for good (§15) sends its author the
 control command `layer_rejected` ([dm-commands.md](../dm-commands.md)) with the payload
 `{message_id, fingerprint}`, `fingerprint` being the envelope fingerprint of §14 in lowercase hex.
@@ -622,7 +629,7 @@ its caller is answered with `layered-envelope-refused` instead of `message_known
 A build that predates the command drops it with the other unknown control commands.
 
 **`decrypt_failed` with the layer outcome.** The notice of decrypt recovery
-([identity-lookup.md](identity-lookup.md) §4.10) carries `layer_open_outcome`:
+([identity-lookup.md](identity-lookup.md) §8) carries `layer_open_outcome`:
 
 | Value | Meaning |
 | --- | --- |
@@ -1980,6 +1987,13 @@ production-путь. Тесты `TestGated…` отправляют через �
 
 ### 16. Уведомление об отказе и восстановление после неудачной расшифровки
 
+Если классическая копия нового подлинного сообщения не открывается
+(`ErrSealedUnreadable`), узел молча отбрасывает его. Это относится и к внутренней
+копии после успешного открытия внешнего слоя. Даже узел без БД не отправляет
+квитанцию или служебное уведомление. Описанный ниже `decrypt_failed` относится
+к сохранённым строкам и уведомлениям от других сборок. При окончательном
+отказе на внешнем слое действуют §15 и отдельные правила `layer_rejected`.
+
 **`layer_rejected`.** Узел, окончательно отвергший конверт (§15), отправляет автору
 control-команду `layer_rejected` ([dm-commands.md](../dm-commands.md)) с payload
 `{message_id, fingerprint}`, где `fingerprint` — отпечаток конверта из §14 в нижнем регистре hex.
@@ -2027,7 +2041,7 @@ control-команду `layer_rejected` ([dm-commands.md](../dm-commands.md)) с
 Сборка, появившаяся до этой команды, отбрасывает её вместе с другими неизвестными control-командами.
 
 **`decrypt_failed` с исходом слоя.** Уведомление восстановления после неудачной расшифровки
-([identity-lookup.md](identity-lookup.md) §4.10) несёт `layer_open_outcome`:
+([identity-lookup.md](identity-lookup.md) §8) несёт `layer_open_outcome`:
 
 | Значение | Смысл |
 | --- | --- |

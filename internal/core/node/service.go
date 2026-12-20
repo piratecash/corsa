@@ -7578,6 +7578,11 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 		if msg.Topic == "dm" && msg.Recipient == s.identity.Address {
 			var admission directmsg.DataEnvelopeAdmission
 			admission, verifyErr = s.envelopeReader.AdmitDataEnvelope(s.identity, admissionRef(msg), senderPubKey, msg.Body)
+			// A valid signature alone cannot establish delivery. Stop before
+			// dedup, events or receipts, including on nodes without a store.
+			if admission.Unreadable {
+				return false, 0, protocol.ErrCodeStoreDeferred
+			}
 			msg.receiptPolicy = admission.Policy
 			if refusedByAuthor(verifyErr) {
 				return s.refuseLayeredEnvelope(msg, senderPubKey, admission.Fingerprint, verifyErr)
@@ -7586,6 +7591,9 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 			var plain *directmsg.PlainMessage
 			plain, msg.receiptPolicy, verifyErr = s.envelopeReader.ReadForMessage(s.identity, admissionRef(msg), senderPubKey, msg.Body)
 			if errors.Is(verifyErr, directmsg.ErrSealedUnreadable) {
+				if msg.Recipient == s.identity.Address {
+					return false, 0, protocol.ErrCodeStoreDeferred
+				}
 				verifyErr = nil
 			}
 			if plain != nil && msg.Topic == protocol.TopicControlDM && plain.Command == signedReceiptControlCommand {

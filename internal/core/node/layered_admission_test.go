@@ -97,6 +97,59 @@ func mixedPrefixEnvelopeForTest(t *testing.T, author, recipient *identity.Identi
 	return base64.RawURLEncoding.EncodeToString(signed)
 }
 
+func TestUnreadableIncomingDroppedBeforeStorage(t *testing.T) {
+	for _, kind := range []string{"classic", "layered", "control"} {
+		t.Run(kind, func(t *testing.T) {
+			s := newTestService(t, config.NodeTypeFull)
+			author := registerSenderKey(t, s)
+			store := newChatlogBackedStore(t, domain.PeerIdentityFromWire(s.Address()))
+			s.RegisterMessageStore(store)
+			id, err := protocol.NewMessageID()
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := time.Now().UTC().Truncate(time.Second)
+			msg := incomingMessage{ID: id, Topic: "dm", Sender: author.Address, Recipient: s.Address(),
+				Flag: protocol.MessageFlagSenderDelete, CreatedAt: at}
+			_, stale := readyTestInputs(t)
+			to := domain.DMRecipient{Address: domain.PeerIdentityFromWire(s.Address()), BoxKeyBase64: identity.BoxPublicKeyBase64(stale.BoxPublicKey)}
+			out := domain.OutgoingDM{Body: "sealed to stale key", CreatedAt: domain.TimeOf(at)}
+			switch kind {
+			case "layered":
+				msg.Body, err = directmsg.EncryptLayeredForMessage(author, to, out, directmsg.LayeredMessageOpts{
+					Network: domain.NetworkID(networkName), MessageID: domain.MessageID(id),
+					RecipientLayerKey: layerKeyForTest(t, s.identity), AuthorLayerKey: layerKeyForTest(t, author),
+				})
+			case "control":
+				msg.Topic = protocol.TopicControlDM
+				out.Body, out.Command, out.CommandData = "", domain.DMCommandMessageDelete, "{}"
+				msg.Body, err = directmsg.EncryptForMessage(author, to, out, msg.Topic, string(id))
+			default:
+				msg.Body, err = directmsg.EncryptForMessage(author, to, out, msg.Topic, string(id))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if stored, _, code := s.storeIncomingMessage(t.Context(), msg, true); stored || code != protocol.ErrCodeStoreDeferred {
+					t.Fatalf("unreadable %s: stored=%v code=%q", kind, stored, code)
+				}
+			}
+			if len(store.rows("dm", domain.PeerIdentityFromWire(author.Address))) != 0 ||
+				len(s.fetchDeliveryReceiptsFrame(author.Address).Receipts) != 0 {
+				t.Fatal("unreadable message created a history entry or receipt")
+			}
+			// A refused copy must not consume the reference of a readable one.
+			if kind != "control" {
+				msg.Body = sealLayeredDMForTest(t, author, s.identity, admissionRef(msg), "readable", at)
+				if stored, _, code := s.storeIncomingMessage(t.Context(), msg, true); !stored || code != "" {
+					t.Fatalf("readable message with same ID: stored=%v code=%q", stored, code)
+				}
+			}
+		})
+	}
+}
+
 // TestLayeredDirectMessageEndToEnd: a profile-1 message crosses a real
 // session, lands in the recipient's chatlog with its own policy key, opens
 // there, and the author receives a signed delivered receipt.

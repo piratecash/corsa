@@ -199,8 +199,8 @@ requests, and are answered by nothing:
 ```
 package domain
 
-// decrypt_failed: the recipient could not read the message (decrypt
-// recovery, docs/protocol/identity-lookup.md §4.10). layer_open_outcome
+// decrypt_failed: recovery of an existing row only. New unreadable DMs
+// are dropped silently (docs/protocol/identity-lookup.md §8). layer_open_outcome
 // is "outer_opened" or "not_layered"; a build that predates the field
 // leaves it out, which decodes as LayerOpenAbsent.
 type DecryptFailedPayload struct {
@@ -1780,8 +1780,8 @@ type ConversationDeleteAckPayload struct {
 ```
 package domain
 
-// decrypt_failed: получатель не смог прочитать сообщение (восстановление
-// после неудачной расшифровки, docs/protocol/identity-lookup.md §4.10).
+// decrypt_failed: восстановление сохранённой строки. Новые нечитаемые
+// сообщения отбрасываются без уведомлений (docs/protocol/identity-lookup.md §8).
 // layer_open_outcome — "outer_opened" или "not_layered"; сборка, появившаяся
 // до поля, его не пишет, и это декодируется как LayerOpenAbsent.
 type DecryptFailedPayload struct {

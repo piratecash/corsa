@@ -685,9 +685,19 @@ an authoritative DM opt-out ("does not accept direct messages").
 
 ### 8. DM recovery after a key rotation
 
-A rotated box key breaks a contact silently: the sender encrypts to a dead
-key, the receiver sees nothing readable, and `delivered` fires before
-decryption. The subsystem has three parts.
+On protocol 33, a recipient that verifies a new message but cannot open
+its classic or inner copy drops it before the inbox, history, deduplication and client events,
+including on a node without a database. There is no receipt or `decrypt_failed`
+notice. A readable message with the same reference can still be accepted.
+
+Without a receipt the author cannot distinguish a stale key from an interrupted
+connection. The message remains `sent`. Ordinary messages without a TTL have
+no attempt limit. The retry interval grows to eleven minutes, and after
+twenty seconds without a receipt the next message can use the queue slot.
+Silence does not trigger re-encryption or a change in protection.
+
+The recovery flow below concerns previously stored rows and notices from
+compatible builds.
 
 **Typed failure classes.** The dm-v1 decrypt distinguishes three sentinel
 classes, and only one may start network recovery: `malformed` (broken
@@ -1557,9 +1567,20 @@ timeout с подсказкой про corsa:-ссылку, прогресс no-
 
 ### 8. DM-recovery при смене ключей
 
-Смена box-ключа ломает контакт молча: отправитель шифрует на мёртвый ключ,
-получатель не видит ничего читаемого, а `delivered` уходит до расшифровки.
-Подсистема из трёх частей.
+На протоколе 33 получатель отбрасывает новое подлинное сообщение, если
+не может открыть классическую или внутреннюю копию. Даже на узле без БД оно не попадает во входящие,
+историю и список принятых сообщений. Клиент не получает события, автору
+не отправляются квитанция и `decrypt_failed`. Читаемую копию с тем же
+идентификатором можно принять позже.
+
+Без квитанции автор не отличит устаревший ключ от обрыва связи. Статус остаётся
+`sent`. Для обычных сообщений без срока действия число попыток не ограничено.
+Интервал повторов растёт до 11 минут. Через 20 секунд без квитанции очередь
+пропускает следующее сообщение. Молчание не запускает повторное шифрование
+или смену уровня защиты.
+
+Описанное ниже восстановление относится к ранее сохранённым строкам
+и уведомлениям от совместимых сборок.
 
 **Типизированные классы ошибок.** Расшифровка dm-v1 различает три
 sentinel-класса, и лишь один запускает сетевой recovery: `malformed`

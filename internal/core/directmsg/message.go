@@ -31,12 +31,8 @@ type PlainMessage struct {
 	RetryOf string `json:"retry_of,omitempty"`
 }
 
-// Decrypt failures are three DIFFERENT situations with three different
-// recoveries, and the §4.10 machinery may only ever act on the last one:
-// malformed bytes and a failed authentication carry no proof of who sent
-// them (no notice — it would be spendable slander), while an AUTHENTICATED
-// envelope whose sealed parts will not open proves the counterparty's key
-// changed — the one case worth a decrypt_failed notice.
+// Only an authenticated but unreadable copy can trigger recovery of an
+// existing history row. New unreadable arrivals are dropped silently.
 var (
 	// ErrEnvelopeMalformed — the bytes are not a well-formed dm-v1
 	// envelope: base64/JSON breakage or an unknown version.
@@ -320,7 +316,7 @@ func decryptClassicEnvelope(id *identity.Identity, envelope sealedEnvelope, ref 
 }
 
 // VerifyDataEnvelopeForRecipient checks the reference and rejects control
-// commands carried as data. Unreadable copies retain legacy key recovery.
+// commands carried as data. For delivery also check DataEnvelopeAdmission.Unreadable.
 func VerifyDataEnvelopeForRecipient(recipient *identity.Identity, ref domain.MessageRef, senderPublicKeyBase64, encoded string) error {
 	_, err := DataEnvelopeReceiptPolicy(recipient, ref, senderPublicKeyBase64, encoded)
 	return err
@@ -337,6 +333,9 @@ func DataEnvelopeReceiptPolicy(recipient *identity.Identity, ref domain.MessageR
 // DataEnvelopeAdmission is what the recipient's admission of a data
 // envelope learned.
 type DataEnvelopeAdmission struct {
+	// Unreadable is set when the sender authenticated but the recipient
+	// could not open its copy. A receipt policy alone cannot authorize delivery.
+	Unreadable bool
 	// Policy is the receipt policy the envelope asks of the recipient; set
 	// only when the error is nil.
 	Policy domain.ReceiptSignaturePolicy
@@ -354,6 +353,7 @@ func admitDataEnvelope(recipient *identity.Identity, ref domain.MessageRef, send
 	admission := DataEnvelopeAdmission{Fingerprint: read.fingerprint}
 	switch {
 	case errors.Is(err, ErrSealedUnreadable):
+		admission.Unreadable = true
 		admission.Policy = receiptPolicyOf(read.protection, nil)
 		return admission, nil
 	case err != nil:
@@ -369,8 +369,8 @@ func admitDataEnvelope(recipient *identity.Identity, ref domain.MessageRef, send
 // receiptPolicyOf is the receipt policy of a classified envelope. A layer
 // profile decides it alone, so a copy that did not open and every holder of
 // the envelope reach the same answer without the plaintext. A classic
-// envelope needs its plaintext; one that did not open keeps the legacy
-// answer, unsigned, that key recovery relies on.
+// envelope needs its plaintext. The unsigned classification of a copy
+// that did not open never authorizes a delivery receipt.
 func receiptPolicyOf(protection domain.EnvelopeProtection, message *PlainMessage) domain.ReceiptSignaturePolicy {
 	_, isLayered := protection.LayerProfile()
 	switch {
