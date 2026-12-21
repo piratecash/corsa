@@ -54,8 +54,8 @@ noncanonical deletion bodies are rejected.
 
 The verified frame signer determines the peer. A first deletion request by
 datagram requires an existing conversation with that peer. After the last
-message is gone, an exact match against the message tombstone or cached wipe
-request still allows a retry. An ACK only needs to match the peer and a
+message is gone, an exact match against the message tombstone or stored wipe
+fingerprint still allows a retry. An ACK only needs to match the peer and a
 pending operation. Conventional requests keep their existing admission rules.
 
 A datagram request may get a conventional reply because each side
@@ -788,9 +788,9 @@ sent — keeps its copy, which is why `withdraw` still schedules.
 
 A deleted id has to be refused for a while: a late echo of the envelope
 from some relay's in-flight buffer would otherwise re-create the row the
-delete was meant to leave gone. Nothing durable records that a deletion
-happened, so the refusal is assembled from things that exist for other
-reasons:
+delete was meant to leave gone. The durable fingerprint of a conversation
+wipe identifies the request only. It cannot identify any deleted message.
+The receiver recognizes individual messages using the following sources.
 
 * **the task.** While the peer has not confirmed erasing their copy, the
   `message_delete_intents` row names the id, and a process that reloads
@@ -826,9 +826,7 @@ reasons:
 
 ##### Why a refusal can be evicted before its horizon
 
-This is rule 4 — nothing is written down — meeting a set that therefore has
-to live in memory. The shape of the argument is the same as for the repeat
-above: three properties, any two of which can hold.
+The in-memory set of deleted message IDs has three competing requirements.
 
 * **M1 — the set is bounded.** It lives as long as the process and its
   size is chosen by the user (one wipe names a whole conversation), so
@@ -1026,28 +1024,13 @@ messages at all, and everything else about it follows from that.
 
 #### The rule
 
-This is the whole behaviour, and it is deliberately this small:
-
-1. **A command arrives — we delete — we say it is done.**
-2. **We answer duplicates on either transport.** The same authenticated
-   sender and request ID identify the same wipe while its entry is in memory.
-3. **An answer for a request we have already retired is dropped.** Not an
-   error, not a second report; the packet goes.
-4. **The recipient writes no record of an applied wipe to disk.**
-5. **Our own request is never written off** until the peer answers it.
-
-Everything below follows from those five. Three of the consequences cost
-something, and each has a section of its own saying what it costs:
-
-* a repeat can take a message written after the click — §"Why a repeat can
-  take a new message";
-* the outcome reaches our user before the write-ahead log is truncated —
-  §"Why an outcome is reported before the log is truncated";
-* a refusal can be evicted before its horizon — §"Why a refusal can be
-  evicted before its horizon".
-
-None of the three can be removed without dropping one of the five rules
-above, so a change that removes one has to name which rule it drops.
+1. Each confirmed action generates a new `request_id`.
+2. Both transports use the same fingerprint of the two identities and that
+   request ID. The recipient stores it atomically with the wipe.
+3. A repeated request can be acknowledged even after a restart. It leaves
+   messages written since the first commit in place.
+4. An ACK settles only the matching outstanding request.
+5. The sender keeps retrying until `applied` arrives or the contact is removed.
 
 It was, for one release, N ordinary `message_delete` requests — one per id,
 answered per id. That is what shipped broken. The receiver applies the
@@ -1109,12 +1092,10 @@ corner case: a conversation an older build cleared here while the peer
 refused the user's own messages has nothing left to name, and asking for
 the conversation needs nothing to name.
 
-Nothing is dispatched from there. The request is an ordinary row of the
-delete scheduler, which owns it exactly as it owns a single deletion: it
-paces per peer, parks while the peer is away, wakes on their connection,
-charges an attempt per dispatch, and gives up after the same budget with an
-Abandoned outcome. One request per peer at a time, enforced by a partial
-unique index rather than by the scheduler remembering to check.
+The scheduler charges each dispatch, pauses when the peer is away and
+resumes when they reconnect. A partial unique index allows one outstanding
+wipe per peer. The per-message attempt limit applies only to individual
+deletions.
 
 **The wipe CARRIES the per-message requests made before it.** Those rows
 stay on disk and are not sent: the wipe asks the peer for everything they
@@ -1137,17 +1118,16 @@ everything, so that wipe never asked about it. The two are told apart by
 their own stamps, both written by this node's clock — there is no comparison
 between machines here.
 
-**On the receiving side** (`handleInboundConversationDelete`):
+**On the receiving side** (`handleInboundConversationDelete`)
 
-1. read the non-immutable rows of the thread with the envelope sender —
-   authorship is NOT consulted;
-2. erase them in one transaction
-   (`DeleteConversationForPeerRequest`), and no request of our own: we owe
-   the peer nothing for a deletion they asked for, and an intent written
-   here would bounce the wipe back at them forever;
-3. run the same side effects a local wipe runs — file cleanup, UI eviction,
-   reaction reload, one WAL truncation for the whole thread;
-4. reply `conversation_delete_ack { request_id, status }`.
+1. Check for the committed request fingerprint before freezing deliveries.
+2. On the first attempt, select all non-immutable messages in the thread
+   regardless of authorship. `DeleteConversationForPeerRequest` records the
+   fingerprint and erases those rows in one transaction. A duplicate cannot
+   claim the same fingerprint. No outbound wipe is created.
+3. After a new wipe, clean up files, update the UI and reload reactions.
+4. Check outstanding withdrawals and WAL truncation before sending
+   `conversation_delete_ack { request_id, status }` with `applied`.
 
 `applied` is terminal and settles the request; `error` is not, and the
 sweep asks again on the backoff already charged.
@@ -1163,7 +1143,7 @@ keeps re-dispatching. An ack echoing a request
 id other than the pending one is refused: it answers a wipe the user has
 already replaced.
 
-#### Why a repeat can take a new message
+#### How the recipient recognizes retries
 
 Each new wipe has its own `request_id`. The receiver verifies the sender and
 processes an encrypted control DM and a `dm_control` datagram with the same
@@ -1173,17 +1153,25 @@ commit permits a full retry. After commit, a retry checks outstanding
 withdrawals and WAL truncation without deleting rows again. Once both
 succeed, subsequent copies get `applied` even if the chat has new messages.
 
-The receiver keeps only a digest of the authenticated peer and ID plus
-operation state in RAM. The limit is 4,096 entries, including work in
-progress. Completed entries expire 24 hours after commit. Retries do not
-extend that deadline. Under pressure the earliest expiring idle entry goes
-first. If all slots are busy, the caller must retry.
+Schema 0012 stores a 32-byte SHA-256 fingerprint per distinct committed
+incoming wipe, even when the thread is empty. The input includes a fixed
+domain label, the local identity, the verified peer identity and `request_id`.
+The insert and deletion commit or roll back together. No message ID, content,
+plaintext identity, plaintext request ID or timestamp is stored in this table.
+Its row count is visible. Someone who already knows both identities and the
+request ID can check for a match.
 
-After eviction, expiry or receiver restart, a late copy can still erase
-newer messages. The sender keeps retrying until the wipe is acknowledged,
-and the receiver leaves no applied-request ledger on disk. A request
-contains neither the message IDs nor a cutoff timestamp. Comparing clocks
-across peers would risk retaining old messages or removing newer ones.
+The RAM cache holds up to 4,096 entries for up to 24 hours after processing.
+On a cache miss the receiver checks SQLite **before** freezing deliveries.
+Fingerprints do not expire because retries have no deadline. The table grows
+by one row per distinct operation. A new request ID still clears the current
+thread, even when an older request is retried later.
+
+**Upgrade and recovery.** Back up the stopped profile before upgrading.
+Earlier builds cannot open schema 0012. A wipe applied before the upgrade
+or after the snapshot used for a restore has no fingerprint in that database.
+The receiver cannot distinguish such a retry from a first request. The
+first arrival can still clear messages written while it was in transit.
 
 **The request is never written off.** A per-message deletion gives up after
 its attempt budget and reports Abandoned; a wipe does not, because the
@@ -1291,8 +1279,9 @@ sequenceDiagram
     Note over A: dispatched now only if B is reachable — otherwise the sweep sends it when B returns
     NA-->>NB: encrypted envelope on topic dm-control
     NB-->>B: LocalChangeNewControlMessage
-    opt first copy of sender + request_id in memory
-        B->>B: erase non-immutable rows and clean up files and UI
+    opt first request for this pair and request_id
+        B->>B: commit fingerprint and deletion of non-immutable rows together
+        B->>B: clean up files and UI
     end
     B->>B: confirm withdrawals and WAL truncation
     B->>NB: send_control_message{Command=conversation_delete_ack, status=applied}
@@ -1375,11 +1364,11 @@ Consequences:
 | Application crashes during in-flight retry | n/a                                                      | The intent is durable; the next start resumes the same schedule. The local row was already removed at request time, so nothing on this side is left half-done. |
 | Peer never answers any of the 720 dispatches | n/a                                                    | The intent is written off: warn log with `target_id` + peer, `TopicMessageDeleteCompleted` with `Abandoned=true`. The user's copy is gone; the peer's may not be. |
 | Peer has not been reachable once since the click | n/a                                                | The intent is kept past the TTL: nothing has been asked yet, so there is nothing to give up on. It goes out on the first tick after they return. |
-| `conversation_delete` arrives and the thread is empty there | Erase nothing, reply ack `applied`. | Terminal: the two sides are consistent, the request is dropped. |
+| First `conversation_delete` on an empty thread | A conventional request records the fingerprint and receives `applied`. A new datagram needs an existing conversation. | If no ACK arrives, retry by conventional control DM. |
 | `conversation_delete` arrives, receiver's chatlog unavailable or the transaction fails | Reply ack `error`. Warn log. The thread stays. | Keeps the request, re-issues on the backoff already charged. |
 | `conversation_delete_ack` echoes a superseded `request_id` | n/a | Refused with a warn log: it answers a wipe the user has already replaced. The current request stays. |
 | Peer never answers the wipe, for any number of attempts | n/a | The request STANDS. It is never written off: "erased here, still there, nobody will ask again" is the state a wipe may not end in. The pending indicator keeps saying the deletion at the peer is scheduled. |
-| The same `conversation_delete` arrives twice (lost ack) | Erases whatever the thread holds now — usually nothing — and answers again. Nothing is recorded about having applied it. | Terminal on the ack; the repeat costs one round-trip. |
+| Lost ACK after a committed `conversation_delete` | Recognizes the fingerprint after restart, preserves newer messages and answers again after cleanup. | Retires the request on `applied`. |
 
 ### Logging
 
@@ -1408,12 +1397,13 @@ The rule for what is gated, since it is not obvious from the call sites:
 ### Migration notes
 
 `chatlog.Entry.Flag` is populated from the envelope on arrival, and never
-rewritten at runtime. ONE forward-only migration,
-`0007_conversation_delete`, brings existing databases to the current model.
-It is a single step because it is a single change — the wipe became a
-request about the conversation, and everything the per-message model wrote
-down stopped being something this node may keep — and the runner puts the
-whole file in one transaction, so a database has all of it or none:
+rewritten at runtime. Migration `0012_applied_conversation_deletes` adds an
+empty fingerprint table. Outbound requests in `message_delete_intents` stay
+scheduled and do not populate it.
+
+The earlier migration `0007_conversation_delete` made conversation wipes
+independent of individual messages. In one transaction it performs the
+following steps.
 
 * it rewrites `sender-delete` and the empty flag
   to `any-delete` for `topic = 'dm'`, leaving `immutable` and
@@ -1601,7 +1591,7 @@ DM-команда — это типизированная метаинформа
 Узел определяет автора по проверенной подписи кадра. Для первого запроса
 удаления датаграммой нужна переписка с этим автором. После удаления последнего
 сообщения узел принимает повтор, если находит точную отметку об удалении
-сообщения или запись о запросе в кэше очистки диалогов. Для подтверждения
+сообщения или отпечаток запроса на очистку в базе. Для подтверждения
 достаточно совпадения собеседника и незавершённой операции. Условия приёма
 обычных запросов не меняются.
 
@@ -2360,9 +2350,9 @@ origin-отправки и retry-тика, которые сами учитыв�
 
 Удалённый id какое-то время нужно отклонять: иначе поздний echo конверта
 из in-flight буфера какого-нибудь релея создаст заново строку, которой
-удаление и должно было не оставить. Ничто на диске не хранит факта
-удаления, поэтому отказ собирается из того, что существует по другим
-причинам:
+удаление и должно было не оставить. По отпечатку запроса на очистку чата
+нельзя узнать ID удалённых сообщений. Для проверки повторной доставки
+отдельного сообщения используются другие данные.
 
 * **задание.** Пока пир не подтвердил, что стёр свою копию, строка
   `message_delete_intents` называет этот id, и процесс, перечитавший на
@@ -2398,9 +2388,7 @@ origin-отправки и retry-тика, которые сами учитыв�
 
 ##### Почему отказ может быть вытеснен раньше своего горизонта
 
-Это пункт 4 — ничего не записывается — против набора, который поэтому
-вынужден жить в памяти. Форма рассуждения та же, что и про повтор выше: три
-свойства, из которых одновременно выполнимы любые два.
+У набора удалённых ID в памяти есть три конкурирующих требования.
 
 * **M1 — набор ограничен.** Он живёт столько же, сколько процесс, а его размер
   выбирает пользователь (одна очистка называет целую переписку) — без капа это
@@ -2598,29 +2586,13 @@ retry-планировщики id-шниками, которые больше н
 
 #### Правило
 
-Это всё поведение целиком, и оно намеренно такое маленькое:
-
-1. **Пришла команда — удаляем — сообщаем, что готово.**
-2. **На повтор отвечаем по обоим транспортам.** Пока запись в памяти,
-   одна пара отправителя и `request_id` означает одну очистку.
-3. **Ответ на задачу, которую мы уже сняли, дропаем.** Не ошибка, не
-   второй отчёт — пакет просто уходит.
-4. **Получатель не сохраняет на диске отметки о выполненных очистках.**
-5. **Свой запрос не списывается** никогда, пока пир на него не ответил.
-
-Всё, что ниже, следует из этих пяти пунктов. Три следствия чего-то стоят, и
-у каждого свой раздел — чего именно:
-
-* повтор может забрать сообщение, написанное после клика — §«Почему повтор
-  может забрать новое сообщение»;
-* исход доходит до нашего пользователя раньше, чем усечён журнал
-  упреждающей записи, — §«Почему исход сообщается до усечения журнала»;
-* отказ может быть вытеснен раньше своего горизонта — §«Почему отказ может
-  быть вытеснен раньше своего горизонта».
-
-Ни одно из трёх не убирается без отмены одного из пяти пунктов выше,
-поэтому изменение, которое его убирает, обязано назвать, какой пункт
-отменяет.
+1. Каждое подтверждённое пользователем действие получает новый `request_id`.
+2. Оба транспорта используют один отпечаток двух участников и `request_id`.
+   Получатель сохраняет его в одной транзакции с очисткой.
+3. Повтор можно подтвердить даже после перезапуска. Сообщения, записанные
+   после первой успешной очистки, сохраняются.
+4. Ответ снимает только соответствующий ему ожидающий запрос.
+5. Отправитель повторяет запрос до подтверждения `applied` или удаления контакта.
 
 Один релиз она была N обычными `message_delete` — по запросу на каждый
 id, с ответом на каждый. Именно это и уехало сломанным. Получатель
@@ -2683,12 +2655,11 @@ honoured удаления тех сообщений, которых ЗАПРАШ
 сообщениям самого пользователя, нечего называть — а запросу про переписку
 и не нужно ничего называть.
 
-Оттуда ничего не отправляется. Запрос — обычная строка планировщика
-удалений, который владеет им ровно так же, как одиночным удалением: держит
-темп по пиру, паркует, пока пир недоступен, будит на его подключении,
-заряжает попытку на каждую отправку и сдаётся после того же бюджета с
-исходом Abandoned. Один запрос на пира одновременно — это гарантирует
-частичный уникальный индекс, а не память планировщика.
+Планировщик учитывает каждую попытку и приостанавливает отправку, пока
+собеседник недоступен. Когда связь восстанавливается, отправка продолжается.
+Частичный уникальный индекс допускает один ожидающий запрос на очистку
+для каждого собеседника. Лимит попыток действует только для удаления отдельных
+сообщений.
 
 **Очистка НЕСЁТ поштучные запросы, сделанные до неё.** Эти строки остаются
 на диске и не отправляются: очистка просит у пира всё, о чём просят они, и
@@ -2709,18 +2680,16 @@ honoured удаления тех сообщений, которых ЗАПРАШ
 всё, — про него та очистка не спрашивала. Различаются они по собственным
 штампам, оба написаны часами этого узла: сравнения между машинами здесь нет.
 
-**На принимающей стороне** (`handleInboundConversationDelete`):
+**На принимающей стороне** (`handleInboundConversationDelete`)
 
-1. прочитать не-`immutable` строки треда с отправителем конверта —
-   авторство НЕ проверяется;
-2. стереть их в одной транзакции
-   (`DeleteConversationForPeerRequest`) и без собственного запроса: мы
-   ничего не должны пиру за удаление, о котором он же и попросил, а intent
-   здесь гонял бы очистку между сторонами бесконечно;
-3. выполнить те же побочные эффекты, что и локальная очистка: чистка
-   файлов, вытеснение из UI, перезагрузка реакций, одна усечка WAL на весь
-   тред;
-4. ответить `conversation_delete_ack { request_id, status }`.
+1. Проверить отпечаток запроса до приостановки доставок.
+2. Для нового запроса выбрать все сообщения диалога без флага `immutable`
+   независимо от авторства. `DeleteConversationForPeerRequest` записывает
+   уникальный отпечаток и удаляет строки в одной транзакции. При совпадении
+   отпечатка повтор ничего не удаляет. Встречный запрос не создаётся.
+3. После новой очистки удалить связанные файлы, обновить интерфейс и реакции.
+4. Проверить отзыв доставок и усечение WAL перед отправкой
+   `conversation_delete_ack { request_id, status }` со статусом `applied`.
 
 `applied` терминален и закрывает запрос; `error` — нет, и свип спросит
 снова на уже заряженном backoff-е. Ack с чужим `request_id` отклоняется:
@@ -2736,7 +2705,7 @@ honoured удаления тех сообщений, которых ЗАПРАШ
 «сообщения удалены» рядом с индикатором запланированного удаления, который
 продолжает переотправлять запрос.
 
-#### Почему повтор может забрать новое сообщение
+#### Как получатель распознаёт повтор
 
 Каждое новое действие пользователя получает собственный `request_id`.
 Получатель проверяет отправителя и обрабатывает служебное сообщение и
@@ -2748,19 +2717,27 @@ honoured удаления тех сообщений, которых ЗАПРАШ
 завершены, на следующие копии он отвечает `applied`, даже если в чате уже
 появились новые сообщения.
 
-Получатель хранит в оперативной памяти хеш пары отправителя и идентификатора,
-а также состояние операции. Лимит в 4 096 записей включает текущие операции.
-Срок действия записи составляет 24 часа с момента фиксации транзакции.
-Повторы его не продлевают. При заполнении кеша первой освобождается
-незанятая запись с ближайшим сроком истечения. Если заняты все записи,
-отправителю придётся повторить запрос.
+Начиная со схемы 0012 получатель сохраняет 32-байтный отпечаток SHA-256
+каждой выполненной входящей очистки, даже если чат уже пуст. В расчёт входят
+фиксированная метка назначения, локальный идентификатор, проверенный
+идентификатор собеседника и `request_id`. Запись отпечатка и удаление
+сообщений фиксируются или откатываются вместе. В этой таблице нет текста,
+ID сообщений, открытых идентификаторов участников и запросов или времени.
+Число записей видно. Зная обоих участников и ID запроса, можно проверить
+наличие его отпечатка.
 
-После вытеснения, истечения срока или перезапуска получателя поздний повтор
-всё ещё может стереть новые сообщения. Отправитель повторяет запрос до
-подтверждения, а получатель не ведёт на диске журнал выполненных очисток.
-В запросе нет списка сообщений или временной границы. Из-за расхождения
-часов двух устройств такая граница могла бы оставить старые сообщения или
-удалить новые.
+Кэш в памяти вмещает до 4096 записей и хранит результат до 24 часов.
+Если записи нет, получатель проверяет SQLite **до** приостановки доставок.
+У повторов нет предельного срока, поэтому отпечатки не истекают. Таблица
+растёт на одну строку за каждую уникальную операцию. Новый ID запроса
+по-прежнему позволяет очистить чат. Отпечатки предыдущих запросов сохраняются.
+
+**Обновление и восстановление.** Перед обновлением остановите приложение
+и сохраните резервную копию профиля. Старые сборки не откроют схему 0012.
+В базе нет отпечатков операций, выполненных до обновления или после создания
+копии, из которой восстановлен профиль. Их повтор будет принят за первый
+запрос. Первая очистка по-прежнему может затронуть сообщения, появившиеся,
+пока запрос был в пути.
 
 **Запрос никогда не списывается.** Поштучное удаление сдаётся после своего
 бюджета попыток и сообщает Abandoned; очистка — нет, потому что состояние,
@@ -2866,8 +2843,9 @@ sequenceDiagram
     Note over A: отправляется сразу, только если B достижим — иначе свип отправит по возвращении
     NA-->>NB: зашифрованный конверт на топике dm-control
     NB-->>B: LocalChangeNewControlMessage
-    opt в памяти нет отметки об очистке для отправителя и request_id
-        B->>B: удаляет изменяемые строки, очищает файлы и интерфейс
+    opt первый запрос для этой пары участников и request_id
+        B->>B: в одной транзакции сохраняет отпечаток и удаляет изменяемые строки
+        B->>B: очищает файлы и обновляет интерфейс
     end
     B->>B: проверяет отзыв доставок и усечение WAL
     B->>NB: send_control_message{Command=conversation_delete_ack, status=applied}
@@ -2949,11 +2927,11 @@ Control DM не попадают в chatlog **на обеих сторонах**
 | Креш приложения во время in-flight retry  | n/a                                                    | Intent durable; следующий старт продолжает то же расписание. Локальная строка удалена ещё в момент запроса, поэтому на этой стороне ничего не осталось наполовину сделанным. |
 | Пир не ответил на все 720 отправок | n/a                                                       | Intent списывается: warn-лог с `target_id` и пиром, `TopicMessageDeleteCompleted` с `Abandoned=true`. Копии пользователя нет; копия пира, возможно, осталась. |
 | Пир ни разу не был достижим с момента клика | n/a                                                  | Intent сохраняется и после TTL: спрашивать ещё не начинали, значит и сдаваться не от чего. Уйдёт на первом тике после его возвращения. |
-| Пришёл `conversation_delete`, а тред там пуст | Ничего не стирает, отвечает ack `applied`. | Терминально: стороны согласованы, запрос снят. |
+| Первый `conversation_delete` в пустом чате | Для обычной команды сохраняет отпечаток и отвечает `applied`. Для новой датаграммы нужна переписка. | Без подтверждения повторяет запрос обычной командой. |
 | Пришёл `conversation_delete`, но chatlog недоступен или транзакция упала | Ответ ack `error`, warn-лог. Тред остаётся. | Запрос сохраняется, повтор на уже заряженном backoff-е. |
 | `conversation_delete_ack` с устаревшим `request_id` | n/a | Отклоняется с warn-логом: отвечает на очистку, которую пользователь уже заменил. Текущий запрос остаётся. |
 | Пир не отвечает на очистку, сколько бы ни было попыток | n/a | Запрос ОСТАЁТСЯ. Он не списывается никогда: «у нас стёрто, у него нет, и спросить больше некому» — состояние, которым очистка не имеет права закончиться. Индикатор продолжает говорить, что удаление у собеседника запланировано. |
-| Один и тот же `conversation_delete` пришёл дважды (потерян ack) | Стирает то, что в треде есть сейчас — обычно ничего — и отвечает снова. О факте применения не записывается ничего. | Терминально по ack; повтор стоит одного round-trip. |
+| Потеряно подтверждение выполненного `conversation_delete` | Узнаёт отпечаток после перезапуска, сохраняет новые сообщения и после завершения очистки отвечает снова. | Снимает запрос после `applied`. |
 
 ### Логирование
 
@@ -2980,10 +2958,15 @@ completed, удалено 3, 14:07:22» сообщает, что этот пол
 ### Замечания по миграции
 
 `chatlog.Entry.Flag` заполняется из конверта при приёме и никогда не
-переписывается в рантайме. Существующие базы приводят к текущей модели две
-forward-only миграции:
+переписывается во время работы. Миграция `0012_applied_conversation_deletes`
+создаёт пустую таблицу отпечатков. Исходящие запросы в `message_delete_intents`
+остаются в очереди и не попадают в эту таблицу.
 
-* `0007_delete_policy_backfill` переписывает `sender-delete` и пустой флаг
+Более ранняя миграция `0007_conversation_delete` отделила очистку чата
+от удаления отдельных сообщений. В одной транзакции она выполняет следующие
+действия.
+
+* переписывает `sender-delete` и пустой флаг
   в `any-delete` для `topic = 'dm'`, не трогая `immutable` и
   `auto-delete-ttl`. Эти значения никогда не были выбором — у флага нет
   UI, значит строка с ним проштампована старым билдом, — и именно они

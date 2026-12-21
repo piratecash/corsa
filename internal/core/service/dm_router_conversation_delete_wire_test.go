@@ -358,7 +358,7 @@ func TestInboundWipeClosesTheWriteWindowBeforeReading(t *testing.T) {
 	awaitRemovalInFlight(t, receiverClient.removals, peer)
 	// A second transport cannot acknowledge the first call before its commit.
 	const same = "c7000000-1111-4222-8333-444444444444"
-	if receiver.conversationDeleteAlreadyApplied(peer, same) {
+	if hasCommittedWipe(t, receiver, peer, same) {
 		t.Error("a reservation admitted as a committed wipe")
 	}
 	if got := receiver.applyInboundConversationDelete(peer, same); got != domain.ConversationDeleteStatusError {
@@ -430,7 +430,7 @@ func TestInboundWipeRefusesWhenItCannotStopItsOwnDeliveries(t *testing.T) {
 		t.Errorf("the thread was erased anyway (%d rows left); the queued copy would have gone out afterwards", len(entries))
 	}
 	const retry = "c9000000-1111-4222-8333-444444444444"
-	if receiver.conversationDeleteAlreadyApplied(peer, retry) {
+	if hasCommittedWipe(t, receiver, peer, retry) {
 		t.Fatal("failed freeze poisoned replay state")
 	}
 	receiver.client.freezeConversationDeliveryFn = nil
@@ -484,7 +484,7 @@ func TestInboundWipeKeepsRefusingWhileAWithdrawalIsOwed(t *testing.T) {
 		t.Fatalf("status = %q, want error: a withdrawal owed only to memory is not a settled request", status)
 	}
 
-	if !receiver.conversationDeleteAlreadyApplied(peer, requestID) {
+	if !hasCommittedWipe(t, receiver, peer, requestID) {
 		t.Fatal("committed wipe forgotten while awaiting withdrawal")
 	}
 	insertChatlogEntry(t, receiverClient.chatlog, peer, chatlog.Entry{
@@ -508,8 +508,15 @@ func TestInboundWipeKeepsRefusingWhileAWithdrawalIsOwed(t *testing.T) {
 	}
 }
 
-// No applied-request ledger is persisted. Keep the two transports from
-// applying the same wipe twice while its bounded RAM entry is live.
+func hasCommittedWipe(t *testing.T, r *DMRouter, peer domain.PeerIdentity, request domain.ConversationDeleteRequestID) bool {
+	t.Helper()
+	found, err := r.client.chatlog.Store().HasAppliedConversationDelete(t.Context(), peer, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
 func TestRepeatedWipePreservesNewMessages(t *testing.T) {
 	t.Parallel()
 
@@ -557,6 +564,7 @@ func TestRepeatedWipePreservesNewMessages(t *testing.T) {
 		Body: "ciphertext", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
 		Flag: string(protocol.MessageFlagAnyDelete),
 	})
+	receiver.inboundWipes.reap(receiver.now().Add(inboundWipeTTL + time.Second))
 	receiver.handleInboundConversationDelete(peer, payload)
 	left, err := receiverClient.chatlog.Store().Read(ctx, "dm", peer)
 	if err != nil {
@@ -565,11 +573,11 @@ func TestRepeatedWipePreservesNewMessages(t *testing.T) {
 	if len(left) != 1 || len(acked) != 6 || acked[5].Status != domain.ConversationDeleteStatusApplied {
 		t.Fatalf("retry left %d rows, responses %+v", len(left), acked)
 	}
-	if !receiver.conversationDeleteAlreadyApplied(peer, requestID) {
+	if !hasCommittedWipe(t, receiver, peer, requestID) {
 		t.Fatal("missing success after repeated wipe")
 	}
 	other := domain.PeerIdentityFromWire("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
-	if receiver.conversationDeleteAlreadyApplied(other, requestID) {
+	if hasCommittedWipe(t, receiver, other, requestID) {
 		t.Fatal("another peer inherited a wipe")
 	}
 	if got := receiver.applyInboundConversationDelete(peer, "cd000001-1111-4222-8333-444444444444"); got != domain.ConversationDeleteStatusApplied {
@@ -692,7 +700,7 @@ func TestInboundWipeWaitsForCheckpointWithoutRepeatingTheDeletion(t *testing.T) 
 	if err := reader.QueryRowContext(ctx, "SELECT 1 FROM messages LIMIT 1").Scan(&one); err != nil {
 		t.Fatal(err)
 	}
-	if got := receiver.applyInboundConversationDelete(peer, request); got != domain.ConversationDeleteStatusError || !receiver.conversationDeleteAlreadyApplied(peer, request) {
+	if got := receiver.applyInboundConversationDelete(peer, request); got != domain.ConversationDeleteStatusError || !hasCommittedWipe(t, receiver, peer, request) {
 		t.Fatalf("want committed wipe with checkpoint outstanding, got %q", got)
 	}
 	if err := reader.Rollback(); err != nil {
@@ -711,7 +719,10 @@ func TestInboundWipeWaitsForCheckpointWithoutRepeatingTheDeletion(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(fresh.deleteCheckpoint.stop)
-	if fresh.conversationDeleteAlreadyApplied(peer, request) {
-		t.Fatal("a new router reloaded applied requests from the same chatlog")
+	if got := fresh.applyInboundConversationDelete(peer, request); got != domain.ConversationDeleteStatusApplied {
+		t.Fatalf("retry on fresh router = %q", got)
+	}
+	if rows, err := client.chatlog.Store().Read(ctx, "dm", peer); err != nil || len(rows) != 1 || rows[0].ID != newer {
+		t.Fatalf("fresh router lost newer message: %d rows, %v", len(rows), err)
 	}
 }

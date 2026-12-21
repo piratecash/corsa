@@ -70,8 +70,17 @@ func (a *ReactionControlAdapter) ApplyDeleteCommand(ctx context.Context, peer do
 		if json.Unmarshal(data, &req) != nil || !req.Valid() {
 			return false, nil
 		}
-		if !r.conversationDeleteAlreadyApplied(peer, req.RequestID) {
-			if known, err := a.HasConversationWith(ctx, peer); !known || err != nil {
+		// The last row may be gone. Admit only the exact retry in that case.
+		known, err := a.HasConversationWith(ctx, peer)
+		if err != nil {
+			return false, err
+		}
+		if !known {
+			store := r.client.chatlog.Store()
+			if store == nil {
+				return false, errDeleteRouterUnavailable
+			}
+			if applied, err := store.HasAppliedConversationDelete(ctx, peer, req.RequestID); !applied || err != nil {
 				return false, err
 			}
 		}

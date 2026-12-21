@@ -24,9 +24,9 @@ import (
 // moment of the click — so that a repeat could not reach messages written
 // since; the boundary was a timestamp from one machine's clock compared
 // against rows stamped by another's, and every way of reconciling those two
-// clocks was wrong in one direction or the other. A short-lived in-memory
-// cache correlates retries across transports. After restart or eviction,
-// a repeat can still erase newer rows.
+// clocks was wrong in one direction or the other. Instead the receiver
+// commits a fingerprint of both identities and the request ID with the wipe.
+// Both transports recognize that exact retry even after a restart.
 //
 // Authorization is the envelope, and only the envelope. The body is sealed to
 // the recipient's box key and the sender's identity is signed with the

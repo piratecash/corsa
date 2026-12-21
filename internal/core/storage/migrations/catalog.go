@@ -69,6 +69,9 @@ var layeredDeliverySQL string
 //go:embed 0011_local_history.sql
 var localHistorySQL string
 
+//go:embed 0012_applied_conversation_deletes.sql
+var appliedConversationDeletesSQL string
+
 // deleteIntentTimeOrderHolds qualifies only active requests for the indexed
 // UTC/nanosecond key. Supported old/new writers use UTC RFC3339Nano; a database
 // edited to contain another spelling must not be silently indexed as that time.
@@ -267,6 +270,11 @@ func Catalog() []storage.Migration {
 			Version: 11,
 			Name:    "local_history",
 			SQL:     localHistorySQL,
+		},
+		{
+			Version: 12,
+			Name:    "applied_conversation_deletes",
+			SQL:     appliedConversationDeletesSQL,
 		},
 	}
 }

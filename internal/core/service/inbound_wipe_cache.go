@@ -8,10 +8,8 @@ import (
 	"github.com/piratecash/corsa/internal/core/domain"
 )
 
-// An authenticated request may arrive over both transports. A retry should
-// ACK the earlier wipe without taking messages written since. No indication
-// that a wipe happened is persisted. Restart, expiry or eviction loses this
-// protection, so the sender still owns the durable retry.
+// Reserve in-flight requests and avoid repeating cleanup for recent ACKs.
+// Expiry and eviction only force another lookup of the durable fingerprint.
 const (
 	inboundWipeLimit = 4096
 	inboundWipeTTL   = 24 * time.Hour
@@ -32,17 +30,6 @@ type inboundWipe struct {
 // supplied by the other endpoint.
 func inboundWipeKey(peer domain.PeerIdentity, id domain.ConversationDeleteRequestID) [sha256.Size]byte {
 	return sha256.Sum256(append(peer[:], string(id)...))
-}
-
-// Allow a duplicate to reach the original handler after the last row
-// establishing the conversation has gone. This does not imply a terminal ACK.
-func (r *DMRouter) conversationDeleteAlreadyApplied(peer domain.PeerIdentity, id domain.ConversationDeleteRequestID) bool {
-	key := inboundWipeKey(peer, id)
-	now := r.now()
-	c := &r.inboundWipes
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return now.Before(c.entries[key].until)
 }
 
 // Reserve before reading the thread. The removal gate excludes writers,

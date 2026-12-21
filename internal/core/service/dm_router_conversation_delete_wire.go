@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -61,9 +62,8 @@ func (r *DMRouter) dispatchConversationDelete(ctx context.Context, peer domain.P
 //
 // Immutable rows survive, as they survive every other deletion.
 //
-// The same request may arrive over either transport. We remember commits
-// in bounded memory, so a lost ACK need not cost the first new message.
-// Nothing is persisted about the wipe. See docs/dm-commands.md.
+// The same request may arrive over either transport, including after a
+// restart. A fingerprint committed with the wipe identifies those retries.
 func (r *DMRouter) handleInboundConversationDelete(envelopeSender domain.PeerIdentity, payloadJSON string) {
 	var payload domain.ConversationDeletePayload
 	if err := json.Unmarshal([]byte(payloadJSON), &payload); err != nil {
@@ -109,7 +109,15 @@ func (r *DMRouter) applyInboundConversationDelete(peer domain.PeerIdentity, requ
 	}
 	ctx := r.opContext()
 	if state.until.IsZero() {
-		if !r.eraseInboundConversation(ctx, store, peer) {
+		// Check before reading the thread or touching the delivery queue.
+		// The transaction checks again to cover another receiver committing
+		// between this lookup and our write.
+		applied, err := store.HasAppliedConversationDelete(ctx, peer, requestID)
+		if err != nil {
+			log.Warn().Err(err).Msg("dm_router: failed to check conversation delete")
+			return domain.ConversationDeleteStatusError
+		}
+		if !applied && !r.eraseInboundConversation(ctx, store, peer, requestID) {
 			return domain.ConversationDeleteStatusError
 		}
 		state.until = r.now().Add(inboundWipeTTL)
@@ -126,7 +134,7 @@ func (r *DMRouter) applyInboundConversationDelete(peer domain.PeerIdentity, requ
 	return domain.ConversationDeleteStatusApplied
 }
 
-func (r *DMRouter) eraseInboundConversation(ctx context.Context, store *chatlog.Store, peer domain.PeerIdentity) bool {
+func (r *DMRouter) eraseInboundConversation(ctx context.Context, store *chatlog.Store, peer domain.PeerIdentity, requestID domain.ConversationDeleteRequestID) bool {
 	// The gates go up BEFORE the thread is read, not after. Between a read and
 	// a barrier there is room for an arriving message to land in the database
 	// and miss the list — and then the requester is told `applied`, the request
@@ -171,19 +179,10 @@ func (r *DMRouter) eraseInboundConversation(ctx context.Context, store *chatlog.
 	// Refused before the transaction opens: a copy of one of these messages
 	// arriving while it runs must be turned away, not stored behind the wipe.
 	r.wipeTombstones.NoteRefs(scope.Refs, r.now())
-	wiped, err := store.DeleteConversationForPeerRequest(ctx, peer, scope)
-	if err == nil {
-		r.client.ForgetConversationState(peer)
-	}
-
+	wiped, err := store.DeleteConversationForPeerRequest(ctx, peer, scope, requestID)
 	if err != nil {
-		log.Warn().Err(err).
-			Str("peer", logID(peer.String())).
-			Msg("dm_router: applyInboundConversationDelete: transactional wipe failed; the thread is untouched")
-		// The rows are alive, so the ids refused above name messages that still
-		// exist: leaving those refusals would swallow a legitimate re-delivery
-		// of any of them. The freeze goes the same way — those messages are
-		// still ours to send.
+		// No rows from this attempt were removed. Undo the preparation even
+		// when another handler claimed the request first.
 		r.wipeTombstones.ForgetRefs(scope.Refs)
 		if len(scope.IDs) > 0 {
 			thawCtx, cancelThaw := context.WithTimeout(r.detachedCtx(ctx), conversationCompensationBudget)
@@ -195,8 +194,14 @@ func (r *DMRouter) eraseInboundConversation(ctx context.Context, store *chatlog.
 					Msg("dm_router: applyInboundConversationDelete: the wipe failed AND our deliveries stayed frozen; they resume after a restart")
 			}
 		}
+		if errors.Is(err, chatlog.ErrConversationDeleteAlreadyApplied) {
+			return true
+		}
+		log.Warn().Err(err).Str("peer", logID(peer.String())).
+			Msg("dm_router: applyInboundConversationDelete: transactional wipe failed")
 		return false
 	}
+	r.client.ForgetConversationState(peer)
 
 	// The rows are gone, so this node is holding the payload of a conversation
 	// that no longer exists on either side. Withdrawing does not thaw — that

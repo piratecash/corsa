@@ -13,6 +13,8 @@ two groups independently.
 `DMRouter.inboundWipes.mu` reserves a peer and request digest across both
 transports. It protects only the in-memory reservation and result. The
 conversation barrier, SQLite, withdrawals and ACKs all run outside this mutex.
+On a cache miss SQLite is checked before the barrier. A unique fingerprint
+insert inside the wipe transaction closes the race with a concurrent commit.
 A withdrawal being retried still counts as outstanding until success or
 requeue. See [deletion commands](dm-commands.md).
 
@@ -853,7 +855,9 @@ N-in remains listener-only, with the same original mandatory pin/incarnation, te
 `DMRouter.inboundWipes.mu` защищает запись о выполняемой или завершённой
 очистке в памяти. Оба транспорта используют один хеш собеседника и запроса.
 Захват барьера диалога, операции SQLite, отзыв доставок и отправка ответа
-происходят за пределами этой блокировки. Пока повторный отзыв не завершён
+происходят за пределами этой блокировки. При промахе кэша проверка SQLite
+идёт до захвата барьера. Вставка уникального отпечатка внутри транзакции
+очистки защищает от одновременного выполнения запроса. Пока повторный отзыв не завершён
 или не возвращён в очередь, он учитывается как незавершённый.
 См. [команды удаления](dm-commands.md).
 

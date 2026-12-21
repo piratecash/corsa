@@ -105,23 +105,20 @@ func TestDeleteDatagramEndToEnd(t *testing.T) {
 				t.Fatalf("stranger's request affected a message: found=%t err=%v", found, err)
 			}
 			if tc.conversation {
+				// Start already runs the retry loop. A second manual sweep can
+				// race its first dispatch of the same scheduled request.
 				if err := ar.SendConversationDelete(ctx, b); err != nil {
 					t.Fatal(err)
 				}
-				ar.processDeleteRetryDue(ctx, time.Now().UTC())
 			} else {
 				if _, err := ar.SendMessageDelete(ctx, b, domain.MessageID(tc.target)); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if n := deleteQueued(t, alice); n != i+1 {
-				summary, _ := alice.localNode.FetchDatagramSummary()
-				t.Fatalf("request count = %d, want %d: %s", n, i+1, summary)
-			}
 			if !tc.ack {
 				awaitControlDM(t, alice)
 			}
-			for deadline := time.Now().Add(8 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			for deadline := time.Now().Add(deleteRetryTickPeriod + 8*time.Second); ; time.Sleep(20 * time.Millisecond) {
 				var pending bool
 				if tc.conversation {
 					_, found, err := alice.chatlog.Store().ConversationDeleteIntentForPeer(ctx, b)
@@ -139,6 +136,10 @@ func TestDeleteDatagramEndToEnd(t *testing.T) {
 					summary, _ := bob.localNode.FetchDatagramSummary()
 					t.Fatalf("pending=%t; bob: %s", pending, summary)
 				}
+			}
+			if n := deleteQueued(t, alice); n != i+1 {
+				summary, _ := alice.localNode.FetchDatagramSummary()
+				t.Fatalf("request count = %d, want %d: %s", n, i+1, summary)
 			}
 			if _, found, err := bob.chatlog.Store().EntryByID(ctx, domain.MessageID(tc.target)); err != nil || found {
 				t.Fatalf("recipient retained message %v, %v", found, err)

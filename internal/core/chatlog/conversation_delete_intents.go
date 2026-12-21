@@ -2,6 +2,7 @@ package chatlog
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -350,25 +351,51 @@ func (s *Store) DeleteConversationWithIntent(ctx context.Context, peer domain.Pe
 	return result, nil
 }
 
-// DeleteConversationForPeerRequest is the receiving half: the peer asked for
-// the thread to be cleared, and this erases it here.
-//
-// Same transaction, and deliberately NO request of our own — we owe the peer
-// nothing for a deletion they asked for, and writing an intent here would send
-// the wipe back to them for as long as both sides kept answering each other.
-//
-// NOTHING is recorded about having done it, and a repeat is therefore not
-// harmless: it erases whatever the thread holds the second time as well. The
-// alternative was a note on this disk saying which conversation was erased and
-// when, which is the one thing a deletion must not leave behind. Deleted is
-// deleted.
+// ErrConversationDeleteAlreadyApplied means the original wipe committed.
+// A caller that froze a new snapshot must undo that preparation.
+var ErrConversationDeleteAlreadyApplied = errors.New("chatlog: conversation delete already applied")
+
+// Both identities have fixed width. The request ID is opaque and must
+// compare byte-for-byte across the two transports, including after a restart.
+func (s *Store) conversationDeleteToken(peer domain.PeerIdentity, requestID domain.ConversationDeleteRequestID) ([]byte, error) {
+	if s.identityAddr.IsZero() || peer.IsZero() || peer == s.identityAddr || requestID == "" {
+		return nil, errors.New("chatlog: invalid conversation delete request")
+	}
+	h := sha256.New()
+	h.Write([]byte("corsa/applied-conversation-delete/v1\x00"))
+	h.Write(s.identityAddr[:])
+	h.Write(peer[:])
+	h.Write([]byte(requestID))
+	return h.Sum(nil), nil
+}
+
+// HasAppliedConversationDelete lets the router avoid freezing deliveries
+// or touching a new conversation for an already committed request.
+func (s *Store) HasAppliedConversationDelete(ctx context.Context, peer domain.PeerIdentity, requestID domain.ConversationDeleteRequestID) (bool, error) {
+	token, err := s.conversationDeleteToken(peer, requestID)
+	if err != nil {
+		return false, err
+	}
+	var applied bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM applied_conversation_deletes WHERE token = ?)`, token).Scan(&applied); err != nil {
+		return false, fmt.Errorf("chatlog: check conversation delete: %w", err)
+	}
+	return applied, nil
+}
+
+// DeleteConversationForPeerRequest records the fingerprint and erases the
+// snapshot in one transaction. Claim the token before touching any rows:
+// another handler could have committed after the router's preliminary read.
+// This never creates an outgoing intent.
 func (s *Store) DeleteConversationForPeerRequest(
 	ctx context.Context,
 	peer domain.PeerIdentity,
 	scope ConversationWipeScope,
+	requestID domain.ConversationDeleteRequestID,
 ) (ConversationWipeResult, error) {
-	if peer.IsZero() {
-		return ConversationWipeResult{}, fmt.Errorf("chatlog: apply conversation delete: peer is required")
+	token, err := s.conversationDeleteToken(peer, requestID)
+	if err != nil {
+		return ConversationWipeResult{}, err
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -376,6 +403,17 @@ func (s *Store) DeleteConversationForPeerRequest(
 		return ConversationWipeResult{}, fmt.Errorf("chatlog: begin apply-conversation-delete: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	claim, err := tx.ExecContext(ctx, `INSERT INTO applied_conversation_deletes(token) VALUES (?)
+		ON CONFLICT(token) DO NOTHING`, token)
+	if err != nil {
+		return ConversationWipeResult{}, fmt.Errorf("chatlog: record conversation delete: %w", err)
+	}
+	if n, err := claim.RowsAffected(); err != nil {
+		return ConversationWipeResult{}, fmt.Errorf("chatlog: check conversation delete insert: %w", err)
+	} else if n == 0 {
+		return ConversationWipeResult{}, ErrConversationDeleteAlreadyApplied
+	}
 
 	result, err := wipeConversationTx(ctx, tx, s.identityAddr, peer, scope)
 	if err != nil {

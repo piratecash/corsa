@@ -751,10 +751,12 @@ The whole-conversation wipe goes through the same table:
   nobody scheduled to ask. An EMPTY scope still writes the request: a
   thread already emptied here is exactly the case a request naming no ids
   exists for.
-- **`DeleteConversationForPeerRequest(peer, scope)`** — the
-  receiving half of the same gesture: identical erasure, and deliberately
-  no request of our own. We owe the peer nothing for a deletion they asked
-  for, and an intent written here would bounce the wipe back at them.
+- **`DeleteConversationForPeerRequest(peer, scope, requestID)`** records
+  the incoming wipe in `applied_conversation_deletes` (migration 0012).
+  Its only column is a unique 32-byte fingerprint of this request and both
+  identities. The same transaction removes the selected rows. A duplicate
+  leaves the thread intact. No outbound intent is scheduled. See
+  [retry handling and recovery](dm-commands.md#how-the-recipient-recognizes-retries).
 - **`ConversationCandidateIDs(peer)`** — the same row set, read on its
   own. The caller marks those ids BEFORE the transaction takes them,
   because inside a transaction there is no moment at which anything could
@@ -2140,10 +2142,12 @@ sidebar остаётся пустым, а 5-секундный тикер чер
   не стереть его, не запланировав никого, кто спросит. ПУСТОЙ scope всё
   равно пишет запрос: тред, уже опустошённый здесь, — ровно тот случай,
   ради которого запрос не называет id.
-- **`DeleteConversationForPeerRequest(peer, scope)`** —
-  принимающая половина того же жеста: то же стирание и намеренно без
-  собственного запроса. Мы ничего не должны пиру за удаление, о котором он
-  же и попросил, а intent здесь гонял бы очистку обратно к нему.
+- **`DeleteConversationForPeerRequest(peer, scope, requestID)`** сохраняет
+  отпечаток входящего запроса в `applied_conversation_deletes` (миграция
+  0012). Единственный столбец содержит уникальный 32-байтный отпечаток
+  запроса и обоих участников. Та же транзакция удаляет выбранные строки.
+  Повтор сохраняет переписку. Встречный запрос не создаётся. См.
+  [повторы и восстановление](dm-commands.md#как-получатель-распознаёт-повтор).
 - **`ConversationCandidateIDs(peer)`** — тот же набор строк, прочитанный
   отдельно. Вызывающий помечает эти id ДО того, как их заберёт транзакция
   (внутри транзакции нет момента, в который на них можно среагировать), и
