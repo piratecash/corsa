@@ -52,8 +52,8 @@ func TestDatagramSupportFreshness(t *testing.T) {
 		age   time.Duration
 		valid bool
 	}{{-time.Second, false}, {24*time.Hour - time.Second, true}, {24 * time.Hour, false}} {
-		if ok, fresh := s.trust.datagramRecordSupport(network, peer, file, time.Time{}, now.Add(tc.age)); ok != tc.valid || fresh != tc.valid {
-			t.Fatalf("age %s: support=%v fresh=%v", tc.age, ok, fresh)
+		if got := s.trust.datagramRecordSupport(network, peer, file, time.Time{}, now.Add(tc.age)); (got.state == supportConfirmed) != tc.valid || got.fresh() != tc.valid {
+			t.Fatalf("age %s: support=%v fresh=%v", tc.age, got.state, got.fresh())
 		}
 	}
 	restarted, err := loadTrustStore(s.trust.path, trustedContact{})
@@ -63,7 +63,7 @@ func TestDatagramSupportFreshness(t *testing.T) {
 	if _, ok := restarted.recordLocked(trustRecordKey{network: network.String(), address: peer.String()}); !ok {
 		t.Fatal("test setup: no record on disk")
 	}
-	if ok, fresh := restarted.datagramRecordSupport(network, peer, file, time.Time{}, now); ok || fresh {
+	if got := restarted.datagramRecordSupport(network, peer, file, time.Time{}, now); got.state != supportUnconfirmed || got.fresh() {
 		t.Fatal("restart revived proof")
 	}
 	s.InvalidateDatagramSupport(peer, file)
@@ -174,7 +174,7 @@ func TestDatagramSupportRefreshThroughDHT(t *testing.T) {
 	if err := reader.SetDatagramPeers(file, peer); err != nil {
 		t.Fatal(err)
 	}
-	if reader.ExplainFileTransport(peer).PreferDatagram || !refreshAt().IsZero() {
+	if readDatagramSupport(t, reader, peer)[file].PreferDatagram || reader.ExplainFileTransport(peer).PreferDatagram || !refreshAt().IsZero() {
 		t.Fatal("diagnostics activated discovery")
 	}
 	if reader.preferDatagram(peer, file) || refreshAt().IsZero() {

@@ -13,7 +13,7 @@ func TestDatagramSelectionRequiresDestinationProofAndExplicitChoice(t *testing.T
 	s, dst := newDatagramLayerService(t, true), newDatagramLayerService(t, true)
 	peer := domain.PeerIdentityFromWire(dst.Address())
 	network := s.datagramLayer().network
-	types := []domain.DType{domain.DTypeDMControl, domain.DTypeFileTransfer, domain.DTypeDeliveryReceipt}
+	types := []domain.DType{domain.DTypeDMControl, domain.DTypeFileTransfer, domain.DTypeDeliveryReceipt, domain.DTypeDM}
 	addLocalContact(t, s, dst.identity)
 	issue := func(seq int, supportsDeletion, supportsRecovery bool) {
 		t.Helper()

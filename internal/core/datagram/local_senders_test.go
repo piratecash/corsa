@@ -293,6 +293,7 @@ func TestLocalSenderNamesAreStable(t *testing.T) {
 		LocalSenderKeyMaterial:       "key_material",
 		LocalSenderFileTransfer:      "file_transfer",
 		LocalSenderDeliveryReceipt:   "delivery_receipt",
+		LocalSenderDM:                "dm",
 	}
 	if len(LocalSenders()) != len(want) {
 		t.Fatalf("LocalSenders() = %v, want %d senders", LocalSenders(), len(want))

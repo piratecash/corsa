@@ -63,6 +63,7 @@ var canonicalNames = map[string]string{
 	"get_datagram_runtime_state": "getDatagramRuntimeState",
 	"fetchdatagramsummary":       "fetchDatagramSummary",
 	"setdatagrampeers":           "setDatagramPeers",
+	"explaindatagramsupport":     "explainDatagramSupport",
 	"datagramreachable":          "datagramReachable",
 	"explaindatagramroute":       "explainDatagramRoute",
 	"listendpointbindings":       "listEndpointBindings",
@@ -120,6 +121,7 @@ var canonicalNames = map[string]string{
 	"fetch_route_lookup":       "fetchRouteLookup",
 	"fetch_datagram_summary":   "fetchDatagramSummary",
 	"set_datagram_peers":       "setDatagramPeers",
+	"explain_datagram_support": "explainDatagramSupport",
 	"datagram_reachable":       "datagramReachable",
 	"explain_datagram_route":   "explainDatagramRoute",
 	// Traffic capture commands — camelCase (lowered) aliases.
@@ -521,6 +523,12 @@ func mapPositionalArgs(command string, args []string) (map[string]interface{}, e
 		}
 		if len(args) > 1 {
 			return nil, fmt.Errorf("explainFileRoute takes exactly one argument")
+		}
+		return map[string]interface{}{"identity": args[0]}, nil
+
+	case "explaindatagramsupport", "explain_datagram_support":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("explainDatagramSupport requires exactly one identity")
 		}
 		return map[string]interface{}{"identity": args[0]}, nil
 

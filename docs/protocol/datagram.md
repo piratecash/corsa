@@ -1985,6 +1985,38 @@ as `control` and as `bulk`. Leakage barely grows — the size already reveals th
 kind of packet — and the signature stays mandatory in both cases, since the
 whole type travels `routed`.
 
+#### Direct messages (`dm`)
+
+Protocol 33 uses a signed `routed` frame of class `bulk`. A node declares
+`dm` only when it accepts direct messages and has its private box key.
+Forwarding does not require that declaration. The default sender continues
+to use D4. [Selecting a destination](../rpc/datagram.md) enables an attempt
+for an outgoing DM v1 data envelope with a signed-receipt policy and a
+verified recipient box key. Control DMs, unsigned policies and socket-bound
+DM v2 stay on their original paths. The mainnet inbox accepts the same
+Classic and `mp2.` messages as D4. Older `lp1.` and `mp1.` formats remain
+confined to [local history migration](layered-encryption.md).
+
+The outer seal protects the original message ID, creation time, flags and
+ciphertext from relays. Its bytes are the 32-byte ephemeral X25519 public key,
+12-byte nonce and AES-GCM ciphertext including the 16-byte tag. The context
+is `corsa-dm-datagram-v1|network|sender|recipient` with the network ID and
+the two identities from the signed frame. The plaintext is one canonical JSON
+object. Its fields in order are `v` (1), `id`, `flag`, `created_at`,
+`ttl_seconds`, `body`, `pub_key`, `box_key` and `box_sig`. The body is the
+original signed, encrypted DM, unchanged. The outer seal counts towards the
+64 KiB limit. Oversized messages stay on D4 if they fit its existing limit.
+Relays still see the endpoints, type, size and timing.
+
+The recipient checks the sender's key bindings, opens the original DM and
+uses the same inbox and duplicate checks as D4. An unreadable message cannot
+produce a delivery receipt. A duplicate must match the stored envelope before
+the recipient can confirm it again. [Receipt transport](delivery.md) has its
+own selection. The sender keeps one outbox entry. A definite refusal or
+missing route permits D4 immediately. After queue admission or an uncertain
+write, the sender waits for the ordinary retry deadline and uses D4 if the
+receipt is missing. Relays keep no offline copy.
+
 ### 8. Compatibility and status
 
 **Wire-normative constants of this version** (a mismatch between two
@@ -2040,12 +2072,13 @@ because the name states only that the envelope is understood (§6);
 node does not forward. What the registry decides is the `dtypes` field, not a
 capability.
 
-**This build ships exactly seven types, and the set is fixed.** With the flag on,
+**This build supports up to eight types.** With the flag on,
 the plane is fully assembled — the conveyor is connected to the node ingress on
 both network directions, the scheduler runs over the node's route and session
 adapters, and the queue, the reverse table and the replay cache are swept on
-their own schedules — and the type registry holds exactly `get_identity`,
+their own schedules — and the type registry holds `get_identity`,
 `post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`),
+`dm` (direct messages, when the inbox is enabled),
 `dm_control` (reactions, [deletions and recovery notices](../dm-commands.md)), `delivery_receipt` ([encrypted receipts](delivery.md)),
 `file_transfer` ([file commands](file_transfer.md)) and `key_material` (`docs/protocol/layered-encryption.md` §17 —
 one self-paired type in the `request` and `response` modes, `AnswersTo` naming
@@ -2060,7 +2093,7 @@ memory is the in-memory cache; nothing else keeps a frame anywhere.
 **The type set follows the registry; the capability follows the flag.** The
 `dtypes` field is always derived from the real registry: an empty registry is
 emitted as an explicitly empty array, anything else in full. With the layer
-enabled, Full and Client declare all seven types and advertise
+enabled, Full and Client declare the types they handle and advertise
 `mesh_datagram_v1`. Only Full advertises `mesh_datagram_transit_v1`.
 A Full node with an empty registry would declare `"dtypes": []` — it relays other
 nodes' frames, it accepts frames addressed to it at the transport level, and it
@@ -4045,6 +4078,40 @@ payload, а по одному заголовку эту проверку сде�
 размер и так практически выдаёт разновидность пакета, — а подпись обязательна в
 обоих случаях, потому что весь тип едет в режиме `routed`.
 
+#### Личные сообщения (`dm`)
+
+В протоколе 33 сообщение передаётся подписанным кадром `routed` класса
+`bulk`. Узел объявляет `dm`, если разрешён приём личных сообщений и есть
+закрытый ключ шифрования. Для пересылки посреднику это объявление не нужно.
+По умолчанию отправитель использует D4. После [выбора адресата](../rpc/datagram.md)
+можно отправить датаграммой исходящее сообщение DM v1 с запросом подписанной
+квитанции и проверенным ключом получателя. Служебные сообщения, сообщения
+без такого запроса и привязанный к соединению DM v2 сохраняют прежние каналы. В основной сети действуют
+те же правила, что и у D4. Принимаются Classic и `mp2.`. Форматы `lp1.`
+и `mp1.` остаются только для [миграции локальной истории](layered-encryption.md).
+
+Внешнее шифрование скрывает от посредников ID сообщения, время создания,
+флаги и исходный шифротекст. Формат включает временный открытый ключ X25519
+(32 байта), одноразовое значение (12 байт) и шифротекст AES-GCM с тегом
+(16 байт). Контекст `corsa-dm-datagram-v1|network|sender|recipient` включает
+ID сети и обе идентичности из подписанного кадра. Под шифрованием находится
+канонический объект JSON с полями `v` (1), `id`, `flag`, `created_at`,
+`ttl_seconds`, `body`, `pub_key`, `box_key` и `box_sig` в указанном порядке.
+В `body` передаётся без изменений исходное подписанное и зашифрованное
+сообщение. Лимит 64 КиБ учитывает внешний слой. Если он не помещается,
+можно использовать D4 в пределах его лимита. Посредники видят адреса сторон,
+тип, размер и время передачи.
+
+Получатель проверяет привязки ключей автора, расшифровывает сообщение
+и использует общий с D4 механизм приёма и обработки дубликатов. Нечитаемое
+сообщение не получает квитанцию. Повторное подтверждение возможно только
+при совпадении с сохранённым конвертом. [Канал квитанций](delivery.md)
+выбирается отдельно. Отправитель ведёт одну запись в очереди. При явном
+отказе или отсутствии маршрута можно сразу перейти на D4. После постановки
+в очередь или записи с неизвестным результатом отправитель ждёт штатного
+срока повтора. Если квитанция не пришла, повтор идёт по D4. Посредники
+не хранят сообщения для отключённых получателей.
+
 ### 8. Совместимость и статус
 
 **Wire-нормативные константы этой версии** (расхождение двух реализаций
@@ -4098,12 +4165,13 @@ payload, а по одному заголовку эту проверку сде�
 дополнительно требует полного узла, поскольку клиентская нода не форвардит. От
 реестра зависит поле `dtypes`, а не возможность.
 
-**Эта сборка выпускает ровно семь типов, и набор зафиксирован.** При включённом
+**Эта сборка поддерживает до восьми типов.** При включённом
 флаге плоскость собрана полностью: конвейер соединён с ingress узла на обоих
 сетевых направлениях, планировщик работает поверх узловых адаптеров маршрутов и
 сессий, а очередь, таблица reverse-состояния и кэш реплея подчищаются по
-собственным расписаниям, — и реестр типов содержит ровно `get_identity`,
+собственным расписаниям, — и реестр типов содержит `get_identity`,
 `post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`),
+`dm` (личные сообщения, если включён приём),
 `dm_control` (реакции, [удаление и уведомления о сбоях расшифровки](../dm-commands.md)), `delivery_receipt` ([зашифрованные квитанции](delivery.md)),
 `file_transfer` ([файловые команды](file_transfer.md)) и `key_material` (`docs/protocol/layered-encryption.md` §17 —
 один тип в паре сам с собой, в режимах `request` и `response`, `AnswersTo`
@@ -4119,7 +4187,7 @@ payload, а по одному заголовку эту проверку сде�
 **Набор типов следует за реестром, возможность — за флагом.** Поле `dtypes`
 всегда выводится из реального реестра: пустой реестр — явный пустой массив,
 всё остальное — полный список. При включённом транспорте Full и Client
-объявляют все семь типов и `mesh_datagram_v1`. Только Full объявляет
+объявляют поддерживаемые типы и `mesh_datagram_v1`. Только Full объявляет
 `mesh_datagram_transit_v1`. Узел Full с пустым реестром объявил бы
 `"dtypes": []`: она носит чужие кадры, принимает адресованные ей на
 транспортном уровне и не обещает ни одного обработчика, которого у неё нет.

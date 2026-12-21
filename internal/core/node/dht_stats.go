@@ -16,13 +16,16 @@ type dmPaths uint8
 const (
 	dmViaMesh dmPaths = 1 << iota
 	dmViaDHT
+	dmViaDatagram
+	dmViaUncertain // exclude an ambiguous handoff from single-path attribution
 )
 
 type dhtCounters struct {
-	received         atomic.Uint64
-	deliveredDHT     atomic.Uint64
-	deliveredMesh    atomic.Uint64
-	deliveredUnknown atomic.Uint64
+	received          atomic.Uint64
+	deliveredDHT      atomic.Uint64
+	deliveredMesh     atomic.Uint64
+	deliveredDatagram atomic.Uint64
+	deliveredUnknown  atomic.Uint64
 
 	lookupMu            sync.Mutex
 	successes, failures uint64
@@ -45,6 +48,8 @@ func (c *dhtCounters) delivered(paths dmPaths) {
 	switch paths {
 	case dmViaDHT:
 		c.deliveredDHT.Add(1)
+	case dmViaDatagram:
+		c.deliveredDatagram.Add(1)
 	case dmViaMesh:
 		c.deliveredMesh.Add(1)
 	default:
@@ -62,7 +67,8 @@ func (s *Service) DHTStats() domain.DHTStats {
 		RouteEntries: routes.TotalEntries, ActiveRouteEntries: routes.ActiveEntries,
 		BytesSent: s.transportTotals.DHTBytesSent(), BytesReceived: c.received.Load(),
 		DeliveredDHT: c.deliveredDHT.Load(), DeliveredMesh: c.deliveredMesh.Load(),
-		DeliveredUnknown: c.deliveredUnknown.Load(),
+		DeliveredDatagram: c.deliveredDatagram.Load(),
+		DeliveredUnknown:  c.deliveredUnknown.Load(),
 	}
 	if s.lightDHT() {
 		stats.Role = "light"

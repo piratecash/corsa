@@ -91,6 +91,9 @@ Rules:
   never issues a record that breaks these bounds: a list of more than 8 names
   is an explicit error at issue time, because every receiver would read it as
   declaring no type at all.
+  The `dm` entry in `dtypes` together with `dm=true` declares receipt of
+  [direct message datagrams](datagram.md). The boolean alone does not.
+  A sender needs current proof and an explicit [local selection](../rpc/datagram.md).
   The `delivery_receipt` type declares support for receiving [encrypted
   receipts](delivery.md). It leaves the normal outgoing transport unchanged.
   The registered `file_transfer` type declares that the owner accepts signed
@@ -1014,6 +1017,9 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   всегда приоритетнее записи. Владелец никогда не выпускает запись, нарушающую
   эти границы: список из более чем 8 имён — явная ошибка при выпуске, потому
   что любой получатель прочитал бы его как отсутствие объявленных типов.
+  Тип `dm` в списке `dtypes` вместе с `dm=true` объявляет приём
+  [датаграмм личных сообщений](datagram.md). Одного `dm=true` недостаточно.
+  Отправителю нужны актуальное подтверждение и явный [выбор адресата](../rpc/datagram.md).
   Тип `delivery_receipt` объявляет приём [зашифрованных квитанций](delivery.md).
   Штатный способ отправки при этом сохраняется.
   Тип `file_transfer` в записи означает готовность принимать подписанные

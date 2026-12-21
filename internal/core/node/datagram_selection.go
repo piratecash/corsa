@@ -41,7 +41,7 @@ func (s *Service) SetDatagramPeers(dtype domain.DType, peers ...domain.PeerIdent
 		return errDatagramNotEnabled
 	}
 	if !slices.Contains(datagramFamilies[:], dtype) {
-		return errors.New("expected file_transfer, delivery_receipt, dm_control or dm_recovery")
+		return errors.New("expected file_transfer, delivery_receipt, dm_control, dm_recovery or dm")
 	}
 	next := make(map[domain.PeerIdentity]time.Time, len(peers))
 	for _, peer := range peers {
@@ -124,12 +124,9 @@ func (s *Service) confirmDatagramChoice(layer *datagramLayer, peer domain.PeerId
 		return false
 	}
 
-	live, supports, reconnected := s.directDatagramSupport(peer, dtype, after)
-	declined := live && !supports
-	fresh := true
-	if !live || supports && !after.IsZero() && !reconnected {
-		supports, fresh = s.trust.datagramRecordSupport(layer.network, peer, dtype, after, time.Now())
-	}
+	evidence := s.inspectDatagramSupport(layer.network, peer, dtype, after, time.Now())
+	declined := evidence.state == supportSessionUnsupported
+	supports := evidence.state == supportConfirmed
 
 	c.mu.Lock()
 	if current, ok := c.peers[dtype][peer]; !ok || !current.Equal(after) {
@@ -149,7 +146,7 @@ func (s *Service) confirmDatagramChoice(layer *datagramLayer, peer domain.PeerId
 	if active && declined {
 		s.revokeDatagramProof(peer, dtype, declinedAt)
 	}
-	if active && !fresh {
+	if active && !evidence.fresh() {
 		s.refreshDatagramSupport(peer, dtype)
 	}
 	return supports

@@ -1989,6 +1989,7 @@ const (
 )
 
 type incomingMessage struct {
+	datagramDM *dmDatagramAdmission
 	// A verified one-message DHT session returns the receipt on its own path.
 	d4Receipt  chan<- protocol.DeliveryReceipt
 	origin     messageOrigin
@@ -7588,6 +7589,12 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 				return false, 0, protocol.ErrCodeStoreDeferred
 			}
 			msg.receiptPolicy = admission.Policy
+			if msg.datagramDM != nil && verifyErr == nil {
+				if !admission.Policy.AllowsNegotiatedDelivery() {
+					return false, 0, protocol.ErrCodeInvalidDirectMessageSig
+				}
+				msg.datagramDM.fingerprint = admission.Fingerprint
+			}
 			if refusedByAuthor(verifyErr) {
 				return s.refuseLayeredEnvelope(msg, senderPubKey, admission.Fingerprint, verifyErr)
 			}
@@ -7848,7 +7855,7 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 	// works because executeGossipTargets and the table-directed relay
 	// path send frames on the wire on the fly without depending on
 	// s.topics as a backing store.
-	requiresStoredReceipt := msg.d4Receipt != nil || msg.receiptPolicy.RequiresSignature()
+	requiresStoredReceipt := msg.d4Receipt != nil || msg.datagramDM != nil || msg.receiptPolicy.RequiresSignature()
 	if storeResult == StoreDeferred || (storeResult == StoreFailed && requiresStoredReceipt && !ownAuthored) {
 		// Out BEFORE any routing. The store could not decide whether this
 		// node may keep the message, so this node has not received it:
@@ -7925,7 +7932,7 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 		count := len(s.topics[msg.Topic])
 		s.unlockMessageAdmission(msg.ID, admission, "lock_released_stored_duplicate")
 		if s.owesDeliveryReceipt(msg) {
-			s.goBackground(func() { s.resendDeliveryReceipt(s.runCtx, msg) })
+			s.scheduleDeliveryReceipt(msg, true)
 		}
 		return true, count, ""
 	}
@@ -7952,7 +7959,7 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 			// Same contract as the bloom-dedup exit above: a retried DM
 			// addressed to us still owes the sender a delivered receipt.
 			if s.owesDeliveryReceipt(msg) {
-				s.goBackground(func() { s.resendDeliveryReceipt(s.runCtx, msg) })
+				s.scheduleDeliveryReceipt(msg, true)
 			}
 			return false, count, ""
 		}
@@ -8235,14 +8242,25 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 	// through resendDeliveryReceipt, which redistributes without touching
 	// local receipt state.
 	if s.owesDeliveryReceipt(msg) {
-		if storeResult == StoreDuplicate {
-			s.goBackground(func() { s.resendDeliveryReceipt(s.runCtx, msg) })
-		} else {
-			s.goBackground(func() { s.emitDeliveryReceipt(s.runCtx, msg) })
-		}
+		s.scheduleDeliveryReceipt(msg, false)
 	}
 
 	return true, count, ""
+}
+
+// A routed DM checks the final admission result before sending a signed
+// receipt. D4 and other transports keep their existing asynchronous paths.
+func (s *Service) scheduleDeliveryReceipt(msg incomingMessage, duplicate bool) {
+	if msg.datagramDM != nil {
+		msg.datagramDM.delivered = true
+		msg.datagramDM.duplicate = duplicate
+		return
+	}
+	if duplicate {
+		s.goBackground(func() { s.resendDeliveryReceipt(s.runCtx, msg) })
+	} else {
+		s.goBackground(func() { s.emitDeliveryReceipt(s.runCtx, msg) })
+	}
 }
 
 // bloomDuplicateVerdict is the bloom dedup's answer for one admission.
@@ -8292,8 +8310,8 @@ func (s *Service) bloomDuplicateLocked(msg incomingMessage) bloomDuplicateVerdic
 		}
 	}
 	// A legacy mesh copy may exist only in RAM after a failed write.
-	// Before signing a D4 receipt, ask the registered store even on a hit.
-	fallThroughToStore := s.owesDeliveryReceipt(msg) && (!confirmedPresent || msg.d4Receipt != nil) && s.messageStore != nil
+	// Before signing a D4 or datagram receipt, ask the store even on a hit.
+	fallThroughToStore := s.owesDeliveryReceipt(msg) && (!confirmedPresent || msg.d4Receipt != nil || msg.datagramDM != nil) && s.messageStore != nil
 	return bloomDuplicateVerdict{
 		final:         !fallThroughToStore,
 		topicCount:    len(s.topics[msg.Topic]),
@@ -8307,7 +8325,7 @@ func (s *Service) bloomDuplicateLocked(msg incomingMessage) bloomDuplicateVerdic
 func (s *Service) answerBloomDuplicate(msg incomingMessage, duplicate bloomDuplicateVerdict) (bool, int, string) {
 	log.Debug().Str("node", s.identity.Address).Str("id", string(msg.ID)).Str("topic", msg.Topic).Int("topic_count", duplicate.topicCount).Msg("store_incoming_message_dedup")
 	if duplicate.resendReceipt {
-		s.goBackground(func() { s.resendDeliveryReceipt(s.runCtx, msg) })
+		s.scheduleDeliveryReceipt(msg, true)
 	}
 	return false, duplicate.topicCount, ""
 }

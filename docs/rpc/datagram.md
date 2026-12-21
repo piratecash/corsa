@@ -8,7 +8,7 @@ transport. The probes and summary are read-only.
 ### setDatagramPeers
 
 Only the local operator can change the selection. HTTP requires authenticated
-loopback access. The command replaces one list in memory. All four lists
+loopback access. The command replaces one list in memory. All five lists
 start empty and reset on restart. Selecting a peer does not send anything.
 
 `setDatagramPeers <dtype> <identity[,identity...]|off>` takes the same two
@@ -21,6 +21,8 @@ corsa-cli setDatagramPeers delivery_receipt "$PEER_ID"
 corsa-cli setDatagramPeers delivery_receipt off
 corsa-cli setDatagramPeers dm_recovery "$PEER_ID"
 corsa-cli setDatagramPeers dm_recovery off
+corsa-cli setDatagramPeers dm "$PEER_ID"
+corsa-cli setDatagramPeers dm off
 ```
 
 | List | What the selection permits |
@@ -28,6 +30,7 @@ corsa-cli setDatagramPeers dm_recovery off
 | `file_transfer` | File commands, including replies. File announcements remain messages. |
 | `delivery_receipt` | First attempts for signed DM v1 receipts. Channel-bound replies stay on the original stream. |
 | `dm_control` | First deletion requests and replies to datagram requests. Reactions are independent. |
+| `dm` | Eligible signed DM v1 data messages. D4 remains the default. Receipt selection is independent. |
 | `dm_recovery` | First `decrypt_failed` and eligible `layer_rejected` notices in encrypted `dm_control` datagrams. |
 
 Each direction is configured separately. The destination must declare the type
@@ -38,6 +41,34 @@ Deletion requires `dm_delete_v1`. Recovery requires `dm_recovery_v1`.
 permission to generate a notice. Without [confirmation](../protocol/datagram.md),
 the existing transport remains in use. Neither a relay nor protocol 33 alone
 can establish support.
+
+### explainDatagramSupport
+
+`corsa-cli explainDatagramSupport "$PEER_ID"` reads the local decision for
+one non-local identity. The alias is `explain_datagram_support`. The command
+requires the same loopback access as `setDatagramPeers`. It sends no probes,
+starts no refresh and changes no counters. Use `datagramReachable` separately
+to check the first hop.
+
+The result contains `enabled` and one entry in `families` for each list above.
+For example, `families.dm` can show a capable peer before opt-in.
+
+```json
+{"selected":false,"confirmed":true,"source":"direct_session","age_seconds":12,
+ "fresh":true,"prefer_datagram":false,"fallback_reason":"not_selected"}
+```
+
+`selected` is local consent. `confirmed` requires positive endpoint evidence.
+`source` is `direct_session`, `identity_record` or `none`. `age_seconds`
+measures time since connection or owner confirmation and is null without a
+usable timestamp. A current negative declaration also has `fresh=true`.
+`prefer_datagram` combines selection and evidence before checking the
+particular message, available keys, route and retry state.
+
+`fallback_reason` is empty when preferred. Otherwise it reports `disabled`,
+`not_selected`, `session_unsupported`, `record_unsupported`, `unconfirmed`,
+`invalidated`, `expired` or `future_proof`. A preferred transport does not
+guarantee delivery. Only the authenticated receipt can confirm a DM.
 
 ### fetchDatagramSummary
 
@@ -55,8 +86,8 @@ Response:
   "enabled": true,
   "endpoint": true,
   "transit": true,
-  "dtypes": ["delivery_receipt", "dm_control", "file_transfer", "get_identity", "key_material", "post_identity", "push_identity"],
-  "registered_dtypes": ["delivery_receipt", "dm_control", "file_transfer", "get_identity", "key_material", "post_identity", "push_identity"],
+  "dtypes": ["delivery_receipt", "dm", "dm_control", "file_transfer", "get_identity", "key_material", "post_identity", "push_identity"],
+  "registered_dtypes": ["delivery_receipt", "dm", "dm_control", "file_transfer", "get_identity", "key_material", "post_identity", "push_identity"],
   "metrics": {
     "Observed": 128, "Accepted": 120, "Delivered": 40, "Forwarded": 80,
     "Answered": 0, "Dropped": 8,
@@ -95,6 +126,7 @@ Response:
       "presence_prober":   {"attempts": 64, "queued": 64, "no_route": 0, "failed": 0, "rejected": 0,
                             "gate_refused": 0, "quota_capped": 0, "slot_busy": 0, "expired": 0, "other_rejected": 0},
       "identity_discovery": {"attempts": 0, "...": 0},
+      "dm":                 {"attempts": 0, "...": 0},
       "dm_control":         {"attempts": 0, "...": 0},
       "delivery_receipt":   {"attempts": 0, "...": 0},
       "file_transfer":      {"attempts": 0, "...": 0},
@@ -108,7 +140,8 @@ Response:
     "file_transfer": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0},
     "delivery_receipt": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0},
     "dm_control": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0},
-    "dm_recovery": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0}
+    "dm_recovery": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0},
+    "dm": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0}
   },
   "file_transfer": {
     "outbound": {"canary_peers": 0, "file_command": {"chunk_response": 2}, "file_transfer": {},
@@ -145,8 +178,8 @@ is absent rather than `0`.
 | `reverse` | object | The reverse-state table: `Held` (open request records), `LocalSlots` (how many of the shared local-request slots are occupied — read against `limits.Reverse.PerUpstreamCap`) and `LocalRefusals` (per dtype, how many of THIS node's own requests that quota turned away). The table was absent from this summary entirely until the resource-measurement work, which made it the one component of the plane whose pressure could not be seen — and the only one whose overflow REFUSES instead of evicting. That distinction is why `LocalRefusals` is keyed by dtype: every locally originated exchange shares one bucket, so a busy subsystem can stop another from ever asking without exceeding a limit of its own, and a bare refusal count cannot name the victim. Transit refusals are deliberately NOT attributed this way — their dtype arrives from the wire, and a map keyed on it would let a stranger grow this node's memory one invented type name at a time; those are counted by `metrics.DropsByReason["reverse_slot_capped"]` instead |
 | `limits` | object | The §5 numbers in force, so a reader never has to guess which build the counters came from |
 | `handlers` | object | **What the type handlers did**, per registered dtype and mode: `by_dtype[<dtype>][<mode>]` with `calls`, `accepted`, `rejected`, `failed`, `panics`, `wall_ns`. One record per handler call on every plane (routed, request, response), taken after every gate — a frame dropped earlier is in `metrics.DropsByReason`, an unknown dtype only in `metrics.UnknownDType` (it never gets a key), and a transit frame only in `Forwarded`. `calls == accepted + rejected + failed` inside every reading; the unset handler outcome counts as `failed`; `panics` is the subset of `failed` the guard recovered from and is never added to the sum. **`wall_ns` is elapsed time, NOT CPU time**: nanoseconds from entering the handler to leaving it, including whatever it waited for (locks, disk, a channel). It is measured on Go's monotonic clock, so a wall-clock step (NTP) does not distort it, and on a panic it stops before the crash report is written, so the report's stack trace is not charged to the type. `Δwall_ns / Δcalls` is the mean call time. Every registered type has a row per declared mode from the start, so zero is a reading, not a missing key. **Relation to `metrics`** — the same calls cut by type, never summed with them: Σ `rejected` over all rows equals `metrics.DropsByReason["handler_rejected"]`, Σ `failed` equals `["handler_failed"]`, `accepted` of `routed` (and of `response`) equals that mode's `Delivered`, and `accepted` of `request` is at least `Delivered + Answered` of `request` (equal unless an answer was refused, whose drop reason other branches share). Session frames without a dtype are not covered. `started_at` / `read_at` follow the pair rule of `metrics.StartedAt`; `started_at` is the same instant |
-| `local_senders` | object | **Every locally originated send, attributed to the subsystem that made it**: `by_sender[<sender>]` for `identity_resolver`, `presence_prober`, `identity_discovery`, `dm_control`, `delivery_receipt`, `file_transfer`, `key_material` (requests of `RequestLayerKey`, `docs/protocol/layered-encryption.md` §17), plus `unattributed` (a call that named no sender — refused as `failed`, never charged to a real subsystem). First level is the outcome kind — `attempts == queued + no_route + failed + rejected` — and `rejected` splits by cause: `gate_refused` (an admission-gate verdict), `quota_capped` (the shared local request quota), `slot_busy` (the label already has a reverse record), `expired` (a routed frame whose send window had closed), `other_rejected` (a response the caller tried to originate, or the anti-replay cache refusing the frame's key) — `rejected == gate_refused + quota_capped + slot_busy + expired + other_rejected`. The identities hold exactly at rest; under live sends two fields may be one increment apart. **This is the isolation detector the shared quota needed**: the resolver and the presence prober both ask with `get_identity`, so `reverse.LocalRefusals` cannot say which of them filled the quota and which one it cut off — this block can. **Relation to other counters** — same events, other cuts, never summed: Σ `quota_capped` equals Σ `reverse.LocalRefusals` while the dtype map is under its 64-key cap; Σ `gate_refused` ≤ Σ `metrics.SendRefusals` (that one also counts transit refusals; equal on a node that carried none); `no_route` is in neither. "Queued" is not "delivered", and bytes are only in the transport totals. Transit has no sender and is not here. `started_at` / `read_at` follow the pair rule of `metrics.StartedAt` |
-| `transport_selection` | object | Per list, `selected_peers` counts current identities without revealing them. `unconfirmed` counts support checks that failed, including file route probes. `queued` counts handoffs, `fallback_no_route` and `fallback_rejected` count immediate switches, `failed` counts failed attempts without a second transport. |
+| `local_senders` | object | **Every locally originated send, attributed to the subsystem that made it**: `by_sender[<sender>]` for `identity_resolver`, `presence_prober`, `identity_discovery`, `dm`, `dm_control`, `delivery_receipt`, `file_transfer`, `key_material` (requests of `RequestLayerKey`, `docs/protocol/layered-encryption.md` §17), plus `unattributed` (a call that named no sender — refused as `failed`, never charged to a real subsystem). First level is the outcome kind — `attempts == queued + no_route + failed + rejected` — and `rejected` splits by cause: `gate_refused` (an admission-gate verdict), `quota_capped` (the shared local request quota), `slot_busy` (the label already has a reverse record), `expired` (a routed frame whose send window had closed), `other_rejected` (a response the caller tried to originate, or the anti-replay cache refusing the frame's key) — `rejected == gate_refused + quota_capped + slot_busy + expired + other_rejected`. The identities hold exactly at rest; under live sends two fields may be one increment apart. **This is the isolation detector the shared quota needed**: the resolver and the presence prober both ask with `get_identity`, so `reverse.LocalRefusals` cannot say which of them filled the quota and which one it cut off — this block can. **Relation to other counters** — same events, other cuts, never summed: Σ `quota_capped` equals Σ `reverse.LocalRefusals` while the dtype map is under its 64-key cap; Σ `gate_refused` ≤ Σ `metrics.SendRefusals` (that one also counts transit refusals; equal on a node that carried none); `no_route` is in neither. "Queued" is not "delivered", and bytes are only in the transport totals. Transit has no sender and is not here. `started_at` / `read_at` follow the pair rule of `metrics.StartedAt` |
+| `transport_selection` | object | Per list, `selected_peers` counts current identities without revealing them. `unconfirmed` counts support checks that failed, excluding passive diagnostics. `queued` counts handoffs, `fallback_no_route` and `fallback_rejected` count immediate switches, `failed` counts failed attempts without a second transport. |
 | `file_transfer` | object | Local [file transfer](../protocol/file_transfer.md) counters since startup, without file IDs or peer identities. |
 
 For [encrypted receipts](../protocol/delivery.md), read
@@ -360,7 +393,7 @@ Sampling binds identity/start to an independently retained completed start recei
 ### setDatagramPeers
 
 Для изменения списка через HTTP нужны локальное подключение и аутентификация.
-Команда целиком заменяет один список в памяти. При каждом запуске все четыре
+Команда целиком заменяет один список в памяти. При каждом запуске все пять
 списка пусты. Сам выбор контакта ничего не отправляет.
 
 Синтаксис команды — `setDatagramPeers <dtype> <identity[,identity...]|off>`.
@@ -374,6 +407,8 @@ corsa-cli setDatagramPeers dm_control "$PEER_ID"
 corsa-cli setDatagramPeers dm_control off
 corsa-cli setDatagramPeers dm_recovery "$PEER_ID"
 corsa-cli setDatagramPeers dm_recovery off
+corsa-cli setDatagramPeers dm "$PEER_ID"
+corsa-cli setDatagramPeers dm off
 ```
 
 | Список | Когда можно выбрать датаграмму |
@@ -381,6 +416,7 @@ corsa-cli setDatagramPeers dm_recovery off
 | `file_transfer` | Файловые команды и ответы. Объявление файла остаётся обычным сообщением. |
 | `delivery_receipt` | Первая отправка подписанной квитанции DM v1. Привязанные к каналу ответы остаются в исходном потоке. |
 | `dm_control` | Первая попытка удаления и ответ на датаграмму удаления. Реакции работают независимо. |
+| `dm` | Личные сообщения DM v1 с обязательной подписанной квитанцией. По умолчанию работает D4. Квитанции выбираются отдельно. |
 | `dm_recovery` | Первая отправка `decrypt_failed` и разрешённые уведомления `layer_rejected` в зашифрованных датаграммах `dm_control`. |
 
 Каждый отправитель выбирает контакты отдельно. Получатель должен объявить тип
@@ -391,6 +427,35 @@ corsa-cli setDatagramPeers dm_recovery off
 на проводе и не даёт разрешения создавать уведомления.
 Без подтверждения узел использует обычный транспорт. Номер протокола 33
 и возможности посредника сами по себе ничего не подтверждают.
+
+### explainDatagramSupport
+
+`corsa-cli explainDatagramSupport "$PEER_ID"` показывает локальное решение
+для одного удалённого контакта. Псевдоним команды — `explain_datagram_support`.
+Доступ ограничен локальным интерфейсом, как у `setDatagramPeers`. Запрос
+не обращается к сети, не обновляет подтверждения и не меняет счётчики.
+Для проверки первого перехода используйте `datagramReachable`.
+
+Ответ содержит `enabled` и по записи в `families` для каждого списка выше.
+Например, в `families.dm` до включения отправки может быть такой результат.
+
+```json
+{"selected":false,"confirmed":true,"source":"direct_session","age_seconds":12,
+ "fresh":true,"prefer_datagram":false,"fallback_reason":"not_selected"}
+```
+
+`selected` показывает локальный выбор, `confirmed` — подтверждённую поддержку
+адресатом. `source` указывает источник (`direct_session`, `identity_record`
+или `none`). `age_seconds` показывает возраст соединения или подтверждения
+владельца. Если время неизвестно или некорректно, возвращается null.
+Актуальное отрицательное объявление тоже даёт `fresh=true`. `prefer_datagram`
+учитывает выбор и подтверждение до проверки конкретного сообщения, ключей,
+маршрута и состояния повтора.
+
+При выборе датаграммы `fallback_reason` пуст. Иначе он содержит `disabled`,
+`not_selected`, `session_unsupported`, `record_unsupported`, `unconfirmed`,
+`invalidated`, `expired` или `future_proof`. Выбор транспорта не подтверждает
+доставку сообщения. Для этого нужна проверенная квитанция.
 
 ### fetchDatagramSummary
 
@@ -422,8 +487,8 @@ corsa-cli fetchDatagramSummary
 | `reverse` | object | Таблица reverse-состояния: `Held` (открытые записи запросов), `LocalSlots` (сколько общих слотов локальных запросов занято — читать против `limits.Reverse.PerUpstreamCap`) и `LocalRefusals` (по dtype: скольким СОБСТВЕННЫМ запросам этого узла квота отказала). До работ по измерению ресурсов таблицы в этой сводке не было вовсе — она была единственным компонентом плоскости, чьё давление не видно, и единственным, чьё переполнение ОТКАЗЫВАЕТ, а не вытесняет. Из-за этого `LocalRefusals` и разложена по dtype: все локальные обмены делят один бакет, поэтому активная подсистема способна лишить другую возможности спросить, не превысив ни одного собственного лимита, а голый счётчик отказов не назовёт жертву. Транзитные отказы намеренно НЕ атрибутируются так же: их dtype приходит с провода, и карта с таким ключом позволила бы постороннему растить память узла по одному выдуманному имени за раз — они считаются через `metrics.DropsByReason["reverse_slot_capped"]` |
 | `limits` | object | Действующие числа §5 — чтобы читателю не приходилось угадывать, из какой сборки счётчики |
 | `handlers` | object | **Что сделали обработчики типов**, по зарегистрированному dtype и режиму: `by_dtype[<dtype>][<mode>]` с полями `calls`, `accepted`, `rejected`, `failed`, `panics`, `wall_ns`. Одна запись на вызов обработчика на любой плоскости (routed, request, response), после всех гейтов — кадр, отброшенный раньше, лежит в `metrics.DropsByReason`, неизвестный dtype — только в `metrics.UnknownDType` (ключа он не получает), транзитный кадр — только в `Forwarded`. `calls == accepted + rejected + failed` в каждом замере; неустановленный исход обработчика считается `failed`; `panics` — подмножество `failed`, перехваченное защитой, и в сумму не входит. **`wall_ns` — прошедшее время, а НЕ CPU**: наносекунды от входа в обработчик до выхода, включая всё, чего он ждал (блокировки, диск, канал). Измеряется по монотонным часам Go, поэтому шаг настенных часов (NTP) его не искажает, а при панике отсчёт останавливается до записи crash-report, и стек трейс отчёта типу не приписывается. `Δwall_ns / Δcalls` — среднее время вызова. У каждого зарегистрированного типа строка на каждый объявленный режим есть с самого начала, поэтому ноль — это замер, а не отсутствующий ключ. **Связь с `metrics`** — те же вызовы в разрезе по типу, с ними не складываются: Σ `rejected` по всем строкам равна `metrics.DropsByReason["handler_rejected"]`, Σ `failed` — `["handler_failed"]`, `accepted` режима `routed` (и `response`) равен `Delivered` этого режима, а `accepted` режима `request` не меньше `Delivered + Answered` режима `request` (равен, если ни один ответ не был отвергнут — его причина дропа общая с другими ветками). Сессионные кадры без dtype не покрываются. `started_at` / `read_at` — по правилу пары `metrics.StartedAt`; `started_at` — тот же момент |
-| `local_senders` | object | **Каждая локально созданная отправка, приписанная подсистеме, которая её сделала**: `by_sender[<sender>]` для `identity_resolver`, `presence_prober`, `identity_discovery`, `dm_control`, `delivery_receipt`, `file_transfer`, `key_material` (запросы `RequestLayerKey`, `docs/protocol/layered-encryption.md` §17) и строка `unattributed` (вызов без отправителя — отвергается как `failed` и никогда не приписывается реальной подсистеме). Первый уровень — вид исхода: `attempts == queued + no_route + failed + rejected`; `rejected` раскладывается по причине: `gate_refused` (вердикт гейта допуска), `quota_capped` (общая квота локальных запросов), `slot_busy` (у метки уже есть reverse-запись), `expired` (routed-кадр, у которого окно отправки уже закрылось), `other_rejected` (ответ, который вызывающий пытался создать сам, или отказ кэша анти-реплея по ключу кадра) — `rejected == gate_refused + quota_capped + slot_busy + expired + other_rejected`. Тождества точны в покое; под живыми отправками два поля могут разойтись на один инкремент. **Это детектор изоляции, которого не хватало общей квоте**: резолвер и prober присутствия спрашивают одним и тем же `get_identity`, поэтому `reverse.LocalRefusals` не скажет, кто из них забил квоту и кого она отрезала, — этот блок скажет. **Связь с другими счётчиками** — те же события в других разрезах, не складываются: Σ `quota_capped` равна Σ `reverse.LocalRefusals`, пока карта dtype не упёрлась в предел 64 ключей; Σ `gate_refused` ≤ Σ `metrics.SendRefusals` (там же и транзитные отказы; равенство — на узле без транзита); `no_route` нет ни там, ни там. «Поставлено в очередь» ≠ «доставлено», а байты есть только в транспортных итогах. У транзита отправителя нет, и здесь его нет. `started_at` / `read_at` — по правилу пары `metrics.StartedAt` |
-| `transport_selection` | object | По каждому списку `selected_peers` показывает число адресатов без их ID. `unconfirmed` считает проверки без подтверждения поддержки, включая проверку файлового маршрута. `queued` означает постановку в очередь, `fallback_no_route` и `fallback_rejected` считают переходы на обычный путь, `failed` — ошибки без немедленной второй отправки. |
+| `local_senders` | object | **Каждая локально созданная отправка, приписанная подсистеме, которая её сделала**: `by_sender[<sender>]` для `identity_resolver`, `presence_prober`, `identity_discovery`, `dm`, `dm_control`, `delivery_receipt`, `file_transfer`, `key_material` (запросы `RequestLayerKey`, `docs/protocol/layered-encryption.md` §17) и строка `unattributed` (вызов без отправителя — отвергается как `failed` и никогда не приписывается реальной подсистеме). Первый уровень — вид исхода: `attempts == queued + no_route + failed + rejected`; `rejected` раскладывается по причине: `gate_refused` (вердикт гейта допуска), `quota_capped` (общая квота локальных запросов), `slot_busy` (у метки уже есть reverse-запись), `expired` (routed-кадр, у которого окно отправки уже закрылось), `other_rejected` (ответ, который вызывающий пытался создать сам, или отказ кэша анти-реплея по ключу кадра) — `rejected == gate_refused + quota_capped + slot_busy + expired + other_rejected`. Тождества точны в покое; под живыми отправками два поля могут разойтись на один инкремент. **Это детектор изоляции, которого не хватало общей квоте**: резолвер и prober присутствия спрашивают одним и тем же `get_identity`, поэтому `reverse.LocalRefusals` не скажет, кто из них забил квоту и кого она отрезала, — этот блок скажет. **Связь с другими счётчиками** — те же события в других разрезах, не складываются: Σ `quota_capped` равна Σ `reverse.LocalRefusals`, пока карта dtype не упёрлась в предел 64 ключей; Σ `gate_refused` ≤ Σ `metrics.SendRefusals` (там же и транзитные отказы; равенство — на узле без транзита); `no_route` нет ни там, ни там. «Поставлено в очередь» ≠ «доставлено», а байты есть только в транспортных итогах. У транзита отправителя нет, и здесь его нет. `started_at` / `read_at` — по правилу пары `metrics.StartedAt` |
+| `transport_selection` | object | По каждому списку `selected_peers` показывает число адресатов без их ID. `unconfirmed` считает проверки без подтверждения поддержки, без пассивных диагностических запросов. `queued` означает постановку в очередь, `fallback_no_route` и `fallback_rejected` считают переходы на обычный путь, `failed` — ошибки без немедленной второй отправки. |
 | `file_transfer` | object | Локальные счётчики [передачи файлов](../protocol/file_transfer.md) с момента запуска без идентификаторов файлов и контактов. |
 
 Для [зашифрованных квитанций](../protocol/delivery.md) результаты приёма

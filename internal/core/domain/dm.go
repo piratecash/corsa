@@ -2,6 +2,9 @@ package domain
 
 import "regexp"
 
+// DTypeDM carries a signed dm-v1 data envelope to its final recipient.
+const DTypeDM DType = "dm"
+
 // MaxRelayMessageBodyBytes is the legacy relay limit on the encoded body.
 const MaxRelayMessageBodyBytes = 64 * 1024
 

@@ -96,7 +96,7 @@ func (s *Service) startD4(due dueDispatch) bool {
 	if !s.goOwnedRunWorker(s.runCtx.Done(), func() {
 		defer release()
 		stage := "size"
-		// Keep the durable never-emitted claim until the actual D4 write.
+		// Keep the durable never-emitted claim until a transport is ready.
 		// Only the outbox may retry an attempt that reached the writer.
 		park := true
 		current := func() bool {
@@ -117,6 +117,11 @@ func (s *Service) startD4(due dueDispatch) bool {
 		}
 		message := ownDMFrame(e)
 		if !d4FrameFits(message) {
+			return
+		}
+		if s.tryDMDatagram(s.runCtx, due) {
+			stage = "datagram"
+			park = false
 			return
 		}
 		stage = "lookup"
@@ -256,6 +261,9 @@ func (s *Service) d4Reply(ctx context.Context, msg incomingMessage) {
 	receipt := deliveredReceiptFor(s.identity.Address, msg)
 	receipt.NegotiatedSignature = true
 	if signed, ok := s.prepareOwnDeliveryReceipt(ctx, receipt, true); ok {
+		// If we already queued this delivered receipt as a datagram, the
+		// author's D4 retry is evidence that the first reply went missing.
+		s.noteReceiptRetry(signed)
 		msg.d4Receipt <- signed
 	}
 }

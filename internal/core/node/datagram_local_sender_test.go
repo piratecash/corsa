@@ -24,6 +24,7 @@ import (
 var localSenderOfFile = map[string]string{
 	"file_datagram_send.go": "LocalSenderFileTransfer",
 	"receipt_datagram.go":   "LocalSenderDeliveryReceipt",
+	"dm_datagram_send.go":   "LocalSenderDM",
 	"identity_resolver.go":  "LocalSenderIdentityResolver",
 	"presence_prober.go":    "LocalSenderPresenceProber",
 	"target_proof_probe.go": "LocalSenderIdentityResolver",

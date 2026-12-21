@@ -220,11 +220,11 @@ func TestD5PrimaryDHTRoles(t *testing.T) {
 
 func TestDHTStatsMixedRetries(t *testing.T) {
 	s := newInitMapsTestService(t, mustGenerateIdentity(t))
-	for _, path := range []dmPaths{dmViaMesh, dmViaDHT, dmViaDHT, dmViaDHT | dmViaMesh, 0} {
+	for _, path := range []dmPaths{dmViaMesh, dmViaDHT, dmViaDHT, dmViaDHT | dmViaMesh, 0, dmViaDatagram, dmViaDatagram | dmViaDHT, dmViaDatagram | dmViaUncertain} {
 		s.dht.delivered(path)
 	}
 	stats := s.DHTStats()
-	if stats.DeliveredUnknown != 2 || stats.DeliveredMesh != 1 || stats.DeliveredDHT != 2 || stats.DHTDeliveryShare != 2.0/3 {
+	if stats.DeliveredDatagram != 1 || stats.DeliveredUnknown != 4 || stats.DeliveredMesh != 1 || stats.DeliveredDHT != 2 || stats.DHTDeliveryShare != 2.0/3 {
 		t.Fatalf("mixed and unobserved retries must be excluded from the share: %+v", stats)
 	}
 }
