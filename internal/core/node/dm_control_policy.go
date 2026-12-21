@@ -168,7 +168,7 @@ func (d *dmControlSender) spokeToRecently(peer domain.PeerIdentity) bool {
 	return ok && d.clock().Sub(at) < dmControlForgetGrace
 }
 
-// commandsWeSend is the closed set of commands this build ever puts on the
+// commandWeSend checks the closed set of commands this build puts on the
 // wire, and therefore the only ones a refusal can be worth remembering about.
 //
 // It is what bounds `refusedAt`. The command name in an incoming refusal is
@@ -176,9 +176,8 @@ func (d *dmControlSender) spokeToRecently(peer domain.PeerIdentity) bool {
 // every name it invents would be an hour-long map with a remote pen in it —
 // the ban-map shape again. A refusal of something we never send changes no
 // decision here, so it is dropped rather than stored.
-var commandsWeSend = map[domain.DMControlCommand]struct{}{
-	domain.DMControlReactions:   {},
-	domain.DMControlUnsupported: {},
+func commandWeSend(cmd domain.DMControlCommand) bool {
+	return cmd == domain.DMControlReactions || cmd == domain.DMControlUnsupported || domain.DMCommand(cmd).IsDelete()
 }
 
 // noteCommandRefused records that the peer could not read something we sent.
@@ -190,7 +189,7 @@ func (s *Service) noteCommandRefused(peer domain.PeerIdentity, refused domain.DM
 	if s == nil || s.dmControl == nil || peer.IsZero() || refused == "" {
 		return
 	}
-	if _, ours := commandsWeSend[refused]; !ours {
+	if !commandWeSend(refused) {
 		log.Debug().Str("peer", peer.String()).Str("command", refused.String()).
 			Msg("dm_control_refusal_ignored_for_a_command_we_never_send")
 		return

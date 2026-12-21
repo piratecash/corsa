@@ -1388,12 +1388,13 @@ type Service struct {
 	// docs/locking.md for the complete lock map and the canonical
 	// peerMu → deliveryMu → knowledgeMu → gossipMu → ipStateMu → fileMu →
 	// statusMu ordering.
-	fileMu        sync.RWMutex
-	fileStore     *filetransfer.FileStore // content-addressed file storage in transmit dir
-	fileDatagrams fileDatagramSender
-	fileIngress   fileIngressStats
-	fileTransfer  *filetransfer.Manager // sender/receiver state machines
-	fileRouter    *filerouter.Router    // routing file commands through the mesh
+	fileMu          sync.RWMutex
+	fileStore       *filetransfer.FileStore // content-addressed file storage in transmit dir
+	fileDatagrams   fileDatagramSender
+	datagramChoices datagramSelection
+	fileIngress     fileIngressStats
+	fileTransfer    *filetransfer.Manager // sender/receiver state machines
+	fileRouter      *filerouter.Router    // routing file commands through the mesh
 
 	// ipStateMu guards the "IP-and-advertise" domain: per-IP ban scoring,
 	// inbound-connection accounting, and the advertise-convergence
@@ -2906,11 +2907,12 @@ func newServiceWithConstruction(cfg config.Node, id *identity.Identity, eventBus
 	// selfIdentityRecordForStart): every refusal is known by now — the
 	// connection budget above, the session state just built.
 	spec := selfRecordSpec{
-		network:    selfRecordNetwork,
-		dm:         !cfg.DisableDirectMessages,
-		dtypes:     selfDTypes,
-		minSession: selfRecordMinSession(svc.sessionMode()),
-		layerKeys:  selfRecordLayerKeys(),
+		network:             selfRecordNetwork,
+		dm:                  !cfg.DisableDirectMessages,
+		noConversationStore: cfg.NoConversationStore,
+		dtypes:              selfDTypes,
+		minSession:          selfRecordMinSession(svc.sessionMode()),
+		layerKeys:           selfRecordLayerKeys(),
 	}
 	selfRecord, selfRecordBody, err := selfIdentityRecordForStart(svc.trust, id, spec, svc.StartupRefusal(), now)
 	if err != nil {
@@ -9010,7 +9012,7 @@ func (s *Service) storeAuthenticatedReceipt(ctx context.Context, receipt protoco
 		// likely never received our seen_ack and is retrying — answer it
 		// again, mirroring the duplicate-DM → delivered re-send contract.
 		if receipt.Status == protocol.ReceiptStatusSeen && receipt.Recipient == s.identity.Address {
-			s.goBackground(func() { s.sendSeenAckVia(s.runCtx, receipt, directReply) })
+			s.goBackground(func() { s.sendSeenAckVia(s.runCtx, receipt, directReply, true) })
 		}
 		return receiptOutcome{count: count, ackable: true, duplicate: true}
 	}
@@ -9251,7 +9253,7 @@ func (s *Service) storeAuthenticatedReceipt(ctx context.Context, receipt protoco
 		// their restart nothing re-sends this receipt. Acking a seen we
 		// failed to record leaves the message unread here for good.
 		if receipt.Status == protocol.ReceiptStatusSeen && receiptStoreOK {
-			s.goBackground(func() { s.sendSeenAckVia(s.runCtx, receipt, directReply) })
+			s.goBackground(func() { s.sendSeenAckVia(s.runCtx, receipt, directReply, false) })
 		}
 
 		return receiptOutcome{stored: true, count: count, ackable: committed}

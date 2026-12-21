@@ -62,6 +62,7 @@ var canonicalNames = map[string]string{
 	"getdatagramruntimestate":    "getDatagramRuntimeState",
 	"get_datagram_runtime_state": "getDatagramRuntimeState",
 	"fetchdatagramsummary":       "fetchDatagramSummary",
+	"setdatagrampeers":           "setDatagramPeers",
 	"datagramreachable":          "datagramReachable",
 	"explaindatagramroute":       "explainDatagramRoute",
 	"listendpointbindings":       "listEndpointBindings",
@@ -118,6 +119,7 @@ var canonicalNames = map[string]string{
 	"fetch_route_summary":      "fetchRouteSummary",
 	"fetch_route_lookup":       "fetchRouteLookup",
 	"fetch_datagram_summary":   "fetchDatagramSummary",
+	"set_datagram_peers":       "setDatagramPeers",
 	"datagram_reachable":       "datagramReachable",
 	"explain_datagram_route":   "explainDatagramRoute",
 	// Traffic capture commands — camelCase (lowered) aliases.
@@ -521,6 +523,12 @@ func mapPositionalArgs(command string, args []string) (map[string]interface{}, e
 			return nil, fmt.Errorf("explainFileRoute takes exactly one argument")
 		}
 		return map[string]interface{}{"identity": args[0]}, nil
+
+	case "setdatagrampeers", "set_datagram_peers":
+		if len(args) != 2 {
+			return nil, fmt.Errorf("setDatagramPeers requires <dtype> <identity[,identity...]|off>")
+		}
+		return map[string]interface{}{"dtype": args[0], "peers": args[1]}, nil
 
 	// The two datagram read-only surfaces take the SAME positional shape as
 	// each other, and one more argument than explainFileRoute: the last-hop

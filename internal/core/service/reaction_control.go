@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -28,8 +29,11 @@ var errDeletionUnreadable = errors.New("service: the refusals of deleted ids are
 
 // ReactionControlAdapter satisfies node.ConversationControlStore.
 type ReactionControlAdapter struct {
-	chatlog *ChatlogGateway
-	events  *ebus.Bus
+	// The node can start before the DM router. Only publish the latter
+	// when it can process commands and join the normal shutdown drain.
+	deleteRouter atomic.Pointer[DMRouter]
+	chatlog      *ChatlogGateway
+	events       *ebus.Bus
 	// refusals names ids deleted here recently enough that copies can still be
 	// in flight. It is the SAME set MessageStoreAdapter guards the message door
 	// with, and for the same reason: a reaction naming a deleted id is metadata

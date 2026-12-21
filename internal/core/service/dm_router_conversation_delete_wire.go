@@ -8,6 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/piratecash/corsa/internal/core/chatlog"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/ebus"
 )
@@ -33,7 +34,7 @@ import (
 //
 // Tests that need to count dispatches or avoid the rpc/identity stack install
 // r.dispatchControlConversationDeleteFn; production leaves it nil.
-func (r *DMRouter) dispatchConversationDelete(ctx context.Context, peer domain.PeerIdentity, requestID domain.ConversationDeleteRequestID) error {
+func (r *DMRouter) dispatchConversationDelete(ctx context.Context, peer domain.PeerIdentity, requestID domain.ConversationDeleteRequestID, first bool) error {
 	if r.dispatchControlConversationDeleteFn != nil {
 		return r.dispatchControlConversationDeleteFn(ctx, peer, requestID)
 	}
@@ -43,10 +44,7 @@ func (r *DMRouter) dispatchConversationDelete(ctx context.Context, peer domain.P
 	if err != nil {
 		return fmt.Errorf("marshal conversation_delete payload: %w", err)
 	}
-	if _, err := r.client.SendControlMessage(ctx, peer, domain.DMCommandConversationDelete, payload); err != nil {
-		return err
-	}
-	return nil
+	return r.sendDeletion(ctx, peer, domain.DMCommandConversationDelete, payload, first)
 }
 
 // handleInboundConversationDelete applies a peer's request to clear the
@@ -63,32 +61,9 @@ func (r *DMRouter) dispatchConversationDelete(ctx context.Context, peer domain.P
 //
 // Immutable rows survive, as they survive every other deletion.
 //
-// Applying it is NOT idempotent, and that is the whole shape of the command,
-// written out in five lines in docs/dm-commands.md §"The rule": a command
-// arrives, the conversation is erased, the answer says so; it arrives again,
-// the conversation is erased again and answered again; an answer for a request
-// already retired is dropped; nothing is written down about having applied one;
-// our own request is never written off until the peer answers.
-//
-// Nothing is remembered about having applied one — a deletion that left a
-// record of itself on disk would be the one trace it exists to remove — and
-// nothing needs to be, because the answer does not depend on what happened
-// before.
-//
-// What that costs is a message written between two arrivals: the second one
-// takes it. In its sharpest form — the ack is lost, the requester writes a new
-// message, the sweep re-dispatches — the repeat erases that message here while
-// the requester keeps it.
-//
-// Accepted, not overlooked: it follows from two rules that outrank it — the
-// request is never written off, and nothing on disk records that a wipe was
-// applied. Together those leave the receiver no way to tell "existed at the
-// click" from "written since", so a repeat takes what arrived meanwhile. The
-// full argument, the three boundary designs that were tried and why each is
-// wrong, and what would have to be given up to close the case are in
-// docs/dm-commands.md §"Why a repeat can take a new message". Removing it means
-// giving up one of the five rules above, so a change that removes it has to
-// name WHICH rule it drops.
+// The same request may arrive over either transport. We remember commits
+// in bounded memory, so a lost ACK need not cost the first new message.
+// Nothing is persisted about the wipe. See docs/dm-commands.md.
 func (r *DMRouter) handleInboundConversationDelete(envelopeSender domain.PeerIdentity, payloadJSON string) {
 	var payload domain.ConversationDeletePayload
 	if err := json.Unmarshal([]byte(payloadJSON), &payload); err != nil {
@@ -105,7 +80,7 @@ func (r *DMRouter) handleInboundConversationDelete(envelopeSender domain.PeerIde
 	}
 
 	status := r.applyInboundConversationDelete(envelopeSender, payload.RequestID)
-	r.replyConversationDeleteAck(envelopeSender, payload.RequestID, status)
+	r.replyConversationDeleteAck(envelopeSender, payload.RequestID, status, false)
 }
 
 // applyInboundConversationDelete erases this side of the thread and reports
@@ -123,8 +98,35 @@ func (r *DMRouter) applyInboundConversationDelete(peer domain.PeerIdentity, requ
 			Msg("dm_router: applyInboundConversationDelete: chatlog store unavailable")
 		return domain.ConversationDeleteStatusError
 	}
+	key := inboundWipeKey(peer, requestID)
+	state, ok := r.inboundWipes.begin(key, r.now())
+	if !ok {
+		return domain.ConversationDeleteStatusError
+	}
+	defer func() { r.inboundWipes.finish(key, state) }()
+	if state.settled {
+		return domain.ConversationDeleteStatusApplied
+	}
 	ctx := r.opContext()
+	if state.until.IsZero() {
+		if !r.eraseInboundConversation(ctx, store, peer) {
+			return domain.ConversationDeleteStatusError
+		}
+		state.until = r.now().Add(inboundWipeTTL)
+	}
 
+	// A retry after commit only rechecks cleanup, even if the user has
+	// started writing again. A failed checkpoint or an outstanding withdrawal
+	// keeps the request on the sender's retry schedule.
+	if !r.checkpointAfterDelete(ctx, store) || r.withdrawals.owes(peer) {
+		return domain.ConversationDeleteStatusError
+	}
+	state.settled = true
+	deletionLog().Info().Msg("dm_router: conversation cleared at the peer's request")
+	return domain.ConversationDeleteStatusApplied
+}
+
+func (r *DMRouter) eraseInboundConversation(ctx context.Context, store *chatlog.Store, peer domain.PeerIdentity) bool {
 	// The gates go up BEFORE the thread is read, not after. Between a read and
 	// a barrier there is room for an arriving message to land in the database
 	// and miss the list — and then the requester is told `applied`, the request
@@ -138,21 +140,12 @@ func (r *DMRouter) applyInboundConversationDelete(peer domain.PeerIdentity, requ
 		releaseRemoval()
 	}()
 
-	// Everything this node holds of the conversation, read at the moment the
-	// request is applied. No bound of any kind: the request says "erase this
-	// conversation", and the receiver answers with what it has.
-	//
-	// A repeat therefore erases whatever is there the second time as well, and
-	// answers again. That is the deliberate shape of it — five arrivals, five
-	// wipes, five answers — and it is what makes the receiving side completely
-	// stateless: nothing is remembered about having applied a request, because
-	// nothing needs to be. A record of having applied it would be the one trace
-	// this gesture exists to remove.
+	// Snapshot at application time without comparing clocks across peers.
 	scope, err := store.ConversationCandidateIDs(ctx, peer)
 	if err != nil {
 		log.Warn().Err(err).
 			Msg("dm_router: applyInboundConversationDelete: chatlog read failed")
-		return domain.ConversationDeleteStatusError
+		return false
 	}
 
 	// Stop OUR OWN deliveries of those messages before the transaction takes
@@ -171,7 +164,7 @@ func (r *DMRouter) applyInboundConversationDelete(peer domain.PeerIdentity, requ
 		if _, err := r.client.FreezeConversationDelivery(ctx, peer, scope.OwnIDs(r.client.Address())); err != nil {
 			log.Warn().Err(err).
 				Msg("dm_router: applyInboundConversationDelete: could not stop our deliveries; refusing to erase what we might still send")
-			return domain.ConversationDeleteStatusError
+			return false
 		}
 	}
 
@@ -202,19 +195,15 @@ func (r *DMRouter) applyInboundConversationDelete(peer domain.PeerIdentity, requ
 					Msg("dm_router: applyInboundConversationDelete: the wipe failed AND our deliveries stayed frozen; they resume after a restart")
 			}
 		}
-		return domain.ConversationDeleteStatusError
+		return false
 	}
 
 	// The rows are gone, so this node is holding the payload of a conversation
 	// that no longer exists on either side. Withdrawing does not thaw — that
 	// would hand the requester what they asked us to erase.
 	//
-	// A withdrawal that fails is NOT acknowledged as applied. The in-memory
-	// backlog retries it, but memory does not survive a crash, and `applied`
-	// is terminal: the requester would drop the only durable record that
-	// anything is still owed here. Answering `error` keeps their request alive,
-	// and the repeat — bounded by the same moment, so it takes nothing new —
-	// runs the withdrawal again.
+	// Failed withdrawals are retried by the sweep. The caller withholds
+	// applied until the backlog clears.
 	if len(scope.IDs) > 0 {
 		_ = r.withdrawDeletedDeliveries(ctx, peer, wiped.OwnIDs(r.client.Address()))
 	}
@@ -230,35 +219,7 @@ func (r *DMRouter) applyInboundConversationDelete(peer domain.PeerIdentity, requ
 
 	r.evictWipedConversationFromUI(peer, wiped.Removed, wiped.RemovedRefs)
 	r.publishReactionsChanged(peer)
-	// The peer asked us to destroy this conversation — the deletion the
-	// protocol exists to deliver — so it gets the same on-disk treatment as
-	// our own: the pages leave the write-ahead log now rather than at the next
-	// automatic checkpoint. One truncation for the whole thread, which is what
-	// the per-message path could not afford and had to coalesce.
-	//
-	// Unconditional, for the reason given on the local path: a wipe that
-	// removed no messages can still have cleared the conversation's orphaned
-	// reactions, and those rows name the messages they were for.
-	r.checkpointAfterDelete(ctx, store)
-
-	// Anything this node still owes the peer keeps the request open — whether
-	// this pass failed to withdraw it or an EARLIER one did.
-	//
-	// The check is on the backlog rather than on this call's result, because a
-	// repeat is the case that matters: the rows are already gone, so its scope
-	// is empty and it withdraws nothing, and an `applied` then would retire the
-	// requester's request while a message of the erased conversation is still
-	// queued here. The sweep retries the withdrawal; until it succeeds, every
-	// repeat answers `error` and the request — the only durable record that
-	// something is outstanding — stays with the requester.
-	if r.withdrawals.owes(peer) {
-		log.Warn().
-			Msg("dm_router: conversation cleared at the peer's request, but our own deliveries of it are not withdrawn yet; answering error so they ask again")
-		return domain.ConversationDeleteStatusError
-	}
-
-	deletionLog().Info().Msg("dm_router: conversation cleared at the peer's request")
-	return domain.ConversationDeleteStatusApplied
+	return true
 }
 
 // replyConversationDeleteAck encodes the answer and ships it back over the
@@ -268,6 +229,7 @@ func (r *DMRouter) replyConversationDeleteAck(
 	peer domain.PeerIdentity,
 	requestID domain.ConversationDeleteRequestID,
 	status domain.ConversationDeleteStatus,
+	viaDatagram bool,
 ) {
 	answer := domain.ConversationDeleteAckPayload{
 		RequestID: requestID,
@@ -288,7 +250,7 @@ func (r *DMRouter) replyConversationDeleteAck(
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), conversationAckSendTimeout)
 	defer cancel()
-	if _, err := r.client.SendControlMessage(ctx, peer, domain.DMCommandConversationDeleteAck, payload); err != nil {
+	if err := r.sendDeletion(ctx, peer, domain.DMCommandConversationDeleteAck, payload, viaDatagram); err != nil {
 		log.Warn().Err(err).
 			Str("peer", logID(peer.String())).
 			Msg("dm_router: send conversation_delete_ack failed; requester will retry")
@@ -325,12 +287,16 @@ func (r *DMRouter) handleInboundConversationDeleteAck(envelopeSender domain.Peer
 		return
 	}
 
+	_, _ = r.settleConversationDeleteAck(envelopeSender, ack)
+}
+
+func (r *DMRouter) settleConversationDeleteAck(envelopeSender domain.PeerIdentity, ack domain.ConversationDeleteAckPayload) (bool, error) {
 	store := r.client.chatlog.Store()
 	if store == nil {
 		log.Warn().
 			Str("peer", logID(envelopeSender.String())).
 			Msg("dm_router: conversation_delete_ack: chatlog store unavailable; request left scheduled")
-		return
+		return false, errDeleteRouterUnavailable
 	}
 	ctx := r.opContext()
 
@@ -339,14 +305,14 @@ func (r *DMRouter) handleInboundConversationDeleteAck(envelopeSender domain.Peer
 		log.Warn().Err(err).
 			Str("peer", logID(envelopeSender.String())).
 			Msg("dm_router: conversation_delete_ack: request lookup failed; the sweep will re-issue")
-		return
+		return false, err
 	}
 	if !found {
 		log.Debug().
 			Str("peer", logID(envelopeSender.String())).
 			Str("request_id", logID(string(ack.RequestID))).
 			Msg("dm_router: conversation_delete_ack for a request nobody is waiting on; dropping")
-		return
+		return false, nil
 	}
 	// An ack for a wipe the user has already replaced settles nothing: the
 	// current request was made about a conversation as it is NOW, and the
@@ -357,7 +323,7 @@ func (r *DMRouter) handleInboundConversationDeleteAck(envelopeSender domain.Peer
 			Str("expected_request_id", logID(string(intent.RequestID))).
 			Str("actual_request_id", logID(string(ack.RequestID))).
 			Msg("dm_router: conversation_delete_ack echoes a superseded request; keeping the current one")
-		return
+		return false, nil
 	}
 
 	if ack.Status.IsTransient() {
@@ -369,7 +335,7 @@ func (r *DMRouter) handleInboundConversationDeleteAck(envelopeSender domain.Peer
 			Str("peer", logID(envelopeSender.String())).
 			Int("attempts", intent.Attempts).
 			Msg("dm_router: conversation_delete_ack: peer reported a transient failure; request kept")
-		return
+		return true, nil
 	}
 
 	// By (peer, request id), in ONE statement. The comparison above is a
@@ -389,7 +355,7 @@ func (r *DMRouter) handleInboundConversationDeleteAck(envelopeSender domain.Peer
 			Str("peer", logID(envelopeSender.String())).
 			Msg("dm_router: conversation_delete_ack: dropping the request failed; it stays scheduled and the outcome is not published")
 		r.refreshPendingDeleteCounts()
-		return
+		return false, err
 	}
 	if settled {
 		// The refusals of this conversation's ids STAY until they expire on
@@ -416,7 +382,7 @@ func (r *DMRouter) handleInboundConversationDeleteAck(envelopeSender domain.Peer
 			Str("peer", logID(envelopeSender.String())).
 			Str("request_id", logID(string(ack.RequestID))).
 			Msg("dm_router: conversation_delete_ack: the request was replaced before the answer landed; the new one stands")
-		return
+		return true, nil
 	}
 
 	r.refreshPendingDeleteCounts()
@@ -432,4 +398,5 @@ func (r *DMRouter) handleInboundConversationDeleteAck(envelopeSender domain.Peer
 		Status:   ack.Status,
 		Attempts: intent.Attempts,
 	})
+	return true, nil
 }

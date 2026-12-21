@@ -421,6 +421,10 @@ type Node struct {
 	// a full relay.
 	DisableDirectMessages bool
 
+	// NoConversationStore is set by the headless runtime. Accepting DM
+	// envelopes alone cannot service a chatlog deletion request.
+	NoConversationStore bool
+
 	// PprofAddr enables Go's net/http/pprof profiling server on the
 	// given address when non-empty (env: CORSA_PPROF_ADDR). Default
 	// empty = OFF: no listener, no debug surface, zero overhead. Intended

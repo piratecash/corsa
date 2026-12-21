@@ -2661,16 +2661,23 @@ func (s *Service) resendDeliveryReceipt(ctx context.Context, msg incomingMessage
 	}
 	log.Info().Str("message_id", string(receipt.MessageID)).Str("recipient", receipt.Recipient).Msg("resending delivered receipt for duplicate DM")
 	s.sendSignedDirectDelivery(ctx, receipt)
-	s.distributeReceipt(receipt)
+	s.distributeReceiptStandard(receipt)
 }
 
-// distributeReceipt pushes a receipt outward — the relay hop first
-// (direction per relayHopForReceipt: reverse for delivered/seen, forward
-// for seen_ack), gossip fallback, plus live subscribers — without touching
-// local receipt state. Mirrors the distribution block at the end of
-// storeDeliveryReceipt and is shared by the duplicate re-send paths and
-// the delivery retry scheduler.
+// distributeReceipt is the first attempt only. A silent loss after a
+// successful handoff is recovered by the existing owners of DM and seen
+// retries. Use the standard transport for these retries and their replies
+// so a stale endpoint advertisement cannot trap both sides on one path.
 func (s *Service) distributeReceipt(receipt protocol.DeliveryReceipt) {
+	if s.sendReceiptDatagram(s.runCtx, receipt) {
+		return
+	}
+	s.distributeReceiptStandard(receipt)
+}
+
+// distributeReceiptStandard sends after a definitive datagram refusal,
+// for a retry or when the destination was never selected.
+func (s *Service) distributeReceiptStandard(receipt protocol.DeliveryReceipt) {
 	if receipt.NegotiatedSignature {
 		s.sendNegotiatedSignedReceipt(receipt)
 		return

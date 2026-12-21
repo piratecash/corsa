@@ -31,6 +31,39 @@ Two classes of DM are defined:
   - `message_delete_ack` — new. The recipient's reply confirming how the
     `message_delete` was resolved. Also a control DM and not stored.
 
+#### Optional delivery through `dm_control`
+
+The normal sender keeps using the encrypted `dm-control` topic. An endpoint
+can [select peers](rpc/datagram.md) for a first attempt using a signed,
+routed `dm_control` datagram in class `control`. Both `dm_control` and
+`dm_delete_v1` must be confirmed for that destination. A reaction-only peer
+continues to receive the original control DM. An `unsupported` reply concerns
+only the named command.
+
+The pair-bound encrypted plaintext uses the same 1,024-byte padded layout as
+reactions, with `v=1` and `conv=direct`. `cmd` selects the action. `data` is
+one compact JSON object in the field order below. Duplicated fields and
+noncanonical deletion bodies are rejected.
+
+| `cmd` | Fields in `data` |
+|---|---|
+| `message_delete` | `target_id` |
+| `message_delete_ack` | `target_id`, `status` |
+| `conversation_delete` | `request_id` |
+| `conversation_delete_ack` | `request_id`, `status` |
+
+The verified frame signer determines the peer. A first deletion request by
+datagram requires an existing conversation with that peer. After the last
+message is gone, an exact match against the message tombstone or cached wipe
+request still allows a retry. An ACK only needs to match the peer and a
+pending operation. Conventional requests keep their existing admission rules.
+
+A datagram request may get a conventional reply because each side
+selects its own destinations. A conventional request always gets a conventional
+reply. A definitive `no_route` or `rejected` permits immediate fallback.
+After `queued` or an uncertain write there is no parallel copy. The durable
+deletion scheduler uses the conventional transport for subsequent attempts.
+
 #### Reliability guarantees
 
 The pair `message_delete` + `message_delete_ack` is designed so the
@@ -996,13 +1029,11 @@ messages at all, and everything else about it follows from that.
 This is the whole behaviour, and it is deliberately this small:
 
 1. **A command arrives — we delete — we say it is done.**
-2. **It arrives again — we delete again and say it again.** Five arrivals,
-   five wipes, five answers. Authority is the envelope: sealed to the
-   recipient's key, its sender signed by theirs. Nothing else is checked.
+2. **We answer duplicates on either transport.** The same authenticated
+   sender and request ID identify the same wipe while its entry is in memory.
 3. **An answer for a request we have already retired is dropped.** Not an
    error, not a second report; the packet goes.
-4. **Nothing is written down about having applied one.** No moment, no
-   request id, no record of the wipe.
+4. **The recipient writes no record of an applied wipe to disk.**
 5. **Our own request is never written off** until the peer answers it.
 
 Everything below follows from those five. Three of the consequences cost
@@ -1132,88 +1163,27 @@ keeps re-dispatching. An ack echoing a request
 id other than the pending one is refused: it answers a wipe the user has
 already replaced.
 
-**The request carries no moment, and applying it is not idempotent —
-deliberately.** It means "erase this conversation", and the receiver erases
-whatever it holds when the request arrives. Five arrivals are five wipes and
-five answers.
-
-The alternative was tried and removed. A boundary — the moment the user
-clicked — made a repeat harmless, and it cost a comparison between two
-machines' clocks: the boundary came from the requester's clock, the rows it
-was compared against were stamped by the receiver's. A peer running minutes
-ahead kept the messages only it held; correcting for the difference turned a
-delivery delay into a correction and erased what the peer wrote while the
-request was in flight. Three designs, three ways to be wrong in one direction
-or the other. What is left has no clock in it at all.
-
-What the receiver DOES check is the envelope, and that is the whole of the
-authorization: the body is sealed to the recipient's box key and the sender's
-identity is signed with the sender's key, so a request that decrypts and
-verifies came from the one peer this conversation is with. Authorship of the
-individual rows is not consulted (that is the difference from
-`message_delete`), no clock is consulted, and no memory of previous requests
-is kept — the receiving side is completely stateless about wipes. A note
-saying which conversation was erased and when is exactly the trace a deletion
-exists to remove.
-
 #### Why a repeat can take a new message
 
-This follows from rules 2, 4 and 5 of §"The rule". **It is a consequence of
-three requirements of which any two can be satisfied, not a defect in the
-implementation** — which is why it is written out here rather than re-derived
-each time it is noticed.
+Each new wipe has its own `request_id`. The receiver verifies the sender and
+processes an encrypted control DM and a `dm_control` datagram with the same
+sender and request ID as a single operation. While the first copy is being
+processed, a concurrent copy gets a transient failure. A failure before
+commit permits a full retry. After commit, a retry checks outstanding
+withdrawals and WAL truncation without deleting rows again. Once both
+succeed, subsequent copies get `applied` even if the chat has new messages.
 
-The behaviour: a message written between two arrivals of the same request is
-taken by the second one. Sharpest form — the ack is lost, the requester writes
-a new message M, the sweep re-dispatches, and the repeat erases M on the peer's
-side while the requester keeps it.
+The receiver keeps only a digest of the authenticated peer and ID plus
+operation state in RAM. The limit is 4,096 entries, including work in
+progress. Completed entries expire 24 hours after commit. Retries do not
+extend that deadline. Under pressure the earliest expiring idle entry goes
+first. If all slots are busy, the caller must retry.
 
-The three requirements:
-
-* **R1 — the request is never written off.** Otherwise the state it exists to
-  prevent becomes reachable: erased here, still there at the peer, and nothing
-  left that will ever ask again.
-* **R2 — nothing on disk records that a wipe was applied.** A ledger of applied
-  `request_id`s is precisely a note saying "a conversation was erased here, at
-  this time", which is the trace a deletion exists to remove.
-* **R3 — a repeat does not touch messages written after the click.**
-
-**R1 ∧ R2 ⇒ ¬R3.** To satisfy R3 the receiver must separate "what existed when
-the request was made" from "what was written since". It has three sources of
-information and no others: the request, its own database, its own clock.
-
-* The request cannot carry the SET. Naming ids is how a peer learns of messages
-  that never reached them, and the request has to outlive the rows it came
-  from — that is why it names none.
-* The request cannot carry a usable MOMENT. The moment is in the requester's
-  clock; the rows it would be compared against are stamped by the receiver's.
-  Three designs were tried: the newest stamp the requester holds (leaves
-  standing the message only the peer has — the copy still in a relay buffer);
-  `max(stamp, click)` (leaves it standing when the peer's clock runs ahead);
-  and a skew correction from the envelope (counts delivery delay as skew, so a
-  request delivered after an offline peer returns erases everything they wrote
-  meanwhile). Each is wrong in one direction or the other, and the errors are
-  unbounded in the cases that matter.
-* The receiver cannot remember having applied it — that is R2.
-* The requester cannot stop asking — that is R1.
-
-What remains is "erase what I hold now", and a repeat therefore takes what
-arrived since. ∎
-
-**The residual harm is bounded.** It needs a lost ack AND a message written in
-the gap before the next sweep (5 s plus backoff). What it takes are messages in
-a conversation the user has just asked to erase, and the requester's own copy of
-that thread is empty on their screen.
-
-**If R3 is the priority, one of R1 or R2 has to go**, and neither is free:
-
-* drop R2 — the receiver remembers applied `request_id`s. Closes the case
-  completely and durably, at the cost of a record that a deletion happened;
-* drop R1 — the requester abandons the wipe once the conversation resumes.
-  Keeps the disk clean, at the cost of a wipe the peer may never have received
-  being dropped silently.
-
-A fourth option would be the actual fix, and nobody has named one yet.
+After eviction, expiry or receiver restart, a late copy can still erase
+newer messages. The sender keeps retrying until the wipe is acknowledged,
+and the receiver leaves no applied-request ledger on disk. A request
+contains neither the message IDs nor a cutoff timestamp. Comparing clocks
+across peers would risk retaining old messages or removing newer ones.
 
 **The request is never written off.** A per-message deletion gives up after
 its attempt budget and reports Abandoned; a wipe does not, because the
@@ -1321,8 +1291,10 @@ sequenceDiagram
     Note over A: dispatched now only if B is reachable — otherwise the sweep sends it when B returns
     NA-->>NB: encrypted envelope on topic dm-control
     NB-->>B: LocalChangeNewControlMessage
-    B->>B: erase every non-immutable row of the thread with A — authorship not consulted
-    B->>B: file cleanup + UI eviction + one WAL truncation
+    opt first copy of sender + request_id in memory
+        B->>B: erase non-immutable rows and clean up files and UI
+    end
+    B->>B: confirm withdrawals and WAL truncation
     B->>NB: send_control_message{Command=conversation_delete_ack, status=applied}
     NB-->>NA: encrypted ack on topic dm-control
     NA-->>A: LocalChangeNewControlMessage
@@ -1604,6 +1576,40 @@ DM-команда — это типизированная метаинформа
     состояние нетронутыми.
   - `message_delete_ack` — новая. Ответ получателя с финальным
     статусом обработки `message_delete`. Тоже control DM, не пишется.
+
+#### Удаление через `dm_control`
+
+По умолчанию узел отправляет команду в зашифрованном сообщении на топике
+`dm-control`. Для [явно выбранных контактов](rpc/datagram.md) первую
+попытку можно выполнить подписанной датаграммой `dm_control` в режиме
+`routed`, класс `control`. Адресат должен подтвердить поддержку и типа
+`dm_control`, и возможности `dm_delete_v1`. Если он понимает только реакции,
+сохраняется обычный путь. Ответ `unsupported` касается только названной команды.
+
+Как и для реакций, перед шифрованием содержимое дополняется до 1024 байт.
+Шифрование привязано к паре участников. Внутри указаны `v=1`, `conv=direct`
+и команда `cmd`. В `data` передаётся компактный объект JSON с полями в порядке
+из таблицы. Повторы ключей и неканонические тела команд отклоняются.
+
+| `cmd` | Поля `data` |
+|---|---|
+| `message_delete` | `target_id` |
+| `message_delete_ack` | `target_id`, `status` |
+| `conversation_delete` | `request_id` |
+| `conversation_delete_ack` | `request_id`, `status` |
+
+Узел определяет автора по проверенной подписи кадра. Для первого запроса
+удаления датаграммой нужна переписка с этим автором. После удаления последнего
+сообщения узел принимает повтор, если находит точную отметку об удалении
+сообщения или запись о запросе в кэше очистки диалогов. Для подтверждения
+достаточно совпадения собеседника и незавершённой операции. Условия приёма
+обычных запросов не меняются.
+
+На датаграмму можно ответить обычной командой, поскольку каждая сторона выбирает адресатов
+сама. Ответ на обычную команду всегда идёт прежним путём. При `no_route`
+или `rejected` допустим немедленный переход на обычный путь. После `queued`
+или неопределённого результата записи параллельной копии нет. Планировщик
+отправляет повторные запросы прежним способом, пока операция остаётся в очереди.
 
 #### Гарантии надёжности
 
@@ -2595,13 +2601,11 @@ retry-планировщики id-шниками, которые больше н
 Это всё поведение целиком, и оно намеренно такое маленькое:
 
 1. **Пришла команда — удаляем — сообщаем, что готово.**
-2. **Пришла ещё раз — снова удаляем и снова сообщаем.** Пять приходов —
-   пять очисток, пять ответов. Право — это конверт: запечатан ключом
-   получателя, отправитель подписан своим. Больше ничего не проверяется.
+2. **На повтор отвечаем по обоим транспортам.** Пока запись в памяти,
+   одна пара отправителя и `request_id` означает одну очистку.
 3. **Ответ на задачу, которую мы уже сняли, дропаем.** Не ошибка, не
    второй отчёт — пакет просто уходит.
-4. **Ничего о применении не записывается.** Ни момента, ни request id, ни
-   отметки о том, что очистка была.
+4. **Получатель не сохраняет на диске отметки о выполненных очистках.**
 5. **Свой запрос не списывается** никогда, пока пир на него не ответил.
 
 Всё, что ниже, следует из этих пяти пунктов. Три следствия чего-то стоят, и
@@ -2732,84 +2736,31 @@ honoured удаления тех сообщений, которых ЗАПРАШ
 «сообщения удалены» рядом с индикатором запланированного удаления, который
 продолжает переотправлять запрос.
 
-**Запрос не несёт момента, и применение не идемпотентно — намеренно.** Он
-значит «сотри эту переписку», и получатель стирает то, что держит на момент
-прихода. Пять приходов — пять очисток и пять ответов.
-
-Альтернативу пробовали и убрали. Граница — момент клика — делала повтор
-безвредным и стоила сравнения часов двух машин: граница приходила из часов
-запрашивающего, а строки, с которыми её сравнивали, проштампованы часами
-получателя. Пир с часами вперёд сохранял сообщения, которые есть только у
-него; поправка на разницу превращала задержку доставки в поправку и стирала
-написанное пиром, пока запрос шёл. Три схемы, три способа ошибиться в одну
-или другую сторону. В том, что осталось, часов нет вовсе.
-
-Что получатель ПРОВЕРЯЕТ — это конверт, и в нём вся авторизация: тело
-запечатано box-ключом получателя, а идентичность отправителя подписана его
-ключом, поэтому запрос, который расшифровался и проверился, пришёл от того
-единственного пира, с кем эта переписка. Авторство отдельных строк не
-проверяется (в этом отличие от `message_delete`), часы не проверяются, память
-о прошлых запросах не ведётся — принимающая сторона полностью безсостоянийна
-относительно очисток. Запись о том, какую переписку стёрли и когда, — ровно
-тот след, ради отсутствия которого удаление и существует.
-
 #### Почему повтор может забрать новое сообщение
 
-Это следует из пунктов 2, 4 и 5 §«Правило». **Это следствие трёх требований,
-из которых одновременно выполнимы любые два, а не ошибка реализации** —
-поэтому рассуждение записано здесь, а не выводится заново каждый раз.
+Каждое новое действие пользователя получает собственный `request_id`.
+Получатель проверяет отправителя и обрабатывает служебное сообщение и
+датаграмму `dm_control` с одной парой отправителя и идентификатора как
+одну операцию. Если второй экземпляр приходит во время обработки первого,
+получатель сообщает о временной ошибке. После ошибки до фиксации транзакции
+можно повторить всю операцию. После фиксации получатель при повторе проверяет
+отзыв доставок и усечение WAL, сохраняя новые строки. Когда оба шага
+завершены, на следующие копии он отвечает `applied`, даже если в чате уже
+появились новые сообщения.
 
-Поведение: сообщение, написанное между двумя приходами одного и того же
-запроса, заберёт второй. Самая острая форма — ack потерян, запрашивающий пишет
-новое сообщение M, свип переотправляет запрос, и повтор стирает M у
-собеседника, тогда как у запрашивающего оно остаётся.
+Получатель хранит в оперативной памяти хеш пары отправителя и идентификатора,
+а также состояние операции. Лимит в 4 096 записей включает текущие операции.
+Срок действия записи составляет 24 часа с момента фиксации транзакции.
+Повторы его не продлевают. При заполнении кеша первой освобождается
+незанятая запись с ближайшим сроком истечения. Если заняты все записи,
+отправителю придётся повторить запрос.
 
-Три требования:
-
-* **R1 — запрос никогда не списывается.** Иначе достижимо состояние, ради
-  недопущения которого он и существует: у меня стёрто, у собеседника нет, и
-  спросить больше некому.
-* **R2 — на диске не остаётся записи о том, что очистка применена.** Журнал
-  применённых `request_id` — это ровно заметка «здесь стёрли переписку тогда-то»,
-  то есть тот след, ради отсутствия которого удаление и делается.
-* **R3 — повтор не трогает сообщения, написанные после клика.**
-
-**R1 ∧ R2 ⇒ ¬R3.** Чтобы выполнить R3, получатель должен отделить «то, что
-существовало в момент запроса» от «написанного с тех пор». Источников у него
-ровно три: сам запрос, собственная база, собственные часы.
-
-* Запрос не может нести НАБОР. Называть id — это способ рассказать пиру о
-  сообщениях, которые до него не дошли, и запрос обязан пережить строки, из
-  которых возник; поэтому он не называет ни одного.
-* Запрос не может нести пригодный МОМЕНТ. Момент — в часах запрашивающего,
-  строки, с которыми его сравнивать, проштампованы часами получателя. Пробовали
-  три схемы: самый свежий штамп у запрашивающего (оставляет в живых сообщение,
-  которое есть только у пира, — копию из буфера релея); `max(штамп, клик)`
-  (оставляет его же, когда часы пира спешат); поправка на перекос из конверта
-  (засчитывает задержку доставки как перекос, и запрос, доставленный после
-  возвращения пира из офлайна, стирает всё, что тот написал за это время).
-  Каждая ошибается в одну или другую сторону, и в значимых случаях ошибка не
-  ограничена.
-* Получатель не может помнить, что уже применил, — это R2.
-* Запрашивающий не может перестать спрашивать — это R1.
-
-Остаётся «стереть то, что держу сейчас», а значит повтор забирает пришедшее с
-тех пор. ∎
-
-**Остаточный вред ограничен.** Нужен потерянный ack И сообщение, написанное в
-промежутке до следующего свипа (5 с плюс backoff). Забираются сообщения в
-переписке, которую пользователь только что попросил стереть, и его собственная
-копия этого треда у него на экране пуста.
-
-**Если приоритет — R3, снимать придётся R1 или R2:**
-
-* снять R2 — получатель помнит применённые `request_id`. Закрывает случай
-  полностью и надёжно, ценой записи о том, что удаление состоялось;
-* снять R1 — запрашивающий бросает очистку, когда переписка возобновилась.
-  Диск остаётся чистым, ценой молча брошенной очистки, которую собеседник мог
-  и не получить.
-
-Четвёртый вариант и был бы настоящим фиксом; пока его никто не назвал.
+После вытеснения, истечения срока или перезапуска получателя поздний повтор
+всё ещё может стереть новые сообщения. Отправитель повторяет запрос до
+подтверждения, а получатель не ведёт на диске журнал выполненных очисток.
+В запросе нет списка сообщений или временной границы. Из-за расхождения
+часов двух устройств такая граница могла бы оставить старые сообщения или
+удалить новые.
 
 **Запрос никогда не списывается.** Поштучное удаление сдаётся после своего
 бюджета попыток и сообщает Abandoned; очистка — нет, потому что состояние,
@@ -2915,8 +2866,10 @@ sequenceDiagram
     Note over A: отправляется сразу, только если B достижим — иначе свип отправит по возвращении
     NA-->>NB: зашифрованный конверт на топике dm-control
     NB-->>B: LocalChangeNewControlMessage
-    B->>B: стирает все не-immutable строки треда с A — авторство не проверяется
-    B->>B: чистка файлов + вытеснение из UI + одна усечка WAL
+    opt в памяти нет отметки об очистке для отправителя и request_id
+        B->>B: удаляет изменяемые строки, очищает файлы и интерфейс
+    end
+    B->>B: проверяет отзыв доставок и усечение WAL
     B->>NB: send_control_message{Command=conversation_delete_ack, status=applied}
     NB-->>NA: зашифрованный ack на топике dm-control
     NA-->>A: LocalChangeNewControlMessage

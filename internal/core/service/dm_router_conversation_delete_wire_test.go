@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -355,6 +356,14 @@ func TestInboundWipeClosesTheWriteWindowBeforeReading(t *testing.T) {
 	// Proven to be inside the gate, and therefore proven not to have read the
 	// thread yet if the gate is taken first.
 	awaitRemovalInFlight(t, receiverClient.removals, peer)
+	// A second transport cannot acknowledge the first call before its commit.
+	const same = "c7000000-1111-4222-8333-444444444444"
+	if receiver.conversationDeleteAlreadyApplied(peer, same) {
+		t.Error("a reservation admitted as a committed wipe")
+	}
+	if got := receiver.applyInboundConversationDelete(peer, same); got != domain.ConversationDeleteStatusError {
+		t.Errorf("overlapping duplicate returned %q", got)
+	}
 	select {
 	case status := <-applied:
 		t.Fatalf("the wipe finished while a write was still in flight (status %q)", status)
@@ -420,6 +429,17 @@ func TestInboundWipeRefusesWhenItCannotStopItsOwnDeliveries(t *testing.T) {
 	if len(entries) != 1 {
 		t.Errorf("the thread was erased anyway (%d rows left); the queued copy would have gone out afterwards", len(entries))
 	}
+	const retry = "c9000000-1111-4222-8333-444444444444"
+	if receiver.conversationDeleteAlreadyApplied(peer, retry) {
+		t.Fatal("failed freeze poisoned replay state")
+	}
+	receiver.client.freezeConversationDeliveryFn = nil
+	if got := receiver.applyInboundConversationDelete(peer, retry); got != domain.ConversationDeleteStatusApplied {
+		t.Fatalf("retry after failed freeze = %q", got)
+	}
+	if rows, err := receiverClient.chatlog.Store().Read(ctx, "dm", peer); err != nil || len(rows) != 0 {
+		t.Fatalf("retry left %d rows: %v", len(rows), err)
+	}
 }
 
 // TestInboundWipeKeepsRefusingWhileAWithdrawalIsOwed: same reasoning as the
@@ -450,6 +470,11 @@ func TestInboundWipeKeepsRefusingWhileAWithdrawalIsOwed(t *testing.T) {
 	withdrawWorks := false
 	receiver.client.cancelConversationDeliveryFn = func(context.Context, domain.PeerIdentity) (ConversationCancellation, error) {
 		if withdrawWorks {
+			// The sweep has taken the backlog, but it doesn't know whether
+			// withdrawal succeeded yet. A retry in this interval must still wait.
+			if got := receiver.applyInboundConversationDelete(peer, requestID); got != domain.ConversationDeleteStatusError {
+				t.Errorf("request acknowledged during withdrawal: %q", got)
+			}
 			return ConversationCancellation{Cancelled: 1}, nil
 		}
 		return ConversationCancellation{}, errors.New("node unreachable")
@@ -459,8 +484,15 @@ func TestInboundWipeKeepsRefusingWhileAWithdrawalIsOwed(t *testing.T) {
 		t.Fatalf("status = %q, want error: a withdrawal owed only to memory is not a settled request", status)
 	}
 
-	// The repeat: the rows are already gone, so its scope is empty and it
-	// withdraws nothing on its own. It must still not claim the wipe is done.
+	if !receiver.conversationDeleteAlreadyApplied(peer, requestID) {
+		t.Fatal("committed wipe forgotten while awaiting withdrawal")
+	}
+	insertChatlogEntry(t, receiverClient.chatlog, peer, chatlog.Entry{
+		ID: "ca000001-2222-4444-8888-cccccccccccc", Sender: peer.String(), Recipient: receiverAddr.String(),
+		Body: "ciphertext", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		Flag: string(protocol.MessageFlagAnyDelete),
+	})
+	// A repeat should recheck what is owed without wiping this new row.
 	if status := receiver.applyInboundConversationDelete(peer, requestID); status != domain.ConversationDeleteStatusError {
 		t.Fatalf("the repeat answered %q while a message of the erased thread is still queued here", status)
 	}
@@ -471,25 +503,14 @@ func TestInboundWipeKeepsRefusingWhileAWithdrawalIsOwed(t *testing.T) {
 	if status := receiver.applyInboundConversationDelete(peer, requestID); status != domain.ConversationDeleteStatusApplied {
 		t.Fatalf("status = %q, want applied once nothing is owed", status)
 	}
+	if rows, err := receiverClient.chatlog.Store().Read(context.Background(), "dm", peer); err != nil || len(rows) != 1 {
+		t.Fatalf("cleanup retry lost the new row: %d rows, %v", len(rows), err)
+	}
 }
 
-// TestARepeatedWipeTakesWhateverIsThere pins the shape the command was
-// deliberately given: it says "erase this conversation", it carries no moment,
-// and it is answered every single time it arrives.
-//
-// Five arrivals, five wipes, five answers. That is what makes the receiving
-// side stateless — nothing is written down about having applied a request,
-// because nothing needs to be — and it is the reason the earlier boundary was
-// removed: it was one machine's clock compared against rows stamped by
-// another's, and every way of reconciling the two was wrong in one direction.
-//
-// The cost is the second half of this test: a message written between two
-// arrivals is taken by the second one. That is asserted here on purpose, not
-// tolerated: it is forced by the two rules above the command, and the proof —
-// with the three boundary designs that were tried — is in docs/dm-commands.md
-// §"Why a repeat can take a new message". Changing this assertion means giving
-// one of those two rules up; say which one in the same change.
-func TestARepeatedWipeTakesWhateverIsThere(t *testing.T) {
+// No applied-request ledger is persisted. Keep the two transports from
+// applying the same wipe twice while its bounded RAM entry is live.
+func TestRepeatedWipePreservesNewMessages(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -530,9 +551,7 @@ func TestARepeatedWipeTakesWhateverIsThere(t *testing.T) {
 		t.Fatalf("thread after five arrivals: %d rows (err=%v)", len(left), err)
 	}
 
-	// And the cost, written down: a message that arrives between two requests
-	// is taken by the next one. The user asked for this conversation to be
-	// erased and has not said otherwise.
+	// A duplicate is answered even when a new message has arrived.
 	insertChatlogEntry(t, receiverClient.chatlog, peer, chatlog.Entry{
 		ID: "cf000000-2222-4444-8888-cccccccccccc", Sender: receiverAddr.String(), Recipient: peer.String(),
 		Body: "ciphertext", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
@@ -543,8 +562,56 @@ func TestARepeatedWipeTakesWhateverIsThere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the thread: %v", err)
 	}
-	if len(left) != 0 {
-		t.Fatalf("thread = %+v, want it empty", left)
+	if len(left) != 1 || len(acked) != 6 || acked[5].Status != domain.ConversationDeleteStatusApplied {
+		t.Fatalf("retry left %d rows, responses %+v", len(left), acked)
+	}
+	if !receiver.conversationDeleteAlreadyApplied(peer, requestID) {
+		t.Fatal("missing success after repeated wipe")
+	}
+	other := domain.PeerIdentityFromWire("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+	if receiver.conversationDeleteAlreadyApplied(other, requestID) {
+		t.Fatal("another peer inherited a wipe")
+	}
+	if got := receiver.applyInboundConversationDelete(peer, "cd000001-1111-4222-8333-444444444444"); got != domain.ConversationDeleteStatusApplied {
+		t.Fatalf("a fresh wipe returned %q", got)
+	}
+	if rows, err := receiverClient.chatlog.Store().Read(ctx, "dm", peer); err != nil || len(rows) != 0 {
+		t.Fatalf("a fresh wipe left %d rows: %v", len(rows), err)
+	}
+}
+
+func TestInboundWipeCacheBoundAndExpiry(t *testing.T) {
+	t.Parallel()
+	var c inboundWipeCache
+	now := time.Now().UTC()
+	peer := domain.PeerIdentityFromWire("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	key := inboundWipeKey(peer, "first")
+	current, ok := c.begin(key, now)
+	if !ok {
+		t.Fatal("first reservation refused")
+	}
+	for i := range inboundWipeLimit + 1 {
+		next := inboundWipeKey(peer, domain.ConversationDeleteRequestID(strconv.Itoa(i)))
+		state, ok := c.begin(next, now)
+		if !ok || !state.until.IsZero() {
+			t.Fatalf("reservation %d failed", i)
+		}
+		state.until = now.Add(inboundWipeTTL + time.Duration(i))
+		c.finish(next, state)
+	}
+	if len(c.entries) != inboundWipeLimit || !c.entries[key].busy {
+		t.Fatal("limit was exceeded or in-flight reservation evicted")
+	}
+	current.until = now.Add(inboundWipeTTL)
+	c.finish(key, current)
+	next, ok := c.begin(key, now.Add(inboundWipeTTL))
+	if !ok || !next.until.IsZero() {
+		t.Fatal("expired wipe still suppresses execution")
+	}
+	c.finish(key, next)
+	c.reap(now.Add(inboundWipeTTL + time.Second))
+	if len(c.entries) != 0 {
+		t.Fatal("reaper retained expired request IDs")
 	}
 }
 
@@ -592,5 +659,59 @@ func TestTheReceiverKeepsRefusingTheWipedIdsUntilTheyExpire(t *testing.T) {
 	// message and an entry that stayed would be a memory of a deletion.
 	if refused, _ := receiver.wipeTombstones.Refuses(wiped, now.Add(wipeTombstoneTTL+time.Minute)); refused {
 		t.Error("the refusal outlived the window in which a replay was possible")
+	}
+}
+
+// A reader can keep the WAL busy past the database commit. A retry should
+// complete the checkpoint, not take what arrived in the meantime.
+func TestInboundWipeWaitsForCheckpointWithoutRepeatingTheDeletion(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	client, id, db := newTestDesktopClientWithNodeAndDB(t)
+	receiver, err := NewDMRouter(client, DMRouterOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(receiver.deleteCheckpoint.stop)
+	peer := domain.PeerIdentityFromWire("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	const request = "fa000000-1111-4222-8333-444444444444"
+	put := func(msgID string) {
+		t.Helper()
+		insertChatlogEntry(t, client.chatlog, peer, chatlog.Entry{
+			ID: msgID, Sender: peer.String(), Recipient: id.Address, Body: "ciphertext",
+			CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Flag: string(protocol.MessageFlagAnyDelete),
+		})
+	}
+	put("fb000000-2222-4444-8888-cccccccccccc")
+	reader, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Rollback() }()
+	var one int
+	if err := reader.QueryRowContext(ctx, "SELECT 1 FROM messages LIMIT 1").Scan(&one); err != nil {
+		t.Fatal(err)
+	}
+	if got := receiver.applyInboundConversationDelete(peer, request); got != domain.ConversationDeleteStatusError || !receiver.conversationDeleteAlreadyApplied(peer, request) {
+		t.Fatalf("want committed wipe with checkpoint outstanding, got %q", got)
+	}
+	if err := reader.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	const newer = "fc000000-2222-4444-8888-cccccccccccc"
+	put(newer)
+	if got := receiver.applyInboundConversationDelete(peer, request); got != domain.ConversationDeleteStatusApplied {
+		t.Fatalf("retry after checkpoint = %q", got)
+	}
+	if rows, err := client.chatlog.Store().Read(ctx, "dm", peer); err != nil || len(rows) != 1 || rows[0].ID != newer {
+		t.Fatalf("retry left %d rows: %v", len(rows), err)
+	}
+	fresh, err := NewDMRouter(client, DMRouterOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(fresh.deleteCheckpoint.stop)
+	if fresh.conversationDeleteAlreadyApplied(peer, request) {
+		t.Fatal("a new router reloaded applied requests from the same chatlog")
 	}
 }

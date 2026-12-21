@@ -2,6 +2,20 @@
 
 ## English
 
+### Datagram selection and conversation deletion
+
+`datagramChoices.mu` protects explicit receipt and deletion destinations and
+the aggregate selection counters. File destinations share `fileDatagrams.mu`
+with their stall and retry state. Release both locks before checking the
+peer session, reading a signed record or sending. The diagnostic samples the
+two groups independently.
+
+`DMRouter.inboundWipes.mu` reserves a peer and request digest across both
+transports. It protects only the in-memory reservation and result. The
+conversation barrier, SQLite, withdrawals and ACKs all run outside this mutex.
+A withdrawal being retried still counts as outstanding until success or
+requeue. See [deletion commands](dm-commands.md).
+
 ### DHT relay quotas and receipts
 
 `localD2Lookup.mu` protects the pending requests and the fixed history of relay starts.
@@ -828,6 +842,20 @@ FindNode observes registry keys through `forEachConnIDLocked` and resolves each 
 N-in remains listener-only, with the same original mandatory pin/incarnation, ten-minute continuous lifetime, source-group journal/debit, strict ACK and owed-work semantics. A dialler has no N-in companion. An N-in clock failure cannot mint its class or suppress a separately valid F1 publication. No limits, activation, resource admission or release gates change. One cell/optional companion per original transport and an on-demand O(current registered readers) snapshot are structural costs; TLS evidence before publication, snapshot allocations, external delayed handles and full process/heap costs remain additional.
 
 ## Russian
+
+### Выбор транспорта и удаление диалога
+
+`datagramChoices.mu` защищает списки адресатов квитанций и удаления, а также
+общие счётчики выбора транспорта. Список для файлов и состояние повторов
+защищает `fileDatagrams.mu`. Проверка сессии, чтение подписанной записи и
+отправка выполняются без этих блокировок. Диагностика читает группы отдельно.
+
+`DMRouter.inboundWipes.mu` защищает запись о выполняемой или завершённой
+очистке в памяти. Оба транспорта используют один хеш собеседника и запроса.
+Захват барьера диалога, операции SQLite, отзыв доставок и отправка ответа
+происходят за пределами этой блокировки. Пока повторный отзыв не завершён
+или не возвращён в очередь, он учитывается как незавершённый.
+См. [команды удаления](dm-commands.md).
 
 ### Квоты пересылки DHT и квитанции
 

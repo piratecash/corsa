@@ -137,6 +137,7 @@ type nodeStore int
 const (
 	nodeKeepsNoStore nodeStore = iota + 1
 	nodeKeepsClientStore
+	nodeKeepsDeleteStore
 )
 
 func launchClientNode(t *testing.T, cfg config.Node, id *identity.Identity, dbPath string, storage nodeStore) (*runningClient, func()) {
@@ -164,8 +165,11 @@ func launchClientNode(t *testing.T, cfg config.Node, id *identity.Identity, dbPa
 		layerRequirements: layerrequirement.NewStore(database.Executor()),
 	}
 	c.wireSubServices()
-	if storage == nodeKeepsClientStore {
+	if storage == nodeKeepsClientStore || storage == nodeKeepsDeleteStore {
 		svc.RegisterMessageStore(c)
+	}
+	if storage == nodeKeepsDeleteStore {
+		c.RegisterConversationControl(bus)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

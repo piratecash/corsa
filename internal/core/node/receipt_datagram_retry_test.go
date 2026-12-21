@@ -115,3 +115,59 @@ func TestReceiptDatagramKeepsReplacementRetry(t *testing.T) {
 		t.Fatal("seen_ack did not preserve the new retry")
 	}
 }
+
+// A verified record establishes support, not a route. With no live
+// neighbours the receipt must still be eligible for its ordinary sender.
+func TestReceiptDatagramSelectionNoRoute(t *testing.T) {
+	author, reader := newDatagramLayerService(t, true), newDatagramLayerService(t, true)
+	at := time.Now().UTC().Truncate(time.Second)
+	id, err := protocol.NewMessageID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := domain.PeerIdentityFromWire(reader.Address())
+	ref := domain.MessageRef{Topic: "dm", ID: string(id), Sender: author.Address(), Recipient: reader.Address()}
+	wire := sealLayeredDMForTest(t, author.identity, reader.identity, ref, "read", at)
+	env := protocol.Envelope{Topic: ref.Topic, ID: id, Sender: ref.Sender, Recipient: ref.Recipient, Payload: []byte(wire),
+		CreatedAt: at, ReceiptSignature: domain.ReceiptSignatureLayeredStrict}
+	author.deliveryMu.Lock()
+	author.rememberSentReceiptPolicyLocked(env)
+	author.deliveryMu.Unlock()
+	ack, ok := author.prepareOwnDeliveryReceipt(t.Context(), protocol.DeliveryReceipt{MessageID: id,
+		Status: protocol.ReceiptStatusSeenAck, DeliveredAt: at, Sender: ref.Sender, Recipient: ref.Recipient}, true)
+	if !ok || !ack.NegotiatedSignature || ack.EnvelopeFingerprint.IsZero() {
+		t.Fatal("expected a signed, envelope-bound acknowledgment")
+	}
+	addLocalContact(t, author, reader.identity)
+	if err := author.SetDatagramPeers(domain.DTypeDeliveryReceipt, dst); err != nil {
+		t.Fatal(err)
+	}
+	checkFallback := func(r protocol.DeliveryReceipt, attempts uint64) {
+		t.Helper()
+		if author.sendReceiptDatagram(t.Context(), r) {
+			t.Fatal("no-route ack suppressed its ordinary return path")
+		}
+		c := author.datagramMetrics.LocalSendersSnapshot().BySender[datagram.LocalSenderDeliveryReceipt.String()]
+		if c.Attempts != attempts || c.NoRoute != attempts {
+			t.Fatalf("want %d no-route attempts, got %+v", attempts, c)
+		}
+	}
+	checkFallback(ack, 0) // keys alone do not declare receipt support
+	record, _ := reader.SelfIdentityRecord()
+	network := author.datagramLayer().network
+	body, err := protocol.VerifyIdentityRecord(record, network, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := author.importVerifiedIdentityRecord(network, record, body); err != nil {
+		t.Fatal(err)
+	}
+	stale := ack
+	stale.EnvelopeFingerprint[0] ^= 1
+	checkFallback(stale, 0) // a resend may not re-sign a different envelope
+	checkFallback(ack, 1)
+	if err := author.SetDatagramPeers(domain.DTypeDeliveryReceipt); err != nil {
+		t.Fatal(err)
+	}
+	checkFallback(ack, 1) // deselected before retry
+}

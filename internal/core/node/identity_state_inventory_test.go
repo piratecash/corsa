@@ -249,7 +249,8 @@ var identityStateInventory = map[string]identityStateEntry{
 	"trustStore.conflicts":                     {identitySelfAuthenticated, "a contact address whose new keys contradict the verified pinned ones"},
 	"trustStore.records":                       {identitySelfAuthenticated, "signed identity records, verified before they merge"},
 	"sessionRecordCache.entries":               {identitySelfAuthenticated, "signed identity records of non-contacts, verified before they merge"},
-	"fileDatagramSender.canary":                {identityNamedLocally, "only SetFileDatagramCanary selects destinations, never a remote declaration"},
+	"fileDatagramSender.canary":                {identityNamedLocally, "file destinations selected by SetDatagramPeers"},
+	"datagramSelection.peers":                  {identityNamedLocally, "only SetDatagramPeers selects destinations, never a remote declaration"},
 	"fileCanaryPeer.queued":                    {identityUnprovenClaim, "the selected next hop may be a claimed session label, used only to avoid it on retry, never as proof. Retained across proof until replacement, bounded eviction or local deselection"},
 	"getIdentityHandler.seenRequesterAttempts": {identityNotApplicable, "keyed by the datagram attempt label, written after the requester verified"},
 }

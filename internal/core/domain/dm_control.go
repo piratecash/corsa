@@ -6,7 +6,7 @@ import "fmt"
 // that travel sealed inside it.
 //
 // One dtype carries every command that changes conversation state — reactions
-// today, deletions and edits later — because the dtype is the ONE part of a
+// and deletions today, edits later — because the dtype is the ONE part of a
 // datagram a relay reads. A separate `reaction` type would name the feature out
 // loud to every hop it passes; a shared name says only "these two are talking".
 //

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"sync"
@@ -80,23 +79,21 @@ func (p *fileCanaryPeer) remember(a fileCommandAttempt, hop domain.PeerIdentity)
 // SetFileDatagramCanary replaces the in-memory list. An empty list switches
 // back to receive_only without changing any persisted transfer or session.
 func (s *Service) SetFileDatagramCanary(peers ...domain.PeerIdentity) error {
-	next := make(map[domain.PeerIdentity]*fileCanaryPeer, len(peers))
-	for _, peer := range peers {
-		if peer.IsZero() || s.isSelfIdentity(peer) {
-			return errors.New("file datagram: invalid canary peer")
-		}
-		next[peer] = &fileCanaryPeer{}
-	}
+	return s.SetDatagramPeers(domain.DTypeFileTransfer, peers...)
+}
+
+func (s *Service) replaceFileDatagramPeers(peers map[domain.PeerIdentity]struct{}) {
 	f := &s.fileDatagrams
 	f.mu.Lock()
-	for peer := range next {
-		if prev := f.canary[peer]; prev != nil {
-			next[peer] = prev
+	defer f.mu.Unlock()
+	next := make(map[domain.PeerIdentity]*fileCanaryPeer, len(peers))
+	for peer := range peers {
+		next[peer] = f.canary[peer]
+		if next[peer] == nil {
+			next[peer] = &fileCanaryPeer{}
 		}
 	}
 	f.canary = next
-	f.mu.Unlock()
-	return nil
 }
 
 // FileTransportStats counts outbound attempts, never receipt or storage.
@@ -158,7 +155,7 @@ func (s *Service) fileCanary(layer *datagramLayer, peer domain.PeerIdentity) *fi
 			after = time.Time{}
 		}
 	}
-	if !s.datagramTypeConfirmed(layer, peer, domain.DTypeFileTransfer, after) {
+	if !s.confirmDatagramChoice(layer, peer, domain.DTypeFileTransfer, after) {
 		return nil
 	}
 	f.mu.Lock()
@@ -300,9 +297,11 @@ func (s *Service) dispatchFileAttempt(router *filerouter.Router, layer *datagram
 		if enabled {
 			outcome, err := s.sendFileDatagram(layer, p, a, avoid)
 			if err != nil {
+				s.datagramFallback(domain.DTypeFileTransfer, datagram.SendFailed)
 				return err
 			}
-			if !f.allowFallback(p, a, avoid, outcome) {
+			f.recordOutcome(p, a, avoid, outcome)
+			if !s.datagramFallback(domain.DTypeFileTransfer, outcome.Kind()) {
 				return nil
 			}
 		}
@@ -313,7 +312,7 @@ func (s *Service) dispatchFileAttempt(router *filerouter.Router, layer *datagram
 
 // Called only for a definitive outcome. SendFailed (including an uncertain
 // first write followed by a refusal) always returns an error to the manager.
-func (f *fileDatagramSender) allowFallback(p *fileCanaryPeer, a fileCommandAttempt, avoid datagram.AvoidedNextHop, outcome datagram.SendOutcome) bool {
+func (f *fileDatagramSender) recordOutcome(p *fileCanaryPeer, a fileCommandAttempt, avoid datagram.AvoidedNextHop, outcome datagram.SendOutcome) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch outcome.Kind() {
@@ -326,12 +325,9 @@ func (f *fileDatagramSender) allowFallback(p *fileCanaryPeer, a fileCommandAttem
 		}
 	case datagram.SendNoRoute:
 		f.stats.FallbackNoRoute++
-		return true
 	case datagram.SendRejected:
 		f.stats.FallbackRejected++
-		return true
 	}
-	return false
 }
 
 func (s *Service) sendFileDatagram(layer *datagramLayer, p *fileCanaryPeer, a fileCommandAttempt, avoid datagram.AvoidedNextHop) (datagram.SendOutcome, error) {

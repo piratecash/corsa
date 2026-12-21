@@ -1528,7 +1528,7 @@ func (s *Service) retryDueDeliveries(now time.Time) {
 	s.startDeliveryRecordRepair(now)
 	for _, receipt := range dueReceipts {
 		log.Info().Str("message_id", string(receipt.MessageID)).Str("recipient", receipt.Recipient).Str("status", receipt.Status).Msg("seen_receipt_retry_resend")
-		s.distributeReceipt(receipt)
+		s.distributeReceiptStandard(receipt)
 	}
 	s.retryDueDirectDMV2Seen(now)
 }
@@ -3489,7 +3489,7 @@ func (s *Service) failDelivery(envelope protocol.Envelope, status, reason string
 // (re)arrival of the seen receipt re-triggers it, mirroring the
 // duplicate-DM → delivered re-send contract. It runs as a background job, so
 // ctx is the Service lifecycle.
-func (s *Service) sendSeenAckVia(ctx context.Context, seen protocol.DeliveryReceipt, directReply func(protocol.DeliveryReceipt)) {
+func (s *Service) sendSeenAckVia(ctx context.Context, seen protocol.DeliveryReceipt, directReply func(protocol.DeliveryReceipt), duplicate bool) {
 	defer crashlog.DeferRecover()
 	ack := protocol.DeliveryReceipt{
 		MessageID:   seen.MessageID,
@@ -3505,6 +3505,10 @@ func (s *Service) sendSeenAckVia(ctx context.Context, seen protocol.DeliveryRece
 	log.Info().Str("message_id", string(ack.MessageID)).Str("recipient", ack.Recipient).Msg("seen_ack_send")
 	if directReply != nil {
 		directReply(ack)
+		return
+	}
+	if duplicate {
+		s.distributeReceiptStandard(ack)
 		return
 	}
 	s.distributeReceipt(ack)

@@ -235,6 +235,7 @@ func newHeadlessApp(options node.ObservationOptions, observationOnly bool) (*App
 	// solely for --version), and every other runtime knob on this binary
 	// is already CORSA_*-env-driven.
 	cfg.Node.DisableDirectMessages = !config.AcceptDirectMessagesFromEnv()
+	cfg.Node.NoConversationStore = true
 	id, err := identity.LoadOrCreate(cfg.Node.IdentityPath)
 	if err != nil {
 		return nil, err

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/datagram"
@@ -101,7 +100,7 @@ func (s *Service) bindReceiptDatagram(ctx context.Context, r protocol.DeliveryRe
 	}
 	ref := deliveryMessageRef(id)
 	// A verified seen_ack can supply the original author's public key on
-	// cache loss. Outbound test sends still need a locally known key.
+	// cache loss. Outbound receipts still need a locally known key.
 	var authorKey string
 	if r.Status == protocol.ReceiptStatusSeenAck && r.Recipient == s.identity.Address {
 		authorKey = r.SignerPublicKey
@@ -186,42 +185,49 @@ func (s *Service) receiptDatagramFingerprint(ref domain.MessageRef, body, pub st
 	return inspection.Fingerprint, nil
 }
 
-// Explicit single-peer exercise only. Ordinary receipt creation and retries
-// never call this method. The signed destination declaration is mandatory.
-func (s *Service) sendReceiptDatagram(ctx context.Context, r protocol.DeliveryReceipt) error {
-	layer := s.datagramLayer()
+// sendReceiptDatagram returns true when this attempt must NOT also go
+// out over the established receipt transport. Only the local negotiated
+// signer calls this function. Receipts received in transit, strict DM-v2
+// receipts and replies required on an existing D4 stream stay out of it.
+func (s *Service) sendReceiptDatagram(ctx context.Context, r protocol.DeliveryReceipt) bool {
+	if !r.NegotiatedSignature || r.Signature == "" || r.Sender != s.identity.Address {
+		return false
+	}
 	peer, err := domain.ParsePeerIdentity(r.Recipient)
-	if err != nil || peer.IsZero() || layer == nil || r.Sender != s.identity.Address || s.isSelfIdentity(peer) || s.trust == nil ||
-		!s.datagramTypeConfirmed(layer, peer, domain.DTypeDeliveryReceipt, time.Time{}) {
-		return errReceiptUnmatched
+	if err != nil || peer.IsZero() || !s.preferDatagram(peer, domain.DTypeDeliveryReceipt) {
+		return false
+	}
+	layer := s.datagramLayer()
+	if layer == nil || s.trust == nil || s.isSelfIdentity(peer) {
+		return false
 	}
 	box, ok := s.trust.contactBoxKey(peer)
 	if !ok {
-		return errReceiptUnmatched
+		return false
 	}
 	binding, err := s.bindReceiptDatagram(ctx, r)
-	if err != nil {
-		return err
+	// Never re-sign a retry against a replacement envelope.
+	if err != nil || (!r.EnvelopeFingerprint.IsZero() && r.EnvelopeFingerprint != binding.fingerprint) {
+		return false
 	}
 	r.EnvelopeFingerprint = binding.fingerprint
 	r.DeliveredAt = r.DeliveredAt.UTC().Truncate(time.Second)
 	sealed, err := protocol.SealReceiptDatagram(layer.network, s.identity, box, r)
 	if err != nil {
-		return err
+		return false
 	}
 	builder, err := datagram.NewRoutedFrameBuilder(datagram.RoutedFrameBuilderConfig{
 		Network: layer.network, LocalID: layer.localID, PrivateKey: s.identity.PrivateKey,
 	})
 	if err != nil {
-		return err
+		return false
 	}
 	frame, err := builder.Build(datagram.RoutedFrameOpts{Dst: peer, DType: domain.DTypeDeliveryReceipt, Class: domain.DatagramClassControl, RoutePolicy: domain.RoutePolicyBest, Payload: sealed})
 	if err != nil {
-		return err
+		return false
 	}
 	outcome := layer.pipeline.SendLocal(ctx, datagram.LocalSenderDeliveryReceipt, datagram.LocalSendOpts{Frame: frame})
-	if outcome.Kind() != datagram.SendQueued {
-		return fmt.Errorf("delivery_receipt: %s", outcome.String())
-	}
-	return nil
+	// Queued and uncertain sends use the existing end-to-end retry:
+	// a repeated DM earns delivered again, a repeated seen earns seen_ack.
+	return !s.datagramFallback(domain.DTypeDeliveryReceipt, outcome.Kind())
 }

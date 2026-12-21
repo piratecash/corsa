@@ -2,17 +2,36 @@
 
 ## English
 
-Read-only observability for the datagram transport layer
-(`docs/protocol/datagram.md`). The whole group is gated by the
-`CORSA_ENABLE_DATAGRAM_V1` feature flag: on a node built without the plane the
-commands answer **503 Unavailable** and are hidden from `help` and
-autocomplete, exactly like the routing group on a node without distance-vector
-routing.
+Use [datagram diagnostics](../protocol/datagram.md) to inspect the local
+transport. The probes and summary are read-only.
 
-Every command in this group is a **pure read**. None of them reserves a replay
-slot, rotates the explore counter, dials a peer or spends a cryptographic
-budget — the probe is what an artifact owner puts on a periodic ticker, and a
-diagnostic with side effects on that path changes what it measures.
+### setDatagramPeers
+
+Only the local operator can change the selection. HTTP requires authenticated
+loopback access. The command replaces one list in memory. All three lists
+start empty and reset on restart. Selecting a peer does not send anything.
+
+`setDatagramPeers <dtype> <identity[,identity...]|off>` takes the same two
+strings as the JSON arguments `dtype` and `peers`. Use 40-character lowercase
+hex identities. A missing, malformed, repeated or local identity rejects the
+whole change. To clear a list, pass `off` explicitly.
+
+```bash
+corsa-cli setDatagramPeers delivery_receipt "$PEER_ID"
+corsa-cli setDatagramPeers delivery_receipt off
+```
+
+| List | What the selection permits |
+|---|---|
+| `file_transfer` | File commands, including replies. File announcements remain messages. |
+| `delivery_receipt` | First attempts for signed DM v1 receipts. Channel-bound replies stay on the original stream. |
+| `dm_control` | First deletion requests and replies to datagram requests. Reactions are independent. |
+
+Each direction is configured separately. The destination must declare the type
+on a proven direct session or, without a live direct connection, in its verified
+identity record. Deletions also require `dm_delete_v1`. Without confirmation,
+the existing transport remains in use. Neither a relay nor protocol 33 alone
+can establish support.
 
 ### fetchDatagramSummary
 
@@ -79,6 +98,11 @@ Response:
     "started_at": "2026-09-06T09:00:00Z",
     "read_at": "2026-09-06T09:31:44.512903114Z"
   },
+  "transport_selection": {
+    "file_transfer": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0},
+    "delivery_receipt": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0},
+    "dm_control": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0}
+  },
   "file_transfer": {
     "outbound": {"canary_peers": 0, "file_command": {"chunk_response": 2}, "file_transfer": {},
                  "fallback_no_route": 0, "fallback_rejected": 0, "retries": 0, "next_hop_changes": 0,
@@ -92,8 +116,8 @@ Response:
 }
 ```
 
-The response has **fourteen top-level keys**. Older builds may omit
-`handlers`, `local_senders` or `file_transfer`. Missing sections indicate
+The response has **fifteen top-level keys**. Older builds may omit
+`handlers`, `local_senders`, `transport_selection` or `file_transfer`. Missing sections indicate
 that those counters were unavailable. Zero-valued entries of
 `DropsByReason` and `ReverseEvents` are omitted, so a reason that has never fired
 is absent rather than `0`.
@@ -115,6 +139,7 @@ is absent rather than `0`.
 | `limits` | object | The §5 numbers in force, so a reader never has to guess which build the counters came from |
 | `handlers` | object | **What the type handlers did**, per registered dtype and mode: `by_dtype[<dtype>][<mode>]` with `calls`, `accepted`, `rejected`, `failed`, `panics`, `wall_ns`. One record per handler call on every plane (routed, request, response), taken after every gate — a frame dropped earlier is in `metrics.DropsByReason`, an unknown dtype only in `metrics.UnknownDType` (it never gets a key), and a transit frame only in `Forwarded`. `calls == accepted + rejected + failed` inside every reading; the unset handler outcome counts as `failed`; `panics` is the subset of `failed` the guard recovered from and is never added to the sum. **`wall_ns` is elapsed time, NOT CPU time**: nanoseconds from entering the handler to leaving it, including whatever it waited for (locks, disk, a channel). It is measured on Go's monotonic clock, so a wall-clock step (NTP) does not distort it, and on a panic it stops before the crash report is written, so the report's stack trace is not charged to the type. `Δwall_ns / Δcalls` is the mean call time. Every registered type has a row per declared mode from the start, so zero is a reading, not a missing key. **Relation to `metrics`** — the same calls cut by type, never summed with them: Σ `rejected` over all rows equals `metrics.DropsByReason["handler_rejected"]`, Σ `failed` equals `["handler_failed"]`, `accepted` of `routed` (and of `response`) equals that mode's `Delivered`, and `accepted` of `request` is at least `Delivered + Answered` of `request` (equal unless an answer was refused, whose drop reason other branches share). Session frames without a dtype are not covered. `started_at` / `read_at` follow the pair rule of `metrics.StartedAt`; `started_at` is the same instant |
 | `local_senders` | object | **Every locally originated send, attributed to the subsystem that made it**: `by_sender[<sender>]` for `identity_resolver`, `presence_prober`, `identity_discovery`, `dm_control`, `delivery_receipt`, `file_transfer`, `key_material` (requests of `RequestLayerKey`, `docs/protocol/layered-encryption.md` §17), plus `unattributed` (a call that named no sender — refused as `failed`, never charged to a real subsystem). First level is the outcome kind — `attempts == queued + no_route + failed + rejected` — and `rejected` splits by cause: `gate_refused` (an admission-gate verdict), `quota_capped` (the shared local request quota), `slot_busy` (the label already has a reverse record), `expired` (a routed frame whose send window had closed), `other_rejected` (a response the caller tried to originate, or the anti-replay cache refusing the frame's key) — `rejected == gate_refused + quota_capped + slot_busy + expired + other_rejected`. The identities hold exactly at rest; under live sends two fields may be one increment apart. **This is the isolation detector the shared quota needed**: the resolver and the presence prober both ask with `get_identity`, so `reverse.LocalRefusals` cannot say which of them filled the quota and which one it cut off — this block can. **Relation to other counters** — same events, other cuts, never summed: Σ `quota_capped` equals Σ `reverse.LocalRefusals` while the dtype map is under its 64-key cap; Σ `gate_refused` ≤ Σ `metrics.SendRefusals` (that one also counts transit refusals; equal on a node that carried none); `no_route` is in neither. "Queued" is not "delivered", and bytes are only in the transport totals. Transit has no sender and is not here. `started_at` / `read_at` follow the pair rule of `metrics.StartedAt` |
+| `transport_selection` | object | Per list, `selected_peers` counts current identities without revealing them. `unconfirmed` counts support checks that failed, including file route probes. `queued` counts handoffs, `fallback_no_route` and `fallback_rejected` count immediate switches, `failed` counts failed attempts without a second transport. |
 | `file_transfer` | object | Local [file transfer](../protocol/file_transfer.md) counters since startup, without file IDs or peer identities. |
 
 For [encrypted receipts](../protocol/delivery.md), read
@@ -322,16 +347,37 @@ Sampling binds identity/start to an independently retained completed start recei
 
 ## Русский
 
-Read-only наблюдаемость слоя транспорта датаграмм
-(`docs/protocol/datagram.md`). Вся группа закрыта фиче-флагом
-`CORSA_ENABLE_DATAGRAM_V1`: на узле без плоскости команды отвечают
-**503 Unavailable** и скрыты из `help` и автодополнения — ровно как группа
-маршрутизации на узле без distance-vector.
+Диагностические команды [слоя датаграмм](../protocol/datagram.md)
+показывают состояние узла и доступность маршрутов без отправки пакетов.
 
-Каждая команда группы — **чистое чтение**. Ни одна не резервирует реплей-слот,
-не крутит счётчик `explore`, не дозванивается до пира и не тратит
-криптографический бюджет: на пробе у владельца артефакта сидит периодический
-тикер, а диагностика с побочными эффектами на этом пути меняет то, что измеряет.
+### setDatagramPeers
+
+Для изменения списка через HTTP нужны локальное подключение и аутентификация.
+Команда целиком заменяет один список в памяти. При каждом запуске все три
+списка пусты. Сам выбор контакта ничего не отправляет.
+
+Синтаксис команды — `setDatagramPeers <dtype> <identity[,identity...]|off>`.
+В JSON оба аргумента `dtype` и `peers` передаются строками. Идентификатор
+состоит из 40 строчных шестнадцатеричных символов. Пропущенный, некорректный,
+повторяющийся или собственный идентификатор отменяет всё изменение.
+Для очистки одного списка передайте `off`.
+
+```bash
+corsa-cli setDatagramPeers dm_control "$PEER_ID"
+corsa-cli setDatagramPeers dm_control off
+```
+
+| Список | Когда можно выбрать датаграмму |
+|---|---|
+| `file_transfer` | Файловые команды и ответы. Объявление файла остаётся обычным сообщением. |
+| `delivery_receipt` | Первая отправка подписанной квитанции DM v1. Привязанные к каналу ответы остаются в исходном потоке. |
+| `dm_control` | Первая попытка удаления и ответ на датаграмму удаления. Реакции работают независимо. |
+
+Каждый отправитель выбирает контакты отдельно. Получатель должен объявить тип
+в подтверждённой прямой сессии или, если прямой связи нет, в своей проверенной
+подписанной записи. Для удаления дополнительно нужен `dm_delete_v1`.
+Без подтверждения узел использует обычный транспорт. Номер протокола 33
+и возможности посредника сами по себе ничего не подтверждают.
 
 ### fetchDatagramSummary
 
@@ -343,9 +389,9 @@ Read-only наблюдаемость слоя транспорта датагр�
 corsa-cli fetchDatagramSummary
 ```
 
-В ответе четырнадцать верхнеуровневых полей. Пример JSON приведён выше.
-У старых сборок могут отсутствовать разделы `handlers`, `local_senders`
-и `file_transfer`. Это означает, что измерений нет.
+В ответе пятнадцать верхнеуровневых полей. Пример JSON приведён выше.
+У старых сборок могут отсутствовать разделы `handlers`, `local_senders`,
+`transport_selection` и `file_transfer`. Это означает, что измерений нет.
 
 | Поле | Тип | Описание |
 |---|---|---|
@@ -364,6 +410,7 @@ corsa-cli fetchDatagramSummary
 | `limits` | object | Действующие числа §5 — чтобы читателю не приходилось угадывать, из какой сборки счётчики |
 | `handlers` | object | **Что сделали обработчики типов**, по зарегистрированному dtype и режиму: `by_dtype[<dtype>][<mode>]` с полями `calls`, `accepted`, `rejected`, `failed`, `panics`, `wall_ns`. Одна запись на вызов обработчика на любой плоскости (routed, request, response), после всех гейтов — кадр, отброшенный раньше, лежит в `metrics.DropsByReason`, неизвестный dtype — только в `metrics.UnknownDType` (ключа он не получает), транзитный кадр — только в `Forwarded`. `calls == accepted + rejected + failed` в каждом замере; неустановленный исход обработчика считается `failed`; `panics` — подмножество `failed`, перехваченное защитой, и в сумму не входит. **`wall_ns` — прошедшее время, а НЕ CPU**: наносекунды от входа в обработчик до выхода, включая всё, чего он ждал (блокировки, диск, канал). Измеряется по монотонным часам Go, поэтому шаг настенных часов (NTP) его не искажает, а при панике отсчёт останавливается до записи crash-report, и стек трейс отчёта типу не приписывается. `Δwall_ns / Δcalls` — среднее время вызова. У каждого зарегистрированного типа строка на каждый объявленный режим есть с самого начала, поэтому ноль — это замер, а не отсутствующий ключ. **Связь с `metrics`** — те же вызовы в разрезе по типу, с ними не складываются: Σ `rejected` по всем строкам равна `metrics.DropsByReason["handler_rejected"]`, Σ `failed` — `["handler_failed"]`, `accepted` режима `routed` (и `response`) равен `Delivered` этого режима, а `accepted` режима `request` не меньше `Delivered + Answered` режима `request` (равен, если ни один ответ не был отвергнут — его причина дропа общая с другими ветками). Сессионные кадры без dtype не покрываются. `started_at` / `read_at` — по правилу пары `metrics.StartedAt`; `started_at` — тот же момент |
 | `local_senders` | object | **Каждая локально созданная отправка, приписанная подсистеме, которая её сделала**: `by_sender[<sender>]` для `identity_resolver`, `presence_prober`, `identity_discovery`, `dm_control`, `delivery_receipt`, `file_transfer`, `key_material` (запросы `RequestLayerKey`, `docs/protocol/layered-encryption.md` §17) и строка `unattributed` (вызов без отправителя — отвергается как `failed` и никогда не приписывается реальной подсистеме). Первый уровень — вид исхода: `attempts == queued + no_route + failed + rejected`; `rejected` раскладывается по причине: `gate_refused` (вердикт гейта допуска), `quota_capped` (общая квота локальных запросов), `slot_busy` (у метки уже есть reverse-запись), `expired` (routed-кадр, у которого окно отправки уже закрылось), `other_rejected` (ответ, который вызывающий пытался создать сам, или отказ кэша анти-реплея по ключу кадра) — `rejected == gate_refused + quota_capped + slot_busy + expired + other_rejected`. Тождества точны в покое; под живыми отправками два поля могут разойтись на один инкремент. **Это детектор изоляции, которого не хватало общей квоте**: резолвер и prober присутствия спрашивают одним и тем же `get_identity`, поэтому `reverse.LocalRefusals` не скажет, кто из них забил квоту и кого она отрезала, — этот блок скажет. **Связь с другими счётчиками** — те же события в других разрезах, не складываются: Σ `quota_capped` равна Σ `reverse.LocalRefusals`, пока карта dtype не упёрлась в предел 64 ключей; Σ `gate_refused` ≤ Σ `metrics.SendRefusals` (там же и транзитные отказы; равенство — на узле без транзита); `no_route` нет ни там, ни там. «Поставлено в очередь» ≠ «доставлено», а байты есть только в транспортных итогах. У транзита отправителя нет, и здесь его нет. `started_at` / `read_at` — по правилу пары `metrics.StartedAt` |
+| `transport_selection` | object | По каждому списку `selected_peers` показывает число адресатов без их ID. `unconfirmed` считает проверки без подтверждения поддержки, включая проверку файлового маршрута. `queued` означает постановку в очередь, `fallback_no_route` и `fallback_rejected` считают переходы на обычный путь, `failed` — ошибки без немедленной второй отправки. |
 | `file_transfer` | object | Локальные счётчики [передачи файлов](../protocol/file_transfer.md) с момента запуска без идентификаторов файлов и контактов. |
 
 Для [зашифрованных квитанций](../protocol/delivery.md) результаты приёма

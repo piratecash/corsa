@@ -189,6 +189,26 @@ func (h *dmControlHandler) dispatch(
 	sender domain.PeerIdentity,
 	command dmcontrol.Payload,
 ) datagram.HandlerResult {
+	// An ACK or duplicate can arrive after the last row has gone. The
+	// router checks the signed peer against the pending intent, a prior
+	// deletion, or an existing conversation before taking any action.
+	if cmd := domain.DMCommand(command.Command); cmd.IsDelete() {
+		if h.svc.cfg.DisableDirectMessages {
+			return datagram.RejectDelivery(errors.New("dm_control: direct messages disabled"))
+		}
+		store, ok := h.svc.conversationControl.(deleteControlStore)
+		if !ok {
+			return datagram.FailDelivery(errNoConversationControlStore)
+		}
+		accepted, err := store.ApplyDeleteCommand(ctx, sender, cmd, command.Data)
+		if err != nil {
+			return datagram.FailDelivery(err)
+		}
+		if !accepted {
+			return datagram.RejectDelivery(errors.New("dm_control: unauthorized delete command"))
+		}
+		return datagram.AcceptDelivery()
+	}
 	// Everything below this line either keeps state about the sender or sends
 	// them a frame, so a stranger gets neither. The reactions branch is exempt
 	// from asking HERE only because it asks the same question further in, where

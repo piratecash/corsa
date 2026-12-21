@@ -3,6 +3,7 @@ package node
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -43,8 +44,9 @@ type selfRecordSpec struct {
 	minSession domain.IdentityRecordMinSession
 	// layerKeys is what the build does with the layer_keys field. Its zero
 	// value names no policy and is refused, rather than read as either.
-	layerKeys selfRecordLayerKeysPolicy
-	dm        bool
+	layerKeys           selfRecordLayerKeysPolicy
+	dm                  bool
+	noConversationStore bool
 }
 
 // selfRecordLayerKeysPolicy is what a build states in the layer_keys field
@@ -211,6 +213,7 @@ func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec 
 		Network:    spec.network,
 		DM:         spec.dm,
 		DTypes:     spec.dtypes,
+		DMDeleteV1: spec.advertiseDMDelete(),
 		MinSession: spec.minSession,
 		LayerKeys:  layerKeys.announcements,
 		IssuedAt:   uint64(now.Unix()),
@@ -251,6 +254,10 @@ func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec 
 	return record, body, nil
 }
 
+func (spec selfRecordSpec) advertiseDMDelete() bool {
+	return spec.dm && !spec.noConversationStore && slices.Contains(spec.dtypes.Types(), domain.DTypeDMControl)
+}
+
 // selfRecordMatchesSpec reports whether the stored self-record already
 // states exactly what the running build would issue: key material, dm
 // policy, min_session, the layer_keys statement (layerKeys, resolved from
@@ -258,7 +265,7 @@ func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec 
 // issued_at and seq are excluded — they describe the issue event, not the
 // content.
 func selfRecordMatchesSpec(stored protocol.IdentityRecordBody, owner *identity.Identity, spec selfRecordSpec, layerKeys domain.RecordLayerKeys) bool {
-	if stored.DM != spec.dm || stored.MinSession != spec.minSession {
+	if stored.DM != spec.dm || stored.MinSession != spec.minSession || stored.DMDeleteV1 != spec.advertiseDMDelete() {
 		return false
 	}
 	if !stored.LayerKeys.SameStatement(layerKeys) {

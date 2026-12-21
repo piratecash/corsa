@@ -60,6 +60,7 @@ func advertisableCapabilities() map[domain.Capability]struct{} {
 		domain.CapMeshPoisonReverseV1:    {},
 		domain.CapMeshPoisonReverseV2:    {},
 		domain.CapMeshDatagramV1:         {},
+		domain.CapDMDeleteV1:             {}, // endpoint command support, no routing or anonymity role
 		domain.CapMeshDatagramTransitV1:  {},
 		domain.CapSignedDirectDeliveryV1: {},
 		domain.CapSignedDirectReceiptsV1: {},

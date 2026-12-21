@@ -2063,7 +2063,7 @@ both network directions, the scheduler runs over the node's route and session
 adapters, and the queue, the reverse table and the replay cache are swept on
 their own schedules — and the type registry holds exactly `get_identity`,
 `post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`),
-`dm_control`, `delivery_receipt` ([encrypted receipts](delivery.md)),
+`dm_control` (reactions and [deletions](../dm-commands.md)), `delivery_receipt` ([encrypted receipts](delivery.md)),
 `file_transfer` ([file commands](file_transfer.md)) and `key_material` (`docs/protocol/layered-encryption.md` §17 —
 one self-paired type in the `request` and `response` modes, `AnswersTo` naming
 itself). A datagram addressed to this node with any other `dtype` ends as
@@ -4140,7 +4140,7 @@ payload, а по одному заголовку эту проверку сде�
 сессий, а очередь, таблица reverse-состояния и кэш реплея подчищаются по
 собственным расписаниям, — и реестр типов содержит ровно `get_identity`,
 `post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`),
-`dm_control`, `delivery_receipt` ([зашифрованные квитанции](delivery.md)),
+`dm_control` (реакции и [удаление](../dm-commands.md)), `delivery_receipt` ([зашифрованные квитанции](delivery.md)),
 `file_transfer` ([файловые команды](file_transfer.md)) и `key_material` (`docs/protocol/layered-encryption.md` §17 —
 один тип в паре сам с собой, в режимах `request` и `response`, `AnswersTo`
 называет его самого). Датаграмма, адресованная этому узлу с любым другим `dtype`,

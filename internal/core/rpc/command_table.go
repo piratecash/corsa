@@ -328,6 +328,8 @@ func RegisterAllCommands(t *CommandTable, node NodeProvider, chatlog ChatlogProv
 		dp = d
 	}
 	RegisterDatagramCommands(t, dp)
+	choices, _ := node.(datagramChoiceProvider)
+	registerDatagramPreferences(t, choices)
 
 	var ep EndpointBindingProvider
 	if e, ok := node.(EndpointBindingProvider); ok {
@@ -420,6 +422,7 @@ func registerSnakeCaseAliases(t *CommandTable) {
 		"fetch_route_lookup":             "fetchRouteLookup",
 		"get_datagram_runtime_state":     "getDatagramRuntimeState",
 		"fetch_datagram_summary":         "fetchDatagramSummary",
+		"set_datagram_peers":             "setDatagramPeers",
 		"datagram_reachable":             "datagramReachable",
 		"explain_datagram_route":         "explainDatagramRoute",
 		"get_active_peers":               "getActivePeers",

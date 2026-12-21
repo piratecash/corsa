@@ -212,6 +212,8 @@ func ParseSignedIdentityRecord(raw []byte) (SignedIdentityRecord, error) {
 // never travels anywhere by itself — the signed bytes do — so it carries no
 // marshalling of its own.
 type IdentityRecordBody struct {
+	// DMDeleteV1 disambiguates deletion support from reactions-only dm_control.
+	DMDeleteV1 bool
 	// Mainnet is authoritative only after both signatures verify.
 	Mainnet    bool
 	PubKey     domain.PeerPublicKey
@@ -233,6 +235,7 @@ type IdentityRecordBody struct {
 // record. Receivers never use it: they parse field-by-field and keep the
 // signed bytes verbatim.
 type identityRecordBodyWire struct {
+	DMDeleteV1 bool                 `json:"dm_delete_v1,omitempty"`
 	DTypes     *[]string            `json:"dtypes,omitempty"`
 	MinSession *uint8               `json:"min_session,omitempty"`
 	Address    string               `json:"address"`
@@ -302,6 +305,7 @@ func ParseIdentityRecordBody(body []byte) (IdentityRecordBody, error) {
 	_, mainnet := fields["mainnet_sig"]
 
 	return IdentityRecordBody{
+		DMDeleteV1: dm && bytes.Equal(fields["dm_delete_v1"], []byte("true")),
 		Mainnet:    mainnet,
 		Address:    address,
 		PubKey:     domain.PeerPublicKey(pubKey),
@@ -467,6 +471,8 @@ func VerifyIdentityRecord(record SignedIdentityRecord, network domain.NetworkID,
 // IdentityRecordSpec is what the owner states when issuing a record; keys
 // and address come from the identity itself.
 type IdentityRecordSpec struct {
+	// DMDeleteV1 opts in to advertising all four deletion commands.
+	DMDeleteV1 bool
 
 	// DTypes is the declared handler set (docs/protocol/datagram.md §6.1
 	// mechanism 2). Absent when the datagram plane is disabled; explicitly
@@ -520,6 +526,7 @@ func BuildSignedIdentityRecord(owner *identity.Identity, spec IdentityRecordSpec
 		return SignedIdentityRecord{}, err
 	}
 	wire := identityRecordBodyWire{
+		DMDeleteV1: spec.DM && spec.DMDeleteV1,
 		Address:    owner.Address,
 		PubKey:     identity.PublicKeyBase64(owner.PublicKey),
 		DM:         spec.DM,

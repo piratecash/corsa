@@ -94,6 +94,16 @@ const (
 	DMCommandLayerRejected DMCommand = "layer_rejected"
 )
 
+// IsDelete lists the only commands shared by the two deletion transports.
+func (c DMCommand) IsDelete() bool {
+	switch c {
+	case DMCommandMessageDelete, DMCommandMessageDeleteAck,
+		DMCommandConversationDelete, DMCommandConversationDeleteAck:
+		return true
+	}
+	return false
+}
+
 // Valid reports whether the command is a recognised DM command. An
 // empty DMCommand is also valid — it represents a regular DM with no
 // command attached.

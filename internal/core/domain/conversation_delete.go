@@ -24,15 +24,15 @@ import (
 // moment of the click — so that a repeat could not reach messages written
 // since; the boundary was a timestamp from one machine's clock compared
 // against rows stamped by another's, and every way of reconciling those two
-// clocks was wrong in one direction or the other. Removing it removes the
-// problem, and the cost is stated in the same breath: a request that arrives
-// again takes whatever is there again.
+// clocks was wrong in one direction or the other. A short-lived in-memory
+// cache correlates retries across transports. After restart or eviction,
+// a repeat can still erase newer rows.
 //
 // Authorization is the envelope, and only the envelope. The body is sealed to
 // the recipient's box key and the sender's identity is signed with the
 // sender's key, so a request that decrypts and verifies came from the one peer
 // this conversation is with. Nothing else is consulted — not authorship of the
-// rows, not a clock, not a memory of previous requests.
+// rows or a clock. Request IDs only suppress duplicate effects.
 type ConversationDeletePayload struct {
 	RequestID ConversationDeleteRequestID `json:"request_id"`
 }

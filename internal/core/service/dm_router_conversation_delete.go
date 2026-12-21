@@ -1225,6 +1225,7 @@ func (r *DMRouter) wipeTombstoneReaperLoop(ctx context.Context) {
 			// way that set ever shrinks.
 			r.wipeTombstones.Hydrate(ctx, now.UTC())
 			r.wipeTombstones.reap(now.UTC())
+			r.inboundWipes.reap(now)
 			// RELEASE BEFORE SWEEP, and the order is load-bearing. Both look at
 			// pending rows; the sweep destroys the ones past their TTL. If a
 			// release failed and stayed failed for longer than the TTL, sweeping

@@ -109,16 +109,17 @@ func (s *Service) FetchDatagramSummary() (json.RawMessage, error) {
 		// (docs/protocol/datagram.md §6.1): one field would be enough, and the
 		// two are kept so a reader can see at a glance that they agree — the
 		// pair that used to disagree is exactly the bug.
-		"dtypes":            dtypeNames(s.localDatagramDTypes()),
-		"registered_dtypes": dtypeNames(layer.types.DTypes()),
-		"metrics":           diagnostics.Metrics,
-		"admission":         diagnostics.Admission,
-		"queue":             diagnostics.Queue,
-		"replay":            diagnostics.Replay,
-		"reverse":           diagnostics.Reverse,
-		"limits":            diagnostics.Limits,
-		"handlers":          diagnostics.Handlers,
-		"local_senders":     diagnostics.LocalSenders,
+		"dtypes":              dtypeNames(s.localDatagramDTypes()),
+		"registered_dtypes":   dtypeNames(layer.types.DTypes()),
+		"metrics":             diagnostics.Metrics,
+		"admission":           diagnostics.Admission,
+		"queue":               diagnostics.Queue,
+		"replay":              diagnostics.Replay,
+		"reverse":             diagnostics.Reverse,
+		"limits":              diagnostics.Limits,
+		"handlers":            diagnostics.Handlers,
+		"local_senders":       diagnostics.LocalSenders,
+		"transport_selection": s.datagramSelectionStats(),
 		"file_transfer": map[string]any{
 			"unknown_mapping_or_sender": unknownMappingOrSender,
 			"wrong_epoch":               wrongEpoch,

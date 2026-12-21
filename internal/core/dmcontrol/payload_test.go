@@ -420,3 +420,40 @@ func TestAFactRefusesAClockNoStoreCanOrder(t *testing.T) {
 		t.Fatal("a clock past what a store can hold was accepted")
 	}
 }
+
+func TestDeleteDatagramPayload(t *testing.T) {
+	const id = "a1000000-2222-4444-8888-cccccccccccc"
+	for _, tc := range []struct {
+		cmd    domain.DMCommand
+		fields string
+	}{
+		{domain.DMCommandMessageDelete, `{"target_id":"` + id + `"}`},
+		{domain.DMCommandMessageDeleteAck, `{"target_id":"` + id + `","status":"deleted"}`},
+		{domain.DMCommandConversationDelete, `{"request_id":"` + id + `"}`},
+		{domain.DMCommandConversationDeleteAck, `{"request_id":"` + id + `","status":"applied"}`},
+	} {
+		p := Payload{Version: domain.DMControlSchemaVersion, Command: domain.DMControlCommand(tc.cmd), Conversation: domain.ConversationDirect, Data: []byte(tc.fields)}
+		encoded, err := Encode(p)
+		if err != nil || len(encoded) != PayloadBucketBytes {
+			t.Fatalf("encoding %s: %v, len %d", tc.cmd, err, len(encoded))
+		}
+		got, err := Decode(encoded)
+		if err != nil || string(got.Data) != tc.fields || got.Command != p.Command {
+			t.Fatalf("decoding %s: %v %+v", tc.cmd, err, got)
+		}
+	}
+	for _, raw := range []string{
+		`{"cmd":"message_delete","conv":"direct","data":{}}`,
+		`{"cmd":"reactions","cmd":"conversation_delete","conv":"direct","data":{"request_id":"r"}}`,
+		`{"cmd":"conversation_delete","conv":"direct","data":{"request_id":"r"},"d\u0061ta":{"request_id":"s"}}`,
+		`{"cmd":"conversation_delete","conv":"group","CONV":"direct","data":{"request_id":"r"}}`,
+		`{"cmd":"message_delete_ack","conv":"direct","data":{"target_id":"` + id + `","status":"applied"}}`,
+		`{"cmd":"conversation_delete","conv":"group","data":{"request_id":"` + id + `"}}`,
+		`{"cmd":"conversation_delete","conv":"direct","data":{"request_id":"` + id + `","target_id":"` + id + `"}}`,
+		`{"cmd":"conversation_delete_ack","conv":"direct","data":{"request_id":"` + id + `","status":"error","status":"applied"}}`,
+	} {
+		if _, err := Decode([]byte(`{"v":1,` + raw[1:])); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+}

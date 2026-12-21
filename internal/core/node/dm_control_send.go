@@ -683,30 +683,10 @@ func (d *dmControlSender) sendOne(ctx context.Context, peer domain.PeerIdentity,
 		boxKey, ok = d.svc.peerBoxKeyBase64(peer)
 	}
 	if !ok {
-		// Without the peer's box key there is nothing to seal to. This is not a
-		// refusal by the peer — it is a gap in what we know about them — so it
-		// is not remembered as one.
 		log.Debug().Str("peer", peer.String()).Msg("dm_control_skipped_no_box_key")
 		return sendThisFrameOnly
 	}
-	self := domain.PeerIdentityFromWire(d.svc.identity.Address)
-	sealed, err := dmcontrol.Seal(self, peer, boxKey, plain)
-	if err != nil {
-		log.Warn().Err(err).Str("peer", peer.String()).Msg("dm_control_seal_failed")
-		return sendThisFrameOnly
-	}
-	builder, err := d.frameBuilder(layer)
-	if err != nil {
-		log.Warn().Err(err).Msg("dm_control_frame_builder_unavailable")
-		return sendThisFrameOnly
-	}
-	built, err := builder.Build(datagram.RoutedFrameOpts{
-		Dst:         peer,
-		DType:       domain.DTypeDMControl,
-		Class:       domain.DatagramClassControl,
-		RoutePolicy: domain.RoutePolicyBest,
-		Payload:     sealed,
-	})
+	built, err := d.buildFrame(layer, peer, boxKey, plain)
 	if err != nil {
 		log.Warn().Err(err).Str("peer", peer.String()).Msg("dm_control_build_failed")
 		return sendThisFrameOnly
@@ -775,7 +755,14 @@ type dmControlDispatch struct {
 	err     error
 }
 
-// dispatchFrame is the one call into the plane.
+func sendControlFrame(ctx context.Context, layer *datagramLayer, frame protocol.DatagramFrame) datagram.SendOutcome {
+	return layer.pipeline.SendLocal(ctx, datagram.LocalSenderDMControl, datagram.LocalSendOpts{
+		Frame: frame,
+		Avoid: datagram.NoAvoidedNextHop(),
+	})
+}
+
+// dispatchFrame projects the datagram outcome for the reaction outbox.
 func (d *dmControlSender) dispatchFrame(
 	ctx context.Context,
 	layer *datagramLayer,
@@ -784,10 +771,7 @@ func (d *dmControlSender) dispatchFrame(
 	if d.dispatch != nil {
 		return d.dispatch(ctx, frame)
 	}
-	outcome := layer.pipeline.SendLocal(ctx, datagram.LocalSenderDMControl, datagram.LocalSendOpts{
-		Frame: frame,
-		Avoid: datagram.NoAvoidedNextHop(),
-	})
+	outcome := sendControlFrame(ctx, layer, frame)
 	rejection, _ := outcome.Rejection()
 	return dmControlDispatch{
 		kind:      outcome.Kind(),
@@ -795,6 +779,25 @@ func (d *dmControlSender) dispatchFrame(
 		summary:   outcome.String(),
 		err:       outcome.Err(),
 	}
+}
+
+func (d *dmControlSender) buildFrame(layer *datagramLayer, peer domain.PeerIdentity, boxKey string, plain []byte) (protocol.DatagramFrame, error) {
+	self := domain.PeerIdentityFromWire(d.svc.identity.Address)
+	sealed, err := dmcontrol.Seal(self, peer, boxKey, plain)
+	if err != nil {
+		return protocol.DatagramFrame{}, err
+	}
+	builder, err := d.frameBuilder(layer)
+	if err != nil {
+		return protocol.DatagramFrame{}, err
+	}
+	return builder.Build(datagram.RoutedFrameOpts{
+		Dst:         peer,
+		DType:       domain.DTypeDMControl,
+		Class:       domain.DatagramClassControl,
+		RoutePolicy: domain.RoutePolicyBest,
+		Payload:     sealed,
+	})
 }
 
 // frameBuilder builds the signer once. It cannot be built in NewService because

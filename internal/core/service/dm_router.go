@@ -370,6 +370,7 @@ type DMRouter struct {
 	// Entries expire on a TTL (wipeTombstoneTTL); the wipeTombstoneReaperLoop
 	// goroutine launched from Start() prunes stale entries.
 	wipeTombstones *wipeTombstoneSet
+	inboundWipes   inboundWipeCache
 	// beforeDropDeleteIntentForTest runs between the ack handler's read of a
 	// request and its attempt to retire it. Production leaves it nil; a test
 	// installs it to occupy that window, which is the only way to reach the
@@ -1838,6 +1839,9 @@ func (r *DMRouter) Start() {
 
 	// 1. Subscribe to DM-specific ebus events.
 	r.subscribeEvents()
+	if control := r.reactionControl(); control != nil {
+		control.deleteRouter.Store(r)
+	}
 
 	// 2. Startup: load previews, auto-select first peer, seed the monitor.
 	// Tracked: it reads and writes through the chatlog (previews,
@@ -4605,10 +4609,8 @@ func (r *DMRouter) restorePeerUnread(peer domain.PeerIdentity, ids map[domain.Me
 // install their own instead of sleeping.
 //
 // The deletion paths make decisions with it, which is why it matters that they
-// go through here rather than calling time.Now: what a wipe reaches depends on
-// where the requester's boundary lands relative to the moment their request
-// arrived HERE (see wipeBoundaryInOurFrame), and two nodes whose clocks differ
-// is the case that has to be provable in a test.
+// go through here rather than calling time.Now so tests can advance
+// local expiry windows independently of any sender's clock.
 func (r *DMRouter) now() time.Time {
 	if r.presenceClock == nil {
 		// A router built as a bare struct literal — only tests do that, and

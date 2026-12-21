@@ -32,7 +32,8 @@ the default responder can carry one reply with the normal bounded D4 lookup.
 
 ### Opt-in testing
 
-The default is `receive_only`. For in-process tests, call
+The default is `receive_only`. Use [setDatagramPeers](../rpc/datagram.md)
+with `file_transfer`. For in-process tests, call
 `Service.SetFileDatagramCanary(peerIDs...)` on each sending endpoint.
 Calling it without arguments restores the default in place. The allowlist
 is local and ephemeral. A live direct declaration takes priority over a
@@ -2134,7 +2135,8 @@ The datagram scheduler separates control traffic from bulk chunk data.
 ### Выборочная проверка отправки
 
 В режиме по умолчанию `receive_only` узел только принимает файловые
-датаграммы. В тесте вызов `Service.SetFileDatagramCanary(peerIDs...)`
+датаграммы. Для выбора адресатов используйте [setDatagramPeers](../rpc/datagram.md)
+с типом `file_transfer`. В тесте вызов `Service.SetFileDatagramCanary(peerIDs...)`
 на каждом отправляющем узле выбирает адресатов. Вызов без аргументов
 возвращает обычную отправку без перезапуска. Список хранится в памяти.
 Адресат должен объявить `file_transfer` в текущей прямой сессии или,

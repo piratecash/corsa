@@ -244,6 +244,9 @@ const (
 	// cap and falls back to per-identity v1 for the rest.
 	CapMeshPoisonReverseV2 Capability = "mesh_poison_reverse_v2"
 
+	// CapDMDeleteV1 covers the two deletion requests and their ACKs inside dm_control.
+	CapDMDeleteV1 Capability = "dm_delete_v1"
+
 	// CapMeshDatagramV1 gates the datagram transport layer as an
 	// ENDPOINT: the node understands the `datagram` envelope, accepts
 	// datagrams addressed to it and sends its own
@@ -280,7 +283,7 @@ func (c Capability) String() string { return string(c) }
 func ParseCapability(s string) (Capability, bool) {
 	c := Capability(strings.ToLower(s))
 	switch c {
-	case CapOverlayFindNodeV1, CapOverlayResponderV1, CapOverlayXORRelayV1, CapOverlayDMV1, CapLocalD2SampleV1, CapOverlayXORSampleV1, CapSignedReceiptAckV1, CapSignedDirectDeliveryV1, CapSignedDirectReceiptsV1, CapDirectDMV2, CapMeshRelayV1, CapMeshRoutingV1, CapMeshRoutingV2, CapFileTransferV1, CapMeshRouteProbeV1, CapMeshRouteQueryV1, CapMeshRouteSyncV1, CapMeshRoutingV3, CapMeshAttestedLinksV1, CapMeshPoisonReverseV1, CapMeshPoisonReverseV2, CapMeshDatagramV1, CapMeshDatagramTransitV1:
+	case CapOverlayFindNodeV1, CapOverlayResponderV1, CapOverlayXORRelayV1, CapOverlayDMV1, CapLocalD2SampleV1, CapOverlayXORSampleV1, CapSignedReceiptAckV1, CapSignedDirectDeliveryV1, CapSignedDirectReceiptsV1, CapDirectDMV2, CapMeshRelayV1, CapMeshRoutingV1, CapMeshRoutingV2, CapFileTransferV1, CapMeshRouteProbeV1, CapMeshRouteQueryV1, CapMeshRouteSyncV1, CapMeshRoutingV3, CapMeshAttestedLinksV1, CapMeshPoisonReverseV1, CapMeshPoisonReverseV2, CapMeshDatagramV1, CapMeshDatagramTransitV1, CapDMDeleteV1:
 		return c, true
 	default:
 		return "", false

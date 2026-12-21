@@ -79,6 +79,7 @@ func TestReceiptDatagramEndToEnd(t *testing.T) {
 	}{
 		{name: "direct_default"},
 		{name: "direct_new_seen", sendSeen: true},
+		{name: "direct_both_selected", sendSeen: true, sendAck: true},
 		{name: "relay_without_handler", relayed: true, sendSeen: true, sendAck: true},
 		{name: "relay_default_ack", relayed: true, sendSeen: true},
 	} {
@@ -134,6 +135,18 @@ func checkReceiptDatagramExchange(t *testing.T, relay *Service, sendSeen, sendAc
 	at := time.Now().UTC().Truncate(time.Second)
 	ref := domain.MessageRef{Topic: "dm", ID: string(id), Sender: author.Address(), Recipient: reader.Address()}
 	wire := sealLayeredDMForTest(t, author.identity, reader.identity, ref, "receipt via relay", at)
+	// Select only when a case requires it. This exercises the production
+	// receipt sender, including per-peer support from handshake or identity.
+	if sendSeen {
+		if err := reader.SetDatagramPeers(domain.DTypeDeliveryReceipt, domain.PeerIdentityFromWire(author.Address())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sendAck {
+		if err := author.SetDatagramPeers(domain.DTypeDeliveryReceipt, domain.PeerIdentityFromWire(reader.Address())); err != nil {
+			t.Fatal(err)
+		}
+	}
 	env := protocol.Envelope{Topic: ref.Topic, ID: id, Sender: ref.Sender, Recipient: ref.Recipient, Flag: protocol.MessageFlagSenderDelete,
 		Payload: []byte(wire), CreatedAt: at, ReceiptSignature: domain.ReceiptSignatureLayeredStrict}
 	wantStatus := func(status domain.DeliveryStatus, pending bool) {
@@ -149,9 +162,9 @@ func checkReceiptDatagramExchange(t *testing.T, relay *Service, sendSeen, sendAc
 		})
 	}
 	delivered := protocol.DeliveryReceipt{MessageID: id, Sender: reader.Address(), Recipient: author.Address(), Status: protocol.ReceiptStatusDelivered, DeliveredAt: at, NegotiatedSignature: true}
+	msg := incomingMessage{ID: id, Topic: ref.Topic, Sender: ref.Sender, Recipient: ref.Recipient, Flag: env.Flag, CreatedAt: at, Body: wire}
 	var forwarded uint64
 	if relay == nil {
-		msg := incomingMessage{ID: id, Topic: ref.Topic, Sender: ref.Sender, Recipient: ref.Recipient, Flag: env.Flag, CreatedAt: at, Body: wire}
 		if ok, _, code := author.storeIncomingMessage(ctx, msg, true); !ok || code != "" {
 			t.Fatalf("send: %v %s", ok, code)
 		}
@@ -180,9 +193,11 @@ func checkReceiptDatagramExchange(t *testing.T, relay *Service, sendSeen, sendAc
 		forwarded = relay.datagramMetrics.Snapshot().Forwarded
 		checkWrongReceiptEnvelope(t, author, reader, ref, delivered)
 		wantStatus(chatlog.StatusSent, true)
-		if err := reader.sendReceiptDatagram(ctx, delivered); err != nil {
-			t.Fatal(err)
+		receipt, ok := reader.prepareOwnDeliveryReceipt(ctx, delivered, true)
+		if !ok {
+			t.Fatal("sign delivered")
 		}
+		reader.distributeReceipt(receipt)
 	}
 	wantStatus(chatlog.StatusDelivered, false)
 
@@ -212,41 +227,61 @@ func checkReceiptDatagramExchange(t *testing.T, relay *Service, sendSeen, sendAc
 	if rows, err := inbox.UnconfirmedSeen(); err != nil || len(rows) != 1 {
 		t.Fatalf("before confirmation: %d, %v", len(rows), err)
 	}
+	reader.distributeReceipt(seen)
+	wantStatus(chatlog.StatusSeen, false)
+	wantAck()
 	if sendAck {
-		// An ACK in flight can arrive before a retransmission of seen.
-		// Make sure this is what clears the journal, independently of
-		// the default ACK triggered by that retransmission.
-		ack := protocol.DeliveryReceipt{MessageID: id, Sender: author.Address(), Recipient: reader.Address(), Status: protocol.ReceiptStatusSeenAck, DeliveredAt: at}
-		if err := author.sendReceiptDatagram(ctx, ack); err != nil {
-			t.Fatal(err)
-		}
-		wantAck()
-		waitFor(t, 5*time.Second, "explicit seen_ack", func() bool { return receiptDatagramCounts(reader).Accepted == 1 })
+		waitFor(t, 5*time.Second, "selected seen_ack", func() bool {
+			return receiptDatagramAttempts(author) == 1 && receiptDatagramCounts(reader).Accepted == 1
+		})
+	} else if receiptDatagramAttempts(author) != 0 || receiptDatagramCounts(reader).Calls != 0 {
+		t.Fatal("ordinary ack unexpectedly used a datagram")
 	}
 	if sendSeen {
-		if err := reader.sendReceiptDatagram(ctx, seen); err != nil {
-			t.Fatal(err)
+		// In the relayed fixture the original delivered was also selected.
+		// A real D4 delivery, however, must reply on its own stream.
+		n := uint64(1)
+		if relay != nil {
+			n++
 		}
-	} else {
-		reader.distributeReceipt(seen)
-	}
-	wantStatus(chatlog.StatusSeen, false)
-	if !sendAck {
-		wantAck()
-		if receiptDatagramAttempts(author) != 0 || receiptDatagramCounts(reader).Calls != 0 {
-			t.Fatal("ordinary ack unexpectedly used a datagram")
-		}
+		waitFor(t, 5*time.Second, "selected receipt datagrams", func() bool {
+			return receiptDatagramCounts(author).Accepted == n
+		})
 	}
 	if relay == nil && sendSeen {
 		// D4 already confirmed delivery. A later datagram for that
 		// status is a duplicate, even if it arrives after seen.
-		if err := reader.sendReceiptDatagram(ctx, delivered); err != nil {
-			t.Fatal(err)
+		receipt, ok := reader.prepareOwnDeliveryReceipt(ctx, delivered, true)
+		if !ok {
+			t.Fatal("sign delivered")
 		}
+		reader.distributeReceipt(receipt)
 		waitFor(t, 5*time.Second, "delivered deduplicated across transports", func() bool {
 			return receiptDatagramCounts(author).Accepted == 2
 		})
 		wantStatus(chatlog.StatusSeen, false)
+	}
+	if relay == nil && sendAck {
+		// Model an ACK dropped after queueing. Both selections are still
+		// active. A repeated DM, the scheduled seen, and the reply to its
+		// duplicate must all use the ordinary path, not the lost route.
+		before := receiptDatagramAttempts(reader)
+		msg.receiptPolicy = domain.ReceiptSignatureLayeredStrict
+		reader.resendDeliveryReceipt(ctx, msg)
+		ack, ok := author.prepareOwnDeliveryReceipt(ctx, protocol.DeliveryReceipt{
+			MessageID: id, Sender: author.Address(), Recipient: reader.Address(), Status: protocol.ReceiptStatusSeenAck, DeliveredAt: at,
+		}, true)
+		if !ok || !reader.receiptAlreadySeen(ack) {
+			t.Fatal("expected a signed ACK in the dedup set")
+		}
+		reader.deliveryMu.Lock()
+		reader.seenReceipts.Delete(receiptKeyOf(ack))
+		reader.registerAwaitingSeenAckLocked(seen, time.Now().Add(-time.Hour))
+		reader.deliveryMu.Unlock()
+		wantAck()
+		if receiptDatagramAttempts(reader) != before || receiptDatagramAttempts(author) != 1 {
+			t.Fatal("a receipt retry used the silently lost datagram path")
+		}
 	}
 	if !sendSeen && receiptDatagramAttempts(reader) != 0 {
 		t.Fatal("ordinary sends used receipt datagrams")

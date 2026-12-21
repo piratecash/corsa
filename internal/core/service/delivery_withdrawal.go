@@ -31,6 +31,9 @@ type withdrawalBacklog struct {
 	mu    sync.Mutex
 	owed  map[domain.PeerIdentity]map[domain.MessageID]struct{}
 	noted time.Time
+	// A retry removed from owed still prevents an applied ACK until the
+	// withdrawal succeeds or has been requeued.
+	retrying map[domain.PeerIdentity]int
 }
 
 func newWithdrawalBacklog() *withdrawalBacklog {
@@ -66,7 +69,7 @@ func (b *withdrawalBacklog) owes(peer domain.PeerIdentity) bool {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return len(b.owed[peer]) > 0
+	return len(b.owed[peer]) > 0 || b.retrying[peer] > 0
 }
 
 // take removes and returns everything owed, so a pass that fails can
@@ -77,6 +80,9 @@ func (b *withdrawalBacklog) take() map[domain.PeerIdentity][]domain.MessageID {
 	if len(b.owed) == 0 {
 		return nil
 	}
+	if b.retrying == nil {
+		b.retrying = make(map[domain.PeerIdentity]int)
+	}
 	taken := make(map[domain.PeerIdentity][]domain.MessageID, len(b.owed))
 	for peer, ids := range b.owed {
 		list := make([]domain.MessageID, 0, len(ids))
@@ -84,9 +90,19 @@ func (b *withdrawalBacklog) take() map[domain.PeerIdentity][]domain.MessageID {
 			list = append(list, id)
 		}
 		taken[peer] = list
+		b.retrying[peer]++
 	}
 	clear(b.owed)
 	return taken
+}
+
+func (b *withdrawalBacklog) finishRetry(peer domain.PeerIdentity) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.retrying[peer]--
+	if b.retrying[peer] == 0 {
+		delete(b.retrying, peer)
+	}
 }
 
 func (b *withdrawalBacklog) size() int {
@@ -135,7 +151,9 @@ func (r *DMRouter) retryOwedWithdrawals(ctx context.Context) {
 		// note() on failure puts them straight back, so a peer whose node
 		// path stays broken is retried at the sweep's cadence rather than
 		// forgotten.
-		if err := r.withdrawDeletedDeliveries(ctx, peer, ids); err == nil {
+		err := r.withdrawDeletedDeliveries(ctx, peer, ids)
+		r.withdrawals.finishRetry(peer)
+		if err == nil {
 			// A success on this path says a deletion completed, and names the
 			// peer whose conversation it was: same gate and same digest as
 			// every other line of its kind.

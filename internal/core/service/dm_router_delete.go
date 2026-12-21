@@ -470,7 +470,7 @@ func (r *DMRouter) dispatchScheduledDelete(ctx context.Context, store *chatlog.S
 	nextAttemptAt := now.Add(deleteIntentBackoff(attempts))
 
 	if intent.Kind == chatlog.DeleteIntentConversation {
-		if err := r.dispatchConversationDelete(ctx, intent.Peer, intent.RequestID); err != nil {
+		if err := r.dispatchConversationDelete(ctx, intent.Peer, intent.RequestID, attempts == 1); err != nil {
 			log.Debug().Err(err).
 				Str("peer", logID(intent.Peer.String())).
 				Str("request_id", logID(string(intent.RequestID))).
@@ -485,7 +485,7 @@ func (r *DMRouter) dispatchScheduledDelete(ctx context.Context, store *chatlog.S
 		return
 	}
 
-	if err := r.dispatchMessageDelete(ctx, intent.Peer, intent.MessageID); err != nil {
+	if err := r.dispatchMessageDelete(ctx, intent.Peer, intent.MessageID, attempts == 1); err != nil {
 		log.Debug().Err(err).
 			Str("target", logID(string(intent.MessageID))).
 			Str("peer", logID(intent.Peer.String())).
@@ -936,7 +936,7 @@ func optionalTimeOrUnset(at time.Time) domain.OptionalTime {
 // entry points; when set, this method delegates to that function and
 // skips payload encoding + SendControlMessage entirely. Production
 // code leaves r.dispatchControlDeleteFn nil and runs the real path.
-func (r *DMRouter) dispatchMessageDelete(ctx context.Context, peer domain.PeerIdentity, target domain.MessageID) error {
+func (r *DMRouter) dispatchMessageDelete(ctx context.Context, peer domain.PeerIdentity, target domain.MessageID, first bool) error {
 	if r.dispatchControlDeleteFn != nil {
 		return r.dispatchControlDeleteFn(ctx, peer, target)
 	}
@@ -944,10 +944,7 @@ func (r *DMRouter) dispatchMessageDelete(ctx context.Context, peer domain.PeerId
 	if err != nil {
 		return fmt.Errorf("marshal message_delete payload: %w", err)
 	}
-	if _, err := r.client.SendControlMessage(ctx, peer, domain.DMCommandMessageDelete, payload); err != nil {
-		return err
-	}
-	return nil
+	return r.sendDeletion(ctx, peer, domain.DMCommandMessageDelete, payload, first)
 }
 
 // ---------------------------------------------------------------------------
@@ -1026,7 +1023,7 @@ func (r *DMRouter) handleInboundMessageDelete(envelopeSender domain.PeerIdentity
 	}
 
 	status := r.applyInboundDelete(envelopeSender, payload.TargetID)
-	r.replyMessageDeleteAck(envelopeSender, payload.TargetID, status)
+	r.replyMessageDeleteAck(envelopeSender, payload.TargetID, status, false)
 }
 
 // applyInboundDelete is the authorization core. Pure decision logic on
@@ -1224,7 +1221,7 @@ func authorizedToDelete(flag protocol.MessageFlag, envelopeSender, targetSender,
 // fails we log and move on; the requester will retry message_delete
 // and we will reply again idempotently (every status the recipient
 // reports is reproducible).
-func (r *DMRouter) replyMessageDeleteAck(peer domain.PeerIdentity, target domain.MessageID, status domain.MessageDeleteStatus) {
+func (r *DMRouter) replyMessageDeleteAck(peer domain.PeerIdentity, target domain.MessageID, status domain.MessageDeleteStatus, viaDatagram bool) {
 	payload, err := domain.MarshalMessageDeleteAckPayload(domain.MessageDeleteAckPayload{
 		TargetID: target,
 		Status:   status,
@@ -1237,7 +1234,7 @@ func (r *DMRouter) replyMessageDeleteAck(peer domain.PeerIdentity, target domain
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, err := r.client.SendControlMessage(ctx, peer, domain.DMCommandMessageDeleteAck, payload); err != nil {
+	if err := r.sendDeletion(ctx, peer, domain.DMCommandMessageDeleteAck, payload, viaDatagram); err != nil {
 		log.Warn().Err(err).
 			Str("target", logID(string(target))).
 			Str("peer", logID(peer.String())).
@@ -1277,12 +1274,16 @@ func (r *DMRouter) handleInboundMessageDeleteAck(envelopeSender domain.PeerIdent
 		return
 	}
 
+	_, _ = r.settleMessageDeleteAck(envelopeSender, ack)
+}
+
+func (r *DMRouter) settleMessageDeleteAck(envelopeSender domain.PeerIdentity, ack domain.MessageDeleteAckPayload) (bool, error) {
 	store := r.client.chatlog.Store()
 	if store == nil {
 		log.Warn().
 			Str("target", logID(string(ack.TargetID))).
 			Msg("dm_router: message_delete_ack: chatlog store unavailable; intent left scheduled")
-		return
+		return false, errDeleteRouterUnavailable
 	}
 	ctx := r.opContext()
 
@@ -1291,14 +1292,14 @@ func (r *DMRouter) handleInboundMessageDeleteAck(envelopeSender domain.PeerIdent
 		log.Warn().Err(err).
 			Str("target", logID(string(ack.TargetID))).
 			Msg("dm_router: message_delete_ack: intent lookup failed; the sweep will re-issue")
-		return
+		return false, err
 	}
 	if !found {
 		log.Debug().
 			Str("target", logID(string(ack.TargetID))).
 			Str("status", string(ack.Status)).
 			Msg("dm_router: message_delete_ack for an unknown intent; dropping")
-		return
+		return false, nil
 	}
 	// Cross-check: the ack must come from the peer we addressed. A
 	// peer cannot ack on behalf of someone else, and the intent stays
@@ -1309,7 +1310,7 @@ func (r *DMRouter) handleInboundMessageDeleteAck(envelopeSender domain.PeerIdent
 			Str("expected_peer", logID(intent.Peer.String())).
 			Str("actual_envelope_sender", logID(envelopeSender.String())).
 			Msg("dm_router: message_delete_ack from unexpected peer; intent kept")
-		return
+		return false, nil
 	}
 
 	if ack.Status.IsTransient() {
@@ -1327,7 +1328,7 @@ func (r *DMRouter) handleInboundMessageDeleteAck(envelopeSender domain.PeerIdent
 			Str("peer", logID(envelopeSender.String())).
 			Int("attempts", intent.Attempts).
 			Msg("dm_router: message_delete_ack: peer reported a transient failure; intent kept")
-		return
+		return true, nil
 	}
 
 	if ack.Status.IsTerminalSuccess() {
@@ -1362,7 +1363,7 @@ func (r *DMRouter) handleInboundMessageDeleteAck(envelopeSender domain.PeerIdent
 			log.Warn().Err(err).
 				Str("target", logID(string(ack.TargetID))).
 				Msg("dm_router: message_delete_ack: the local copy could not be removed; keeping the request so the sweep retries")
-			return
+			return false, err
 		}
 		if removed {
 			// A row that came BACK after its refusal expired and is being
@@ -1395,7 +1396,7 @@ func (r *DMRouter) handleInboundMessageDeleteAck(envelopeSender domain.PeerIdent
 			Str("status", string(ack.Status)).
 			Msg("dm_router: message_delete_ack for a request the wipe carries; the wipe answers for it")
 		r.refreshPendingDeleteCounts()
-		return
+		return true, nil
 	}
 	if err != nil {
 		// The request is still on disk, so the sweep will ask again and the
@@ -1406,7 +1407,7 @@ func (r *DMRouter) handleInboundMessageDeleteAck(envelopeSender domain.PeerIdent
 			Str("target", logID(string(ack.TargetID))).
 			Msg("dm_router: message_delete_ack: dropping the request failed; it stays scheduled and the outcome is not published")
 		r.refreshPendingDeleteCounts()
-		return
+		return false, err
 	}
 	if !settled {
 		// The row went while this answer was in flight — the wipe that carried
@@ -1419,7 +1420,7 @@ func (r *DMRouter) handleInboundMessageDeleteAck(envelopeSender domain.PeerIdent
 			Str("status", string(ack.Status)).
 			Msg("dm_router: message_delete_ack for a request that was already retired; dropping")
 		r.refreshPendingDeleteCounts()
-		return
+		return true, nil
 	}
 	// The truncation is attempted here, and its FAILURE does not stop the
 	// outcome from being published.
@@ -1468,6 +1469,7 @@ func (r *DMRouter) handleInboundMessageDeleteAck(envelopeSender domain.PeerIdent
 		Abandoned: false,
 		Attempts:  intent.Attempts,
 	})
+	return true, nil
 }
 
 // publishMessageDeleteOutcome forwards the terminal outcome onto the

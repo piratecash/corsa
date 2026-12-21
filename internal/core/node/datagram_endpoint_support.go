@@ -15,7 +15,7 @@ func (s *Service) datagramTypeConfirmed(layer *datagramLayer, peer domain.PeerId
 		return supports
 	}
 	_, body, ok := s.trust.recordFor(layer.network, peer)
-	return ok && body.DM && slices.Contains(body.DTypes.Types(), dtype)
+	return ok && body.DM && slices.Contains(body.DTypes.Types(), dtype) && (dtype != domain.DTypeDMControl || body.DMDeleteV1)
 }
 
 // Check *all* live sessions before consulting records. Filtering by capability
@@ -32,6 +32,9 @@ func (s *Service) directDatagramSupport(peer domain.PeerIdentity, dtype domain.D
 		if _, ok := sess.provenIdentity(); !ok || !hasCapability(sess.capabilities, domain.CapMeshDatagramV1) {
 			continue
 		}
+		if dtype == domain.DTypeDMControl && !hasCapability(sess.capabilities, domain.CapDMDeleteV1) {
+			continue
+		}
 		health := s.health[s.resolveHealthAddress(sess.address)]
 		if (after.IsZero() || health != nil && health.LastConnectedAt.After(after)) && datagramDeclaredDTypes(sess.declarations).Supports(dtype) {
 			return true, true
@@ -43,6 +46,9 @@ func (s *Service) directDatagramSupport(peer domain.PeerIdentity, dtype domain.D
 		}
 		live = true
 		if !s.connProvenLocked(info.id) || !info.HasCapability(domain.CapMeshDatagramV1) {
+			return true
+		}
+		if dtype == domain.DTypeDMControl && !info.HasCapability(domain.CapDMDeleteV1) {
 			return true
 		}
 		health := s.health[s.resolveHealthAddress(info.address)]

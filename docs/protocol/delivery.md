@@ -16,9 +16,10 @@ Each direct message has one receipt policy (`domain.ReceiptSignaturePolicy`), de
 
 With datagrams enabled, the node declares `delivery_receipt` in the
 handshake and its signed [identity record](identity-lookup.md). The default
-is **receive only**. Normal sends, retries and replies to `seen` keep their
-existing transport. A test can select one destination explicitly after
-confirming its declaration. Protocol version 33 alone does not imply support.
+is **receive only**. For [selected destinations](../rpc/datagram.md), the first
+local signed DM v1 `delivered`, `seen` or `seen_ack` may use a datagram.
+Retries, replies to duplicates, strict DM v2 and replies bound to a D4 stream
+use the original transport. Protocol 33 alone does not imply support.
 
 A [routed datagram](datagram.md) in class `control` carries a sealed
 234-byte payload before transport encoding. The source signs the frame.
@@ -257,9 +258,11 @@ sequenceDiagram
 
 При включённых датаграммах узел объявляет `delivery_receipt` в рукопожатии
 и подписанной [записи узла](identity-lookup.md). По умолчанию включён
-**только приём**. Отправка, повторы и ответы на `seen` идут прежним путём.
-В тестах можно явно выбрать получателя, который объявил поддержку типа.
-Версии протокола 33 для этого недостаточно.
+**только приём**. Для [выбранных контактов](../rpc/datagram.md) первую
+подписанную квитанцию DM v1 (`delivered`, `seen` или `seen_ack`) можно
+отправить датаграммой. Повторы, ответы на дубликаты, строгий DM v2 и ответы
+в том же потоке D4 идут прежним путём. Версия 33 сама по себе не подтверждает
+поддержку квитанций в датаграммах.
 
 Подписанная [датаграмма](datagram.md) режима `routed` и класса `control`
 несёт 234 байта до транспортного кодирования. Посредники видят тип,

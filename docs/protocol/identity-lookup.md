@@ -96,6 +96,10 @@ Rules:
   The registered `file_transfer` type declares that the owner accepts signed
   routed file commands. It does not change how the owner initiates transfers.
   Neither the protocol version nor `file_transfer_v1` implies this type.
+- **`dm_delete_v1`** is an optional boolean. Only literal `true` with `dm=true`
+  and `dm_control` in `dtypes` declares support for both [deletion commands
+  and their replies](../dm-commands.md). A live session takes precedence and
+  must itself declare the capability and the type. The flag is unnecessary for reactions.
 - **`min_session` is optional:** the lowest session version the owner
   accepts — `1` the legacy session, `2` the secure session v2
   ([session_v2.md](session_v2.md), "The minimum session version in the
@@ -1010,6 +1014,10 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   Тип `file_transfer` в записи означает готовность принимать подписанные
   файловые датаграммы. Он не меняет исходящий транспорт владельца.
   Номер протокола и `file_transfer_v1` сами по себе эту поддержку не подтверждают.
+- **`dm_delete_v1`** — необязательное логическое поле. Только значение `true`
+  вместе с `dm=true` и типом `dm_control` в `dtypes` подтверждает поддержку
+  [удаления и ответов](../dm-commands.md). Если есть прямая сессия, проверяются
+  её собственные объявления типа и возможности. Для реакций этот признак не нужен.
 - **`min_session` необязателен:** наименьшая версия сессии, которую
   владелец принимает, — `1` legacy-сессия, `2` защищённая сессия v2
   ([session_v2.md](session_v2.md), «Минимальная версия сессии в записи»).
