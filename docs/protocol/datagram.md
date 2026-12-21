@@ -1837,46 +1837,29 @@ migration this is a question of correctness rather than optimisation:
   no handlers emits `[]`, anything else is emitted whole. Only a node that does
   not speak the envelope emits nothing.
 
-**Mechanism 2 — a `dtypes` list in the owner's identity record**, signed by the
-owner: which types the node handles. It says the same thing the handshake field
-says, for a node that is not a direct peer. **The publishing half is
-implemented:** every endpoint signs its handshake set into its own record
-(`docs/protocol/identity-lookup.md` §2), re-issues the record under a new `seq`
-whenever the set changes, and pushes it to each new session peer that declares
-`push_identity`. **The reading
-half is not:** a received record's `dtypes` is parsed and stored, but no send
-decision consults it yet — the handshake set is the only one that gates a send
-(§8). The freshness rules below are the contract that reading half must satisfy
-when it lands.
+**Mechanism 2 — the owner's signed identity record.** The owner publishes
+`dtypes` and reissues the record with a new `seq` when its declaration changes.
+For [explicitly selected peers](../rpc/datagram.md), all sendable direct sessions
+must prove the peer and declare the type. A contradictory handshake takes
+precedence over a cached record. Without a direct connection the sender checks
+the current verified record. Both deletion and recovery use `dm_control`.
+Deletion requires `dm_delete_v1` and recovery requires `dm_recovery_v1`.
+Neither flag implies the other.
 
-**The record carries `dtypes` and nothing beside it.** It used to be a PAIR —
-`dtypes` plus a `caps` list of profile capabilities — because `req_caps` made
-path capabilities part of every send decision. Both the field and the profile
-registry behind it are gone (§2.3), so there is one list, one meaning and one
-freshness question. The two **role** names of §6 are not part of it either: they
-are advertised whenever the plane is up, whatever the registry holds.
+A live push by the owner, a verified live identity lookup or a D4 response
+confirms the exact signed body for less than 24 hours. The clock is local and
+volatile. Loading a record from disk, rereading the cache or replacing the body
+does not extend the confirmation. The last direct disconnect revokes support.
+An explicit refusal or an observed delivery timeout invalidates the affected
+selection for that peer. A new session or fresh proof can restore it.
 
-**Mechanism 3 — legacy fallback.** Until the destination has confirmed support
-by one of the two mechanisms above, the old command is sent.
-
-**A confirmation must have freshness, or the mechanism breaks on a
-downgrade.** A signed record stays cryptographically valid after the node has
-rolled back to a build without the type: a remote sender would keep reading the
-stale record from disk and sending a datagram nobody there can handle — a silent
-drop instead of a legacy fallback. Hence:
-
-- **a live handshake always beats a record.** For a direct peer the handshake
-  set is the single source of truth, and it is fresh by construction;
-- **a negative live answer cancels a positive cached confirmation** immediately,
-  not by TTL;
-- **a mandatory migration to a remote target requires a fresh authoritative
-  confirmation**, not any record lying on disk;
-- **a confirmation has a limited lifetime** (a day, to start with), and any sign
-  of non-delivery — an application-level timeout, a disconnect, a refusal —
-  zeroes it at once. **The unit of confirmation is one `dtype` from one
-  authoritative record**;
-- **if a confirmation cannot be refreshed, the legacy command is used.** The
-  default is conservative: unproven support equals no support.
+**Mechanism 3 — fallback.** With no current proof the sender uses the ordinary
+transport immediately. An active send may also start a background D4 lookup
+within the existing FIND_NODE budget. The node runs at most one such refresh
+and starts at most one every 30 seconds. Diagnostics never start one.
+No route or a definite rejection allows immediate fallback. An accepted handoff
+or an uncertain write never causes a parallel second copy. The original owner
+of the operation controls retries.
 
 **Retiring a legacy command is a correctness criterion, not a statistical one.**
 Exactly two are admissible:
@@ -2063,7 +2046,7 @@ both network directions, the scheduler runs over the node's route and session
 adapters, and the queue, the reverse table and the replay cache are swept on
 their own schedules — and the type registry holds exactly `get_identity`,
 `post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`),
-`dm_control` (reactions and [deletions](../dm-commands.md)), `delivery_receipt` ([encrypted receipts](delivery.md)),
+`dm_control` (reactions, [deletions and recovery notices](../dm-commands.md)), `delivery_receipt` ([encrypted receipts](delivery.md)),
 `file_transfer` ([file commands](file_transfer.md)) and `key_material` (`docs/protocol/layered-encryption.md` §17 —
 one self-paired type in the `request` and `response` modes, `AnswersTo` naming
 itself). A datagram addressed to this node with any other `dtype` ends as
@@ -2099,10 +2082,7 @@ profile stores, the transit hooks, the type interceptor, the attempt machine and
 path memory, recovery and the boot generation. A new endpoint protocol is a new
 `dtype` and new `payload` bytes (§2.3).
 
-**Not implemented today, and genuinely future work:** any auth version other
-than `av = 1`; and any send decision based on another node's identity-record
-`dtypes`, together with the freshness rules of §6.1 mechanism 2. The record
-already carries the owner's set; nothing reads it for routing yet.
+Only `av = 1` is implemented.
 
 ---
 
@@ -3917,46 +3897,30 @@ misconfig или попытка захвата трафика. Это кап, а
   обработчиков выводит `[]`, всё остальное выводится полным списком. Ничего не
   выводит только узел, который не говорит на этом конверте.
 
-**Механизм 2 — список `dtypes` в подписанной записи identity владельца**: какие
-типы узел умеет обрабатывать. Он говорит то же, что поле рукопожатия, но про
-узел, который не является прямым пиром. **Публикующая половина реализована:**
-каждый конечный узел подписывает набор из своего рукопожатия в собственную запись
-(`docs/protocol/identity-lookup.md` §2), перевыпускает запись с новым `seq` при
-любом изменении набора и отправляет её каждому новому пиру сессии, объявившему
-`push_identity`. **Читающая
-половина — нет:** `dtypes` полученной записи разбирается и сохраняется, но ни
-одно решение об отправке его пока не учитывает — отправку ограничивает только
-набор из рукопожатия (§8). Правила свежести ниже — контракт, которому обязана
-удовлетворять читающая половина, когда появится.
+**Механизм 2 — подписанная запись владельца.** Владелец публикует `dtypes`
+и при изменении объявления выпускает запись с новым `seq`. Для
+[явно выбранных контактов](../rpc/datagram.md) каждая пригодная для отправки
+прямая сессия должна подтверждать личность пира и поддержку типа. Отрицательный
+ответ при рукопожатии имеет приоритет над сохранённой записью. Если прямой связи
+нет, отправитель проверяет текущую подписанную запись получателя. Удаление
+и уведомления о проблемах расшифровки используют `dm_control`. Для удаления
+нужен `dm_delete_v1`, для уведомлений нужен независимый признак `dm_recovery_v1`.
 
-**Запись несёт `dtypes` и ничего рядом.** Раньше это была ПАРА — `dtypes` плюс
-список `caps` профильных возможностей, — потому что `req_caps` делал возможности
-пути частью каждого решения об отправке. И поля, и стоявшего за ним реестра
-профилей больше нет (§2.3), поэтому список один, смысл один и вопрос свежести
-один. Два **ролевых** имени из §6 в него тоже не входят: они рекламируются
-всегда, когда плоскость поднята, независимо от содержимого реестра.
+Подтверждение относится к точному подписанному содержимому записи и действует
+менее 24 часов с момента получения от владельца по прямой сессии, через
+проверенный запрос идентичности или через D4. Время хранится только в памяти.
+Загрузка с диска, чтение кэша и замена содержимого не продлевают подтверждение.
+Разрыв последней прямой сессии сбрасывает поддержку. Явный отказ или обнаруженный
+таймаут доставки сбрасывает выбор для соответствующей группы команд этого пира.
+Поддержку можно подтвердить заново через новую сессию или свежий ответ.
 
-**Механизм 3 — legacy-fallback.** Пока адресат не подтвердил поддержку одним из
-двух способов выше, отправляется старая команда.
-
-**У подтверждения обязана быть свежесть, иначе механизм ломается откатом.**
-Подписанная запись остаётся криптографически валидной после того, как узел
-откатился на сборку без типа: удалённый отправитель продолжит читать старую
-запись с диска и слать датаграмму, которую там уже некому обработать, —
-молчаливый дроп вместо legacy-fallback. Отсюда:
-
-- **live-рукопожатие всегда приоритетнее записи.** Для прямого пира набор из
-  рукопожатия — единственный источник истины, и он свеж по построению;
-- **отрицательный live-ответ отменяет положительное кэшированное
-  подтверждение** немедленно, а не по TTL;
-- **обязательная миграция к удалённой цели требует свежего authoritative-
-  подтверждения**, а не любой записи, лежащей на диске;
-- **у подтверждения ограниченный срок жизни** (стартовое значение — сутки), и
-  любой признак недоставки — таймаут прикладного подтверждения, разрыв, отказ —
-  обнуляет его немедленно. **Единица подтверждения — один `dtype` из одной
-  authoritative-записи**;
-- **не удалось обновить подтверждение — идёт легаси-команда.** Дефолт
-  консервативный: недоказанная поддержка равна отсутствию поддержки.
+**Механизм 3 — обычный транспорт.** Без подтверждения отправитель сразу
+использует прежний канал. При отправке узел может параллельно обновить запись
+через D4 в рамках общего лимита FIND_NODE. Одновременно выполняется один такой
+запрос на узел, запуски разделены минимум 30 секундами. Диагностика запросов
+не создаёт. При отсутствии маршрута или однозначном отказе можно сразу
+использовать прежний канал. После постановки в очередь или записи с неизвестным
+результатом параллельной копии нет. Повторы остаются у исходного отправителя.
 
 **Критерий снятия легаси — корректностный, а не статистический.** Допустимы
 ровно два:
@@ -4140,7 +4104,7 @@ payload, а по одному заголовку эту проверку сде�
 сессий, а очередь, таблица reverse-состояния и кэш реплея подчищаются по
 собственным расписаниям, — и реестр типов содержит ровно `get_identity`,
 `post_identity`, `push_identity` (`docs/protocol/identity-lookup.md`),
-`dm_control` (реакции и [удаление](../dm-commands.md)), `delivery_receipt` ([зашифрованные квитанции](delivery.md)),
+`dm_control` (реакции, [удаление и уведомления о сбоях расшифровки](../dm-commands.md)), `delivery_receipt` ([зашифрованные квитанции](delivery.md)),
 `file_transfer` ([файловые команды](file_transfer.md)) и `key_material` (`docs/protocol/layered-encryption.md` §17 —
 один тип в паре сам с собой, в режимах `request` и `response`, `AnswersTo`
 называет его самого). Датаграмма, адресованная этому узлу с любым другим `dtype`,
@@ -4176,8 +4140,4 @@ durable-хранилища профилей, транзитные хуки, пе
 память путей, восстановление и boot-поколение. Новый протокол конечных узлов —
 это новый `dtype` и новые байты `payload` (§2.3).
 
-**Не реализовано сегодня и действительно относится к будущей работе:** любая
-версия аутентификации, кроме `av = 1`; а также любое решение об отправке на
-основе `dtypes` из записи identity другого узла вместе с правилами свежести
-(§6.1, механизм 2). Запись уже несёт набор владельца; для маршрутизации его пока
-никто не читает.
+Реализована только версия аутентификации `av = 1`.

@@ -548,8 +548,13 @@ func (d *dmControlSender) takeDue(now time.Time) (
 
 	// Swept in the same pass, for the same reason and against the same window:
 	// past it an answer can no longer be about anything we sent.
-	for peer, at := range d.sentAt {
-		if now.Sub(at) >= dmControlForgetGrace {
+	for peer, sent := range d.sentAt {
+		for cmd, at := range sent {
+			if now.Sub(at) >= dmControlForgetGrace {
+				delete(sent, cmd)
+			}
+		}
+		if len(sent) == 0 {
 			delete(d.sentAt, peer)
 		}
 	}

@@ -470,6 +470,9 @@ func (s *Service) onPeerSessionClosedWithAttribution(
 	s.peerMu.Unlock()
 	log.Trace().Str("site", "onPeerSessionClosed").Str("phase", "lock_released").Str("peer_identity", peerIdentity.String()).Bool("last_total", isLastTotal).Bool("last_relay", lastRelay).Msg("peer_mu_writer")
 
+	if _, proven := penalty.provenIdentity(); isLastTotal && proven {
+		s.revokeDisconnectedDatagrams(peerIdentity)
+	}
 	s.refreshRouteRole()
 
 	// What the closed connection declared about the dm_control dtype was about

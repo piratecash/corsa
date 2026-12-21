@@ -2,6 +2,7 @@ package node
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -10,11 +11,17 @@ import (
 )
 
 // Only local choices live here. A peer can advertise support, never opt in.
-// File transfers keep their selection together with per-file stall state.
+// A selected pair retains the time of its last invalidation.
 type datagramSelection struct {
-	mu    sync.Mutex
-	peers map[domain.DType]map[domain.PeerIdentity]struct{}
-	stats map[domain.DType]transportCounters
+	pending     datagramAttempts
+	mu          sync.Mutex
+	nextRefresh time.Time
+	refreshing  bool
+	peers       map[domain.DType]map[domain.PeerIdentity]time.Time
+	stats       map[domain.DType]transportCounters
+	// Failed direct sessions remain fenced across deselection, only
+	// while connected. Indirect refusals live on the record itself.
+	deselected map[domain.DType]map[domain.PeerIdentity]time.Time
 }
 
 type transportCounters struct {
@@ -33,12 +40,10 @@ func (s *Service) SetDatagramPeers(dtype domain.DType, peers ...domain.PeerIdent
 	if s == nil || s.identity == nil || (len(peers) != 0 && s.datagramLayer() == nil) {
 		return errDatagramNotEnabled
 	}
-	switch dtype {
-	case domain.DTypeFileTransfer, domain.DTypeDeliveryReceipt, domain.DTypeDMControl:
-	default:
-		return errors.New("expected file_transfer, delivery_receipt or dm_control")
+	if !slices.Contains(datagramFamilies[:], dtype) {
+		return errors.New("expected file_transfer, delivery_receipt, dm_control or dm_recovery")
 	}
-	next := make(map[domain.PeerIdentity]struct{}, len(peers))
+	next := make(map[domain.PeerIdentity]time.Time, len(peers))
 	for _, peer := range peers {
 		if peer.IsZero() || s.isSelfIdentity(peer) {
 			return errors.New("datagram selection requires a non-local identity")
@@ -46,20 +51,59 @@ func (s *Service) SetDatagramPeers(dtype domain.DType, peers ...domain.PeerIdent
 		if _, ok := next[peer]; ok {
 			return errors.New("duplicate datagram peer")
 		}
-		next[peer] = struct{}{}
+		next[peer] = time.Time{}
 	}
-	if dtype == domain.DTypeFileTransfer {
-		s.replaceFileDatagramPeers(next)
-		return nil
-	}
+	// Snapshot before taking the selection lock. Never retain identifiers
+	// from removed lists beyond the bounded set of direct sessions.
+	direct := s.datagramSessionPeers()
 	c := &s.datagramChoices
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.peers == nil {
-		c.peers = make(map[domain.DType]map[domain.PeerIdentity]struct{})
+		c.peers = make(map[domain.DType]map[domain.PeerIdentity]time.Time)
+		c.deselected = make(map[domain.DType]map[domain.PeerIdentity]time.Time)
+	}
+	// Replacing a selection must not erase a queued handoff before its retry.
+	keep := make(map[domain.PeerIdentity]time.Time)
+	for peer := range next {
+		if failed, ok := c.peers[dtype][peer]; ok {
+			next[peer] = failed
+		} else {
+			next[peer] = c.deselected[dtype][peer]
+		}
+	}
+	for peer := range direct {
+		if _, selected := next[peer]; selected {
+			continue
+		}
+		if failed, ok := c.peers[dtype][peer]; ok && !failed.IsZero() {
+			keep[peer] = failed
+		} else if failed, ok := c.deselected[dtype][peer]; ok {
+			keep[peer] = failed
+		}
+	}
+	c.deselected[dtype] = keep
+	if dtype == domain.DTypeFileTransfer {
+		s.replaceFileDatagramPeers(next)
 	}
 	c.peers[dtype] = next
 	return nil
+}
+
+func (s *Service) datagramSessionPeers() map[domain.PeerIdentity]struct{} {
+	s.peerMu.RLock()
+	defer s.peerMu.RUnlock()
+	out := make(map[domain.PeerIdentity]struct{}, len(s.sessions))
+	for _, session := range s.sessions {
+		if session != nil {
+			out[session.peerIdentity] = struct{}{}
+		}
+	}
+	s.forEachInboundConnLocked(func(info connInfo) bool {
+		out[info.identity] = struct{}{}
+		return true
+	})
+	return out
 }
 
 func (s *Service) preferDatagram(peer domain.PeerIdentity, dtype domain.DType) bool {
@@ -67,27 +111,80 @@ func (s *Service) preferDatagram(peer domain.PeerIdentity, dtype domain.DType) b
 	if layer == nil {
 		return false
 	}
-	if dtype == domain.DTypeFileTransfer {
-		return s.fileCanary(layer, peer) != nil
+	return s.confirmDatagramChoice(layer, peer, dtype, true)
+}
+
+// A passive diagnostic must not turn a stale record into a network request.
+func (s *Service) confirmDatagramChoice(layer *datagramLayer, peer domain.PeerIdentity, dtype domain.DType, active bool) bool {
+	c := &s.datagramChoices
+	c.mu.Lock()
+	after, selected := c.peers[dtype][peer]
+	c.mu.Unlock()
+	if !selected {
+		return false
 	}
+
+	live, supports, reconnected := s.directDatagramSupport(peer, dtype, after)
+	declined := live && !supports
+	fresh := true
+	if !live || supports && !after.IsZero() && !reconnected {
+		supports, fresh = s.trust.datagramRecordSupport(layer.network, peer, dtype, after, time.Now())
+	}
+
+	c.mu.Lock()
+	if current, ok := c.peers[dtype][peer]; !ok || !current.Equal(after) {
+		c.mu.Unlock()
+		return false
+	}
+	declinedAt := time.Now()
+	if !supports && active {
+		if declined {
+			c.peers[dtype][peer] = declinedAt
+		}
+		count := c.stats[dtype]
+		count.Unconfirmed++
+		c.storeLocked(dtype, count)
+	}
+	c.mu.Unlock()
+	if active && declined {
+		s.revokeDatagramProof(peer, dtype, declinedAt)
+	}
+	if active && !fresh {
+		s.refreshDatagramSupport(peer, dtype)
+	}
+	return supports
+}
+
+// InvalidateDatagramSupport fences a failed attempt for a single selected
+// family. Only a new direct session or newer proof may enable it again.
+func (s *Service) InvalidateDatagramSupport(peer domain.PeerIdentity, dtype domain.DType) {
 	c := &s.datagramChoices
 	c.mu.Lock()
 	_, selected := c.peers[dtype][peer]
+	now := time.Now()
+	if selected {
+		c.peers[dtype][peer] = now
+	}
 	c.mu.Unlock()
-	return selected && s.confirmDatagramChoice(layer, peer, dtype, time.Time{})
+	if selected {
+		s.revokeDatagramProof(peer, dtype, now)
+	}
 }
 
-func (s *Service) confirmDatagramChoice(layer *datagramLayer, peer domain.PeerIdentity, dtype domain.DType, after time.Time) bool {
-	if s.datagramTypeConfirmed(layer, peer, dtype, after) {
-		return true
-	}
+func (s *Service) revokeDisconnectedDatagrams(peer domain.PeerIdentity) {
 	c := &s.datagramChoices
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	count := c.stats[dtype]
-	count.Unconfirmed++
-	c.storeLocked(dtype, count)
-	return false
+	now := time.Now()
+	for _, disabled := range c.deselected {
+		delete(disabled, peer)
+	}
+	for _, peers := range c.peers {
+		if _, ok := peers[peer]; ok {
+			peers[peer] = now
+		}
+	}
+	c.mu.Unlock()
+	s.revokeDatagramProof(peer, "", now)
 }
 
 func (c *datagramSelection) storeLocked(dtype domain.DType, count transportCounters) {
@@ -122,20 +219,13 @@ func (s *Service) datagramFallback(dtype domain.DType, outcome datagram.SendOutc
 }
 
 func (s *Service) datagramSelectionStats() map[domain.DType]transportCounters {
-	f := &s.fileDatagrams
-	f.mu.Lock()
-	files := len(f.canary)
-	f.mu.Unlock()
 	c := &s.datagramChoices
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := make(map[domain.DType]transportCounters, 3)
-	for _, dtype := range []domain.DType{domain.DTypeFileTransfer, domain.DTypeDeliveryReceipt, domain.DTypeDMControl} {
+	out := make(map[domain.DType]transportCounters, len(datagramFamilies))
+	for _, dtype := range datagramFamilies {
 		count := c.stats[dtype]
 		count.Selected = len(c.peers[dtype])
-		if dtype == domain.DTypeFileTransfer {
-			count.Selected = files
-		}
 		out[dtype] = count
 	}
 	return out

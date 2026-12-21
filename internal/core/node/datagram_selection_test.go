@@ -15,11 +15,11 @@ func TestDatagramSelectionRequiresDestinationProofAndExplicitChoice(t *testing.T
 	network := s.datagramLayer().network
 	types := []domain.DType{domain.DTypeDMControl, domain.DTypeFileTransfer, domain.DTypeDeliveryReceipt}
 	addLocalContact(t, s, dst.identity)
-	issue := func(seq int, supportsDeletion bool) {
+	issue := func(seq int, supportsDeletion, supportsRecovery bool) {
 		t.Helper()
 		record, err := protocol.BuildSignedIdentityRecord(dst.identity, protocol.IdentityRecordSpec{
 			Network: network, Seq: domain.IdentityRecordSeq(seq), IssuedAt: uint64(time.Now().Unix()), DM: true,
-			DTypes: domain.ExplicitDTypes(types), DMDeleteV1: supportsDeletion,
+			DTypes: domain.ExplicitDTypes(types), DMDeleteV1: supportsDeletion, DMRecoveryV1: supportsRecovery,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -28,11 +28,14 @@ func TestDatagramSelectionRequiresDestinationProofAndExplicitChoice(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.importVerifiedIdentityRecord(network, record, body); err != nil {
+		if _, err := s.adoptLiveLayerRecord(network, record, body, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	issue(1, false)
+	issue(1, false, false)
+	if err := s.SetDatagramPeers(domain.DTypeDMRecovery, peer); err != nil {
+		t.Fatal(err)
+	}
 	for _, dtype := range types {
 		if s.preferDatagram(peer, dtype) {
 			t.Fatalf("implicit selection for %s", dtype)
@@ -44,7 +47,14 @@ func TestDatagramSelectionRequiresDestinationProofAndExplicitChoice(t *testing.T
 			t.Fatalf("reaction-only record mishandled for %s", dtype)
 		}
 	}
-	issue(2, true)
+	issue(2, true, false)
+	if s.preferDatagram(peer, domain.DTypeDMRecovery) {
+		t.Fatal("deletion support alone enabled recovery")
+	}
+	issue(3, true, true)
+	if !s.preferDatagram(peer, domain.DTypeDMRecovery) {
+		t.Fatal("live recovery record ignored")
+	}
 	for _, dtype := range types {
 		if !s.preferDatagram(peer, dtype) {
 			t.Fatalf("missing selection for %s", dtype)
@@ -58,6 +68,43 @@ func TestDatagramSelectionRequiresDestinationProofAndExplicitChoice(t *testing.T
 	}
 	if s.preferDatagram(peer, domain.DTypeFileTransfer) || !s.preferDatagram(peer, domain.DTypeDMControl) {
 		t.Fatal("file reset affected another family")
+	}
+	// Only a retry of the actual queued attempt invalidates the proof.
+	const payload = `{"request_id":"first"}`
+	s.noteDatagramAttempt(peer, domain.DTypeDMControl, string(domain.DMCommandConversationDelete), payload)
+	if err := s.SetDatagramPeers(domain.DTypeDMControl, peer); err != nil {
+		t.Fatal(err)
+	}
+	s.NoteDeleteDatagramRetry(peer, domain.DMCommandConversationDelete, "unrelated")
+	if !s.preferDatagram(peer, domain.DTypeDMControl) {
+		t.Fatal("unrelated retry revoked deletion support")
+	}
+	s.NoteDeleteDatagramRetry(peer, domain.DMCommandConversationDelete, payload)
+	if s.preferDatagram(peer, domain.DTypeDMControl) || !s.preferDatagram(peer, domain.DTypeDMRecovery) {
+		t.Fatal("deletion timeout should invalidate only deletion support")
+	}
+	issue(4, true, true)
+	s.NoteDeleteDatagramRetry(peer, domain.DMCommandConversationDelete, payload)
+	if !s.preferDatagram(peer, domain.DTypeDMControl) {
+		t.Fatal("a second conventional retry revoked fresh confirmation")
+	}
+	// A transient ACK keeps the retry scheduled, but confirms transport.
+	s.noteDatagramAttempt(peer, domain.DTypeDMControl, string(domain.DMCommandConversationDelete), payload)
+	s.NoteDeleteDatagramAck(peer, domain.DMCommandConversationDelete, payload)
+	s.NoteDeleteDatagramRetry(peer, domain.DMCommandConversationDelete, payload)
+	if !s.preferDatagram(peer, domain.DTypeDMControl) {
+		t.Fatal("retry after a matching ACK treated as a delivery timeout")
+	}
+	seen := protocol.DeliveryReceipt{Sender: s.Address(), Recipient: dst.Address(), NegotiatedSignature: true,
+		MessageID: "one", Status: protocol.ReceiptStatusSeen}
+	s.noteReceiptRetry(seen)
+	if !s.preferDatagram(peer, domain.DTypeDeliveryReceipt) {
+		t.Fatal("a conventional receipt retry revoked confirmation")
+	}
+	s.noteDatagramAttempt(peer, domain.DTypeDeliveryReceipt, seen.Status, string(seen.MessageID))
+	s.noteReceiptRetry(seen)
+	if s.preferDatagram(peer, domain.DTypeDeliveryReceipt) || !s.preferDatagram(peer, domain.DTypeDMControl) {
+		t.Fatal("receipt timeout should invalidate only receipt support")
 	}
 	// Existing sessions have priority over a cached record, even on downgrade.
 	installDatagramPeer(t, s, peer, datagramPeerConn{version: datagramTestPeerVersion, connectedAt: time.Now()})
@@ -73,8 +120,8 @@ func TestDatagramSelectionNoConversationStore(t *testing.T) {
 	s := NewService(cfg, id, nil)
 	t.Cleanup(s.WaitBackground)
 	_, body := s.SelfIdentityRecord()
-	if !body.DM || body.DMDeleteV1 || slices.Contains(s.localHandshakeCapabilities(), domain.CapDMDeleteV1) {
-		t.Fatal("a node accepting DMs without a chatlog must not offer deletion")
+	if !body.DM || body.DMRecoveryV1 || slices.Contains(s.localHandshakeCapabilities(), domain.CapDMRecoveryV1) || body.DMDeleteV1 || slices.Contains(s.localHandshakeCapabilities(), domain.CapDMDeleteV1) {
+		t.Fatal("a node without a chatlog must not offer deletions or recovery")
 	}
 }
 
@@ -84,10 +131,14 @@ func TestDatagramSelectionDeleteDeclaration(t *testing.T) {
 		_, body := svc.SelfIdentityRecord()
 		peer := domain.PeerIdentityFromWire(svc.Address())
 		name := domain.CapDMDeleteV1.String()
-		if body.DMDeleteV1 != enabled ||
+		if body.DMRecoveryV1 != enabled ||
+			slices.Contains(svc.nodeHelloFrame().Capabilities, domain.CapDMRecoveryV1.String()) != enabled ||
+			slices.Contains(svc.welcomeFrame("", "").Capabilities, domain.CapDMRecoveryV1.String()) != enabled ||
+			slices.Contains(body.DTypes.Types(), domain.DTypeDMRecovery) ||
+			body.DMDeleteV1 != enabled ||
 			slices.Contains(svc.nodeHelloFrame().Capabilities, name) != enabled ||
 			slices.Contains(svc.welcomeFrame("", "").Capabilities, name) != enabled {
-			t.Fatalf("deletion advertisement disagrees with plane enabled=%v", enabled)
+			t.Fatalf("control advertisement disagrees with plane enabled=%v", enabled)
 		}
 		if err := svc.SetDatagramPeers(domain.DTypeDMControl, peer); err == nil {
 			t.Fatal("accepted self")

@@ -2661,6 +2661,7 @@ func (s *Service) resendDeliveryReceipt(ctx context.Context, msg incomingMessage
 	}
 	log.Info().Str("message_id", string(receipt.MessageID)).Str("recipient", receipt.Recipient).Msg("resending delivered receipt for duplicate DM")
 	s.sendSignedDirectDelivery(ctx, receipt)
+	s.noteReceiptRetry(receipt)
 	s.distributeReceiptStandard(receipt)
 }
 

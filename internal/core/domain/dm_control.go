@@ -5,8 +5,8 @@ import "fmt"
 // dm_control.go names the conversation-control datagram type and the commands
 // that travel sealed inside it.
 //
-// One dtype carries every command that changes conversation state — reactions
-// and deletions today, edits later — because the dtype is the ONE part of a
+// One dtype carries every command that changes conversation state — reactions,
+// deletions and recovery notices — because the dtype is the ONE part of a
 // datagram a relay reads. A separate `reaction` type would name the feature out
 // loud to every hop it passes; a shared name says only "these two are talking".
 //
@@ -16,6 +16,10 @@ import "fmt"
 
 // DTypeDMControl is the datagram type of a sealed conversation-control command.
 const DTypeDMControl DType = "dm_control"
+
+// DTypeDMRecovery is a local selection key only. On the wire both
+// recovery notices use DTypeDMControl and the same padded payload.
+const DTypeDMRecovery DType = "dm_recovery"
 
 // DMControlSchemaVersion is the version of the sealed payload layout. It is
 // checked before anything else in the payload is trusted: a future layout is
@@ -37,6 +41,11 @@ const (
 	// a known one lets a relay map who supports what without decrypting a byte.
 	DMControlUnsupported DMControlCommand = "unsupported"
 )
+
+// IsRecovery identifies the notices that share an explicit transport choice.
+func (c DMCommand) IsRecovery() bool {
+	return c == DMCommandDecryptFailed || c == DMCommandLayerRejected
+}
 
 func (c DMControlCommand) String() string { return string(c) }
 

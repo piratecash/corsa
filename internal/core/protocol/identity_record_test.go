@@ -91,6 +91,26 @@ func TestIdentityRecordRoundtrip(t *testing.T) {
 	}
 }
 
+// Optional declarations must never be inferred from each other or from
+// a truthy value of the wrong JSON type.
+func TestIdentityRecordDMRecoveryDeclaration(t *testing.T) {
+	owner := newTestRecordOwner(t)
+	expected := ownerPeerIdentity(t, owner)
+	for _, value := range []any{nil, json.RawMessage("null"), false, "true", 1, []bool{true}, true} {
+		record := signedBodyWithFields(t, owner, map[string]any{
+			"dtypes": []string{"dm_control"}, "dm_delete_v1": true, "dm_recovery_v1": value,
+		})
+		body, err := VerifyIdentityRecord(record, testRecordNetwork, expected)
+		if err != nil || !body.DMDeleteV1 || body.DMRecoveryV1 != (value == true) {
+			t.Fatalf("dm_recovery_v1=%#v: delete=%t recovery=%t err=%v", value, body.DMDeleteV1, body.DMRecoveryV1, err)
+		}
+	}
+	record := signedBodyWithFields(t, owner, map[string]any{"dm": false, "dm_recovery_v1": true})
+	if body, err := VerifyIdentityRecord(record, testRecordNetwork, expected); err != nil || body.DMRecoveryV1 {
+		t.Fatalf("dm=false: recovery=%t err=%v", body.DMRecoveryV1, err)
+	}
+}
+
 // TestIdentityRecordKeyless covers the dm:false branch both ways: a keyless
 // record verifies without box material, and box fields present alongside
 // dm:false invalidate the record.

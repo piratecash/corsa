@@ -8,7 +8,7 @@ transport. The probes and summary are read-only.
 ### setDatagramPeers
 
 Only the local operator can change the selection. HTTP requires authenticated
-loopback access. The command replaces one list in memory. All three lists
+loopback access. The command replaces one list in memory. All four lists
 start empty and reset on restart. Selecting a peer does not send anything.
 
 `setDatagramPeers <dtype> <identity[,identity...]|off>` takes the same two
@@ -19,6 +19,8 @@ whole change. To clear a list, pass `off` explicitly.
 ```bash
 corsa-cli setDatagramPeers delivery_receipt "$PEER_ID"
 corsa-cli setDatagramPeers delivery_receipt off
+corsa-cli setDatagramPeers dm_recovery "$PEER_ID"
+corsa-cli setDatagramPeers dm_recovery off
 ```
 
 | List | What the selection permits |
@@ -26,10 +28,14 @@ corsa-cli setDatagramPeers delivery_receipt off
 | `file_transfer` | File commands, including replies. File announcements remain messages. |
 | `delivery_receipt` | First attempts for signed DM v1 receipts. Channel-bound replies stay on the original stream. |
 | `dm_control` | First deletion requests and replies to datagram requests. Reactions are independent. |
+| `dm_recovery` | First `decrypt_failed` and eligible `layer_rejected` notices in encrypted `dm_control` datagrams. |
 
 Each direction is configured separately. The destination must declare the type
 on a proven direct session or, without a live direct connection, in its verified
-identity record. Deletions also require `dm_delete_v1`. Without confirmation,
+identity record confirmed by the owner less than 24 hours ago.
+Deletion requires `dm_delete_v1`. Recovery requires `dm_recovery_v1`.
+`dm_recovery` names only a local list. It adds no wire type and grants no
+permission to generate a notice. Without [confirmation](../protocol/datagram.md),
 the existing transport remains in use. Neither a relay nor protocol 33 alone
 can establish support.
 
@@ -101,7 +107,8 @@ Response:
   "transport_selection": {
     "file_transfer": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0},
     "delivery_receipt": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0},
-    "dm_control": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0}
+    "dm_control": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0},
+    "dm_recovery": {"selected_peers":0,"unconfirmed":0,"queued":0,"fallback_no_route":0,"fallback_rejected":0,"failed":0}
   },
   "file_transfer": {
     "outbound": {"canary_peers": 0, "file_command": {"chunk_response": 2}, "file_transfer": {},
@@ -353,7 +360,7 @@ Sampling binds identity/start to an independently retained completed start recei
 ### setDatagramPeers
 
 Для изменения списка через HTTP нужны локальное подключение и аутентификация.
-Команда целиком заменяет один список в памяти. При каждом запуске все три
+Команда целиком заменяет один список в памяти. При каждом запуске все четыре
 списка пусты. Сам выбор контакта ничего не отправляет.
 
 Синтаксис команды — `setDatagramPeers <dtype> <identity[,identity...]|off>`.
@@ -365,6 +372,8 @@ Sampling binds identity/start to an independently retained completed start recei
 ```bash
 corsa-cli setDatagramPeers dm_control "$PEER_ID"
 corsa-cli setDatagramPeers dm_control off
+corsa-cli setDatagramPeers dm_recovery "$PEER_ID"
+corsa-cli setDatagramPeers dm_recovery off
 ```
 
 | Список | Когда можно выбрать датаграмму |
@@ -372,10 +381,14 @@ corsa-cli setDatagramPeers dm_control off
 | `file_transfer` | Файловые команды и ответы. Объявление файла остаётся обычным сообщением. |
 | `delivery_receipt` | Первая отправка подписанной квитанции DM v1. Привязанные к каналу ответы остаются в исходном потоке. |
 | `dm_control` | Первая попытка удаления и ответ на датаграмму удаления. Реакции работают независимо. |
+| `dm_recovery` | Первая отправка `decrypt_failed` и разрешённые уведомления `layer_rejected` в зашифрованных датаграммах `dm_control`. |
 
 Каждый отправитель выбирает контакты отдельно. Получатель должен объявить тип
 в подтверждённой прямой сессии или, если прямой связи нет, в своей проверенной
-подписанной записи. Для удаления дополнительно нужен `dm_delete_v1`.
+подписанной записи, подтверждённой владельцем менее 24 часов назад.
+Удаление требует `dm_delete_v1`, уведомления требуют `dm_recovery_v1`.
+`dm_recovery` обозначает только локальный список. Он не добавляет тип
+на проводе и не даёт разрешения создавать уведомления.
 Без подтверждения узел использует обычный транспорт. Номер протокола 33
 и возможности посредника сами по себе ничего не подтверждают.
 

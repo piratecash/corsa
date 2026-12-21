@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"sync"
@@ -26,10 +27,8 @@ type fileDatagramSender struct {
 }
 
 type fileCanaryPeer struct {
-	queued     map[fileActionKey]fileQueuedHop
-	stalledAt  time.Time
-	resolution string
-	watermark  uint64
+	queued    map[fileActionKey]fileQueuedHop
+	stalledAt time.Time
 }
 
 // Consecutive requests for different files or opposite directions must not
@@ -82,7 +81,7 @@ func (s *Service) SetFileDatagramCanary(peers ...domain.PeerIdentity) error {
 	return s.SetDatagramPeers(domain.DTypeFileTransfer, peers...)
 }
 
-func (s *Service) replaceFileDatagramPeers(peers map[domain.PeerIdentity]struct{}) {
+func (s *Service) replaceFileDatagramPeers(peers map[domain.PeerIdentity]time.Time) {
 	f := &s.fileDatagrams
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -145,17 +144,10 @@ func (s *Service) fileCanary(layer *datagramLayer, peer domain.PeerIdentity) *fi
 		f.mu.Unlock()
 		return nil
 	}
-	stalled, resolution, watermark := p.stalledAt, p.resolution, p.watermark
+	stalled := p.stalledAt
 	f.mu.Unlock()
 
-	after := stalled
-	if resolution != "" && s.identityResolver != nil {
-		state, ok := s.identityResolver.StateByID(resolution)
-		if ok && state.Target == peer && state.Lifecycle == domain.IdentityResolutionSucceeded && state.Authority == domain.IdentityAuthorityAuthoritative && state.AnswerAttemptGen > watermark {
-			after = time.Time{}
-		}
-	}
-	if !s.confirmDatagramChoice(layer, peer, domain.DTypeFileTransfer, after) {
+	if !s.confirmDatagramChoice(layer, peer, domain.DTypeFileTransfer, true) {
 		return nil
 	}
 	f.mu.Lock()
@@ -164,7 +156,6 @@ func (s *Service) fileCanary(layer *datagramLayer, peer domain.PeerIdentity) *fi
 		return nil
 	}
 	p.stalledAt = time.Time{}
-	p.resolution = ""
 	return p
 }
 
@@ -173,29 +164,23 @@ func (s *Service) fileCanary(layer *datagramLayer, peer domain.PeerIdentity) *fi
 func (s *Service) fileDatagramStalled(peer domain.PeerIdentity, payload domain.FileCommandPayload) {
 	key := fileActionOf(payload)
 	digest := sha256.Sum256(payload.Data)
+	c := &s.datagramChoices
+	c.mu.Lock() // same order as SetDatagramPeers
 	f := &s.fileDatagrams
 	f.mu.Lock()
 	p := f.canary[peer]
 	if p == nil || key.action != domain.FileActionChunkReq || p.queued[key].body != digest || !p.stalledAt.IsZero() {
 		f.mu.Unlock()
+		c.mu.Unlock()
 		return
 	}
 	f.stats.Stalls++
-	stalled := time.Now()
-	p.stalledAt = stalled
+	now := time.Now()
+	p.stalledAt = now
+	c.peers[domain.DTypeFileTransfer][peer] = now
 	f.mu.Unlock()
-	if r := s.identityResolver; r != nil {
-		watermark := r.CurrentAttemptGen()
-		state, err := r.StartResolution(peer, identityIntentReason{Type: identityIntentReasonPendingSend, ID: "file_transfer"})
-		if err == nil {
-			f.mu.Lock()
-			if p.stalledAt.Equal(stalled) {
-				p.resolution = state.ResolutionID
-				p.watermark = watermark
-			}
-			f.mu.Unlock()
-		}
-	}
+	c.mu.Unlock()
+	s.revokeDatagramProof(peer, domain.DTypeFileTransfer, now)
 }
 
 // FileTransportPlan keeps the two probes separate without changing the
@@ -230,7 +215,7 @@ func (s *Service) ExplainFileTransport(peer domain.PeerIdentity) FileTransportPl
 	return FileTransportPlan{
 		LegacyReachable:   s.fileLegacyReachable(peer),
 		DatagramReachable: s.fileDatagramReachable(layer, peer),
-		PreferDatagram:    s.fileCanary(layer, peer) != nil,
+		PreferDatagram:    layer != nil && s.confirmDatagramChoice(layer, peer, domain.DTypeFileTransfer, false),
 	}
 }
 
@@ -297,10 +282,14 @@ func (s *Service) dispatchFileAttempt(router *filerouter.Router, layer *datagram
 		if enabled {
 			outcome, err := s.sendFileDatagram(layer, p, a, avoid)
 			if err != nil {
+				if errors.Is(err, filetransfer.ErrSendUnconfirmed) {
+					s.InvalidateDatagramSupport(a.peer, domain.DTypeFileTransfer)
+				}
 				s.datagramFallback(domain.DTypeFileTransfer, datagram.SendFailed)
 				return err
 			}
 			f.recordOutcome(p, a, avoid, outcome)
+			s.noteDatagramRefusal(a.peer, domain.DTypeFileTransfer, outcome)
 			if !s.datagramFallback(domain.DTypeFileTransfer, outcome.Kind()) {
 				return nil
 			}

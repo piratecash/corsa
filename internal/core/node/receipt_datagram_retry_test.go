@@ -159,7 +159,7 @@ func TestReceiptDatagramSelectionNoRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := author.importVerifiedIdentityRecord(network, record, body); err != nil {
+	if _, err := author.adoptLiveLayerRecord(network, record, body, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	stale := ack

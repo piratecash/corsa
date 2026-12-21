@@ -227,6 +227,10 @@ func (s *Service) sendReceiptDatagram(ctx context.Context, r protocol.DeliveryRe
 		return false
 	}
 	outcome := layer.pipeline.SendLocal(ctx, datagram.LocalSenderDeliveryReceipt, datagram.LocalSendOpts{Frame: frame})
+	s.noteDatagramRefusal(peer, domain.DTypeDeliveryReceipt, outcome)
+	if outcome.Kind() == datagram.SendQueued {
+		s.noteDatagramAttempt(peer, domain.DTypeDeliveryReceipt, r.Status, string(r.MessageID))
+	}
 	// Queued and uncertain sends use the existing end-to-end retry:
 	// a repeated DM earns delivered again, a repeated seen earns seen_ack.
 	return !s.datagramFallback(domain.DTypeDeliveryReceipt, outcome.Kind())

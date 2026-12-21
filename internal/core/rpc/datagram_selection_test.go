@@ -46,6 +46,9 @@ func TestDatagramSelectionLocalRPC(t *testing.T) {
 		run("setDatagramPeers "+bad, false)
 	}
 	run("setDatagramPeers file_transfer off", true)
+	run("setDatagramPeers dm_recovery "+b, true)
+	run("setDatagramPeers dm_recovery off", true)
+	run("setDatagramPeers dm_recovery "+a, true)
 	resp := table.Execute(rpc.CommandRequest{Name: "fetchDatagramSummary"})
 	if resp.Error != nil {
 		t.Fatal(resp.Error)
@@ -58,7 +61,7 @@ func TestDatagramSelectionLocalRPC(t *testing.T) {
 	if err := json.Unmarshal(resp.Data, &summary); err != nil {
 		t.Fatal(err)
 	}
-	if len(summary.Choices) != 3 || summary.Choices["dm_control"].Selected != 2 || summary.Choices["file_transfer"].Selected != 0 || summary.Choices["delivery_receipt"].Selected != 1 {
+	if len(summary.Choices) != 4 || summary.Choices["dm_recovery"].Selected != 1 || summary.Choices["dm_control"].Selected != 2 || summary.Choices["file_transfer"].Selected != 0 || summary.Choices["delivery_receipt"].Selected != 1 {
 		t.Fatal(summary)
 	}
 	if strings.Contains(string(resp.Data), a) || strings.Contains(string(resp.Data), b) {

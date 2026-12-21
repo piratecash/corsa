@@ -214,6 +214,8 @@ func ParseSignedIdentityRecord(raw []byte) (SignedIdentityRecord, error) {
 type IdentityRecordBody struct {
 	// DMDeleteV1 disambiguates deletion support from reactions-only dm_control.
 	DMDeleteV1 bool
+	// DMRecoveryV1 opts in to both encrypted recovery notices.
+	DMRecoveryV1 bool
 	// Mainnet is authoritative only after both signatures verify.
 	Mainnet    bool
 	PubKey     domain.PeerPublicKey
@@ -235,17 +237,18 @@ type IdentityRecordBody struct {
 // record. Receivers never use it: they parse field-by-field and keep the
 // signed bytes verbatim.
 type identityRecordBodyWire struct {
-	DMDeleteV1 bool                 `json:"dm_delete_v1,omitempty"`
-	DTypes     *[]string            `json:"dtypes,omitempty"`
-	MinSession *uint8               `json:"min_session,omitempty"`
-	Address    string               `json:"address"`
-	PubKey     string               `json:"pubkey"`
-	BoxKey     string               `json:"boxkey,omitempty"`
-	BoxSig     string               `json:"boxsig,omitempty"`
-	IssuedAt   uint64               `json:"issued_at"`
-	Seq        uint64               `json:"seq"`
-	DM         bool                 `json:"dm"`
-	LayerKeys  []recordLayerKeyWire `json:"layer_keys,omitempty"`
+	DMRecoveryV1 bool                 `json:"dm_recovery_v1,omitempty"`
+	DMDeleteV1   bool                 `json:"dm_delete_v1,omitempty"`
+	DTypes       *[]string            `json:"dtypes,omitempty"`
+	MinSession   *uint8               `json:"min_session,omitempty"`
+	Address      string               `json:"address"`
+	PubKey       string               `json:"pubkey"`
+	BoxKey       string               `json:"boxkey,omitempty"`
+	BoxSig       string               `json:"boxsig,omitempty"`
+	IssuedAt     uint64               `json:"issued_at"`
+	Seq          uint64               `json:"seq"`
+	DM           bool                 `json:"dm"`
+	LayerKeys    []recordLayerKeyWire `json:"layer_keys,omitempty"`
 }
 
 // ParseIdentityRecordBody parses the signed body bytes structurally: size
@@ -305,18 +308,19 @@ func ParseIdentityRecordBody(body []byte) (IdentityRecordBody, error) {
 	_, mainnet := fields["mainnet_sig"]
 
 	return IdentityRecordBody{
-		DMDeleteV1: dm && bytes.Equal(fields["dm_delete_v1"], []byte("true")),
-		Mainnet:    mainnet,
-		Address:    address,
-		PubKey:     domain.PeerPublicKey(pubKey),
-		BoxKey:     domain.PeerBoxKey(boxKey),
-		BoxSig:     domain.PeerBoxSignature(boxSig),
-		DTypes:     dtypes,
-		MinSession: minSession,
-		LayerKeys:  layerKeys,
-		IssuedAt:   issuedAt,
-		Seq:        domain.IdentityRecordSeq(seq),
-		DM:         dm,
+		DMRecoveryV1: dm && bytes.Equal(fields["dm_recovery_v1"], []byte("true")),
+		DMDeleteV1:   dm && bytes.Equal(fields["dm_delete_v1"], []byte("true")),
+		Mainnet:      mainnet,
+		Address:      address,
+		PubKey:       domain.PeerPublicKey(pubKey),
+		BoxKey:       domain.PeerBoxKey(boxKey),
+		BoxSig:       domain.PeerBoxSignature(boxSig),
+		DTypes:       dtypes,
+		MinSession:   minSession,
+		LayerKeys:    layerKeys,
+		IssuedAt:     issuedAt,
+		Seq:          domain.IdentityRecordSeq(seq),
+		DM:           dm,
 	}, nil
 }
 
@@ -472,7 +476,8 @@ func VerifyIdentityRecord(record SignedIdentityRecord, network domain.NetworkID,
 // and address come from the identity itself.
 type IdentityRecordSpec struct {
 	// DMDeleteV1 opts in to advertising all four deletion commands.
-	DMDeleteV1 bool
+	DMDeleteV1   bool
+	DMRecoveryV1 bool
 
 	// DTypes is the declared handler set (docs/protocol/datagram.md §6.1
 	// mechanism 2). Absent when the datagram plane is disabled; explicitly
@@ -526,15 +531,16 @@ func BuildSignedIdentityRecord(owner *identity.Identity, spec IdentityRecordSpec
 		return SignedIdentityRecord{}, err
 	}
 	wire := identityRecordBodyWire{
-		DMDeleteV1: spec.DM && spec.DMDeleteV1,
-		Address:    owner.Address,
-		PubKey:     identity.PublicKeyBase64(owner.PublicKey),
-		DM:         spec.DM,
-		DTypes:     dtypes,
-		MinSession: minSession,
-		IssuedAt:   spec.IssuedAt,
-		Seq:        uint64(spec.Seq),
-		LayerKeys:  layerKeys,
+		DMRecoveryV1: spec.DM && spec.DMRecoveryV1,
+		DMDeleteV1:   spec.DM && spec.DMDeleteV1,
+		Address:      owner.Address,
+		PubKey:       identity.PublicKeyBase64(owner.PublicKey),
+		DM:           spec.DM,
+		DTypes:       dtypes,
+		MinSession:   minSession,
+		IssuedAt:     spec.IssuedAt,
+		Seq:          uint64(spec.Seq),
+		LayerKeys:    layerKeys,
 	}
 	if spec.DM {
 		wire.BoxKey = identity.BoxPublicKeyBase64(owner.BoxPublicKey)

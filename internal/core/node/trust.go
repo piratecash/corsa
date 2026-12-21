@@ -84,9 +84,11 @@ type trustRecordKey struct {
 // trustedIdentityRecord is one stored record in memory: the signed triple
 // plus its parsed body, so read paths never re-parse.
 type trustedIdentityRecord struct {
-	storedAt time.Time
-	record   protocol.SignedIdentityRecord
-	body     protocol.IdentityRecordBody
+	datagramRefused uint8     // mask indexed by datagramFamilies
+	datagramProofAt time.Time // exact live proof, never serialized
+	storedAt        time.Time
+	record          protocol.SignedIdentityRecord
+	body            protocol.IdentityRecordBody
 }
 
 type trustStore struct {

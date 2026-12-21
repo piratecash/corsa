@@ -16,8 +16,8 @@ type datagramChoiceProvider interface {
 func registerDatagramPreferences(t *CommandTable, provider datagramChoiceProvider) {
 	info := CommandInfo{
 		Name: "setDatagramPeers", Category: "datagram", Transport: TransportLoopbackOnly,
-		Usage:       "<file_transfer|delivery_receipt|dm_control> <identity[,identity...]|off>",
-		Description: "Replace this process's preferred datagram destinations for files, receipts or deletions. Use off to clear one list.",
+		Usage:       "<file_transfer|delivery_receipt|dm_control|dm_recovery> <identity[,identity...]|off>",
+		Description: "Replace this process's preferred datagram destinations for files, receipts, deletions or recovery notices. Use off to clear one list.",
 	}
 	if provider == nil {
 		t.RegisterUnavailable(info)

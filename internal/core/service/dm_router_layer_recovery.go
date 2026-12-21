@@ -175,14 +175,24 @@ var errLayerRejectionMismatch = errors.New("layer_rejected: notice does not name
 // fingerprint is, so a notice about another envelope under the same id is
 // somebody else's message.
 func (r *DMRouter) handleInboundLayerRejected(sender domain.PeerIdentity, payloadJSON string) {
+	_, _ = r.applyLayerRejected(sender, payloadJSON)
+}
+
+func (r *DMRouter) applyLayerRejected(sender domain.PeerIdentity, payloadJSON string) (bool, error) {
 	entry, err := r.layerRejectedEnvelope(sender, payloadJSON)
 	if err != nil {
 		refused := r.layerRejections.refused.Add(1)
 		log.Warn().Err(err).Str("peer", sender.String()).Uint64("refused", refused).Msg("layer_rejected_notice_refused")
-		return
+		if errors.Is(err, errLayerRejectionMismatch) || errors.Is(err, domain.ErrInvalidLayerRejectedPayload) {
+			return false, nil
+		}
+		return false, err
 	}
 	accepted := r.layerRejections.accepted.Add(1)
-	r.settleLayerRejected(entry, accepted)
+	if err := r.settleLayerRejected(entry, accepted); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // layerRejectedEnvelope resolves the own row a layer_rejected notice names,

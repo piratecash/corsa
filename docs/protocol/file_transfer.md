@@ -37,7 +37,8 @@ with `file_transfer`. For in-process tests, call
 `Service.SetFileDatagramCanary(peerIDs...)` on each sending endpoint.
 Calling it without arguments restores the default in place. The allowlist
 is local and ephemeral. A live direct declaration takes priority over a
-verified identity record. The destination must declare `file_transfer`.
+verified identity record [confirmed by its owner](datagram.md) less than 24
+hours ago. The destination must declare `file_transfer`.
 `Service.ExplainFileTransport` reports the two reachability checks.
 
 A queued send has no parallel copy. On `no_route` or `rejected`, the sender
@@ -2140,7 +2141,8 @@ The datagram scheduler separates control traffic from bulk chunk data.
 на каждом отправляющем узле выбирает адресатов. Вызов без аргументов
 возвращает обычную отправку без перезапуска. Список хранится в памяти.
 Адресат должен объявить `file_transfer` в текущей прямой сессии или,
-при её отсутствии, в проверенной подписанной записи.
+при её отсутствии, в подписанной записи, которую владелец
+[подтвердил](datagram.md) менее 24 часов назад.
 `Service.ExplainFileTransport` показывает доступность обоих путей.
 
 После `queued` второй копии нет. При `no_route` или `rejected` те же

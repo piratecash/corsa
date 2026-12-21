@@ -20,6 +20,10 @@ func (r *DMRouter) sendDeletion(ctx context.Context, peer domain.PeerIdentity, c
 			return err
 		}
 	}
+	if node := r.client.localNode; !allowDatagram && node != nil &&
+		(cmd == domain.DMCommandMessageDelete || cmd == domain.DMCommandConversationDelete) {
+		node.NoteDeleteDatagramRetry(peer, cmd, payload)
+	}
 	_, err := r.client.SendControlMessage(ctx, peer, cmd, payload)
 	return err
 }

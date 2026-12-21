@@ -1528,6 +1528,7 @@ func (s *Service) retryDueDeliveries(now time.Time) {
 	s.startDeliveryRecordRepair(now)
 	for _, receipt := range dueReceipts {
 		log.Info().Str("message_id", string(receipt.MessageID)).Str("recipient", receipt.Recipient).Str("status", receipt.Status).Msg("seen_receipt_retry_resend")
+		s.noteReceiptRetry(receipt)
 		s.distributeReceiptStandard(receipt)
 	}
 	s.retryDueDirectDMV2Seen(now)
@@ -3508,6 +3509,7 @@ func (s *Service) sendSeenAckVia(ctx context.Context, seen protocol.DeliveryRece
 		return
 	}
 	if duplicate {
+		s.noteReceiptRetry(ack)
 		s.distributeReceiptStandard(ack)
 		return
 	}

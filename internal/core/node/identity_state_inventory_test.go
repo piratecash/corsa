@@ -251,6 +251,7 @@ var identityStateInventory = map[string]identityStateEntry{
 	"sessionRecordCache.entries":               {identitySelfAuthenticated, "signed identity records of non-contacts, verified before they merge"},
 	"fileDatagramSender.canary":                {identityNamedLocally, "file destinations selected by SetDatagramPeers"},
 	"datagramSelection.peers":                  {identityNamedLocally, "only SetDatagramPeers selects destinations, never a remote declaration"},
+	"datagramSelection.deselected":             {identityNamedLocally, "retains only failed local selections across off/on for peers with a direct session, never selects a peer"},
 	"fileCanaryPeer.queued":                    {identityUnprovenClaim, "the selected next hop may be a claimed session label, used only to avoid it on retry, never as proof. Retained across proof until replacement, bounded eviction or local deselection"},
 	"getIdentityHandler.seenRequesterAttempts": {identityNotApplicable, "keyed by the datagram attempt label, written after the requester verified"},
 }

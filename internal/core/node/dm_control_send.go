@@ -224,8 +224,8 @@ type dmControlSender struct {
 	// pruned, for the same reason the counter is not a flag: an entry removed
 	// and recreated compares equal to a value read before it existed.
 	pauseGen map[domain.PeerIdentity]uint64
-	// sentAt is when this node last handed a dm_control frame to the plane for
-	// a peer. It is what makes an ANSWER from them believable: `unsupported`
+	// sentAt records the last handoff per peer and command.
+	// It is what makes an ANSWER from them believable: `unsupported`
 	// answers something we sent, and a conversation with no messages left in it
 	// — a thread the user has just wiped — is still one we may have sent a
 	// reaction into a second ago.
@@ -233,7 +233,7 @@ type dmControlSender struct {
 	// Written only by our own send path, so nothing remote can grow it, and
 	// swept against dmControlForgetGrace, which is the same chain this window
 	// has to cover: our frame's validity, their retries, the trip back.
-	sentAt map[domain.PeerIdentity]time.Time
+	sentAt map[domain.PeerIdentity]map[domain.DMControlCommand]time.Time
 	// quiet is broadcast when a peer's frame count reaches zero.
 	quiet *sync.Cond
 
@@ -292,7 +292,7 @@ func newDMControlSender(svc *Service) *dmControlSender {
 		inflight:         map[domain.PeerIdentity]*dmControlOutbox{},
 		framesOut:        map[domain.PeerIdentity]int{},
 		paused:           map[domain.PeerIdentity]int{},
-		sentAt:           map[domain.PeerIdentity]time.Time{},
+		sentAt:           map[domain.PeerIdentity]map[domain.DMControlCommand]time.Time{},
 		pauseGen:         map[domain.PeerIdentity]uint64{},
 		clock:            func() time.Time { return time.Now().UTC() },
 		jitter: func() time.Duration {
@@ -473,7 +473,7 @@ func (d *dmControlSender) send(
 			// reached the plane cannot be answered. noteSpokeTo itself refuses
 			// to write for a conversation that was forgotten while this frame
 			// was on its way.
-			d.noteSpokeTo(peer)
+			d.noteSpokeTo(peer, frame.command)
 		}
 		d.endFrame(peer)
 		if verdict == sendDelivered {

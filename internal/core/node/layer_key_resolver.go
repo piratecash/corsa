@@ -192,6 +192,7 @@ func (s *Service) adoptLiveLayerRecord(network domain.NetworkID, record protocol
 	if !found || stored.Seq != body.Seq {
 		return domain.VerifiedRecordView{}, fmt.Errorf("%w: the store moved on", errLiveLayerRecordOutdated)
 	}
+	s.trust.noteDatagramProof(network, body.Address, record, answeredAt)
 	stored.LiveAnswer = domain.TimeOf(answeredAt)
 	return stored, nil
 }

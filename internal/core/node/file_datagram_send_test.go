@@ -50,7 +50,7 @@ func TestFileDatagramAttempt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = s.importVerifiedIdentityRecord(layer.network, record, body); err != nil {
+			if _, err = s.adoptLiveLayerRecord(layer.network, record, body, time.Now()); err != nil {
 				t.Fatal(err)
 			}
 			selected := s.fileCanary(layer, peer)

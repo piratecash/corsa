@@ -1313,6 +1313,11 @@ func (r *DMRouter) settleMessageDeleteAck(envelopeSender domain.PeerIdentity, ac
 		return false, nil
 	}
 
+	if node := r.client.localNode; node != nil {
+		if payload, err := domain.MarshalMessageDeletePayload(domain.MessageDeletePayload{TargetID: ack.TargetID}); err == nil {
+			node.NoteDeleteDatagramAck(envelopeSender, domain.DMCommandMessageDelete, payload)
+		}
+	}
 	if ack.Status.IsTransient() {
 		// The peer could not decide. Keep the intent and say nothing to
 		// the UI — the deletion is still outstanding.

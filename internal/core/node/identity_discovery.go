@@ -617,7 +617,9 @@ func (h *pushIdentityHandler) Handle(ctx context.Context, delivery datagram.Deli
 			// The record is the current one and the contact said it itself
 			// over its own session: its live answer. Told after the store
 			// took it, with no lock held.
-			h.svc.ownSessionPushes.note(h.network, signedSrc, body.Seq, h.clock())
+			at := h.clock()
+			h.svc.ownSessionPushes.note(h.network, signedSrc, body.Seq, at)
+			h.svc.trust.noteDatagramProof(h.network, signedSrc, push.Record, at)
 			ebus.PublishIdentityRecordPushed(h.svc.eventBus, signedSrc)
 		}
 		return datagram.AcceptDelivery()

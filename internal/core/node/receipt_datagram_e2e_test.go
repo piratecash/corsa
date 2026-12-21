@@ -119,7 +119,7 @@ func checkReceiptDatagramExchange(t *testing.T, relay *Service, sendSeen, sendAc
 			if err != nil || !slices.Contains(body.DTypes.Types(), domain.DTypeDeliveryReceipt) {
 				t.Fatalf("receipt support missing from verified record: %v", err)
 			}
-			if _, err := local.importVerifiedIdentityRecord(network, record, body); err != nil {
+			if _, err := local.adoptLiveLayerRecord(network, record, body, time.Now()); err != nil {
 				t.Fatal(err)
 			}
 		}

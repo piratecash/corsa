@@ -196,7 +196,7 @@ func TestFileDatagramThroughRelayWithoutFileHandler(t *testing.T) {
 		if !slices.Contains(body.DTypes.Types(), domain.DTypeFileTransfer) {
 			t.Fatal("signed identity record missing file_transfer")
 		}
-		if _, err := s.importVerifiedIdentityRecord(network, record, body); err != nil {
+		if _, err := s.adoptLiveLayerRecord(network, record, body, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.SetFileDatagramCanary(dst); err != nil {

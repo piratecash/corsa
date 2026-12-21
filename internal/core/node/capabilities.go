@@ -160,7 +160,7 @@ func (s *Service) localHandshakeCapabilities() []domain.Capability {
 		}
 	}
 	if !s.cfg.DisableDirectMessages && !s.cfg.NoConversationStore && slices.Contains(s.localDatagramDTypes(), domain.DTypeDMControl) {
-		caps = append(caps, domain.CapDMDeleteV1)
+		caps = append(caps, domain.CapDMDeleteV1, domain.CapDMRecoveryV1)
 	}
 	if s.directDMV2ListenerEnabled() {
 		caps = append(caps, domain.CapDirectDMV2)

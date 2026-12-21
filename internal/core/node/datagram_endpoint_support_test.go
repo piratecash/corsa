@@ -1,0 +1,189 @@
+package node
+
+import (
+	"testing"
+	"time"
+
+	"github.com/piratecash/corsa/internal/core/domain"
+	"github.com/piratecash/corsa/internal/core/protocol"
+	"github.com/piratecash/corsa/internal/core/sessionv2/sessionv2test"
+)
+
+func TestDatagramSupportFreshness(t *testing.T) {
+	s, dst := newDatagramLayerService(t, true), newDatagramLayerService(t, true)
+	peer := domain.PeerIdentityFromWire(dst.Address())
+	network := s.datagramLayer().network
+	addLocalContact(t, s, dst.identity)
+	record, _ := dst.SelfIdentityRecord()
+	body, err := protocol.VerifyIdentityRecord(record, network, peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.importVerifiedIdentityRecord(network, record, body); err != nil {
+		t.Fatal(err)
+	}
+	const file = domain.DTypeFileTransfer
+	selectFile := func(peers ...domain.PeerIdentity) {
+		t.Helper()
+		if err := s.SetDatagramPeers(file, peers...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	selectFile(peer)
+	if s.ExplainFileTransport(peer).PreferDatagram {
+		t.Fatal("cache import counted as proof")
+	}
+	adopt := func(at time.Time) {
+		t.Helper()
+		if _, err := s.adoptLiveLayerRecord(network, record, body, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	adopt(now.Add(-25 * time.Hour))
+	if s.ExplainFileTransport(peer).PreferDatagram {
+		t.Fatal("expired answer counted as proof")
+	}
+	adopt(now)
+	if !s.ExplainFileTransport(peer).PreferDatagram {
+		t.Fatal("same signed record was not refreshed by live answer")
+	}
+	for _, tc := range []struct {
+		age   time.Duration
+		valid bool
+	}{{-time.Second, false}, {24*time.Hour - time.Second, true}, {24 * time.Hour, false}} {
+		if ok, fresh := s.trust.datagramRecordSupport(network, peer, file, time.Time{}, now.Add(tc.age)); ok != tc.valid || fresh != tc.valid {
+			t.Fatalf("age %s: support=%v fresh=%v", tc.age, ok, fresh)
+		}
+	}
+	restarted, err := loadTrustStore(s.trust.path, trustedContact{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := restarted.recordLocked(trustRecordKey{network: network.String(), address: peer.String()}); !ok {
+		t.Fatal("test setup: no record on disk")
+	}
+	if ok, fresh := restarted.datagramRecordSupport(network, peer, file, time.Time{}, now); ok || fresh {
+		t.Fatal("restart revived proof")
+	}
+	s.InvalidateDatagramSupport(peer, file)
+	selectFile()
+	selectFile(peer)
+	if s.ExplainFileTransport(peer).PreferDatagram {
+		t.Fatal("reset revived refused declaration")
+	}
+	adopt(time.Now())
+	if !s.ExplainFileTransport(peer).PreferDatagram {
+		t.Fatal("failure permanently disabled datagrams")
+	}
+	s.revokeDisconnectedDatagrams(peer)
+	selectFile()
+	selectFile(peer)
+	if s.ExplainFileTransport(peer).PreferDatagram {
+		t.Fatal("disconnect revived cached proof")
+	}
+	adopt(time.Now())
+
+	replacement, err := protocol.BuildSignedIdentityRecord(dst.identity, protocol.IdentityRecordSpec{
+		Network: network, Seq: body.Seq + 1, DM: true, IssuedAt: uint64(time.Now().Unix()), DTypes: domain.ExplicitDTypes([]domain.DType{file}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := protocol.VerifyIdentityRecord(replacement, network, peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.importVerifiedIdentityRecord(network, replacement, next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.adoptLiveLayerRecord(network, record, body, time.Now()); err == nil {
+		t.Fatal("older answer accepted")
+	}
+	if s.ExplainFileTransport(peer).PreferDatagram {
+		t.Fatal("new sequence inherited old proof")
+	}
+}
+
+func TestDatagramSupportParallelSessions(t *testing.T) {
+	s := newDatagramLayerService(t, true)
+	peer, _ := sessionv2test.NewProvenPeer(t)
+	decl := datagramPeerDeclarations()
+	decl.DeclaredDTypes = domain.ExplicitDTypes([]domain.DType{domain.DTypeDMControl})
+	conn := datagramPeerConn{version: datagramTestPeerVersion, connectedAt: time.Now(), declared: &decl}
+	installDatagramPeer(t, s, peer.Identity, conn, conn)
+	s.peerMu.Lock()
+	var incompatible *peerSession
+	for _, sess := range s.sessions {
+		sess.proven = &peer
+		sess.capabilities = append(sess.capabilities, domain.CapDMDeleteV1)
+		if incompatible == nil {
+			incompatible = sess
+		} else {
+			sess.capabilities = append(sess.capabilities, domain.CapDMRecoveryV1)
+		}
+	}
+	s.peerMu.Unlock()
+	for _, family := range []domain.DType{domain.DTypeDMControl, domain.DTypeDMRecovery} {
+		if err := s.SetDatagramPeers(family, peer.Identity); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !s.preferDatagram(peer.Identity, domain.DTypeDMControl) || s.preferDatagram(peer.Identity, domain.DTypeDMRecovery) {
+		t.Fatal("only deletion is supported on both paths")
+	}
+	s.peerMu.Lock()
+	delete(s.sessions, incompatible.address)
+	s.peerMu.Unlock()
+	if err := s.SetDatagramPeers(domain.DTypeDMRecovery); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetDatagramPeers(domain.DTypeDMRecovery, peer.Identity); err != nil {
+		t.Fatal(err)
+	}
+	if s.preferDatagram(peer.Identity, domain.DTypeDMRecovery) {
+		t.Fatal("off and on silently overrode the refusal on the old session")
+	}
+	s.peerMu.Lock()
+	for addr := range s.sessions {
+		s.health[addr].LastConnectedAt = time.Now()
+	}
+	s.peerMu.Unlock()
+	if !s.preferDatagram(peer.Identity, domain.DTypeDMRecovery) {
+		t.Fatal("fresh session with recovery ignored")
+	}
+}
+
+func TestDatagramSupportRefreshThroughDHT(t *testing.T) {
+	relay := startFileDatagramEndpoint(t, "")
+	reader := startFileDatagramEndpoint(t, relay.cfg.ListenAddress)
+	owner := startFileDatagramEndpoint(t, relay.cfg.ListenAddress)
+	peer := domain.PeerIdentityFromWire(owner.Address())
+	addLocalContact(t, reader, owner.identity)
+	waitFor(t, 12*time.Second, "file route via relay", func() bool { return datagramReachableNow(t, reader, peer, domain.DTypeFileTransfer) })
+	refreshAt := func() time.Time {
+		c := &reader.datagramChoices
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.nextRefresh
+	}
+	const file = domain.DTypeFileTransfer
+	if reader.preferDatagram(peer, file) || !refreshAt().IsZero() {
+		t.Fatal("unselected peer triggered discovery")
+	}
+	if err := reader.SetDatagramPeers(file, peer); err != nil {
+		t.Fatal(err)
+	}
+	if reader.ExplainFileTransport(peer).PreferDatagram || !refreshAt().IsZero() {
+		t.Fatal("diagnostics activated discovery")
+	}
+	if reader.preferDatagram(peer, file) || refreshAt().IsZero() {
+		t.Fatal("first attempt should fall back while refreshing proof")
+	}
+	deadline := refreshAt()
+	waitFor(t, 12*time.Second, "target-authenticated support via D4", func() bool { return reader.ExplainFileTransport(peer).PreferDatagram })
+	reader.InvalidateDatagramSupport(peer, file)
+	if reader.preferDatagram(peer, file) || !refreshAt().Equal(deadline) {
+		t.Fatal("failure bypassed refresh cooldown")
+	}
+}

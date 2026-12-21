@@ -1045,7 +1045,7 @@ func (m *recoveryManager) attemptNotice(ctx context.Context, store *chatlog.Stor
 		log.Error().Err(err).Str("peer", job.Peer).Msg("decrypt_recovery_notice_marshal_failed")
 		return
 	}
-	_, sendErr := m.router.client.dm.SendControlMessage(ctx, domain.PeerIdentityFromWire(job.Peer), domain.DMCommandDecryptFailed, payload)
+	_, sendErr := m.router.client.dm.sendControlMessage(ctx, domain.PeerIdentityFromWire(job.Peer), domain.DMCommandDecryptFailed, payload, job.NoticeAttempts == 0)
 
 	now := m.clock()
 	job.LastNoticeAt = now
@@ -1119,24 +1119,31 @@ func (m *recoveryManager) expireJob(ctx context.Context, store *chatlog.Store, j
 // the notice's sender — the re-send recipient comes from the local row,
 // never from the notice, or a crafted notice would redirect plaintext.
 func (r *DMRouter) handleInboundDecryptFailed(envelopeSender string, payloadJSON string) {
+	_, _ = r.applyDecryptFailed(envelopeSender, payloadJSON, false)
+}
+
+func (r *DMRouter) applyDecryptFailed(envelopeSender string, payloadJSON string, requireOutcome bool) (bool, error) {
 	payload, err := unmarshalDecryptFailedPayload(payloadJSON)
 	if err != nil {
 		log.Debug().Err(err).Str("peer", envelopeSender).Msg("decrypt_failed_notice_malformed")
-		return
+		return false, nil
+	}
+	if requireOutcome && !payload.LayerOutcome.Reported() {
+		return false, nil
 	}
 	store := r.client.chatLog
 	if store == nil || r.recovery == nil {
-		return
+		return false, errRecoveryRouterUnavailable
 	}
 	entry, found, err := store.EntryByRef(r.opContext(), domain.MessageRef{Topic: "dm", ID: string(payload.MessageID), Sender: r.client.id.Address, Recipient: envelopeSender})
 	if err != nil || !found {
 		log.Debug().Err(err).Str("message_id", string(payload.MessageID)).Msg("decrypt_failed_notice_unknown_row")
-		return
+		return false, err
 	}
 	if entry.Sender != r.client.id.Address || entry.Recipient != envelopeSender {
 		// Not our message, or not this peer's: a crafted notice.
 		log.Warn().Str("peer", envelopeSender).Str("message_id", entry.ID).Msg("decrypt_failed_notice_row_mismatch")
-		return
+		return false, nil
 	}
 	// Only a classic original is re-sent classic, whatever the notice says:
 	// the decision is the author's own copy, not the outcome the notice
@@ -1144,21 +1151,21 @@ func (r *DMRouter) handleInboundDecryptFailed(envelopeSender string, payloadJSON
 	// opened its outer layer.
 	if form := r.classifyOwnOriginal(entry); !resendAnswersNotice(form, payload.LayerOutcome) {
 		r.settleNonClassicDecryptFailed(entry, form, payload.LayerOutcome)
-		return
+		return true, nil
 	}
 	if entry.DeliveryStatus == domain.DeliveryStatusUndeliverable {
 		// A settled message never leaves again, in any form.
 		log.Info().Str("peer", envelopeSender).Str("message_id", entry.ID).Msg("decrypt_failed_notice_about_settled_message")
-		return
+		return true, nil
 	}
 	marks, _, err := store.EntryRecoveryMarksRef(r.opContext(), domain.MessageRef{Topic: "dm", ID: entry.ID, Sender: entry.Sender, Recipient: entry.Recipient})
 	if err != nil {
 		log.Warn().Err(err).Str("message_id", entry.ID).Msg("decrypt_failed_notice_marks_read_failed")
-		return
+		return false, err
 	}
 	if marks.SupersededBy != "" {
 		// Already replaced; a repeat notice references a superseded row.
-		return
+		return true, nil
 	}
 	root := marks.RetryRootID
 	if root == "" {
@@ -1167,11 +1174,11 @@ func (r *DMRouter) handleInboundDecryptFailed(envelopeSender string, payloadJSON
 	chain, err := store.CountRetryChainRef(r.opContext(), r.recovery.resendRef(envelopeSender, root))
 	if err != nil {
 		log.Warn().Err(err).Str("retry_root", root).Msg("decrypt_failed_chain_count_failed")
-		return
+		return false, err
 	}
 	if chain >= recoveryRetryChainLimit {
 		log.Warn().Str("retry_root", root).Int("chain", chain).Msg("decrypt_failed_chain_limit_reached")
-		return
+		return false, nil
 	}
 
 	// Admission into the bounded durable backlog (§4.10: overflow is
@@ -1183,7 +1190,7 @@ func (r *DMRouter) handleInboundDecryptFailed(envelopeSender string, payloadJSON
 	replacementID, err := protocol.NewMessageID()
 	if err != nil {
 		log.Error().Err(err).Str("retry_root", root).Msg("decrypt_recovery_replacement_id_entropy_failed")
-		return
+		return false, err
 	}
 	_, admitted, victim, err := r.recovery.admitResendIntent(store, chatlog.ResendIntent{
 		Root:          root,
@@ -1194,17 +1201,18 @@ func (r *DMRouter) handleInboundDecryptFailed(envelopeSender string, payloadJSON
 	}, recoveryMaxResendsPerPeer, recoveryBacklogLimit)
 	if err != nil {
 		log.Warn().Err(err).Str("retry_root", root).Msg("decrypt_recovery_intent_admit_failed")
-		return
+		return false, err
 	}
 	r.recovery.releaseEvictionVictim(store, victim)
 	if !admitted {
 		log.Warn().Str("peer", envelopeSender).Str("retry_root", root).Msg("decrypt_recovery_resend_backlog_refused")
-		return
+		return false, nil
 	}
 	// Activation happens ONLY in the scheduler pass — the single holder
 	// of the shared active-pool arithmetic. The nudge fires it now, so the
 	// notice-to-resend latency is one wakeup, not a tick.
 	r.recovery.nudge()
+	return true, nil
 }
 
 // admitResendIntent runs the backlog admission under admissionMu: the

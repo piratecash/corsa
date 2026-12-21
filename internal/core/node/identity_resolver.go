@@ -1109,6 +1109,9 @@ func (r *identityResolver) HandleAnswer(label datagram.Label, payload []byte) bo
 		completion := r.settleClaimLocked(label.Raw())
 		r.mu.Unlock()
 		if finished {
+			if entry.proofRequired {
+				r.svc.trust.noteDatagramProof(r.network, entry.dst, parsed.Record, now)
+			}
 			r.emit(state, res)
 		}
 		observeIdentityLookupCompletion(completion)

@@ -172,7 +172,7 @@ type Payload struct {
 	Facts []Fact `json:"facts,omitempty"`
 	// Refused names the command a DMControlUnsupported answer is about.
 	Refused domain.DMControlCommand `json:"refused,omitempty"`
-	// Data is the existing command body for a deletion request or its answer.
+	// Data holds a deletion command or a recovery notice.
 	Data json.RawMessage `json:"data,omitempty"`
 	// Pad is meaningless filler and is always present, so its own cost is
 	// inside the measured length rather than a term to remember.
@@ -248,8 +248,8 @@ func (p Payload) validateForSend() error {
 	default:
 		return fmt.Errorf("dmcontrol: unknown conversation kind %q", p.Conversation)
 	}
-	if domain.DMCommand(p.Command).IsDelete() {
-		return p.validateDelete()
+	if p.hasCommandBody() {
+		return p.validateCommandBody()
 	}
 	switch p.Command {
 	case domain.DMControlReactions:
@@ -298,11 +298,11 @@ func Decode(raw []byte) (Payload, error) {
 		}
 	}
 	payload.Pad = ""
-	if domain.DMCommand(payload.Command).IsDelete() {
-		if err := uniqueDeleteFields(raw); err != nil {
+	if payload.hasCommandBody() {
+		if err := uniqueCommandFields(raw); err != nil {
 			return Payload{}, err
 		}
-		if err := payload.validateDelete(); err != nil {
+		if err := payload.validateCommandBody(); err != nil {
 			return Payload{}, err
 		}
 	}
@@ -312,8 +312,8 @@ func Decode(raw []byte) (Payload, error) {
 // encoding/json accepts case-insensitive field names and the last of
 // repeated keys. An authenticated destructive command must have only one
 // interpretation. Keep unknown fields extensible and check the nested
-// deletion body separately below.
-func uniqueDeleteFields(raw []byte) error {
+// command body separately below.
+func uniqueCommandFields(raw []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if _, err := dec.Token(); err != nil {
 		return err
@@ -326,7 +326,7 @@ func uniqueDeleteFields(raw []byte) error {
 		}
 		key, ok := token.(string)
 		if !ok || seen[strings.ToLower(key)] {
-			return fmt.Errorf("dmcontrol: repeated deletion field")
+			return fmt.Errorf("dmcontrol: repeated command field")
 		}
 		seen[strings.ToLower(key)] = true
 		var value json.RawMessage
@@ -337,11 +337,20 @@ func uniqueDeleteFields(raw []byte) error {
 	return nil
 }
 
-// A deletion body must name exactly one target. In particular a request
+func (p Payload) hasCommandBody() bool {
+	cmd := domain.DMCommand(p.Command)
+	return cmd.IsDelete() || cmd.IsRecovery()
+}
+
+// A command body must name exactly one target. In particular a request
 // cannot double as an ACK. Reuse the domain validators.
-func (p Payload) validateDelete() error {
+func (p Payload) validateCommandBody() error {
 	var body interface{ Valid() bool }
 	switch domain.DMCommand(p.Command) {
+	case domain.DMCommandDecryptFailed:
+		body = new(domain.DecryptFailedPayload)
+	case domain.DMCommandLayerRejected:
+		body = new(domain.LayerRejectedPayload)
 	case domain.DMCommandMessageDelete:
 		body = new(domain.MessageDeletePayload)
 	case domain.DMCommandMessageDeleteAck:
@@ -354,6 +363,11 @@ func (p Payload) validateDelete() error {
 	if body == nil || p.Conversation != domain.ConversationDirect || p.Refused != "" || p.Facts != nil ||
 		json.Unmarshal(p.Data, body) != nil || !body.Valid() {
 		return fmt.Errorf("dmcontrol: invalid %s", p.Command)
+	}
+	// Only older control DMs may omit the outcome. Its absence is a
+	// downgrade signal, never a valid datagram from a recovery-capable peer.
+	if notice, ok := body.(*domain.DecryptFailedPayload); ok && !notice.LayerOutcome.Reported() {
+		return fmt.Errorf("dmcontrol: missing layer outcome")
 	}
 	// The domain payloads are flat scalar objects. Require their canonical
 	// encoding to exclude duplicate keys or a second, mismatched target.

@@ -210,14 +210,15 @@ func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec 
 		seq = storedBody.Seq
 	}
 	record, err := protocol.BuildSignedIdentityRecord(owner, protocol.IdentityRecordSpec{
-		Network:    spec.network,
-		DM:         spec.dm,
-		DTypes:     spec.dtypes,
-		DMDeleteV1: spec.advertiseDMDelete(),
-		MinSession: spec.minSession,
-		LayerKeys:  layerKeys.announcements,
-		IssuedAt:   uint64(now.Unix()),
-		Seq:        seq.Next(),
+		Network:      spec.network,
+		DM:           spec.dm,
+		DTypes:       spec.dtypes,
+		DMDeleteV1:   spec.advertiseConversationCommands(),
+		DMRecoveryV1: spec.advertiseConversationCommands(),
+		MinSession:   spec.minSession,
+		LayerKeys:    layerKeys.announcements,
+		IssuedAt:     uint64(now.Unix()),
+		Seq:          seq.Next(),
 	})
 	if err != nil {
 		return protocol.SignedIdentityRecord{}, protocol.IdentityRecordBody{}, fmt.Errorf("issue self record: %w", err)
@@ -254,7 +255,7 @@ func ensureSelfIdentityRecord(trust *trustStore, owner *identity.Identity, spec 
 	return record, body, nil
 }
 
-func (spec selfRecordSpec) advertiseDMDelete() bool {
+func (spec selfRecordSpec) advertiseConversationCommands() bool {
 	return spec.dm && !spec.noConversationStore && slices.Contains(spec.dtypes.Types(), domain.DTypeDMControl)
 }
 
@@ -265,7 +266,8 @@ func (spec selfRecordSpec) advertiseDMDelete() bool {
 // issued_at and seq are excluded — they describe the issue event, not the
 // content.
 func selfRecordMatchesSpec(stored protocol.IdentityRecordBody, owner *identity.Identity, spec selfRecordSpec, layerKeys domain.RecordLayerKeys) bool {
-	if stored.DM != spec.dm || stored.MinSession != spec.minSession || stored.DMDeleteV1 != spec.advertiseDMDelete() {
+	commands := spec.advertiseConversationCommands()
+	if stored.DM != spec.dm || stored.MinSession != spec.minSession || stored.DMDeleteV1 != commands || stored.DMRecoveryV1 != commands {
 		return false
 	}
 	if !stored.LayerKeys.SameStatement(layerKeys) {

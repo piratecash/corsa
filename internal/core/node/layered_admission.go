@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -184,10 +185,17 @@ func (s *Service) reserveLayerRejectedSend(notice layerRejectedNotice) error {
 	return nil
 }
 
-// sendLayerRejected seals a paid notice to its author and hands it to the
-// ordinary control-DM send path, returning the notice's id. Runs with no
-// domain mutex held.
+// sendLayerRejected hands off a paid notice without holding a domain
+// mutex. Only a control DM has a message ID. A datagram is correlated
+// by the original message ID and fingerprint inside the sealed payload.
 func (s *Service) sendLayerRejected(notice layerRejectedNotice) (protocol.MessageID, error) {
+	ctx := s.runCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if queued, err := s.tryControlDatagram(ctx, notice.author, domain.DTypeDMRecovery, domain.DMCommandLayerRejected, notice.payload, notice.boxKey); queued || err != nil {
+		return "", err
+	}
 	id, err := protocol.NewMessageID()
 	if err != nil {
 		return "", fmt.Errorf("layer_rejected: notice id: %w", err)

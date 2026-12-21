@@ -129,6 +129,10 @@ func registerDMControlTypes(types *datagram.TypeRegistry, svc *Service) error {
 	})
 }
 
+type recoveryControlStore interface {
+	ApplyRecoveryCommand(context.Context, domain.PeerIdentity, domain.DMCommand, []byte) (bool, error)
+}
+
 // dmControlHandler opens an arriving command and applies it.
 //
 // It holds the Service rather than the pieces it needs, because the store is
@@ -189,23 +193,33 @@ func (h *dmControlHandler) dispatch(
 	sender domain.PeerIdentity,
 	command dmcontrol.Payload,
 ) datagram.HandlerResult {
-	// An ACK or duplicate can arrive after the last row has gone. The
-	// router checks the signed peer against the pending intent, a prior
-	// deletion, or an existing conversation before taking any action.
-	if cmd := domain.DMCommand(command.Command); cmd.IsDelete() {
+	// ACKs and duplicates may arrive after the last row has gone. The
+	// router checks the signed peer against the pending intent, prior
+	// deletion or own message before taking any action.
+	if cmd := domain.DMCommand(command.Command); cmd.IsDelete() || cmd.IsRecovery() {
 		if h.svc.cfg.DisableDirectMessages {
 			return datagram.RejectDelivery(errors.New("dm_control: direct messages disabled"))
 		}
-		store, ok := h.svc.conversationControl.(deleteControlStore)
-		if !ok {
-			return datagram.FailDelivery(errNoConversationControlStore)
+		var accepted bool
+		var err error
+		if cmd.IsRecovery() {
+			store, ok := h.svc.conversationControl.(recoveryControlStore)
+			if !ok {
+				return datagram.FailDelivery(errNoConversationControlStore)
+			}
+			accepted, err = store.ApplyRecoveryCommand(ctx, sender, cmd, command.Data)
+		} else {
+			store, ok := h.svc.conversationControl.(deleteControlStore)
+			if !ok {
+				return datagram.FailDelivery(errNoConversationControlStore)
+			}
+			accepted, err = store.ApplyDeleteCommand(ctx, sender, cmd, command.Data)
 		}
-		accepted, err := store.ApplyDeleteCommand(ctx, sender, cmd, command.Data)
 		if err != nil {
 			return datagram.FailDelivery(err)
 		}
 		if !accepted {
-			return datagram.RejectDelivery(errors.New("dm_control: unauthorized delete command"))
+			return datagram.RejectDelivery(fmt.Errorf("dm_control: unauthorized %s", cmd))
 		}
 		return datagram.AcceptDelivery()
 	}

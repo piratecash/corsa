@@ -25,19 +25,20 @@ import (
 // repeated for every retry the recipient saw. A store failure leaves the
 // message sent, and the next notice, which the author's own delivery retry
 // brings, settles it.
-func (r *DMRouter) settleLayerRejected(entry chatlog.Entry, accepted uint64) {
+func (r *DMRouter) settleLayerRejected(entry chatlog.Entry, accepted uint64) error {
 	ctx := r.opContext()
 	ref := domain.MessageRef{Topic: "dm", ID: entry.ID, Sender: entry.Sender, Recipient: entry.Recipient}
 	changed, err := r.client.chatLog.MarkUndeliverable(ctx, ref, domain.DeliveryStatusSent, domain.UndeliverableLayerRejected)
 	if err != nil {
 		log.Warn().Err(err).Str("message_id", entry.ID).Str("peer", entry.Recipient).Uint64("accepted", accepted).Msg("layer_rejected_not_settled")
-		return
+		return err
 	}
 	log.Info().Str("message_id", entry.ID).Str("peer", entry.Recipient).Uint64("accepted", accepted).
 		Bool("settled", changed).Msg("layer_rejected_notice_accepted")
 	if changed {
 		r.announceOwnUndeliverable(ctx, []domain.MessageRef{ref}, domain.UndeliverableLayerRejected)
 	}
+	return nil
 }
 
 // settleLayeredDecryptFailed is where an authenticated decrypt_failed about

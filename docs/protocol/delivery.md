@@ -20,6 +20,10 @@ is **receive only**. For [selected destinations](../rpc/datagram.md), the first
 local signed DM v1 `delivered`, `seen` or `seen_ack` may use a datagram.
 Retries, replies to duplicates, strict DM v2 and replies bound to a D4 stream
 use the original transport. Protocol 33 alone does not imply support.
+[Confirmation](datagram.md) requires a proven direct session or a record
+confirmed by its owner less than 24 hours ago. A retry of a queued receipt
+without confirmation invalidates the receipt selection for that peer until
+support is proven again.
 
 A [routed datagram](datagram.md) in class `control` carries a sealed
 234-byte payload before transport encoding. The source signs the frame.
@@ -262,7 +266,10 @@ sequenceDiagram
 подписанную квитанцию DM v1 (`delivered`, `seen` или `seen_ack`) можно
 отправить датаграммой. Повторы, ответы на дубликаты, строгий DM v2 и ответы
 в том же потоке D4 идут прежним путём. Версия 33 сама по себе не подтверждает
-поддержку квитанций в датаграммах.
+поддержку квитанций в датаграммах. Для [подтверждения](datagram.md) нужна
+проверенная прямая сессия или запись, подтверждённая владельцем менее 24 часов
+назад. При повторе отправленной датаграммой квитанции без подтверждения
+узел заново проверяет поддержку квитанций у этого адресата.
 
 Подписанная [датаграмма](datagram.md) режима `routed` и класса `control`
 несёт 234 байта до транспортного кодирования. Посредники видят тип,

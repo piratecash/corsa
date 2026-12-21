@@ -63,6 +63,33 @@ selects its own destinations. A conventional request always gets a conventional
 reply. A definitive `no_route` or `rejected` permits immediate fallback.
 After `queued` or an uncertain write there is no parallel copy. The durable
 deletion scheduler uses the conventional transport for subsequent attempts.
+The first retry of a queued datagram without a matching ACK invalidates
+deletion support for this peer. A matching transient ACK keeps the retry
+scheduled but confirms that the request arrived.
+
+#### Encrypted recovery notices
+
+A client with a conversation store accepts both notices in the same signed,
+pair-bound, padded `dm_control` envelope. The relay sees the outer type.
+The command and its fields are encrypted. The canonical `data` fields are
+
+| Command | Fields in order | Recipient check |
+|---|---|---|
+| `decrypt_failed` | `message_id`, `layer_open_outcome` (required) | The local user authored the message for the verified signer. The local original determines whether a resend is allowed. |
+| `layer_rejected` | `message_id`, `fingerprint` | The signer was the intended recipient and the fingerprint matches that exact outgoing envelope. |
+
+Sending defaults to the conventional control DM. It requires a separate
+[selection](rpc/datagram.md) of `dm_recovery` plus confirmed `dm_control`
+and `dm_recovery_v1` support to use a datagram. Selecting deletion alone
+does not opt in. Neither command creates a new ACK or a chat message.
+
+The first `decrypt_failed` attempt still consumes a fresh grant from that
+recovery job's own authenticated lookup. A background support refresh cannot
+supply it. Retries use ordinary control DMs. `layer_rejected` still requires
+the verified original and consumes the existing notice budget once across
+both transports. A definitive rejection or missing route allows fallback.
+A queued or uncertain handoff never triggers an immediate second copy.
+No new reason to notify a peer or store unreadable messages is introduced.
 
 #### Reliability guarantees
 
@@ -1600,6 +1627,36 @@ DM-команда — это типизированная метаинформа
 или `rejected` допустим немедленный переход на обычный путь. После `queued`
 или неопределённого результата записи параллельной копии нет. Планировщик
 отправляет повторные запросы прежним способом, пока операция остаётся в очереди.
+
+Первый повтор после отправки датаграммы без соответствующего ACK сбрасывает
+подтверждение поддержки удаления у этого контакта. Ответ о временной ошибке
+оставляет повтор в расписании, но подтверждает получение запроса.
+
+#### Зашифрованные уведомления о сбоях расшифровки
+
+Клиент с хранилищем диалогов принимает обе команды в подписанном конверте
+`dm_control` с дополнением до фиксированного размера и привязкой к паре
+участников. Посредник видит внешний тип. Команда и её параметры зашифрованы.
+Поля `data` передаются в каноническом порядке.
+
+| Команда | Поля по порядку | Проверка у получателя |
+|---|---|---|
+| `decrypt_failed` | `message_id`, обязательное `layer_open_outcome` | Пользователь отправил сообщение именно подписавшему уведомление контакту. Возможность повтора определяется по локальному оригиналу. |
+| `layer_rejected` | `message_id`, `fingerprint` | Подписант был получателем, отпечаток совпадает с исходящим конвертом. |
+
+По умолчанию отправитель использует обычное служебное сообщение. Датаграмма
+требует отдельного [выбора](rpc/datagram.md) `dm_recovery` и подтверждения
+`dm_control` и `dm_recovery_v1`. Выбор удаления не включает уведомления.
+Обе команды обходятся без отдельного ACK и не появляются в переписке.
+
+Первая попытка `decrypt_failed` расходует одноразовое разрешение после
+проверки адресата в рамках этой же задачи восстановления. Фоновое обновление
+поддержки такого разрешения не выдаёт. Повторы идут обычным служебным
+сообщением. Для `layer_rejected` по-прежнему проверяется оригинал, а общий
+лимит уведомлений расходуется один раз на оба транспорта. При явном отказе
+или отсутствии маршрута можно сразу перейти на прежний канал. После постановки
+в очередь или записи с неизвестным результатом второй копии сразу нет.
+Правила отправки уведомлений и запрет записи нечитаемых сообщений сохраняются.
 
 #### Гарантии надёжности
 

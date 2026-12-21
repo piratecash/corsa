@@ -144,7 +144,7 @@ func (s *Service) answerCommandUnsupported(peer domain.PeerIdentity, refused dom
 // node keep: an `unsupported` ANSWERS something we sent, and after a thread wipe
 // the conversation has no messages while the contact — and the reaction we sent
 // them a moment before — are both still real.
-func (d *dmControlSender) noteSpokeTo(peer domain.PeerIdentity) {
+func (d *dmControlSender) noteSpokeTo(peer domain.PeerIdentity, cmd domain.DMControlCommand) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.forgottenRecentlyLocked(peer) {
@@ -156,7 +156,10 @@ func (d *dmControlSender) noteSpokeTo(peer domain.PeerIdentity) {
 		// lands anyway. The guard is what closes it, not the ordering.
 		return
 	}
-	d.sentAt[peer] = d.clock()
+	if d.sentAt[peer] == nil {
+		d.sentAt[peer] = make(map[domain.DMControlCommand]time.Time)
+	}
+	d.sentAt[peer][cmd] = d.clock()
 }
 
 // spokeToRecently reports whether an answer from this peer can be about
@@ -164,8 +167,13 @@ func (d *dmControlSender) noteSpokeTo(peer domain.PeerIdentity) {
 func (d *dmControlSender) spokeToRecently(peer domain.PeerIdentity) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	at, ok := d.sentAt[peer]
-	return ok && d.clock().Sub(at) < dmControlForgetGrace
+	now := d.clock()
+	for _, at := range d.sentAt[peer] {
+		if now.Sub(at) < dmControlForgetGrace {
+			return true
+		}
+	}
+	return false
 }
 
 // commandWeSend checks the closed set of commands this build puts on the
@@ -177,7 +185,7 @@ func (d *dmControlSender) spokeToRecently(peer domain.PeerIdentity) bool {
 // the ban-map shape again. A refusal of something we never send changes no
 // decision here, so it is dropped rather than stored.
 func commandWeSend(cmd domain.DMControlCommand) bool {
-	return cmd == domain.DMControlReactions || cmd == domain.DMControlUnsupported || domain.DMCommand(cmd).IsDelete()
+	return cmd == domain.DMControlReactions || cmd == domain.DMControlUnsupported || domain.DMCommand(cmd).IsDelete() || domain.DMCommand(cmd).IsRecovery()
 }
 
 // noteCommandRefused records that the peer could not read something we sent.
@@ -193,6 +201,25 @@ func (s *Service) noteCommandRefused(peer domain.PeerIdentity, refused domain.DM
 		log.Debug().Str("peer", peer.String()).Str("command", refused.String()).
 			Msg("dm_control_refusal_ignored_for_a_command_we_never_send")
 		return
+	}
+	// A conversation alone does not establish that a refusal answers an
+	// optional send. Consume only a recent handoff of the named command.
+	cmd := domain.DMCommand(refused)
+	if cmd.IsDelete() || cmd.IsRecovery() {
+		d := s.dmControl
+		d.mu.Lock()
+		at, sent := d.sentAt[peer][refused]
+		delete(d.sentAt[peer], refused)
+		recent := sent && d.clock().Sub(at) < dmControlForgetGrace
+		d.mu.Unlock()
+		if !recent {
+			return
+		}
+		selection := domain.DTypeDMControl
+		if cmd.IsRecovery() {
+			selection = domain.DTypeDMRecovery
+		}
+		s.InvalidateDatagramSupport(peer, selection)
 	}
 	log.Debug().Str("peer", peer.String()).Str("command", refused.String()).
 		Msg("dm_control_command_refused_by_peer")

@@ -331,6 +331,11 @@ func (r *DMRouter) settleConversationDeleteAck(envelopeSender domain.PeerIdentit
 		return false, nil
 	}
 
+	if node := r.client.localNode; node != nil {
+		if payload, err := domain.MarshalConversationDeletePayload(domain.ConversationDeletePayload{RequestID: ack.RequestID}); err == nil {
+			node.NoteDeleteDatagramAck(envelopeSender, domain.DMCommandConversationDelete, payload)
+		}
+	}
 	if ack.Status.IsTransient() {
 		// The peer could not decide. Keep the request and say nothing to the
 		// UI — the wipe is still outstanding. The schedule is left alone: the

@@ -46,6 +46,18 @@ func (d *DMCrypto) SendControlMessage(
 	cmd domain.DMCommand,
 	payload string,
 ) (domain.MessageID, error) {
+	return d.sendControlMessage(ctx, to, cmd, payload, false)
+}
+
+// Only the recovery job can opt its first proof-backed notice into the
+// datagram path. Both paths use the same verified contact key.
+func (d *DMCrypto) sendControlMessage(
+	ctx context.Context,
+	to domain.PeerIdentity,
+	cmd domain.DMCommand,
+	payload string,
+	firstRecoveryAttempt bool,
+) (domain.MessageID, error) {
 	to = domain.PeerIdentityFromWire(strings.TrimSpace(to.String()))
 	if to.IsZero() {
 		return "", fmt.Errorf("recipient is required")
@@ -57,6 +69,14 @@ func (d *DMCrypto) SendControlMessage(
 	contact, err := d.ensureRecipientContact(ctx, to.String())
 	if err != nil {
 		return "", err
+	}
+
+	if firstRecoveryAttempt && cmd == domain.DMCommandDecryptFailed && d.rpc != nil {
+		if node := d.rpc.LocalNode(); node != nil {
+			if queued, err := node.TryDecryptFailedDatagram(ctx, to, payload, contact.BoxKey); queued || err != nil {
+				return "", err
+			}
+		}
 	}
 
 	recipient := domain.DMRecipient{

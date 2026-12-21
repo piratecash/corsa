@@ -100,6 +100,11 @@ Rules:
   and `dm_control` in `dtypes` declares support for both [deletion commands
   and their replies](../dm-commands.md). A live session takes precedence and
   must itself declare the capability and the type. The flag is unnecessary for reactions.
+- **`dm_recovery_v1`** declares encrypted `decrypt_failed` and `layer_rejected`
+  support only with literal `true`, `dm=true` and `dm_control` in `dtypes`.
+  This optional field is independent of `dm_delete_v1`. A changed declaration
+  requires a new `seq`. [Send selection](datagram.md) requires live proof
+  or a record confirmed by its owner less than 24 hours ago.
 - **`min_session` is optional:** the lowest session version the owner
   accepts — `1` the legacy session, `2` the secure session v2
   ([session_v2.md](session_v2.md), "The minimum session version in the
@@ -1018,6 +1023,12 @@ DM, `fetch_contacts`) в record-хранилище не попадают — о�
   вместе с `dm=true` и типом `dm_control` в `dtypes` подтверждает поддержку
   [удаления и ответов](../dm-commands.md). Если есть прямая сессия, проверяются
   её собственные объявления типа и возможности. Для реакций этот признак не нужен.
+- **`dm_recovery_v1`** подтверждает поддержку зашифрованных `decrypt_failed`
+  и `layer_rejected` только при значении `true`, `dm=true` и `dm_control`
+  в списке `dtypes`. Поле необязательно и независимо от `dm_delete_v1`.
+  Изменение объявления требует нового `seq`. Для [отправки](datagram.md)
+  нужна подтверждённая сессия или запись, которую владелец подтвердил
+  менее 24 часов назад.
 - **`min_session` необязателен:** наименьшая версия сессии, которую
   владелец принимает, — `1` legacy-сессия, `2` защищённая сессия v2
   ([session_v2.md](session_v2.md), «Минимальная версия сессии в записи»).
