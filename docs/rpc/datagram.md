@@ -28,7 +28,7 @@ corsa-cli setDatagramPeers dm off
 | List | What the selection permits |
 |---|---|
 | `file_transfer` | File commands, including replies. File announcements remain messages. |
-| `delivery_receipt` | First attempts for signed DM v1 receipts. Channel-bound replies stay on the original stream. |
+| `delivery_receipt` | First attempts for signed DM v1 receipts with the recipient's verified box key in contacts. Channel-bound replies stay on the original stream. |
 | `dm_control` | First deletion requests and replies to datagram requests. Reactions are independent. |
 | `dm` | Eligible signed DM v1 data messages. D4 remains the default. Receipt selection is independent. |
 | `dm_recovery` | First `decrypt_failed` and eligible `layer_rejected` notices in encrypted `dm_control` datagrams. |
@@ -181,6 +181,24 @@ is absent rather than `0`.
 | `local_senders` | object | **Every locally originated send, attributed to the subsystem that made it**: `by_sender[<sender>]` for `identity_resolver`, `presence_prober`, `identity_discovery`, `dm`, `dm_control`, `delivery_receipt`, `file_transfer`, `key_material` (requests of `RequestLayerKey`, `docs/protocol/layered-encryption.md` §17), plus `unattributed` (a call that named no sender — refused as `failed`, never charged to a real subsystem). First level is the outcome kind — `attempts == queued + no_route + failed + rejected` — and `rejected` splits by cause: `gate_refused` (an admission-gate verdict), `quota_capped` (the shared local request quota), `slot_busy` (the label already has a reverse record), `expired` (a routed frame whose send window had closed), `other_rejected` (a response the caller tried to originate, or the anti-replay cache refusing the frame's key) — `rejected == gate_refused + quota_capped + slot_busy + expired + other_rejected`. The identities hold exactly at rest; under live sends two fields may be one increment apart. **This is the isolation detector the shared quota needed**: the resolver and the presence prober both ask with `get_identity`, so `reverse.LocalRefusals` cannot say which of them filled the quota and which one it cut off — this block can. **Relation to other counters** — same events, other cuts, never summed: Σ `quota_capped` equals Σ `reverse.LocalRefusals` while the dtype map is under its 64-key cap; Σ `gate_refused` ≤ Σ `metrics.SendRefusals` (that one also counts transit refusals; equal on a node that carried none); `no_route` is in neither. "Queued" is not "delivered", and bytes are only in the transport totals. Transit has no sender and is not here. `started_at` / `read_at` follow the pair rule of `metrics.StartedAt` |
 | `transport_selection` | object | Per list, `selected_peers` counts current identities without revealing them. `unconfirmed` counts support checks that failed, excluding passive diagnostics. `queued` counts handoffs, `fallback_no_route` and `fallback_rejected` count immediate switches, `failed` counts failed attempts without a second transport. |
 | `file_transfer` | object | Local [file transfer](../protocol/file_transfer.md) counters since startup, without file IDs or peer identities. |
+
+#### DM fallback to D4
+
+`explainDatagramSupport` shows the current preference. To see why the
+sender switched to D4, read `fetchDatagramSummary.transport_selection.dm`.
+The following counters are omitted when zero.
+
+| Counter | When it increments |
+|---|---|
+| `fallback_prepare` | Each time encoding or frame construction fails before submission, including the 64 KiB limit. |
+| `fallback_no_receipt` | First D4 retry after a queued datagram received no receipt. |
+| `fallback_uncertain` | First D4 retry after a datagram write with an unknown outcome. |
+
+These are decisions to try D4. A lookup or write may still fail.
+Further D4 retries of the same handoff do not increment the last two
+counters. [Outbox recovery](../protocol/datagram.md) cannot identify
+the previous transport, so it increments neither. For confirmed outcomes,
+see [getDHTStats](routing.md).
 
 For [encrypted receipts](../protocol/delivery.md), read
 `handlers.by_dtype.delivery_receipt.routed` for inbound results and
@@ -414,7 +432,7 @@ corsa-cli setDatagramPeers dm off
 | Список | Когда можно выбрать датаграмму |
 |---|---|
 | `file_transfer` | Файловые команды и ответы. Объявление файла остаётся обычным сообщением. |
-| `delivery_receipt` | Первая отправка подписанной квитанции DM v1. Привязанные к каналу ответы остаются в исходном потоке. |
+| `delivery_receipt` | Первая отправка подписанной квитанции DM v1 при наличии проверенного ключа адресата в контактах. Привязанные к каналу ответы остаются в исходном потоке. |
 | `dm_control` | Первая попытка удаления и ответ на датаграмму удаления. Реакции работают независимо. |
 | `dm` | Личные сообщения DM v1 с обязательной подписанной квитанцией. По умолчанию работает D4. Квитанции выбираются отдельно. |
 | `dm_recovery` | Первая отправка `decrypt_failed` и разрешённые уведомления `layer_rejected` в зашифрованных датаграммах `dm_control`. |
@@ -490,6 +508,24 @@ corsa-cli fetchDatagramSummary
 | `local_senders` | object | **Каждая локально созданная отправка, приписанная подсистеме, которая её сделала**: `by_sender[<sender>]` для `identity_resolver`, `presence_prober`, `identity_discovery`, `dm`, `dm_control`, `delivery_receipt`, `file_transfer`, `key_material` (запросы `RequestLayerKey`, `docs/protocol/layered-encryption.md` §17) и строка `unattributed` (вызов без отправителя — отвергается как `failed` и никогда не приписывается реальной подсистеме). Первый уровень — вид исхода: `attempts == queued + no_route + failed + rejected`; `rejected` раскладывается по причине: `gate_refused` (вердикт гейта допуска), `quota_capped` (общая квота локальных запросов), `slot_busy` (у метки уже есть reverse-запись), `expired` (routed-кадр, у которого окно отправки уже закрылось), `other_rejected` (ответ, который вызывающий пытался создать сам, или отказ кэша анти-реплея по ключу кадра) — `rejected == gate_refused + quota_capped + slot_busy + expired + other_rejected`. Тождества точны в покое; под живыми отправками два поля могут разойтись на один инкремент. **Это детектор изоляции, которого не хватало общей квоте**: резолвер и prober присутствия спрашивают одним и тем же `get_identity`, поэтому `reverse.LocalRefusals` не скажет, кто из них забил квоту и кого она отрезала, — этот блок скажет. **Связь с другими счётчиками** — те же события в других разрезах, не складываются: Σ `quota_capped` равна Σ `reverse.LocalRefusals`, пока карта dtype не упёрлась в предел 64 ключей; Σ `gate_refused` ≤ Σ `metrics.SendRefusals` (там же и транзитные отказы; равенство — на узле без транзита); `no_route` нет ни там, ни там. «Поставлено в очередь» ≠ «доставлено», а байты есть только в транспортных итогах. У транзита отправителя нет, и здесь его нет. `started_at` / `read_at` — по правилу пары `metrics.StartedAt` |
 | `transport_selection` | object | По каждому списку `selected_peers` показывает число адресатов без их ID. `unconfirmed` считает проверки без подтверждения поддержки, без пассивных диагностических запросов. `queued` означает постановку в очередь, `fallback_no_route` и `fallback_rejected` считают переходы на обычный путь, `failed` — ошибки без немедленной второй отправки. |
 | `file_transfer` | object | Локальные счётчики [передачи файлов](../protocol/file_transfer.md) с момента запуска без идентификаторов файлов и контактов. |
+
+#### Переход на D4 для личных сообщений
+
+`explainDatagramSupport` показывает текущий выбор транспорта. Причины
+перехода на D4 видны в `transport_selection.dm` команды `fetchDatagramSummary`.
+Эти поля появляются при ненулевом значении.
+
+| Счётчик | Когда увеличивается |
+|---|---|
+| `fallback_prepare` | При каждой ошибке кодирования или сборки кадра до передачи в очередь, включая превышение лимита 64 КиБ. |
+| `fallback_no_receipt` | При первом повторе через D4, если после постановки датаграммы в очередь не пришла квитанция. |
+| `fallback_uncertain` | При первом повторе через D4 после записи датаграммы с неизвестным результатом. |
+
+Счётчики фиксируют решение попробовать D4. Поиск или запись ещё могут
+завершиться ошибкой. Дальнейшие повторы через D4 не увеличивают два последних
+счётчика. При [восстановлении очереди](../protocol/datagram.md) предыдущее
+соединение и канал неизвестны, поэтому эти повторы тоже исключены.
+Подтверждённые доставки показывает [getDHTStats](routing.md).
 
 Для [зашифрованных квитанций](../protocol/delivery.md) результаты приёма
 показаны в `handlers.by_dtype.delivery_receipt.routed`, а попытки отправки

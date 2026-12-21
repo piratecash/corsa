@@ -25,6 +25,11 @@ confirmed by its owner less than 24 hours ago. A retry of a queued receipt
 without confirmation invalidates the receipt selection for that peer until
 support is proven again.
 
+An outgoing receipt datagram also requires the destination's verified box
+key in the local contact list. Without it the node uses the ordinary signed
+receipt path. If that reply does not arrive, the sender retries the original
+DM over D4 and the recipient can confirm the duplicate on that stream.
+
 A [routed datagram](datagram.md) in class `control` carries a sealed
 234-byte payload before transport encoding. The source signs the frame.
 Relays can see the type, endpoints, timing and size. Encryption hides the
@@ -270,6 +275,12 @@ sequenceDiagram
 проверенная прямая сессия или запись, подтверждённая владельцем менее 24 часов
 назад. При повторе отправленной датаграммой квитанции без подтверждения
 узел заново проверяет поддержку квитанций у этого адресата.
+
+Для отправки квитанции датаграммой нужен проверенный ключ шифрования
+адресата в локальном списке контактов. Если его нет, узел отправляет
+подписанную квитанцию обычным путём. Если ответ не дошёл, отправитель
+повторяет исходное сообщение через D4, и получатель может подтвердить
+дубликат в том же потоке.
 
 Подписанная [датаграмма](datagram.md) режима `routed` и класса `control`
 несёт 234 байта до транспортного кодирования. Посредники видят тип,

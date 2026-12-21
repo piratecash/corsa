@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -25,12 +26,35 @@ func installDMTestPipeline(t *testing.T, s *Service, scheduler *datagram.Schedul
 	s.datagramPlane.Store(&datagramLayer{datagramPlaneParts: layer.datagramPlaneParts, pipeline: pipeline, outbound: layer.outbound})
 }
 
+func checkDMFallback(t *testing.T, s *Service, want string) {
+	t.Helper()
+	raw, err := s.FetchDatagramSummary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var summary struct {
+		Selection map[string]map[string]uint64 `json:"transport_selection"`
+	}
+	if err := json.Unmarshal(raw, &summary); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"fallback_prepare", "fallback_no_receipt", "fallback_uncertain"} {
+		var expected uint64
+		if field == want {
+			expected = 1
+		}
+		if got := summary.Selection["dm"][field]; got != expected {
+			t.Fatalf("%s = %d, want %d", field, got, expected)
+		}
+	}
+}
+
 // Keep the live destination proof independent of the scheduler's view of
 // the last hop. The latter can lose the route or change its declarations
 // between selection and enqueue. With no D2 neighbors, a fallback is visible
 // as one lookup and a parked row, without a second network fixture.
 func TestDMDatagramDispatch(t *testing.T) {
-	for _, test := range []string{"default", "unsigned", "strict", "echo", "no_route", "rejected", "failed", "queued"} {
+	for _, test := range []string{"default", "unsigned", "strict", "echo", "reseed_sent", "reseed_unsent", "prepare", "no_route", "rejected", "failed", "queued"} {
 		t.Run(test, func(t *testing.T) {
 			cfg, key := readyTestInputs(t)
 			cfg.EnableDatagramV1 = true
@@ -84,10 +108,21 @@ func TestDMDatagramDispatch(t *testing.T) {
 				env.ReceiptSignature = domain.ReceiptSignatureStrict
 			case "echo":
 				env.Via = "inbound"
+			case "prepare":
+				// The receipt policy does not match the sealed inner envelope.
+				env.ReceiptSignature = domain.ReceiptSignatureNegotiated
 			}
-			s.deliveryMu.Lock()
-			s.registerAwaitingDeliveredLocked(env, at, true)
-			s.deliveryMu.Unlock()
+			if test == "reseed_sent" || test == "reseed_unsent" {
+				outbox := newEmissionOutbox(OutboxEntry{Envelope: env})
+				if test == "reseed_unsent" {
+					outbox.markNeverEmitted(ref)
+				}
+				s.RegisterDeliveryOutbox(outbox)
+			} else {
+				s.deliveryMu.Lock()
+				s.registerAwaitingDeliveredLocked(env, at, true)
+				s.deliveryMu.Unlock()
+			}
 			dispatch := func(due dueDispatch) deliveryRetryEntry {
 				t.Helper()
 				if !s.startD4(due) {
@@ -110,19 +145,26 @@ func TestDMDatagramDispatch(t *testing.T) {
 			entry := dispatch(dueDispatch{env: env})
 			stats := s.datagramSelectionStats()[domain.DTypeDM]
 			lookups := s.DHTStats().LookupFailures
-			if test != "queued" && test != "failed" {
+			queued := test == "queued" || test == "reseed_unsent"
+			if !queued && test != "failed" {
 				if len(emitter.frames) != 0 || !entry.waitingD4 || !entry.ClaimedAt.IsZero() || entry.Attempts != 0 || lookups != 1 {
 					t.Fatalf("ordinary D4 unavailable after refusal, stats %+v, lookups %d", stats, lookups)
 				}
 				if (stats.NoRoute == 1) != (test == "no_route") || (stats.Rejected == 1) != (test == "rejected") {
 					t.Fatalf("unexpected selection outcomes %+v", stats)
 				}
+				if test == "prepare" {
+					checkDMFallback(t, s, "fallback_prepare")
+				} else {
+					checkDMFallback(t, s, "")
+				}
 				return
 			}
+			checkDMFallback(t, s, "")
 			if len(emitter.frames) != 1 || lookups != 0 || entry.ClaimedAt.IsZero() || entry.paths&dmViaDatagram == 0 || (entry.paths&dmViaUncertain != 0) != (test == "failed") {
 				t.Fatalf("expected one datagram and no D4 lookup, stats %+v, lookups %d", stats, lookups)
 			}
-			if test == "queued" && (stats.Queued != 1 || entry.Attempts != 1 || entry.LastEmittedAt.IsZero()) ||
+			if queued && (stats.Queued != 1 || entry.Attempts != 1 || entry.LastEmittedAt.IsZero()) ||
 				test == "failed" && (stats.Failed != 1 || entry.Attempts != 0 || !entry.LastEmittedAt.IsZero()) {
 				t.Fatalf("incorrect attempt charge %+v, attempts %d", stats, entry.Attempts)
 			}
@@ -144,6 +186,14 @@ func TestDMDatagramDispatch(t *testing.T) {
 				s.confirmDatagramChoice(layer, peer, domain.DTypeDM, false) {
 				t.Fatal("missing receipt did not fence support and retry via D4")
 			}
+			want := "fallback_no_receipt"
+			if test == "failed" {
+				want = "fallback_uncertain"
+			}
+			checkDMFallback(t, s, want)
+			// A later D4 retry cannot count the same handoff twice.
+			dispatch(dueDispatch{env: env, claimedAt: retry.ClaimedAt})
+			checkDMFallback(t, s, want)
 		})
 	}
 }
@@ -210,6 +260,7 @@ func TestDMDatagramLostReceipt(t *testing.T) {
 		defer a.deliveryMu.RUnlock()
 		return ok && row.DeliveryStatus == chatlog.StatusDelivered && a.awaitingDelivered[key] == nil
 	})
+	checkDMFallback(t, a, "fallback_no_receipt")
 	if b.confirmDatagramChoice(b.datagramLayer(), domain.PeerIdentityFromWire(a.Address()), domain.DTypeDeliveryReceipt, false) {
 		t.Fatal("D4 retry did not invalidate the missing receipt's datagram path")
 	}

@@ -31,6 +31,10 @@ type transportCounters struct {
 	NoRoute     uint64 `json:"fallback_no_route"`
 	Rejected    uint64 `json:"fallback_rejected"`
 	Failed      uint64 `json:"failed"`
+	// DM only. Returning to D4 does not imply a successful D4 write.
+	Prepare   uint64 `json:"fallback_prepare,omitempty"`
+	NoReceipt uint64 `json:"fallback_no_receipt,omitempty"`
+	Uncertain uint64 `json:"fallback_uncertain,omitempty"`
 }
 
 // SetDatagramPeers atomically replaces one explicit, process-local list.
@@ -213,6 +217,24 @@ func (s *Service) datagramFallback(dtype domain.DType, outcome datagram.SendOutc
 	}
 	c.storeLocked(dtype, count)
 	return fallback
+}
+
+// A local preparation error precedes any datagram attempt. Otherwise
+// count only the first retry after the corresponding handoff.
+func (s *Service) noteDMFallback(previous dmPaths) {
+	c := &s.datagramChoices
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	count := c.stats[domain.DTypeDM]
+	switch {
+	case previous&dmViaDatagram == 0:
+		count.Prepare++
+	case previous&dmViaUncertain != 0:
+		count.Uncertain++
+	default:
+		count.NoReceipt++
+	}
+	c.storeLocked(domain.DTypeDM, count)
 }
 
 func (s *Service) datagramSelectionStats() map[domain.DType]transportCounters {

@@ -105,6 +105,47 @@ func TestDatagramSupportFreshness(t *testing.T) {
 	}
 }
 
+// A recipient can roll back to a build without DM datagrams while the
+// sender still has a fresh, owner-confirmed record from the newer build.
+func TestDMDatagramRecipientRollback(t *testing.T) {
+	s, dst := newDatagramLayerService(t, true), newDatagramLayerService(t, true)
+	peer := sessionv2test.ProvenPeer(t, dst.identity)
+	const dm = domain.DTypeDM
+	addLocalContact(t, s, dst.identity)
+	if err := s.SetDatagramPeers(dm, peer.Identity); err != nil {
+		t.Fatal(err)
+	}
+	record, _ := dst.SelfIdentityRecord()
+	body, err := protocol.VerifyIdentityRecord(record, s.LayerNetwork(), peer.Identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.adoptLiveLayerRecord(s.LayerNetwork(), record, body, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !s.preferDatagram(peer.Identity, dm) {
+		t.Fatal("expected a live DM declaration before rollback")
+	}
+
+	decl := datagramPeerDeclarations()
+	decl.DeclaredDTypes = domain.ExplicitDTypes([]domain.DType{domain.DTypeDMControl})
+	addr := installDatagramPeer(t, s, peer.Identity, datagramPeerConn{
+		version: datagramTestPeerVersion, connectedAt: time.Now(), declared: &decl,
+	})[false]
+	s.peerMu.Lock()
+	s.sessions[addr].proven = &peer
+	s.peerMu.Unlock()
+	if got := readDatagramSupport(t, s, peer.Identity)[dm]; got.FallbackReason != "session_unsupported" || s.preferDatagram(peer.Identity, dm) {
+		t.Fatalf("cached DM capability overrode the current session: %+v", got)
+	}
+	s.peerMu.Lock()
+	delete(s.sessions, addr)
+	s.peerMu.Unlock()
+	if got := readDatagramSupport(t, s, peer.Identity)[dm]; got.FallbackReason != "invalidated" {
+		t.Fatalf("old DM declaration revived on the indirect route: %+v", got)
+	}
+}
+
 func TestDatagramSupportParallelSessions(t *testing.T) {
 	s := newDatagramLayerService(t, true)
 	peer, _ := sessionv2test.NewProvenPeer(t)

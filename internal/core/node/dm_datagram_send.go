@@ -18,11 +18,22 @@ func (s *Service) tryDMDatagram(ctx context.Context, due dueDispatch) bool {
 	}
 	peer := domain.PeerIdentityFromWire(e.Recipient)
 	id := messageIdentityOf(e)
-	s.deliveryMu.RLock()
+	s.deliveryMu.Lock()
 	entry := s.awaitingDelivered[id]
-	retry := entry != nil && entry.paths&dmViaDatagram != 0
-	s.deliveryMu.RUnlock()
-	if retry {
+	var paths dmPaths
+	var firstRetry bool
+	if entry != nil {
+		paths = entry.paths
+		if paths&dmViaDatagram != 0 && !entry.datagramRetryCounted {
+			firstRetry = true
+			entry.datagramRetryCounted = true
+		}
+	}
+	s.deliveryMu.Unlock()
+	if firstRetry {
+		s.noteDMFallback(paths)
+	}
+	if paths&dmViaDatagram != 0 {
 		// A receipt never arrived. Force this row down D4 even after a
 		// reconnect or fresh proof. Revoke support only on the first retry.
 		if s.takeDatagramAttempt(peer, domain.DTypeDM, e.Topic, string(e.ID)) {
@@ -30,17 +41,24 @@ func (s *Service) tryDMDatagram(ctx context.Context, due dueDispatch) bool {
 		}
 		return false
 	}
+	// A restored emission has no known transport. Retry via D4 without
+	// attributing the missing receipt to a datagram.
+	if paths&dmViaUncertain != 0 {
+		return false
+	}
 	if !s.preferDatagram(peer, domain.DTypeDM) {
 		return false
 	}
 	payload, err := s.encodeDMDatagram(e)
 	if err != nil {
+		s.noteDMFallback(0)
 		return false
 	}
 	builder, err := datagram.NewRoutedFrameBuilder(datagram.RoutedFrameBuilderConfig{
 		Network: layer.network, LocalID: layer.localID, PrivateKey: s.identity.PrivateKey,
 	})
 	if err != nil {
+		s.noteDMFallback(0)
 		return false
 	}
 	frame, err := builder.Build(datagram.RoutedFrameOpts{
@@ -48,6 +66,7 @@ func (s *Service) tryDMDatagram(ctx context.Context, due dueDispatch) bool {
 		RoutePolicy: domain.RoutePolicyBest, Payload: payload,
 	})
 	if err != nil {
+		s.noteDMFallback(0)
 		return false
 	}
 	dispatched := s.deliveryNow()

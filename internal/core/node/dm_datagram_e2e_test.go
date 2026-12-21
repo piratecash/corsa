@@ -40,6 +40,21 @@ func TestDMDatagramOutboxEndToEnd(t *testing.T) {
 				upstream = a.cfg.ListenAddress
 			}
 			b, inbox := startReceiptDatagramEndpoint(t, upstream)
+			if relay != nil {
+				// Datagram reachability only covers the first hop. Both
+				// D4 links must be live before the first key lookup.
+				middle := domain.PeerIdentityFromWire(relay.Address())
+				waitFor(t, 12*time.Second, "bidirectional D4 links", func() bool {
+					for _, end := range []*Service{a, b} {
+						id := domain.PeerIdentityFromWire(end.Address())
+						if end.d2Select(domain.PeerIdentity{}, middle, domain.PeerIdentity{}, true).id != middle ||
+							relay.d2Select(domain.PeerIdentity{}, id, domain.PeerIdentity{}, true).id != id {
+							return false
+						}
+					}
+					return true
+				})
+			}
 			for _, pair := range [][2]*Service{{a, b}, {b, a}} {
 				src, dst := pair[0], pair[1]
 				addLocalContact(t, src, dst.identity)

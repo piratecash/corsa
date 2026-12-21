@@ -12,6 +12,11 @@ direct sessions under `peerMu` before taking the selection lock and release
 sessions, updating proof metadata under the trust lock, starting D4 or sending.
 Recheck the selection and its timestamp after reading endpoint support.
 
+The DM worker reads the delivery paths and marks the first datagram retry
+under `deliveryMu`. It releases that lock before updating fallback counters
+under `datagramChoices.mu`. A restored row with an unknown previous path
+does not count as a datagram retry.
+
 `DMRouter.inboundWipes.mu` reserves a peer and request digest across both
 transports. It protects only the in-memory reservation and result. The
 conversation barrier, SQLite, withdrawals and ACKs all run outside this mutex.
@@ -857,6 +862,11 @@ N-in remains listener-only, with the same original mandatory pin/incarnation, te
 до проверки сессий, обновления подтверждения под блокировкой хранилища доверия,
 запуска D4 или отправки. После чтения возможностей адресата узел повторно
 проверяет выбор и время отказа.
+
+При повторе личного сообщения узел читает сведения о каналах отправки
+и отмечает первый повтор после датаграммы под `deliveryMu`. Эту блокировку
+снимают до обновления счётчиков под `datagramChoices.mu`. Восстановленная
+запись с неизвестным каналом не учитывается как повтор после датаграммы.
 
 `DMRouter.inboundWipes.mu` защищает запись о выполняемой или завершённой
 очистке в памяти. Оба транспорта используют один хеш собеседника и запроса.

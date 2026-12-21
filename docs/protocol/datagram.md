@@ -2017,6 +2017,39 @@ missing route permits D4 immediately. After queue admission or an uncertain
 write, the sender waits for the ordinary retry deadline and uses D4 if the
 receipt is missing. Relays keep no offline copy.
 
+On restart the sender recovers the original envelope from the outbox.
+If the envelope could already have reached a writer, retries use D4 even
+if the operator selects the peer again. The outbox does not record which
+transport took the first copy. A row known never to have been sent can
+still use a newly selected transport. An exact retry can elicit another
+signed receipt without creating another inbox entry or unread notification.
+
+A v3.2.78 destination does not declare `dm`, so a new sender uses D4 even
+after explicit selection. A direct session without `dm` takes precedence
+over an earlier positive identity record for that peer. A v3.2.78 transit
+node can still forward routed datagrams between compatible endpoints.
+
+##### Mixed release check
+
+On macOS with `sandbox-exec`, run this optional loopback test from the
+repository root. It builds the tagged and current nodes separately and
+checks the old node first as a recipient, then as a relay. The new peers
+exchange contact keys for the [encrypted return receipt](delivery.md).
+
+```bash
+(
+  set -euo pipefail
+  work=$(mktemp -d)
+  mkdir "$work/tag"
+  git archive v3.2.78 | tar -xf - -C "$work/tag"
+  go build -C "$work/tag" -o "$work/released" ./cmd/corsa-node
+  go build -o "$work/current" ./cmd/corsa-node
+  CORSA_INTEROP_V3278="$work/released" CORSA_TEST_NODE_BINARY="$work/current" \
+    scripts/heavy-run.sh mixed-datagram go test -tags interop ./internal/core/node \
+    -run '^TestDMDatagramMixedRelease$' -count=1 -v
+)
+```
+
 ### 8. Compatibility and status
 
 **Wire-normative constants of this version** (a mismatch between two
@@ -4111,6 +4144,24 @@ ID сети и обе идентичности из подписанного к�
 в очередь или записи с неизвестным результатом отправитель ждёт штатного
 срока повтора. Если квитанция не пришла, повтор идёт по D4. Посредники
 не хранят сообщения для отключённых получателей.
+
+После перезапуска отправитель восстанавливает из очереди исходный конверт.
+Если конверт уже мог попасть на отправку, повторы идут через D4 даже после
+повторного выбора адресата. Очередь не хранит канал первой попытки.
+Для заведомо не отправленных сообщений по-прежнему действует новый выбор
+канала. При точном повторе получатель может заново подписать квитанцию
+без второго сообщения в истории и повторного уведомления.
+
+Получатель v3.2.78 не объявляет `dm`, поэтому новый отправитель использует
+D4 даже после явного выбора адресата. Если в прямой сессии нет `dm`, её
+данные имеют приоритет над прежней записью о поддержке. В роли посредника
+узел v3.2.78 может пересылать датаграммы между совместимыми адресатами.
+
+[Локальная проверка смешанной сети](#mixed-release-check) запускает три
+процесса на macOS с `sandbox-exec`. Узел из тега v3.2.78 сначала получает
+сообщение, затем пересылает сообщение и квитанцию между двумя узлами
+из рабочей копии. Для обратной [квитанции в датаграмме](delivery.md)
+новые узлы добавляют друг друга в контакты.
 
 ### 8. Совместимость и статус
 

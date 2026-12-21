@@ -295,8 +295,9 @@ const (
 // deliveryRetryEntry tracks one locally-sent DM awaiting its delivered/seen
 // receipt. Owned by s.deliveryMu.
 type deliveryRetryEntry struct {
-	waitingD4     bool   // waiting for a first hop or local lookup capacity
-	directWakeSeq uint64 // deliveryMu
+	waitingD4            bool   // waiting for a first hop or local lookup capacity
+	datagramRetryCounted bool   // process-local diagnostics, independent of subsequent D4 retries
+	directWakeSeq        uint64 // deliveryMu
 	// outgoingProvenance is nil on every ordinary/reseed path; deliveryMu owns it.
 	outgoingProvenance *r2aOwnSendStamp
 	Envelope           protocol.Envelope
@@ -1364,6 +1365,11 @@ func (s *Service) RegisterDeliveryOutbox(outbox DeliveryOutbox) {
 				e.LastEmittedAt = time.Time{}
 			}
 			if row.Emitted {
+				// SQLite proves a writer may have taken this row, but
+				// not which transport it used. Keep retries on D4 even
+				// after a new opt-in. A late receipt cannot identify
+				// the successful path or prove a datagram was lost.
+				e.paths |= dmViaUncertain
 				// Registration assumes the row was BORN carrying the
 				// claim, which is true of every message this node
 				// authors — but this row's claim has since been
