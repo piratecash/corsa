@@ -195,6 +195,47 @@ func TestDatagramSupportParallelSessions(t *testing.T) {
 	}
 }
 
+func TestSeenRefreshAfterDirectFallback(t *testing.T) {
+	author, _ := startReceiptDatagramEndpoint(t, "")
+	reader, _ := startDatagramEndpointOfType(t, author.cfg.ListenAddress, domain.NodeTypeClient)
+	addLocalContact(t, reader, author.identity)
+	peer := domain.PeerIdentityFromWire(author.Address())
+	const family = domain.DTypeDeliveryReceipt
+	if err := reader.SetDatagramPeers(family, peer); err != nil {
+		t.Fatal(err)
+	}
+	confirmed := func() bool {
+		return reader.confirmDatagramChoice(reader.datagramLayer(), peer, family, false)
+	}
+	waitFor(t, 12*time.Second, "live receipt session", confirmed)
+	reader.InvalidateDatagramSupport(peer, family)
+	id, err := protocol.NewMessageID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := protocol.DeliveryReceipt{
+		MessageID: id, Sender: reader.Address(), Recipient: author.Address(), Status: protocol.ReceiptStatusSeen,
+		DeliveredAt: time.Now().UTC().Truncate(time.Second), NegotiatedSignature: true,
+	}
+	ref := domain.MessageRef{Topic: "dm", ID: string(id), Sender: author.Address(), Recipient: reader.Address()}
+	seen.Signature, err = protocol.SignDeliveryReceipt(reader.LayerNetwork(), ref, seen, reader.identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reader.sendReceiptDatagram(t.Context(), seen) {
+		t.Fatal("invalidated proof allowed seen")
+	}
+	c := &reader.datagramChoices
+	c.mu.Lock()
+	started := !c.nextRefresh.IsZero()
+	c.mu.Unlock()
+	if started {
+		t.Fatal("support refresh raced the signed seen")
+	}
+	reader.sendNegotiatedSignedReceipt(seen)
+	waitFor(t, 12*time.Second, "fresh proof after direct seen", confirmed)
+}
+
 func TestDatagramSupportRefreshThroughDHT(t *testing.T) {
 	relay := startFileDatagramEndpoint(t, "")
 	reader := startFileDatagramEndpoint(t, relay.cfg.ListenAddress)

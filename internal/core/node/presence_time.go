@@ -65,10 +65,16 @@ func (i presenceInstant) Add(d time.Duration) presenceInstant {
 // window early — one probe and one round trip, against 450 s of claiming
 // somebody is there who is not.
 func (i presenceInstant) Since(start presenceInstant) time.Duration {
+	return elapsedIncludingSuspend(i.t, start.t)
+}
+
+// elapsedIncludingSuspend measures validity windows for both presence
+// and datagram evidence. Keep event ordering and rate limits separate.
+func elapsedIncludingSuspend(now, start time.Time) time.Duration {
 	// Time.Sub returns the MONOTONIC delta when both values carry a reading,
 	// and falls back to the wall clock when either does not. Round(0) strips
 	// the reading, so the second subtraction is always wall (time.Time docs).
-	return longerElapsed(i.t.Sub(start.t), i.t.Round(0).Sub(start.t.Round(0)))
+	return longerElapsed(now.Sub(start), now.Round(0).Sub(start.Round(0)))
 }
 
 // Reached reports whether a scheduled moment has arrived, on the same measure.

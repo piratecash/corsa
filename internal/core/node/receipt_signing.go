@@ -234,6 +234,8 @@ func (s *Service) sendNegotiatedSignedReceipt(receipt protocol.DeliveryReceipt) 
 	}
 	if !s.sendReceiptDirect(receipt, domain.CapSignedDirectReceiptsV1) {
 		s.sendSignedReceiptControl(peer, receipt)
+	} else if receipt.Status == protocol.ReceiptStatusSeen && s.dhtPrimary() {
+		s.refreshAfterSeen(peer)
 	}
 }
 

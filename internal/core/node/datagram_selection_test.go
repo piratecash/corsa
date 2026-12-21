@@ -69,6 +69,18 @@ func TestDatagramSelectionRequiresDestinationProofAndExplicitChoice(t *testing.T
 	if s.preferDatagram(peer, domain.DTypeFileTransfer) || !s.preferDatagram(peer, domain.DTypeDMControl) {
 		t.Fatal("file reset affected another family")
 	}
+	// A stale retry after waking must not invalidate a fresh declaration.
+	const deletion = domain.DMCommandConversationDelete
+	const stale = `{"request_id":"stale"}`
+	s.noteDatagramAttempt(peer, domain.DTypeDMControl, string(deletion), stale)
+	key := datagramAttemptKey(peer, string(deletion), stale)
+	s.datagramChoices.mu.Lock()
+	s.datagramChoices.pending[domain.DTypeDMControl].times[key] = time.Now().Add(-datagramSupportLifetime)
+	s.datagramChoices.mu.Unlock()
+	s.NoteDeleteDatagramRetry(peer, deletion, stale)
+	if !s.preferDatagram(peer, domain.DTypeDMControl) {
+		t.Fatal("expired handoff invalidated current proof")
+	}
 	// Only a retry of the actual queued attempt invalidates the proof.
 	const payload = `{"request_id":"first"}`
 	s.noteDatagramAttempt(peer, domain.DTypeDMControl, string(domain.DMCommandConversationDelete), payload)

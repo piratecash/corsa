@@ -120,12 +120,22 @@ func (s *Service) preferDatagram(peer domain.PeerIdentity, dtype domain.DType) b
 
 // A passive diagnostic must not turn a stale record into a network request.
 func (s *Service) confirmDatagramChoice(layer *datagramLayer, peer domain.PeerIdentity, dtype domain.DType, active bool) bool {
+	supported, stale := s.checkDatagramChoice(layer, peer, dtype, active)
+	if active && stale {
+		s.refreshDatagramSupport(peer, dtype)
+	}
+	return supported
+}
+
+// Keep checking and accounting independent of when the caller can spend a
+// lookup on refreshing evidence. An unselected destination never needs one.
+func (s *Service) checkDatagramChoice(layer *datagramLayer, peer domain.PeerIdentity, dtype domain.DType, active bool) (supported, stale bool) {
 	c := &s.datagramChoices
 	c.mu.Lock()
 	after, selected := c.peers[dtype][peer]
 	c.mu.Unlock()
 	if !selected {
-		return false
+		return false, false
 	}
 
 	evidence := s.inspectDatagramSupport(layer.network, peer, dtype, after, time.Now())
@@ -135,7 +145,7 @@ func (s *Service) confirmDatagramChoice(layer *datagramLayer, peer domain.PeerId
 	c.mu.Lock()
 	if current, ok := c.peers[dtype][peer]; !ok || !current.Equal(after) {
 		c.mu.Unlock()
-		return false
+		return false, false
 	}
 	declinedAt := time.Now()
 	if !supports && active {
@@ -150,10 +160,7 @@ func (s *Service) confirmDatagramChoice(layer *datagramLayer, peer domain.PeerId
 	if active && declined {
 		s.revokeDatagramProof(peer, dtype, declinedAt)
 	}
-	if active && !evidence.fresh() {
-		s.refreshDatagramSupport(peer, dtype)
-	}
-	return supports
+	return supports, !evidence.fresh()
 }
 
 // InvalidateDatagramSupport fences a failed attempt for a single selected

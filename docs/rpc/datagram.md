@@ -5,6 +5,20 @@
 Use [datagram diagnostics](../protocol/datagram.md) to inspect the local
 transport. The probes and summary are read-only.
 
+On Android and Desktop, open **Console** and enter `help`. The **Datagrams**
+section lists the same commands. Enter them without `corsa-cli` or an HTTP
+server. Replace `<peer>` with the contact's 40-character identity.
+
+```text
+explainDatagramSupport <peer>
+datagramReachable <peer> dm
+fetchDatagramSummary
+```
+
+After a reconnect, check support and the first hop separately. None of these
+commands enables sending. If testing both directions, select `dm` on the
+sender and `delivery_receipt` on the recipient, each for the other identity.
+
 ### setDatagramPeers
 
 Only the local operator can change the selection. HTTP requires authenticated
@@ -61,7 +75,9 @@ For example, `families.dm` can show a capable peer before opt-in.
 `selected` is local consent. `confirmed` requires positive endpoint evidence.
 `source` is `direct_session`, `identity_record` or `none`. `age_seconds`
 measures time since connection or owner confirmation and is null without a
-usable timestamp. A current negative declaration also has `fresh=true`.
+usable timestamp. The age includes time spent asleep. The 24-hour limit
+applies to owner confirmation of a record. A current negative declaration
+also has `fresh=true`.
 `prefer_datagram` combines selection and evidence before checking the
 particular message, available keys, route and retry state.
 
@@ -408,11 +424,26 @@ Sampling binds identity/start to an independently retained completed start recei
 Диагностические команды [слоя датаграмм](../protocol/datagram.md)
 показывают состояние узла и доступность маршрутов без отправки пакетов.
 
+На Android и Desktop откройте **Консоль** и введите `help`. Команды раздела
+**Datagrams** работают без HTTP-сервера. Вводите их без `corsa-cli`.
+Замените `<peer>` на идентификатор контакта из 40 символов.
+
+```text
+explainDatagramSupport <peer>
+datagramReachable <peer> dm
+fetchDatagramSummary
+```
+
+После переподключения проверьте отдельно поддержку у контакта и доступность
+первого перехода. Эти команды не включают отправку. Для проверки в обе
+стороны отправитель выбирает `dm` для получателя, а получатель выбирает
+`delivery_receipt` для отправителя.
+
 ### setDatagramPeers
 
 Для изменения списка через HTTP нужны локальное подключение и аутентификация.
 Команда целиком заменяет один список в памяти. При каждом запуске все пять
-списка пусты. Сам выбор контакта ничего не отправляет.
+списков пусты. Сам выбор контакта ничего не отправляет.
 
 Синтаксис команды — `setDatagramPeers <dtype> <identity[,identity...]|off>`.
 В JSON оба аргумента `dtype` и `peers` передаются строками. Идентификатор
@@ -465,7 +496,9 @@ corsa-cli setDatagramPeers dm off
 `selected` показывает локальный выбор, `confirmed` — подтверждённую поддержку
 адресатом. `source` указывает источник (`direct_session`, `identity_record`
 или `none`). `age_seconds` показывает возраст соединения или подтверждения
-владельца. Если время неизвестно или некорректно, возвращается null.
+владельца с учётом времени сна устройства. Срок в 24 часа относится
+к подтверждению записи владельцем. Если время неизвестно или некорректно,
+возвращается null.
 Актуальное отрицательное объявление тоже даёт `fresh=true`. `prefer_datagram`
 учитывает выбор и подтверждение до проверки конкретного сообщения, ключей,
 маршрута и состояния повтора.

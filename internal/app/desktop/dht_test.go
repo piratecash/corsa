@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/piratecash/corsa/internal/core/config"
@@ -42,7 +43,7 @@ func TestDesktopDHTRole(t *testing.T) {
 			if tc.reject {
 				return
 			}
-			cfg := configtest.WithTempDataDirs(t, config.Node{Type: tc.kind, ListenAddress: "127.0.0.1:0"})
+			cfg := configtest.WithTempDataDirs(t, config.Node{Type: tc.kind, ListenAddress: "127.0.0.1:0", EnableDatagramV1: tc.light})
 			cfg.TrustStorePath = filepath.Join(cfg.ChatLogDir, "trust.json")
 			cfg.SecureSessionStorePath = filepath.Join(cfg.ChatLogDir, "pins.json")
 			id, err := identity.Generate()
@@ -82,6 +83,9 @@ func TestDesktopDHTRole(t *testing.T) {
 			}
 			table := rpc.NewCommandTable()
 			rpc.RegisterAllCommands(table, svc, nil, nil, nil)
+			if tc.light {
+				checkLightDatagramConsole(t, newTestConsoleModal(table))
+			}
 			request, err := rpc.ParseConsoleInput("getDHTStats")
 			if err != nil || request.Name != "getDHTStats" {
 				t.Fatalf("console parsed %+v: %v", request, err)
@@ -101,5 +105,41 @@ func TestDesktopDHTRole(t *testing.T) {
 				t.Fatalf("services %v, capabilities %v", svc.Services(), w.Capabilities)
 			}
 		})
+	}
+}
+
+// Android has no HTTP server. The built-in console must show the available
+// commands and let a user opt in and return to the default on a live table.
+func checkLightDatagramConsole(t *testing.T, modal *consoleModal) {
+	t.Helper()
+	run := func(input string) string {
+		t.Helper()
+		out, err := modal.executeCommand(t.Context(), input)
+		if err != nil {
+			t.Fatalf("%s: %v", input, err)
+		}
+		return out
+	}
+	help := run("help")
+	for _, name := range []string{"setDatagramPeers", "explainDatagramSupport", "fetchDatagramSummary", "datagramReachable", "explainDatagramRoute", "getDatagramRuntimeState"} {
+		if !strings.Contains(help, name) {
+			t.Errorf("%s missing from console help", name)
+		}
+	}
+	const peer = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	for _, choice := range []string{"", peer, "off"} {
+		if choice != "" {
+			run("setDatagramPeers dm " + choice)
+		}
+		var report struct {
+			Enabled  bool
+			Families map[string]struct{ Selected bool }
+		}
+		if err := json.Unmarshal([]byte(run("explainDatagramSupport "+peer)), &report); err != nil {
+			t.Fatal(err)
+		}
+		if dm, ok := report.Families["dm"]; !ok || !report.Enabled || dm.Selected != (choice == peer) {
+			t.Fatalf("DM selection after %q: %+v", choice, report)
+		}
 	}
 }

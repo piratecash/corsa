@@ -53,7 +53,9 @@ func (s *Service) startD4Control(e protocol.Envelope, seenID protocol.MessageID)
 		ack, err := receiptFromReceiptFrame(answer)
 		if err == nil && ack.Status == protocol.ReceiptStatusSeenAck && ack.MessageID == seenID &&
 			ack.Sender == e.Recipient && ack.Recipient == e.Sender && ack.Signature != "" {
-			s.storePeerDeliveryReceipt(s.runCtx, ack, nil)
+			if s.storePeerDeliveryReceipt(s.runCtx, ack, nil).stored {
+				s.refreshAfterSeen(target)
+			}
 		}
 	}) {
 		release()

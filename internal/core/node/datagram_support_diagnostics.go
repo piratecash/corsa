@@ -67,7 +67,7 @@ func (d datagramSupport) describe(selected bool, now time.Time) datagramFamilySu
 		PreferDatagram: selected && d.state == supportConfirmed,
 	}
 	if !d.at.IsZero() && !d.at.After(now) {
-		age := int64(now.Sub(d.at) / time.Second)
+		age := int64(elapsedIncludingSuspend(now, d.at) / time.Second)
 		result.AgeSeconds = &age
 	}
 	switch {

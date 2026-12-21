@@ -204,10 +204,9 @@ func TestLightDHTRefusesTransit(t *testing.T) {
 	}
 }
 
-// Both endpoints have only outbound connections. Neither the message
-// router nor the datagram layer can carry traffic between them.
-func TestD63LightFailoverAndReconnect(t *testing.T) {
-	r1, _ := startD6Node(t, freeAddress(t), false, nil, nil)
+func startD6RelayPair(t *testing.T, datagrams bool) (*Service, *Service) {
+	t.Helper()
+	r1, _ := startD6Node(t, freeAddress(t), datagrams, nil, nil)
 	// ConnectionManager selects at most one automatic candidate per IP.
 	ln, err := net.Listen("tcp6", "[::1]:0")
 	if err != nil {
@@ -217,7 +216,14 @@ func TestD63LightFailoverAndReconnect(t *testing.T) {
 	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
-	r2, _ := startD6Node(t, addr, false, nil, nil)
+	r2, _ := startD6Node(t, addr, datagrams, nil, nil)
+	return r1, r2
+}
+
+// Both endpoints have only outbound connections. Neither the message
+// router nor the datagram layer can carry traffic between them.
+func TestD63LightFailoverAndReconnect(t *testing.T) {
+	r1, r2 := startD6RelayPair(t, false)
 	relays := []string{r1.cfg.ListenAddress, r2.cfg.ListenAddress}
 	reconnect := make(chan struct{})
 	a, ka := startD6Node(t, freeAddress(t), false, nil, reconnect, relays...)

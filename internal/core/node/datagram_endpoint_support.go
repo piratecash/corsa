@@ -114,7 +114,7 @@ func (s *trustStore) datagramRecordSupport(network domain.NetworkID, peer domain
 		d.state = supportUnconfirmed
 	case d.at.After(now):
 		d.state = supportFutureProof
-	case now.Sub(d.at) >= datagramSupportLifetime:
+	case elapsedIncludingSuspend(now, d.at) >= datagramSupportLifetime:
 		d.state = supportExpired
 	case !b.DM || !slices.Contains(b.DTypes.Types(), datagramWireType(dtype)) ||
 		(dtype == domain.DTypeDMControl && !b.DMDeleteV1) ||

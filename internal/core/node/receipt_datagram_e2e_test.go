@@ -41,9 +41,15 @@ func (s *receiptDatagramStore) UnconfirmedSeen() ([]protocol.DeliveryReceipt, er
 
 func startReceiptDatagramEndpoint(t *testing.T, upstream string) (*Service, *receiptDatagramStore) {
 	t.Helper()
+	return startDatagramEndpointOfType(t, upstream, domain.NodeTypeFull)
+}
+
+func startDatagramEndpointOfType(t *testing.T, upstream string, role domain.NodeType) (*Service, *receiptDatagramStore) {
+	t.Helper()
 	cfg, keys := readyTestInputs(t)
+	cfg.Type = role
 	cfg.ListenAddress = freeAddress(t)
-	cfg.ListenerSet, cfg.ListenerEnabled, cfg.EnableDatagramV1 = true, true, true
+	cfg.ListenerSet, cfg.ListenerEnabled, cfg.EnableDatagramV1 = true, !role.IsClient(), true
 	if upstream != "" {
 		cfg.ConnectOnly = upstream
 		cfg.BootstrapPeers = []string{upstream}

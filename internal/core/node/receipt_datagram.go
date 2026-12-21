@@ -185,6 +185,17 @@ func (s *Service) receiptDatagramFingerprint(ref domain.MessageRef, body, pub st
 	return inspection.Fingerprint, nil
 }
 
+// The choice or its evidence may have changed during the exchange.
+func (s *Service) refreshAfterSeen(peer domain.PeerIdentity) {
+	layer := s.datagramLayer()
+	if layer == nil {
+		return
+	}
+	if _, stale := s.checkDatagramChoice(layer, peer, domain.DTypeDeliveryReceipt, false); stale {
+		s.refreshDatagramSupport(peer, domain.DTypeDeliveryReceipt)
+	}
+}
+
 // sendReceiptDatagram returns true when this attempt must NOT also go
 // out over the established receipt transport. Only the local negotiated
 // signer calls this function. Receipts received in transit, strict DM-v2
@@ -194,11 +205,19 @@ func (s *Service) sendReceiptDatagram(ctx context.Context, r protocol.DeliveryRe
 		return false
 	}
 	peer, err := domain.ParsePeerIdentity(r.Recipient)
-	if err != nil || peer.IsZero() || !s.preferDatagram(peer, domain.DTypeDeliveryReceipt) {
+	if err != nil || peer.IsZero() {
 		return false
 	}
 	layer := s.datagramLayer()
 	if layer == nil || s.trust == nil || s.isSelfIdentity(peer) {
+		return false
+	}
+	// A stale proof must not spend the last relay slot ahead of signed
+	// seen. Refresh after a direct send or the verified in-stream D4 ACK.
+	if supported, stale := s.checkDatagramChoice(layer, peer, domain.DTypeDeliveryReceipt, true); !supported {
+		if stale && (r.Status != protocol.ReceiptStatusSeen || !s.dhtPrimary()) {
+			s.refreshDatagramSupport(peer, domain.DTypeDeliveryReceipt)
+		}
 		return false
 	}
 	box, ok := s.trust.contactBoxKey(peer)

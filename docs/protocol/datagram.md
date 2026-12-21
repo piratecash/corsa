@@ -1848,7 +1848,11 @@ Neither flag implies the other.
 
 A live push by the owner, a verified live identity lookup or a D4 response
 confirms the exact signed body for less than 24 hours. The clock is local and
-volatile. Loading a record from disk, rereading the cache or replacing the body
+volatile. Both the support decision and the reported age use the greater
+of wall-clock and monotonic elapsed time when both are available. With only
+a wall timestamp they use wall time. This counts device sleep even if
+the monotonic clock pauses. A forward clock correction can expire the proof
+early. Loading a record from disk, rereading the cache or replacing the body
 does not extend the confirmation. The last direct disconnect revokes support.
 An explicit refusal or an observed delivery timeout invalidates the affected
 selection for that peer. A new session or fresh proof can restore it.
@@ -2028,6 +2032,26 @@ A v3.2.78 destination does not declare `dm`, so a new sender uses D4 even
 after explicit selection. A direct session without `dm` takes precedence
 over an earlier positive identity record for that peer. A v3.2.78 transit
 node can still forward routed datagrams between compatible endpoints.
+
+##### Android and Light
+
+Android runs as a Light endpoint. It opens outbound sessions and can receive
+messages and return receipts over them. A Full node can relay between two
+Light clients. Light refuses transit even when it has a route to the destination.
+All per-contact send lists start empty on both clients.
+
+Destination support and reachability are separate. If there is no first
+hop for a datagram, a selected message can still use D4. If the connection breaks
+after a handoff, the same outbox entry can retry over D4 through a different
+Full node. Reconnecting does not reset lookup limits or mark a message read.
+An open conversation in the background stays unread until the foreground
+reader reports that it has displayed the message.
+
+When a selected receipt lacks fresh proof of support, signed `seen` takes
+priority over refreshing that proof. The node rechecks the need for a lookup
+after a successful direct handoff or after committing the signed `seen_ack`
+on the same D4 stream. Presence probes still share the lookup budget, so a
+busy relay can delay a retry until the next window.
 
 ##### Mixed release check
 
@@ -3975,6 +3999,11 @@ misconfig или попытка захвата трафика. Это кап, а
 Подтверждение относится к точному подписанному содержимому записи и действует
 менее 24 часов с момента получения от владельца по прямой сессии, через
 проверенный запрос идентичности или через D4. Время хранится только в памяти.
+При выборе транспорта и в диагностике узел берёт больший из двух интервалов
+по системным и монотонным часам, если доступны оба. Если сохранилась только
+системная отметка, используется она. Так учитывается время сна устройства, даже
+если монотонные часы останавливались. Перевод часов вперёд может досрочно
+завершить срок действия подтверждения.
 Загрузка с диска, чтение кэша и замена содержимого не продлевают подтверждение.
 Разрыв последней прямой сессии сбрасывает поддержку. Явный отказ или обнаруженный
 таймаут доставки сбрасывает выбор для соответствующей группы команд этого пира.
@@ -4162,6 +4191,29 @@ D4 даже после явного выбора адресата. Если в �
 сообщение, затем пересылает сообщение и квитанцию между двумя узлами
 из рабочей копии. Для обратной [квитанции в датаграмме](delivery.md)
 новые узлы добавляют друг друга в контакты.
+
+##### Android и Light
+
+Android работает в роли Light. Клиент сам открывает исходящие соединения,
+по которым может получать сообщения и возвращать квитанции. Посредником
+между двумя клиентами Light может быть узел Full. Light отклоняет чужой
+транзит даже при наличии маршрута до адресата. При запуске оба клиента
+начинают с пустыми списками отправки.
+
+Поддержка датаграмм у адресата и доступность маршрута проверяются отдельно.
+Если нет первого перехода для датаграммы, сообщение можно отправить
+через D4. При обрыве связи после передачи датаграммы запись в очереди
+сохраняется для повтора через D4 с другим посредником Full. Переподключение
+не сбрасывает лимиты поиска и не отмечает сообщение прочитанным. Открытый
+в фоне диалог остаётся непрочитанным, пока приложение на переднем плане
+не сообщит, что показало сообщение.
+
+Если для выбранной квитанции нет свежего подтверждения поддержки,
+подписанная квитанция `seen` получает приоритет. Узел повторно проверяет
+необходимость обновить сведения о контакте после успешной передачи в прямую
+сессию или сохранения подписанного `seen_ack` из того же потока D4.
+Проверки присутствия по-прежнему расходуют общий лимит поиска. У занятого
+посредника повтор может ждать следующего окна.
 
 ### 8. Совместимость и статус
 

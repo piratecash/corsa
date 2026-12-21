@@ -2913,11 +2913,12 @@ func consoleHelpText(table *rpc.CommandTable, selfAddress string) string {
 	commands := table.Commands()
 
 	// Group by category, preserving display order.
-	categoryOrder := []string{"system", "network", "routing", "metrics", "diagnostic", "identity", "message", "file", "chatlog", "notice", "view"}
+	categoryOrder := []string{"system", "network", "routing", "datagram", "metrics", "diagnostic", "identity", "message", "file", "chatlog", "notice", "view"}
 	categoryLabels := map[string]string{
 		"system":     "Control",
 		"network":    "Network",
 		"routing":    "Routing",
+		"datagram":   "Datagrams",
 		"metrics":    "Metrics",
 		"diagnostic": "Diagnostic",
 		"identity":   "Identity & Contacts",

@@ -71,7 +71,8 @@ func (s *Service) takeDatagramAttempt(peer domain.PeerIdentity, dtype domain.DTy
 		return false
 	}
 	attempts.times[key] = time.Time{}
-	return time.Since(sent) < datagramSupportLifetime
+	age := elapsedIncludingSuspend(time.Now(), sent)
+	return age >= 0 && age < datagramSupportLifetime
 }
 
 func (s *Service) noteReceiptRetry(r protocol.DeliveryReceipt) {

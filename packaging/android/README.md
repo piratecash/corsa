@@ -72,3 +72,11 @@ at boot or restart after process death. Doze can interrupt network access.
 For Google Play, declare the `specialUse` foreground service and explain
 why a live peer-to-peer session is needed for incoming messages. The manifest
 contains the subtype description for review.
+
+## Datagrams on Light
+
+The [Light client](../../docs/protocol/datagram.md#android-and-light)
+receives datagrams over outbound connections and refuses transit. Background
+connection does not enable datagram sending. The [built-in console](../../docs/rpc/datagram.md)
+shows endpoint support and routes without starting an HTTP server.
+Per-contact selections survive a focus change and reset on process restart.
