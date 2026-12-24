@@ -82,7 +82,9 @@ func (s *Service) openFileRoute(peer domain.PeerIdentity, firstCommand []byte) b
 	}
 	if !s.goOwnedRunWorker(s.runCtx.Done(), func() {
 		defer release()
-		lookup, first, secret, err := s.lookupD2(s.runCtx, peer, true)
+		lookup, first, secret, err := s.lookupD2(s.runCtx, peer, true, 2, func() bool {
+			return s.fileContact(peer) && s.isPeerReachable(peer)
+		})
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) && s.runCtx.Err() == nil && s.fileContact(peer) && s.isPeerReachable(peer) {
 				d.allowFileMesh(peer, time.Now())

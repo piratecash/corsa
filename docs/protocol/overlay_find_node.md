@@ -91,11 +91,18 @@ The relay cannot tell which operation the encrypted session carried. A pair can 
 forwarding slots for one window, but uses that neighbor's entire minute. Local starts still
 have one reserved slot. Reconnecting the upstream does not reset its quota.
 
-Local DMs and retries prefer DHT. If FIND_NODE times out before a session opens
-and a mesh route exists, the sender can dispatch the same encrypted envelope
-over mesh. This also applies to encrypted control messages such as signed receipts.
-A busy circuit, exhausted budget,
-missing path, failed session setup or missing receipt leaves the DM in the outbox
+Local DMs and retries prefer DHT. After one second without a FIND_NODE answer,
+the origin checks for a usable mesh route every 250 ms until the lookup ends.
+A light client missing a route can ask its uplinks via the rate-limited
+`route_query_v1`. When a route is available, the sender stops the lookup
+before opening a session and dispatches the same encrypted envelope over mesh.
+The same timing applies to encrypted controls including signed receipts, trusted
+file commands and key discovery. Key discovery requires routes for both
+`get_identity` and `key_material`. An unanswered identity request can be retried
+up to twice with fresh labels within the same deadline. Relays and presence probes
+keep their usual deadlines.
+
+A busy circuit, exhausted budget, missing path, failed session setup or missing receipt leaves the DM in the outbox
 under the retry policy. Only one local DM lookup runs at a time. Direct-only v2
 frames still require a direct connection. Every participant
 must have negotiated `overlay_dm_v1`. Each intermediate hop must also have signed
@@ -309,11 +316,18 @@ DHT обязательна. Desktop Full и полный `corsa-node` работ
 пересылки в одном окне и расходует весь минутный лимит соседа. Одно место остаётся для
 собственного поиска узла. Переподключение входящего соседа не сбрасывает его квоту.
 
-Собственные сообщения и повторы сначала используют DHT. Если до открытия сессии
-истёк срок ожидания FIND_NODE и есть маршрут mesh, узел может отправить по нему
-тот же зашифрованный конверт. Это относится и к зашифрованным служебным сообщениям,
-включая подписанные квитанции. Если нет пути,
-исчерпан лимит, канал занят, сессия не открылась или квитанция не пришла,
+Собственные сообщения и повторы сначала используют DHT. Через секунду без ответа
+FIND_NODE отправитель начинает проверять маршрут mesh каждые 250 мс до конца поиска.
+Если маршрут отсутствует, лёгкий клиент может запросить его у соседей через
+`route_query_v1` с обычным ограничением частоты. Когда маршрут доступен, отправитель
+завершает поиск до открытия сессии и передаёт тот же зашифрованный конверт через mesh.
+Так же работают зашифрованные команды, включая подписанные квитанции, файловые команды
+для доверенных контактов и поиск ключей. Для ключей нужны маршруты для `get_identity`
+и `key_material`. Если ответа на запрос записи нет, узел может повторить запрос
+до двух раз с новыми метками в пределах исходного срока. Сроки ожидания на ретрансляторах
+и при проверке присутствия сохраняются.
+
+Если нет пути, исчерпан лимит, канал занят, сессия не открылась или квитанция не пришла,
 сообщение остаётся в очереди по правилам повторной отправки. Одновременно выполняется
 один локальный поиск для сообщений. Для кадров прямой доставки v2 по-прежнему
 нужно прямое соединение. Все участники должны согласовать `overlay_dm_v1`.

@@ -5,10 +5,12 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
+	"github.com/piratecash/corsa/internal/core/netcore"
 	"github.com/piratecash/corsa/internal/core/protocol"
 )
 
@@ -413,4 +415,38 @@ func TestXORLookupRelayRepairAfterNextHopLoss(t *testing.T) {
 	if d.hasBudget(now, &d2RelayStart{from: a, target: domain.PeerIdentity{3}}) || !d.hasBudget(now, retry) {
 		t.Fatal("only the original target may retry after losing the downstream connection")
 	}
+}
+
+func TestLocalD2MeshGrace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &Service{runCtx: t.Context(), localD2: &localD2Lookup{}}
+		wait := func(readyAfter, replyAfter, budget time.Duration, want error, elapsed time.Duration) {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(t.Context(), budget)
+			defer cancel()
+			q := &localD2Request{next: localD2Link{core: &netcore.NetCore{}}, reply: make(chan protocol.FindNodeAnswer, 1)}
+			s.localD2.pending = map[domain.FindNodeRequestID]*localD2Request{q.request.ID: q}
+			start := time.Now()
+			if replyAfter > 0 {
+				reply := time.AfterFunc(replyAfter, func() { q.reply <- protocol.FindNodeAnswer{} })
+				defer reply.Stop()
+			}
+			var ready func() bool
+			if readyAfter >= 0 {
+				ready = func() bool { return time.Since(start) >= readyAfter }
+			}
+			_, err := s.awaitLocalD2(ctx, q, nil, ready)
+			if !errors.Is(err, want) || time.Since(start) != elapsed || len(s.localD2.pending) != 0 {
+				t.Fatalf("after %v got %v, pending=%d, want %v after %v", time.Since(start), err, len(s.localD2.pending), want, elapsed)
+			}
+		}
+		// Prefer a verified D4 answer. Never shorten a DHT-only operation
+		// or a lookup whose alternative is still unusable.
+		wait(0, 100*time.Millisecond, peerRequestTimeout, nil, 100*time.Millisecond)
+		wait(-1, 2*time.Second, peerRequestTimeout, nil, 2*time.Second)
+		wait(time.Minute, 0, peerRequestTimeout, context.DeadlineExceeded, peerRequestTimeout)
+		wait(0, 0, 500*time.Millisecond, context.DeadlineExceeded, 500*time.Millisecond)
+		wait(0, 0, peerRequestTimeout, errD2MeshReady, time.Second)
+		wait(1500*time.Millisecond, 0, peerRequestTimeout, errD2MeshReady, 1500*time.Millisecond)
+	})
 }

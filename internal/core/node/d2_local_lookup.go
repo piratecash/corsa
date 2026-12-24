@@ -15,11 +15,13 @@ import (
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/netcore"
 	"github.com/piratecash/corsa/internal/core/protocol"
+	"github.com/piratecash/corsa/internal/core/routing"
 )
 
 var (
 	errD2NoNeighbor = errors.New("D2 lookup: no eligible connected neighbor")
 	errD2Busy       = errors.New("D2 lookup: request budget exhausted")
+	errD2MeshReady  = errors.New("D2 lookup: mesh route available after grace period")
 )
 
 type localD2Lookup struct {
@@ -353,22 +355,52 @@ func (d *localD2Lookup) finish(q *localD2Request) {
 	delete(d.pending, q.request.ID)
 }
 
-func (s *Service) awaitLocalD2(ctx context.Context, q *localD2Request, upstream <-chan struct{}) (protocol.FindNodeAnswer, error) {
+// An older relay can silently stop FIND_NODE at a local XOR minimum.
+// Give D4 a head start, then check for a usable alternative even if its
+// route was still converging at launch. No parallel application writes.
+const d4MeshGrace = time.Second
+
+func (s *Service) awaitLocalD2(ctx context.Context, q *localD2Request, upstream <-chan struct{}, meshReady func() bool) (protocol.FindNodeAnswer, error) {
 	defer s.localD2.finish(q)
-	select {
-	case answer := <-q.reply:
-		if err := ctx.Err(); err != nil {
-			return protocol.FindNodeAnswer{}, err
+	var check <-chan time.Time
+	var nextQuery time.Time
+	var timer *time.Timer
+	if meshReady != nil {
+		timer = time.NewTimer(d4MeshGrace)
+		defer timer.Stop()
+		check = timer.C
+	}
+	for {
+		select {
+		case now := <-check:
+			if ctx.Err() != nil || s.runCtx.Err() != nil {
+				continue
+			}
+			if meshReady() {
+				return protocol.FindNodeAnswer{}, errD2MeshReady
+			}
+			// A light client's relay may have learned this destination before
+			// its next periodic announcement. Use the existing bounded query.
+			if s.lightDHT() && !now.Before(nextQuery) && len(s.routingTable.Lookup(q.request.Target)) == 0 {
+				s.triggerRouteQueryAsync(q.request.Target)
+				nextQuery = now.Add(routing.DefaultTriggerMinSpacing)
+			}
+			// A route reply need not wait for another full grace period.
+			timer.Reset(250 * time.Millisecond)
+		case answer := <-q.reply:
+			if err := ctx.Err(); err != nil {
+				return protocol.FindNodeAnswer{}, err
+			}
+			return answer, nil
+		case <-ctx.Done():
+			return protocol.FindNodeAnswer{}, ctx.Err()
+		case <-s.runCtx.Done():
+			return protocol.FindNodeAnswer{}, s.runCtx.Err()
+		case <-q.next.core.WriterDone():
+			return protocol.FindNodeAnswer{}, errD2NoNeighbor
+		case <-upstream:
+			return protocol.FindNodeAnswer{}, errD2NoNeighbor
 		}
-		return answer, nil
-	case <-ctx.Done():
-		return protocol.FindNodeAnswer{}, ctx.Err()
-	case <-s.runCtx.Done():
-		return protocol.FindNodeAnswer{}, s.runCtx.Err()
-	case <-q.next.core.WriterDone():
-		return protocol.FindNodeAnswer{}, errD2NoNeighbor
-	case <-upstream:
-		return protocol.FindNodeAnswer{}, errD2NoNeighbor
 	}
 }
 
@@ -384,17 +416,13 @@ func (s *Service) LookupLocalD2(ctx context.Context, target domain.PeerIdentity)
 	if s.localD2 == nil || target.IsZero() || s.isSelfIdentity(target) {
 		return LocalD2Result{}, errD2NoNeighbor
 	}
-	result, _, _, err := s.lookupD2(ctx, target, false)
+	result, _, _, err := s.lookupD2(ctx, target, false, 2, nil)
 	return result, err
 }
 
 // Only the origin retries. Each attempt pays for its own start and uses
 // independent challenge material within the original caller's deadline.
-func (s *Service) lookupD2(ctx context.Context, target domain.PeerIdentity, delivery bool) (LocalD2Result, localD2Link, [32]byte, error) {
-	return s.lookupD2Attempts(ctx, target, delivery, 2)
-}
-
-func (s *Service) lookupD2Attempts(ctx context.Context, target domain.PeerIdentity, delivery bool, attempts int) (LocalD2Result, localD2Link, [32]byte, error) {
+func (s *Service) lookupD2(ctx context.Context, target domain.PeerIdentity, delivery bool, attempts int, meshReady func() bool) (LocalD2Result, localD2Link, [32]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, peerRequestTimeout)
 	defer cancel()
 	started := time.Now()
@@ -421,7 +449,7 @@ func (s *Service) lookupD2Attempts(ctx context.Context, target domain.PeerIdenti
 			window /= 2
 		}
 		wait, stop := context.WithTimeout(ctx, window)
-		answer, err := s.awaitLocalD2(wait, q, nil)
+		answer, err := s.awaitLocalD2(wait, q, nil, meshReady)
 		stop()
 		if err == nil {
 			s.dht.recordLookup(started, true)
@@ -430,6 +458,12 @@ func (s *Service) lookupD2Attempts(ctx context.Context, target domain.PeerIdenti
 		last = err
 		if ctx.Err() != nil {
 			last = ctx.Err()
+			break
+		}
+		if errors.Is(err, errD2MeshReady) {
+			// This is the delivery lookup deadline across all first hops.
+			// Leave the caller's context live to dispatch the original frame.
+			last = context.DeadlineExceeded
 			break
 		}
 		exclude = q.neighbor
@@ -450,7 +484,7 @@ func (s *Service) relayLocalD2(from domain.PeerIdentity, upstream *netcore.NetCo
 	}
 	if !s.goOwnedRunWorker(s.runCtx.Done(), func() {
 		defer cancel()
-		answer, err := s.awaitLocalD2(ctx, q, upstream.WriterDone())
+		answer, err := s.awaitLocalD2(ctx, q, upstream.WriterDone(), nil)
 		if err != nil {
 			return
 		}

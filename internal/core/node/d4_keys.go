@@ -9,6 +9,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/piratecash/corsa/internal/core/datagram"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/protocol"
 	"github.com/piratecash/corsa/internal/core/sessionv2"
@@ -48,13 +49,17 @@ func (s *Service) d4ResolveKeys(parent context.Context, req domain.LayerKeyReque
 	defer stop()
 	// Reserve part of the caller's budget for the two v33 key requests.
 	lookupCtx := ctx
-	if s.datagramLayer() != nil {
+	var meshReady func() bool
+	if layer := s.datagramLayer(); layer != nil {
 		deadline, _ := ctx.Deadline()
+		remaining := time.Until(deadline)
+		reserve := min(remaining/2, layerRecordLiveAnswerWait+layerKeyAnswerWait)
 		var stopLookup context.CancelFunc
-		lookupCtx, stopLookup = context.WithTimeout(ctx, min(peerRequestTimeout, time.Until(deadline)/2))
+		lookupCtx, stopLookup = context.WithTimeout(ctx, remaining-reserve)
 		defer stopLookup()
+		meshReady = func() bool { return layer.meshKeysReachable(lookupCtx, req.Peer) }
 	}
-	lookup, first, secret, err := s.lookupD2(lookupCtx, req.Peer, true)
+	lookup, first, secret, err := s.lookupD2(lookupCtx, req.Peer, true, 2, meshReady)
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		result := s.resolveMeshKeyPair(ctx, req)
 		return result, result.Key.Present()
@@ -85,12 +90,32 @@ func (s *Service) d4ResolveKeys(parent context.Context, req domain.LayerKeyReque
 	return result, result.Key.Present()
 }
 
+func (layer *datagramLayer) meshKeysReachable(ctx context.Context, peer domain.PeerIdentity) bool {
+	for _, kind := range []domain.DType{domain.DTypeGetIdentity, domain.DTypeKeyMaterial} {
+		query, err := datagram.NewReachabilityQuery(datagram.ReachabilityQueryOpts{Dst: peer, DType: kind})
+		if err != nil {
+			return false
+		}
+		route, err := layer.scheduler.Reachable(ctx, query)
+		if err != nil || !route.Reachable() {
+			return false
+		}
+	}
+	return true
+}
+
 // An older XOR relay may have a route but no closer XOR neighbor. Ask
 // the owner for a fresh target proof before fetching its advertised key.
 func (s *Service) resolveMeshKeyPair(ctx context.Context, req domain.LayerKeyRequest) domain.LayerKeyResult {
-	proof, err := s.askTargetProof(ctx, targetProofQuestion{
+	question := targetProofQuestion{
 		purpose: targetProofLayerRecord, target: req.Peer, admits: admitsAnyRecord, wait: layerRecordLiveAnswerWait,
-	})
+	}
+	proof, err := s.askTargetProof(ctx, question)
+	// A new route can be visible locally before it works end to end.
+	// Retry only an unanswered question, with a fresh label and no extra time.
+	for attempt := 1; attempt < 3 && errors.Is(err, errTargetProofUnanswered) && ctx.Err() == nil; attempt++ {
+		proof, err = s.askTargetProof(ctx, question)
+	}
 	if err != nil {
 		return domain.LayerKeyResult{}
 	}

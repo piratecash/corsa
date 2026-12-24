@@ -125,7 +125,9 @@ func (s *Service) startD4(due dueDispatch) bool {
 			return
 		}
 		stage = "lookup"
-		result, first, secret, err := s.lookupD2(s.runCtx, domain.PeerIdentityFromWire(e.Recipient), true)
+		result, first, secret, err := s.lookupD2(s.runCtx, domain.PeerIdentityFromWire(e.Recipient), true, 2, func() bool {
+			return s.recipientHasPath(e.Recipient)
+		})
 		if err != nil {
 			// A v33 relay can have a mesh route but no closer XOR hop.
 			// Only a lookup timeout precedes all application writes here.
@@ -313,16 +315,18 @@ func (s *Service) d4Exchange(parent context.Context, target domain.PeerIdentity,
 	defer stop()
 	capability := d4Contacts
 	attempts := 2
+	var meshReady func() bool
 	switch frame.Type {
 	case d4Presence:
 		attempts = 1
 	case d4Reactions:
 		capability = d4Reactions
 	case "send_control_message":
+		meshReady = func() bool { return s.recipientHasPath(target.String()) }
 	default:
 		return
 	}
-	result, first, secret, err := s.lookupD2Attempts(ctx, target, true, attempts)
+	result, first, secret, err := s.lookupD2(ctx, target, true, attempts, meshReady)
 	if err != nil {
 		return false, nil, err
 	}

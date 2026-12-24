@@ -306,7 +306,9 @@ func TestDesktopD4TimeoutViaReleasedRelays(t *testing.T) {
 	if err := a.router.SendMessageAsync(b.address(), domain.OutgoingDM{Body: gatedInteropBody}); err != nil {
 		t.Fatal(err)
 	}
-	node.WaitForConditionForInterop(t, 90*time.Second, "missing mesh confirmation", func() bool {
+	// All three lookups (keys, body and return receipt) hit an XOR
+	// minimum. The previous serial timeouts took at least 30 seconds.
+	node.WaitForConditionForInterop(t, 10*time.Second, "missing mesh confirmation", func() bool {
 		return a.svc.DHTStats().DeliveredMesh == 1
 	})
 	sent := a.conversationWith(b.address(), "author")
