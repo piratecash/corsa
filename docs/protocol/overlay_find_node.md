@@ -91,7 +91,10 @@ The relay cannot tell which operation the encrypted session carried. A pair can 
 forwarding slots for one window, but uses that neighbor's entire minute. Local starts still
 have one reserved slot. Reconnecting the upstream does not reset its quota.
 
-Locally authored DMs and retries use DHT only. A busy circuit, exhausted budget,
+Local DMs and retries prefer DHT. If FIND_NODE times out before a session opens
+and a mesh route exists, the sender can dispatch the same encrypted envelope
+over mesh. This also applies to encrypted control messages such as signed receipts.
+A busy circuit, exhausted budget,
 missing path, failed session setup or missing receipt leaves the DM in the outbox
 under the retry policy. Only one local DM lookup runs at a time. Direct-only v2
 frames still require a direct connection. Every participant
@@ -115,14 +118,16 @@ T signs `overlay_contact_v1` in the inner TLS introduction for presence probes a
 for signed `dm_control` datagrams. Only T can consume them. The receiver checks the authenticated
 sender and local destination and applies the usual datagram admission and signature checks.
 A positive acknowledgement is internal to the operation. It creates no chat row or DM delivery
-receipt. Without a path, budget or capability the operation waits or fails without mesh.
+receipt. The lookup timeout exception above does not apply to presence probes.
 An encrypted `seen` command may request `reply_seen`. A supporting target returns
 a signed `seen_ack` on the same D4 stream. Earlier protocol 33 peers may send it separately.
 See [presence](presence.md) for proof verification and scheduling.
 
 For a first message by ID, a sender in `xor` or `light` mode requests the signed record and public layer key
 together over DHT. Existing verified local material remains usable under the contact
-policy. If material is missing, the sender waits for DHT or reports failure. One fresh
+policy. After a FIND_NODE timeout, a datagram-enabled sender can use the protocol 33
+requests `get_identity` and `key_material` within the original time limit. Both
+paths require the same verified key pair. On the D4 path, one fresh
 session carries `message.type=get_dm_keys_v1` inside the same authenticated request as a DM.
 The target answers only for itself. Its JSON line contains `record` (the signed identity record)
 and `key_material` (standard base64 of the binary KeyMaterialResponse). The sender verifies the
@@ -172,8 +177,10 @@ attempts consume the shared FIND_NODE budget.
 
 The initiator sends `message.type=file_stream_v1` with the ordinary D4
 ticket. It waits for the exact line `file_ready_v1` terminated by LF over
-inner TLS. An older endpoint cannot acknowledge this operation. If negotiation or
-lookup fails, the transfer waits for another attempt. The short-lived stream
+inner TLS. An older endpoint cannot acknowledge this operation. If FIND_NODE times out,
+a trusted contact with a usable file route can exchange signed encrypted commands
+over mesh for up to a minute. A new D4 stream takes precedence. Other failures
+leave the transfer waiting for another attempt. The short-lived stream
 accepts up to 16 newline-delimited signed `file_command` frames per direction,
 at most 64 KiB per line, within the original 20 s, 48 chunk and 192 KiB
 limits. The authenticated peer must be the source and the receiver must be
@@ -302,7 +309,10 @@ DHT обязательна. Desktop Full и полный `corsa-node` работ
 пересылки в одном окне и расходует весь минутный лимит соседа. Одно место остаётся для
 собственного поиска узла. Переподключение входящего соседа не сбрасывает его квоту.
 
-Собственные личные сообщения и их повторы идут только через DHT. Если нет пути,
+Собственные сообщения и повторы сначала используют DHT. Если до открытия сессии
+истёк срок ожидания FIND_NODE и есть маршрут mesh, узел может отправить по нему
+тот же зашифрованный конверт. Это относится и к зашифрованным служебным сообщениям,
+включая подписанные квитанции. Если нет пути,
 исчерпан лимит, канал занят, сессия не открылась или квитанция не пришла,
 сообщение остаётся в очереди по правилам повторной отправки. Одновременно выполняется
 один локальный поиск для сообщений. Для кадров прямой доставки v2 по-прежнему
@@ -327,8 +337,7 @@ DHT обязательна. Desktop Full и полный `corsa-node` работ
 Если включён обработчик датаграмм, T также объявляет `contact_reactions_v1` для подписанных
 датаграмм `dm_control`. Получатель сверяет отправителя с участником сессии, проверяет адресата,
 лимиты и подпись датаграммы. Внутреннее подтверждение приёма не создаёт запись чата или
-квитанцию доставки личного сообщения. Если нет пути, свободного лимита или поддержки операции,
-операция ждёт повтора или завершается ошибкой без обращения к mesh.
+квитанцию доставки личного сообщения. Проверки присутствия при тайм-ауте на mesh не переходят.
 Для зашифрованной команды `seen` можно запросить `reply_seen`. Получатель с поддержкой
 этого поля возвращает подписанный `seen_ack` в том же потоке D4. Более ранние узлы
 протокола 33 могут ответить отдельно. Проверка подписи и расписание описаны
@@ -336,8 +345,9 @@ DHT обязательна. Desktop Full и полный `corsa-node` работ
 
 При первой отправке по ID узел в роли `xor` или `light` запрашивает подписанную запись и открытый ключ
 вместе через DHT. Проверенные локальные данные доступны по правилам защиты контакта.
-Если их не хватает, отправитель ждёт DHT или сообщает об ошибке.
-В отдельной защищённой сессии он передаёт `message.type=get_dm_keys_v1`. Получатель отвечает
+При тайм-ауте FIND_NODE узел с включёнными датаграммами может за оставшееся время
+запросить ключи через `get_identity` и `key_material` протокола 33. Проверки пары ключей
+совпадают для обоих путей. В защищённой сессии D4 узел передаёт `message.type=get_dm_keys_v1`. Получатель отвечает
 только за себя. В строке JSON он возвращает подписанную запись `record` и бинарный ответ
 KeyMaterialResponse в стандартном base64 в поле `key_material`. Отправитель проверяет сеть,
 ID, подпись, разрешение на приём сообщений, поколение, формат ML-KEM-768, хеш и прежнюю
@@ -386,7 +396,9 @@ ID, подпись, разрешение на приём сообщений, п�
 
 Внутри TLS инициатор передаёт `message.type=file_stream_v1` с обычным
 билетом D4 и ждёт строку `file_ready_v1` с завершающим LF. Старый клиент
-её не отправит. Если поиск или согласование не удались, загрузка ждёт следующей попытки.
+её не отправит. При тайм-ауте FIND_NODE и доступном файловом маршруте узел до минуты
+обменивается с доверенным контактом подписанными зашифрованными командами через mesh.
+Новый поток D4 сразу получает приоритет. При других ошибках загрузка ждёт повтора.
 Сессия принимает до 16 строк с подписанными кадрами `file_command` в
 каждую сторону, до 64 КиБ на строку. Сохраняются лимиты D4 в 20 секунд,
 48 частей и 192 КиБ. Отправитель кадра должен совпасть с проверенным

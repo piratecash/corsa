@@ -2059,6 +2059,10 @@ On macOS with `sandbox-exec`, run this optional loopback test from the
 repository root. It builds the tagged and current nodes separately and
 checks the old node first as a recipient, then as a relay. The new peers
 exchange contact keys for the [encrypted return receipt](delivery.md).
+The second test connects two Desktop clients to separate v3.2.78 relays
+and chooses identities that prevent FIND_NODE from progressing. It checks
+key discovery, a protected DM, the signed receipt and a multi-chunk download
+with the default outbound datagram selections.
 
 ```bash
 (
@@ -2070,7 +2074,7 @@ exchange contact keys for the [encrypted return receipt](delivery.md).
   go build -o "$work/current" ./cmd/corsa-node
   CORSA_INTEROP_V3278="$work/released" CORSA_TEST_NODE_BINARY="$work/current" \
     scripts/heavy-run.sh mixed-datagram go test -tags interop ./internal/core/node \
-    -run '^TestDMDatagramMixedRelease$' -count=1 -v
+    -run '^(TestDMDatagramMixedRelease|TestDesktopD4TimeoutViaReleasedRelays)$' -count=1 -v
 )
 ```
 

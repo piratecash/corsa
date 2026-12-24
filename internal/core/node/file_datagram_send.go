@@ -193,7 +193,7 @@ type FileTransportPlan struct {
 
 func (s *Service) fileLegacyReachable(peer domain.PeerIdentity) bool {
 	if s.dhtPrimary() {
-		return s.fileOverlay(peer) != nil
+		return s.fileOverlay(peer) != nil || s.localD2.delivery.fileMeshAllowed(peer) && s.isPeerReachable(peer)
 	}
 	return s.isPeerReachable(peer)
 }

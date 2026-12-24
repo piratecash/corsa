@@ -48,6 +48,7 @@ type d4Delivery struct {
 	sending        messageIdentity
 	controlSending bool
 	files          map[domain.PeerIdentity]net.Conn
+	fileMeshUntil  map[domain.PeerIdentity]time.Time
 	fileOpening    domain.PeerIdentity
 	nextFileLookup time.Time
 }

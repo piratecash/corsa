@@ -2561,6 +2561,11 @@ func (s *Service) emitDueDelivery(due dueDispatch, now time.Time) {
 		s.holdDeliveryRetry(due, now, holdUnreachable, emissionClaimRollback{})
 		return
 	}
+	s.emitMeshDueDelivery(due, now)
+}
+
+func (s *Service) emitMeshDueDelivery(due dueDispatch, now time.Time) {
+	envelope := due.env
 	log.Info().Str("message_id", string(envelope.ID)).Str("recipient", envelope.Recipient).Msg("delivery_retry_resend")
 	cleared, superseded, wroteClaim := s.claimEnvelopeForDispatch(envelope, due.claimedAt, now)
 	if superseded {

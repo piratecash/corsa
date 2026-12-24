@@ -3,7 +3,8 @@
 ## Overview
 
 The visible `file_announce` stays in the DM pipeline. By default file
-commands still leave as `file_command` over the authenticated D4 file stream.
+commands use `file_command` over the authenticated D4 file stream. After
+a FIND_NODE timeout the same signed frame can travel over mesh.
 With the datagram layer enabled, both Full and Client also advertise and
 accept `file_transfer`. The protocol version and minimum remain 33.
 
@@ -474,8 +475,9 @@ sequenceDiagram
 
 ### Outbound delivery strategy (SendFileCommand)
 
-Production DHT nodes use D4 for `file_command`. Only a router constructed
-without a D4 sender uses the following compatibility path.
+DHT nodes prefer D4 for `file_command`. After a FIND_NODE timeout they can use
+the following mesh path for a trusted contact with a usable route for up to one
+minute. A new D4 stream takes precedence. The same path serves routers without D4.
 
 1. **Direct session**: Try to send to the destination peer directly.
    The session must have `file_transfer_v1` capability negotiated
@@ -2106,7 +2108,8 @@ The datagram scheduler separates control traffic from bulk chunk data.
 
 Видимый анонс `file_announce` остаётся в личных сообщениях. По умолчанию
 узел отправляет файловые команды в формате `file_command` по защищённому
-каналу D4. При включённых датаграммах Full и Client также объявляют
+каналу D4. При тайм-ауте FIND_NODE тот же подписанный кадр можно отправить
+через mesh. При включённых датаграммах Full и Client также объявляют
 и принимают `file_transfer`. Версия протокола и минимум остаются 33.
 
 ### Приём файловых датаграмм
@@ -2439,8 +2442,9 @@ sequenceDiagram
 
 ### Стратегия исходящей доставки (SendFileCommand)
 
-Штатный DHT-узел передаёт `file_command` по D4. Следующий порядок
-относится только к роутеру, созданному без отправителя D4.
+Для `file_command` приоритет имеет D4. При тайм-ауте FIND_NODE и наличии маршрута
+к доверенному контакту DHT-узел может до минуты использовать описанный ниже путь
+через mesh. Новый поток D4 сразу получает приоритет. Этот же путь используют узлы без D4.
 
 1. **Прямая сессия**: попытка отправки напрямую адресату. Сессия должна
    иметь `file_transfer_v1` capability, согласованную при handshake.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/mlkem"
 	"encoding/json"
+	"errors"
 	"net"
 	"time"
 
@@ -38,14 +39,26 @@ func (s *Service) d4AnswerKeys(conn net.Conn) {
 }
 
 func (s *Service) d4ResolveKeys(parent context.Context, req domain.LayerKeyRequest) (domain.LayerKeyResult, bool) {
-	if s.isSelfIdentity(req.Peer) || !s.d4CanOpen() {
+	if req.Network != s.LayerNetwork() || req.Kind != domain.LayerKindMLKEM768 || req.Peer.IsZero() || s.isSelfIdentity(req.Peer) || !s.d4CanOpen() {
 		return domain.LayerKeyResult{}, false
 	}
 	ctx, cancel := context.WithTimeout(parent, d4Lifetime)
 	defer cancel()
 	stop := context.AfterFunc(s.runCtx, cancel)
 	defer stop()
-	lookup, first, secret, err := s.lookupD2(ctx, req.Peer, true)
+	// Reserve part of the caller's budget for the two v33 key requests.
+	lookupCtx := ctx
+	if s.datagramLayer() != nil {
+		deadline, _ := ctx.Deadline()
+		var stopLookup context.CancelFunc
+		lookupCtx, stopLookup = context.WithTimeout(ctx, min(peerRequestTimeout, time.Until(deadline)/2))
+		defer stopLookup()
+	}
+	lookup, first, secret, err := s.lookupD2(lookupCtx, req.Peer, true)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		result := s.resolveMeshKeyPair(ctx, req)
+		return result, result.Key.Present()
+	}
 	if err != nil {
 		return domain.LayerKeyResult{}, false
 	}
@@ -72,6 +85,34 @@ func (s *Service) d4ResolveKeys(parent context.Context, req domain.LayerKeyReque
 	return result, result.Key.Present()
 }
 
+// An older XOR relay may have a route but no closer XOR neighbor. Ask
+// the owner for a fresh target proof before fetching its advertised key.
+func (s *Service) resolveMeshKeyPair(ctx context.Context, req domain.LayerKeyRequest) domain.LayerKeyResult {
+	proof, err := s.askTargetProof(ctx, targetProofQuestion{
+		purpose: targetProofLayerRecord, target: req.Peer, admits: admitsAnyRecord, wait: layerRecordLiveAnswerWait,
+	})
+	if err != nil {
+		return domain.LayerKeyResult{}
+	}
+	answer, err := protocol.ParsePostIdentityPayload(proof.payload)
+	if err != nil {
+		return domain.LayerKeyResult{}
+	}
+	body, err := protocol.VerifyIdentityRecord(answer.Record, req.Network, req.Peer)
+	if err != nil || !body.DM {
+		return domain.LayerKeyResult{}
+	}
+	want, ok := body.LayerKeys.ForKind(req.Kind).BestSupported()
+	if !ok || want.Gen != domain.PublishedGeneration(req.Network) {
+		return domain.LayerKeyResult{}
+	}
+	key, err := s.requestMeshLayerKey(ctx, req.Peer, want)
+	if err != nil || ctx.Err() != nil {
+		return domain.LayerKeyResult{}
+	}
+	return s.adoptLayerPair(req, answer.Record, body, key, proof.answeredAt)
+}
+
 // Only positive answers can affect the contact. Validate the entire pair
 // before publishing even the box key. Absence, a stale record or a pin
 // conflict cannot authorize sending a classic-only message.
@@ -84,19 +125,23 @@ func (s *Service) d4AdoptKeys(req domain.LayerKeyRequest, answer d4Keys) domain.
 	if err != nil || !body.DM {
 		return domain.LayerKeyResult{}
 	}
+	return s.adoptLayerPair(req, answer.Record, body, material.Key, time.Now())
+}
+
+func (s *Service) adoptLayerPair(req domain.LayerKeyRequest, record protocol.SignedIdentityRecord, body protocol.IdentityRecordBody, key domain.LayerPublicKey, answeredAt time.Time) domain.LayerKeyResult {
 	advertised, ok := body.LayerKeys.ForKind(req.Kind).BestSupported()
-	if !ok || material.Key.Gen != domain.PublishedGeneration(req.Network) || !advertised.Names(material.Key) {
+	if !ok || key.Gen != domain.PublishedGeneration(req.Network) || !advertised.Names(key) {
 		return domain.LayerKeyResult{}
 	}
-	if pin, pinned := req.Pinned.Get(); pinned && material.Key.Gen <= pin.Gen && !pin.Names(material.Key) {
+	if pin, pinned := req.Pinned.Get(); pinned && key.Gen <= pin.Gen && !pin.Names(key) {
 		return domain.LayerKeyResult{}
 	}
-	if _, err := mlkem.NewEncapsulationKey768(material.Key.EK); err != nil {
+	if _, err := mlkem.NewEncapsulationKey768(key.EK); err != nil {
 		return domain.LayerKeyResult{}
 	}
-	view, err := s.adoptLiveLayerRecord(req.Network, answer.Record, body, time.Now())
+	view, err := s.adoptLiveLayerRecord(req.Network, record, body, answeredAt)
 	if err != nil {
 		return domain.LayerKeyResult{}
 	}
-	return domain.LayerKeyResult{Record: domain.Some(view), Key: domain.Some(material.Key)}
+	return domain.LayerKeyResult{Record: domain.Some(view), Key: domain.Some(key)}
 }

@@ -2108,3 +2108,30 @@ func TestSendFileCommandRequiresConfiguredOverlay(t *testing.T) {
 		}
 	}
 }
+
+func TestFileMeshFallbackKeepsOriginalFrame(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := domain.PeerIdentityFromWire(identity.Fingerprint(pub))
+	dst := domaintest.ID("destination")
+	tr := newTestFileRouter(from, false, routing.Snapshot{}, nil, nil)
+	var original []byte
+	tr.router.overlaySend = func(_ domain.PeerIdentity, data []byte) bool {
+		original = data
+		return true
+	}
+	if err := tr.router.SendSealedFileCommand(dst, "encrypted", priv); err != nil {
+		t.Fatal(err)
+	}
+	if tr.router.SendMeshFileCommand(domaintest.ID("other"), original) == nil || len(tr.sentTo(dst)) != 0 {
+		t.Fatal("accepted a different destination")
+	}
+	if err := tr.router.SendMeshFileCommand(dst, original); err != nil {
+		t.Fatal(err)
+	}
+	if got := tr.sentTo(dst); len(got) != 1 || string(got[0]) != string(original) {
+		t.Fatal("did not preserve the signed frame")
+	}
+}

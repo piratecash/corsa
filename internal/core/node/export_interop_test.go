@@ -8,6 +8,7 @@ import (
 
 	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/domain"
+	"github.com/piratecash/corsa/internal/core/identity"
 )
 
 // export_interop_test.go hands the release harness of this package to the
@@ -73,4 +74,29 @@ func DatagramReachableForInterop(t *testing.T, from *Service, dst domain.PeerIde
 func WaitForConditionForInterop(t *testing.T, budget time.Duration, what string, done func() bool) {
 	t.Helper()
 	waitForConditionMsg(t, budget, what, done)
+}
+
+// ReleasedRelayPairForInterop builds A -> R1 <-> R2 <- B. Each relay is
+// closer to the remote client than the next relay, in both directions.
+// A v3.2.78 FIND_NODE therefore stops even with a working mesh route.
+func ReleasedRelayPairForInterop(t *testing.T, binary string) (string, string, *identity.Identity, *identity.Identity) {
+	t.Helper()
+	fuse := requireNetworkFuse(t)
+	requireHeavyRunLock(t)
+	release := describeRelease(t, fuse, binary, 33)
+	if release.release != "3.2.78" {
+		t.Fatalf("expected v3.2.78, got %s", release.release)
+	}
+	first := prepareReleasedNode(t)
+	first.start(t, fuse, release, string(first.listen))
+	second := startReleasedNode(t, fuse, release, string(first.listen))
+	client := func(local, remote *releasedNode) *identity.Identity {
+		for {
+			id := mustGenerateIdentity(t)
+			if d2Closer(remote.peerIdentity(), local.peerIdentity(), domain.PeerIdentityFromWire(id.Address)) {
+				return id
+			}
+		}
+	}
+	return string(first.listen), string(second.listen), client(first, second), client(second, first)
 }

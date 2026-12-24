@@ -3,7 +3,10 @@
 package node_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -63,7 +66,9 @@ func (n *gatedNode) start() {
 		node.DisableMessageMeshForInterop(n.svc)
 	}
 	n.client = service.NewDesktopClient(config.App{Version: "interop"}, n.cfg, n.id, n.svc, database)
-	n.router, err = service.NewDMRouter(n.client, service.DMRouterOpts{EventBus: bus})
+	n.router, err = service.NewDMRouter(n.client, service.DMRouterOpts{
+		EventBus: bus, FileBridge: service.NewFileTransferBridge(n.client),
+	})
 	if err != nil {
 		n.t.Fatalf("create the router: %v", err)
 	}
@@ -230,7 +235,6 @@ func testDesktopDHTPrimary(t *testing.T, datagrams bool, endpoint config.NodeTyp
 	}
 	requireProtection(t, "incoming DM", received.Protection, true)
 	ref := domain.MessageRef{Topic: "dm", ID: sent.ID, Sender: author.id.Address, Recipient: recipient.id.Address}
-	requireMainnetEnvelope(t, author, ref)
 	node.WaitForSignedReceiptForInterop(t, author.svc, recipient.svc, ref, protocol.ReceiptStatusDelivered)
 	node.WaitForConditionForInterop(t, 10*time.Second, "Desktop did not persist delivered", func() bool {
 		rows, err := author.client.FetchConversation(t.Context(), recipient.address())
@@ -248,16 +252,123 @@ func testDesktopDHTPrimary(t *testing.T, datagrams bool, endpoint config.NodeTyp
 		t.Fatal("Desktop lost the delivered message after restart")
 	}
 	requireProtection(t, "stored DM", own.Protection, true)
+	requireArchivedDelivery(t, author, recipient, ref)
 }
 
-func requireMainnetEnvelope(t *testing.T, author *gatedNode, ref domain.MessageRef) {
+func requireArchivedDelivery(t *testing.T, author, recipient *gatedNode, ref domain.MessageRef) {
 	t.Helper()
-	body, err := author.client.LayeredReceiptBody(t.Context(), ref)
+	var sent domain.EnvelopeFingerprint
+	for _, peer := range []*gatedNode{author, recipient} {
+		body, err := peer.client.LayeredReceiptBody(t.Context(), ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		history, err := directmsg.OpenLocalHistory(peer.id, ref, body)
+		if err != nil || history.ReceiptPolicy != domain.ReceiptSignatureLayeredStrict || history.Fingerprint.IsZero() {
+			t.Fatalf("missing archived PQ receipt evidence: %v", err)
+		}
+		if peer == author {
+			sent = history.Fingerprint
+		} else if sent != history.Fingerprint {
+			t.Fatal("sender and recipient archived different envelopes")
+		}
+	}
+}
+
+// Exercise the actual Desktop gate and file manager across two independent
+// released Full nodes. No pre-sealed DM, shared uplink or datagram opt-in.
+func TestDesktopD4TimeoutViaReleasedRelays(t *testing.T) {
+	binary := os.Getenv("CORSA_INTEROP_V3278")
+	if binary == "" {
+		t.Skip("set CORSA_INTEROP_V3278")
+	}
+	left, right, ka, kb := node.ReleasedRelayPairForInterop(t, binary)
+	start := func(upstream string, id *identity.Identity) *gatedNode {
+		cfg := node.RestartableNodeConfigForInterop(t.TempDir(), node.FreeAddressForInterop(t))
+		cfg.Type, cfg.ListenerEnabled = config.NodeTypeClient, false
+		cfg.AnnounceInterval = 250 * time.Millisecond
+		cfg.EnableDatagramV1, cfg.HoldDMUntilReachable, cfg.AllowPrivatePeers = true, true, true
+		cfg.ConnectOnly, cfg.BootstrapPeers = upstream, []string{upstream}
+		n := &gatedNode{t: t, id: id, cfg: cfg}
+		n.start()
+		return n
+	}
+	a, b := start(left, ka), start(right, kb)
+	node.WaitForConditionForInterop(t, 90*time.Second, "missing mesh routes through both relays", func() bool {
+		// Both relays and the opposite client must be in each routing table.
+		return a.svc.DHTStats().ActiveRouteEntries == 3 && b.svc.DHTStats().ActiveRouteEntries == 3
+	})
+	defer func() {
+		if t.Failed() {
+			t.Logf("sender %+v, recipient %+v", a.svc.DHTStats(), b.svc.DHTStats())
+		}
+	}()
+	if err := a.router.SendMessageAsync(b.address(), domain.OutgoingDM{Body: gatedInteropBody}); err != nil {
+		t.Fatal(err)
+	}
+	node.WaitForConditionForInterop(t, 90*time.Second, "missing mesh confirmation", func() bool {
+		return a.svc.DHTStats().DeliveredMesh == 1
+	})
+	sent := a.conversationWith(b.address(), "author")
+	requireProtection(t, "outgoing DM", sent.Protection, true)
+	contacts, err := a.client.FetchContacts(t.Context())
+	if err != nil || contacts[kb.Address].BoxKey != identity.BoxPublicKeyBase64(kb.BoxPublicKey) {
+		t.Fatalf("recipient box key not resolved: %v", err)
+	}
+	got := b.conversationWith(a.address(), "recipient")
+	if got.ID != sent.ID || got.Body != gatedInteropBody {
+		t.Fatal("fallback changed the message")
+	}
+	requireProtection(t, "incoming DM", got.Protection, true)
+	if stats := a.svc.DHTStats(); stats.MeshFallbacks != 1 || stats.DeliveredDatagram != 0 || stats.DeliveredDHT != 0 {
+		t.Fatalf("unexpected transport: %+v", stats)
+	}
+	ref := domain.MessageRef{Topic: "dm", ID: sent.ID, Sender: ka.Address, Recipient: kb.Address}
+	node.WaitForSignedReceiptForInterop(t, a.svc, b.svc, ref, protocol.ReceiptStatusDelivered)
+	a.importContact(kb)
+	b.importContact(ka)
+	checkInteropFile(t, a, b)
+}
+
+func checkInteropFile(t *testing.T, a, b *gatedNode) {
+	t.Helper()
+	data := bytes.Repeat([]byte("mixed versions"), 2500)
+	path := filepath.Join(t.TempDir(), "mixed.bin")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := a.client.StoreFileForTransmit(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	inspection, err := directmsg.InspectEnvelope(ref.Sender, identity.PublicKeyBase64(author.id.PublicKey), ref.Recipient, body)
-	if err != nil || !inspection.Mainnet {
-		t.Fatalf("want signed mainnet message, got mainnet=%t err=%v", inspection.Mainnet, err)
+	meta := domain.FileAnnouncePayload{FileHash: hash, FileSize: uint64(len(data)), FileName: "mixed.bin", ContentType: "application/octet-stream"}
+	command, err := json.Marshal(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := domain.OutgoingDM{Body: domain.FileDMBodySentinel, Command: domain.DMCommandFileAnnounce, CommandData: string(command)}
+	if err := a.router.SendFileAnnounce(t.Context(), b.address(), msg, meta, nil); err != nil {
+		t.Fatal(err)
+	}
+	var id domain.FileID
+	node.WaitForConditionForInterop(t, 70*time.Second, "missing file announcement", func() bool {
+		rows, err := b.client.FetchConversation(t.Context(), a.address())
+		if err != nil || len(rows) != 2 || rows[1].Command != domain.DMCommandFileAnnounce {
+			return false
+		}
+		id = domain.FileID(rows[1].ID)
+		_, _, state, ok := b.client.FileTransferProgress(id, false)
+		return ok && state == "available"
+	})
+	if err := b.client.StartFileDownload(id); err != nil {
+		t.Fatal(err)
+	}
+	node.WaitForConditionForInterop(t, 90*time.Second, "missing file or acknowledgement", func() bool {
+		_, _, state, _ := b.client.FileTransferProgress(id, false)
+		return state == "completed"
+	})
+	got, err := os.ReadFile(b.client.FileTransferFilePath(id, false))
+	if err != nil || !bytes.Equal(data, got) {
+		t.Fatalf("downloaded %d bytes: %v", len(got), err)
 	}
 }

@@ -127,6 +127,15 @@ func (s *Service) startD4(due dueDispatch) bool {
 		stage = "lookup"
 		result, first, secret, err := s.lookupD2(s.runCtx, domain.PeerIdentityFromWire(e.Recipient), true)
 		if err != nil {
+			// A v33 relay can have a mesh route but no closer XOR hop.
+			// Only a lookup timeout precedes all application writes here.
+			if errors.Is(err, context.DeadlineExceeded) && s.runCtx.Err() == nil && current() && s.recipientHasPath(e.Recipient) {
+				park = false
+				stage = "mesh"
+				s.dht.fallbacks.Add(1)
+				s.emitMeshDueDelivery(due, s.deliveryNow())
+				return
+			}
 			due.waitingD4 = errors.Is(err, errD2NoNeighbor) || errors.Is(err, errD2Busy)
 			return
 		}
@@ -284,10 +293,11 @@ func (s *Service) d4Contact(parent context.Context, target domain.PeerIdentity, 
 	if !s.d4CanOpen() {
 		return false, nil
 	}
-	return s.d4Exchange(parent, target, frame, false)
+	wrote, reply, _ := s.d4Exchange(parent, target, frame, false)
+	return wrote, reply
 }
 
-func (s *Service) d4Exchange(parent context.Context, target domain.PeerIdentity, frame protocol.Frame, replySeen bool) (wrote bool, reply []byte) {
+func (s *Service) d4Exchange(parent context.Context, target domain.PeerIdentity, frame protocol.Frame, replySeen bool) (wrote bool, reply []byte, lookupErr error) {
 	if !s.dhtPrimary() || s.runCtx == nil || target.IsZero() || s.isSelfIdentity(target) || !d4FrameFits(frame) {
 		return
 	}
@@ -314,7 +324,7 @@ func (s *Service) d4Exchange(parent context.Context, target domain.PeerIdentity,
 	}
 	result, first, secret, err := s.lookupD2Attempts(ctx, target, true, attempts)
 	if err != nil {
-		return
+		return false, nil, err
 	}
 	path := &d4Path{request: result.Request, down: first.core}
 	if !s.d4Reserve(path) {

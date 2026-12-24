@@ -132,8 +132,8 @@ func (s *trustStore) storedRecordFor(network domain.NetworkID, identity domain.P
 // another network than the node's — fails with ErrLayerKeyRequestInvalid
 // before either step.
 //
-// On DHT nodes only the authenticated target can supply the pair over D4.
-// A failed lookup may still return the stored record to preserve its policy.
+// Prefer D4. On a lookup timeout the target can also prove its record
+// over the v33 mesh. A stored record alone still preserves policy only.
 func (s *Service) EnsureLayerKey(ctx context.Context, request domain.LayerKeyRequest) (domain.LayerKeyResult, error) {
 	resolver := layerKeyResolution{
 		network: s.LayerNetwork(),

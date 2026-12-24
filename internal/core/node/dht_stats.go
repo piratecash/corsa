@@ -22,6 +22,7 @@ const (
 
 type dhtCounters struct {
 	received          atomic.Uint64
+	fallbacks         atomic.Uint64
 	deliveredDHT      atomic.Uint64
 	deliveredMesh     atomic.Uint64
 	deliveredDatagram atomic.Uint64
@@ -64,7 +65,8 @@ func (s *Service) DHTStats() domain.DHTStats {
 	routes := s.RoutingSnapshot()
 	stats := domain.DHTStats{
 		Role: "off", StartedAt: s.startedAt,
-		RouteEntries: routes.TotalEntries, ActiveRouteEntries: routes.ActiveEntries,
+		MeshFallbacks: c.fallbacks.Load(),
+		RouteEntries:  routes.TotalEntries, ActiveRouteEntries: routes.ActiveEntries,
 		BytesSent: s.transportTotals.DHTBytesSent(), BytesReceived: c.received.Load(),
 		DeliveredDHT: c.deliveredDHT.Load(), DeliveredMesh: c.deliveredMesh.Load(),
 		DeliveredDatagram: c.deliveredDatagram.Load(),

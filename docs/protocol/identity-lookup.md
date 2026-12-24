@@ -5,8 +5,9 @@
 ### Protocol 33 on mainnet
 
 Local `xor` and `light` lookups use [D4](overlay_find_node.md) for a live identity record
-and its layer key. If the path is unavailable, the resolver waits within its retry policy.
-It sends no mesh question. The datagram rules below still apply to incoming legacy requests.
+and its layer key. If FIND_NODE times out, the resolver can use the existing
+`get_identity` and `key_material` datagrams within the remaining time. It checks
+the signed record, box key binding, advertised layer key and pin on both paths.
 D4 key retrieval alone does not establish a contact relationship.
 
 The native v2 record signs the body once under `corsa-mainnet` with the
@@ -933,9 +934,10 @@ by kind. See [../deeplinks.md](../deeplinks.md).
 ### Протокол 33 в основной сети
 
 Узлы `xor` и `light` запрашивают актуальную запись и ключ дополнительного слоя через
-[D4](overlay_find_node.md). При отсутствии пути узел ждёт в пределах правил повтора.
-Запрос через mesh не отправляется. Правила датаграмм ниже сохраняются для входящих
-запросов прежних узлов. Само получение ключей через D4 не подтверждает взаимность контакта.
+[D4](overlay_find_node.md). При тайм-ауте FIND_NODE узел может за оставшееся время
+использовать датаграммы `get_identity` и `key_material`. На обоих путях проверяются
+подпись записи, привязка ключа box, объявленный ключ дополнительного слоя и его
+прежняя привязка. Само получение ключей через D4 не подтверждает взаимность контакта.
 
 Запись v2 содержит одну подпись тела с ID `corsa-mainnet` и меткой
 `corsa-identity-record-v2`. Узел принимает из основной сети только записи v2.

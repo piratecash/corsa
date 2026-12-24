@@ -182,7 +182,7 @@ type RouterConfig struct {
 	// widening the local-delivery acceptance set.
 	IsAuthorizedForLocalDelivery func(domain.PeerIdentity) bool
 
-	// OverlaySend, when configured, is the only transport for local commands.
+	// OverlaySend owns transport selection, including any pre-write fallback.
 	OverlaySend  func(dst domain.PeerIdentity, data []byte) bool
 	SessionSend  func(dst domain.PeerIdentity, data []byte) bool
 	LocalDeliver func(frame protocol.FileCommandFrame)
@@ -900,7 +900,21 @@ func (r *Router) SendSealedFileCommand(dst domain.PeerIdentity, encryptedPayload
 		return nil
 	}
 
-	// Non-overlay routers start with a direct session to the destination.
+	return r.sendMesh(frame, data)
+}
+
+// SendMeshFileCommand routes the original signed frame after a D4 lookup
+// timeout. The caller must not have handed these bytes to a stream.
+func (r *Router) SendMeshFileCommand(dst domain.PeerIdentity, data []byte) error {
+	frame, err := protocol.UnmarshalFileCommandFrame(data)
+	if err != nil || dst.IsZero() || frame.DST != dst || frame.SRC != r.localID || frame.Type != protocol.FileCommandFrameType {
+		return fmt.Errorf("invalid local file command")
+	}
+	return r.sendMesh(frame, data)
+}
+
+func (r *Router) sendMesh(frame protocol.FileCommandFrame, data []byte) error {
+	dst := frame.DST
 	if r.sessionSend(dst, data) {
 		log.Debug().Str("dst", dst.String()).Str("nonce", noncePrefix(frame.Nonce)).Msg("file_router: sent via direct session")
 		return nil

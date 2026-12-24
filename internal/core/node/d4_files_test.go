@@ -166,3 +166,22 @@ func TestD5PrimaryFile(t *testing.T) {
 		})
 	}
 }
+
+func TestD4FileMeshWindow(t *testing.T) {
+	one := domain.PeerIdentityFromWire(mustGenerateIdentity(t).Address)
+	two := domain.PeerIdentityFromWire(mustGenerateIdentity(t).Address)
+	var d d4Delivery
+	d.allowFileMesh(one, time.Now().Add(-time.Minute))
+	if d.fileMeshAllowed(one) {
+		t.Fatal("expired file route still selects mesh")
+	}
+	d.allowFileMesh(two, time.Now())
+	if !d.fileMeshAllowed(two) || d.fileMeshAllowed(one) || len(d.fileMeshUntil) != 1 {
+		t.Fatal("file fallback must be scoped to the timed-out peer")
+	}
+	d.files = map[domain.PeerIdentity]net.Conn{one: nil}
+	d.allowFileMesh(one, time.Now())
+	if d.fileMeshAllowed(one) {
+		t.Fatal("fallback replaced a reserved stream")
+	}
+}

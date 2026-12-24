@@ -445,6 +445,11 @@ func (s *Service) RequestLayerKey(ctx context.Context, target domain.PeerIdentit
 		key, _ := result.Key.Get()
 		return key, err
 	}
+	return s.requestMeshLayerKey(ctx, target, want)
+}
+
+// Keep the fallback below RequestLayerKey, which itself prefers D4.
+func (s *Service) requestMeshLayerKey(ctx context.Context, target domain.PeerIdentity, want domain.LayerKeyAnnouncement) (domain.LayerPublicKey, error) {
 	layer := s.datagramLayer()
 	if layer == nil || layer.pipeline == nil || layer.layerKeys == nil {
 		return domain.LayerPublicKey{}, ErrLayerKeyChannelUnavailable

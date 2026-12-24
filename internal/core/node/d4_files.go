@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"time"
@@ -47,7 +48,7 @@ func (s *Service) discoverFileRoute(peer domain.PeerIdentity) bool {
 
 // An incoming datagram can request a chunk before either side has a D4
 // stream. Carry at most one already signed reply with the normal, budgeted
-// lookup. No extra worker, retry queue or fallback to mesh is introduced.
+// lookup. No extra worker or retry queue is introduced.
 // Only the worker that owns a new lookup may report a reply as queued.
 func (s *Service) openFileRoute(peer domain.PeerIdentity, firstCommand []byte) bool {
 	if !s.dhtPrimary() || s.runCtx == nil || !s.fileContact(peer) {
@@ -83,6 +84,12 @@ func (s *Service) openFileRoute(peer domain.PeerIdentity, firstCommand []byte) b
 		defer release()
 		lookup, first, secret, err := s.lookupD2(s.runCtx, peer, true)
 		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) && s.runCtx.Err() == nil && s.fileContact(peer) && s.isPeerReachable(peer) {
+				d.allowFileMesh(peer, time.Now())
+				if firstCommand != nil {
+					s.sendOverlayFile(peer, firstCommand)
+				}
+			}
 			return
 		}
 		p := &d4Path{request: lookup.Request, down: first.core}
@@ -144,6 +151,7 @@ func (s *Service) d4FileSession(conn net.Conn, peer domain.PeerIdentity, dialer 
 		}
 	}
 	d.files[peer] = conn
+	delete(d.fileMeshUntil, peer)
 	d.mu.Unlock()
 	s.presenceProber.deferDHTForFile()
 	defer func() {
@@ -175,14 +183,50 @@ func localOverlayFile(raw []byte, peer, self domain.PeerIdentity) bool {
 }
 
 func (s *Service) sendOverlayFile(peer domain.PeerIdentity, data []byte) bool {
-	if len(data) >= d4FileLine {
+	if !s.dhtPrimary() || len(data) >= d4FileLine {
 		return false
 	}
 	conn := s.fileOverlay(peer)
 	if conn == nil {
+		if s.localD2.delivery.fileMeshAllowed(peer) {
+			return s.sendMeshFile(peer, data)
+		}
 		return s.openFileRoute(peer, data)
 	}
 	// A single TLS write keeps concurrent commands from interleaving.
 	_, err := conn.Write(append(data, '\n'))
 	return err == nil
+}
+
+// Let the accepted transfer exchange chunks and acknowledgements without a
+// fresh timeout per command. The lookup interval bounds the number of
+// entries. A successful stream supersedes the fallback immediately.
+func (d *d4Delivery) allowFileMesh(peer domain.PeerIdentity, now time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, opening := d.files[peer]; opening {
+		return
+	}
+	if d.fileMeshUntil == nil {
+		d.fileMeshUntil = make(map[domain.PeerIdentity]time.Time)
+	}
+	for id, until := range d.fileMeshUntil {
+		if !now.Before(until) {
+			delete(d.fileMeshUntil, id)
+		}
+	}
+	d.fileMeshUntil[peer] = now.Add(time.Minute)
+}
+
+func (d *d4Delivery) fileMeshAllowed(peer domain.PeerIdentity) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return time.Now().Before(d.fileMeshUntil[peer])
+}
+
+func (s *Service) sendMeshFile(peer domain.PeerIdentity, data []byte) bool {
+	s.fileMu.RLock()
+	router := s.fileRouter
+	s.fileMu.RUnlock()
+	return router != nil && s.fileContact(peer) && router.SendMeshFileCommand(peer, data) == nil
 }
