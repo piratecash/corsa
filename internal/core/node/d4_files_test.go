@@ -5,11 +5,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/protocol"
+	"github.com/piratecash/corsa/internal/core/routing"
+	"github.com/piratecash/corsa/internal/core/service/filerouter"
 )
 
 func TestD4FileDownloadWithoutMesh(t *testing.T) {
@@ -168,12 +171,49 @@ func TestD5PrimaryFile(t *testing.T) {
 }
 
 func TestD4FileMeshWithExhaustedLookupBudget(t *testing.T) {
+	testFileMeshBudget(t, false)
+}
+
+func TestD4FileColdMesh(t *testing.T) {
+	testFileMeshBudget(t, true)
+}
+
+func testFileMeshBudget(t *testing.T, cold bool) {
+	t.Helper()
 	nodes, keys, ids := d5Chain(t)
 	receiver, sender := nodes[0], nodes[3]
 	addLocalContact(t, receiver, keys[3])
 	addLocalContact(t, sender, keys[0])
 	data := bytes.Repeat([]byte("mixed"), 7000)
 	id := offerDHTFile(t, receiver, sender, data)
+
+	var reverse routing.RouteEntry
+	var snapshots atomic.Int32
+	if cold {
+		// The first relay has advertised the destination but its file
+		// router still reads an empty transit snapshot for the first request.
+		relay := nodes[1]
+		relay.fileMu.Lock()
+		relay.fileRouter = filerouter.NewRouter(filerouter.RouterConfig{
+			NonceCache: newDefaultNonceCache(), LocalID: ids[1], IsFullNode: relay.CanForward,
+			RouteSnap: func() routing.Snapshot {
+				if snapshots.Add(1) == 1 {
+					return routing.Snapshot{}
+				}
+				return relay.loadRoutingSnapshot()
+			},
+			PeerRouteMeta: relay.fileTransferPeerRouteMeta,
+			SessionSend:   relay.sendFileRawToPeer,
+		})
+		relay.fileMu.Unlock()
+		// The sender learns the reverse route only after preparing the
+		// reply. Keep periodic announcements from restoring it too early.
+		reverse = sender.routingTable.Lookup(ids[0])[0]
+		reverse.SeqNo += 1000
+		if !sender.routingTable.WithdrawRoute(ids[0], reverse.NextHop, reverse.SeqNo) || sender.isPeerReachable(ids[0]) {
+			t.Fatal("expected missing reverse route")
+		}
+	}
 
 	// Reproduce both ends after key, DM and announcement lookups. The
 	// receiver must wake up and the sender must retain its first reply.
@@ -185,10 +225,23 @@ func TestD4FileMeshWithExhaustedLookupBudget(t *testing.T) {
 		}
 		d.mu.Unlock()
 	}
+	failures := sender.DHTStats().LookupFailures
 	if err := receiver.StartFileDownload(id); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 5*time.Second, "mesh download and ACK before the first retry", func() bool {
+	if cold {
+		waitFor(t, 5*time.Second, "retried request at sender without a reverse route", func() bool {
+			return snapshots.Load() > 1 && sender.DHTStats().LookupFailures > failures
+		})
+		if sender.isPeerReachable(ids[0]) {
+			t.Fatal("reverse route appeared before the reply")
+		}
+		reverse.SeqNo++
+		if _, err := sender.routingTable.UpdateRoute(reverse); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, 5*time.Second, "mesh download and ACK before the ordinary stall timeout", func() bool {
 		_, _, state, _ := receiver.FileTransferProgress(id, false)
 		return state == "completed"
 	})

@@ -358,7 +358,20 @@ func (d *localD2Lookup) finish(q *localD2Request) {
 // An older relay can silently stop FIND_NODE at a local XOR minimum.
 // Give D4 a head start, then check for a usable alternative even if its
 // route was still converging at launch. No parallel application writes.
-const d4MeshGrace = time.Second
+const (
+	d4MeshGrace = time.Second
+	d4MeshPoll  = 250 * time.Millisecond
+)
+
+// A light client's relay may have learned this destination before its
+// next periodic announcement. Use the existing rate-limited query.
+func (s *Service) queryMissingMeshRoute(target domain.PeerIdentity, now, next time.Time) time.Time {
+	if s.lightDHT() && !now.Before(next) && len(s.routingTable.Lookup(target)) == 0 {
+		s.triggerRouteQueryAsync(target)
+		return now.Add(routing.DefaultTriggerMinSpacing)
+	}
+	return next
+}
 
 func (s *Service) awaitLocalD2(ctx context.Context, q *localD2Request, upstream <-chan struct{}, meshReady func() bool) (protocol.FindNodeAnswer, error) {
 	defer s.localD2.finish(q)
@@ -379,14 +392,9 @@ func (s *Service) awaitLocalD2(ctx context.Context, q *localD2Request, upstream 
 			if meshReady() {
 				return protocol.FindNodeAnswer{}, errD2MeshReady
 			}
-			// A light client's relay may have learned this destination before
-			// its next periodic announcement. Use the existing bounded query.
-			if s.lightDHT() && !now.Before(nextQuery) && len(s.routingTable.Lookup(q.request.Target)) == 0 {
-				s.triggerRouteQueryAsync(q.request.Target)
-				nextQuery = now.Add(routing.DefaultTriggerMinSpacing)
-			}
+			nextQuery = s.queryMissingMeshRoute(q.request.Target, now, nextQuery)
 			// A route reply need not wait for another full grace period.
-			timer.Reset(250 * time.Millisecond)
+			timer.Reset(d4MeshPoll)
 		case answer := <-q.reply:
 			if err := ctx.Err(); err != nil {
 				return protocol.FindNodeAnswer{}, err

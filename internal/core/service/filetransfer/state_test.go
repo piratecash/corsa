@@ -604,6 +604,44 @@ func TestReceiverFileDownloadedAckFromWrongSenderIgnored(t *testing.T) {
 	}
 }
 
+func TestFileFirstMeshRetryIsScoped(t *testing.T) {
+	peer := domaintest.ID("sender")
+	now := time.Now()
+	var sent []domain.FileID
+	m := NewFileTransferManager(Config{
+		LocalID: ftFixtureIdentity(),
+		SendCommand: func(dst domain.PeerIdentity, payload domain.FileCommandPayload) error {
+			var req domain.ChunkRequestPayload
+			if dst != peer || payload.Command != domain.FileActionChunkReq ||
+				json.Unmarshal(payload.Data, &req) != nil || req.Offset != 0 {
+				t.Fatal("unexpected retry")
+			}
+			sent = append(sent, req.FileID)
+			return nil
+		},
+	})
+	add := func(id domain.FileID, sender domain.PeerIdentity) *receiverFileMapping {
+		ref := ftIncomingRef(m, id, sender)
+		rm := &receiverFileMapping{
+			Ref: ref, FileID: id, Sender: sender, State: receiverDownloading,
+			ChunkSize: domain.DefaultChunkSize, LastChunkAt: now,
+		}
+		m.receiverMaps[ref] = rm
+		return rm
+	}
+	pending := add("pending", peer)
+	add("progress", peer).NextOffset = uint64(domain.DefaultChunkSize)
+	add("cancelled", peer).State = receiverAvailable
+	add("new", peer).LastChunkAt = now.Add(time.Second)
+	add("other", domaintest.ID("another sender"))
+	m.RetryFirstMeshChunks(peer, now)
+	m.RetryFirstMeshChunks(peer, now.Add(time.Millisecond))
+	m.tickReceiverMappings()
+	if len(sent) != 1 || sent[0] != pending.FileID || pending.ChunkRetries != 1 {
+		t.Fatalf("sent %v, retries %d", sent, pending.ChunkRetries)
+	}
+}
+
 // TestReceiverWaitingRouteResumesOnPeerReachable verifies that
 // tickReceiverMappings transitions a WaitingRoute mapping back to
 // Downloading when the sender becomes reachable again.

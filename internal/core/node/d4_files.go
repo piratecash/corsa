@@ -46,7 +46,7 @@ func (s *Service) discoverFileRoute(peer domain.PeerIdentity) bool {
 	return s.openFileRoute(peer, nil)
 }
 
-// An incoming datagram can request a chunk before either side has a D4
+// An incoming file command can request a chunk before either side has a D4
 // stream. Carry at most one already signed reply with the normal, budgeted
 // lookup. No extra worker or retry queue is introduced.
 // Only the worker that owns a new lookup may report a reply as queued.
@@ -70,18 +70,9 @@ func (s *Service) openFileRoute(peer domain.PeerIdentity, firstCommand []byte) b
 	d.fileOpening = peer
 	d.nextFileLookup = now.Add(15 * time.Second)
 	d.mu.Unlock()
-	release := func() {
-		d.mu.Lock()
-		d.fileOpening = domain.PeerIdentity{}
-		d.mu.Unlock()
-		if s.runCtx.Err() == nil {
-			if manager, err := s.getFileTransferManager(); err == nil {
-				manager.FileRouteChanged(peer)
-			}
-		}
-	}
 	if !s.goOwnedRunWorker(s.runCtx.Done(), func() {
-		defer release()
+		retryFirst := false
+		defer func() { s.finishFileLookup(peer, retryFirst) }()
 		lookup, first, secret, err := s.lookupD2(s.runCtx, peer, true, 2, func() bool {
 			return s.fileContact(peer) && s.isPeerReachable(peer)
 		})
@@ -89,11 +80,16 @@ func (s *Service) openFileRoute(peer domain.PeerIdentity, firstCommand []byte) b
 			// A key exchange and the announcement can consume the local
 			// lookup budget. Both outcomes precede any stream write. Keep
 			// the first reply instead of waiting for a remote chunk retry.
-			if (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errD2Busy)) &&
-				s.runCtx.Err() == nil && s.fileContact(peer) && s.isPeerReachable(peer) {
+			fallback := errors.Is(err, context.DeadlineExceeded)
+			if errors.Is(err, errD2Busy) {
+				fallback = s.waitFileMesh(peer, now.Add(peerRequestTimeout))
+			}
+			if fallback && s.runCtx.Err() == nil && s.fileContact(peer) && s.isPeerReachable(peer) {
 				d.allowFileMesh(peer, time.Now())
 				if firstCommand != nil {
 					s.sendOverlayFile(peer, firstCommand)
+				} else {
+					retryFirst = d.fileMeshAllowed(peer)
 				}
 			}
 			return
@@ -112,10 +108,63 @@ func (s *Service) openFileRoute(peer domain.PeerIdentity, firstCommand []byte) b
 			}
 		})
 	}) {
-		release()
+		s.finishFileLookup(peer, false)
 		return false
 	}
 	return true
+}
+
+func (s *Service) finishFileLookup(peer domain.PeerIdentity, retryFirst bool) {
+	d := &s.localD2.delivery
+	d.mu.Lock()
+	d.fileOpening = domain.PeerIdentity{}
+	d.mu.Unlock()
+	if s.runCtx.Err() != nil {
+		return
+	}
+	manager, err := s.getFileTransferManager()
+	if err != nil {
+		return
+	}
+	manager.FileRouteChanged(peer)
+	if !retryFirst {
+		return
+	}
+
+	// A v33 relay can advertise the route before its transit snapshot
+	// refreshes (up to 1.5s). Keep this worker for one check, without
+	// holding a lookup slot or delaying the initial request.
+	resumed := time.Now()
+	select {
+	case <-s.runCtx.Done():
+		return
+	case <-time.After(2 * time.Second):
+	}
+	if s.runCtx.Err() == nil && d.fileMeshAllowed(peer) && s.fileContact(peer) &&
+		s.isPeerReachable(peer) && s.fileCanary(s.datagramLayer(), peer) == nil {
+		manager.RetryFirstMeshChunks(peer, resumed)
+	}
+}
+
+// A rejected lookup never reaches awaitLocalD2. Keep the one pending
+// command while the reverse route converges, within the original deadline.
+// No new FIND_NODE start or circuit is needed.
+func (s *Service) waitFileMesh(peer domain.PeerIdentity, deadline time.Time) bool {
+	ctx, cancel := context.WithDeadline(s.runCtx, deadline)
+	defer cancel()
+	var next time.Time
+	for ctx.Err() == nil && s.fileContact(peer) {
+		if s.isPeerReachable(peer) {
+			return true
+		}
+		next = s.queryMissingMeshRoute(peer, time.Now(), next)
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(d4MeshPoll):
+		}
+	}
+	return false
 }
 
 // No transfer data or keys enter the routing table. The authenticated

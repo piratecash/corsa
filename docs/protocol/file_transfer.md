@@ -479,8 +479,10 @@ sequenceDiagram
 DHT nodes prefer D4 for `file_command`. If FIND_NODE times out or the local
 lookup budget is exhausted before a stream opens, they can use the following
 mesh path for a trusted contact with a usable route for up to one minute.
-This includes the first reply to a chunk request. A new D4 stream takes
-precedence. The same path serves routers without D4.
+If the lookup budget is exhausted before the reverse route appears, the
+file worker holds one signed reply until the original lookup deadline.
+A light client can use the rate-limited `route_query_v1` during that wait.
+A new D4 stream takes precedence. The same path serves routers without D4.
 
 1. **Direct session**: Try to send to the destination peer directly.
    The session must have `file_transfer_v1` capability negotiated
@@ -1164,6 +1166,12 @@ Stall detection interval:  10 seconds (tick)
 Stall timeout:             30 seconds since last chunk received
 Max chunk retries:         10
 ```
+
+A relay can advertise a route before its forwarding table reflects it.
+Two seconds after falling back to mesh for a download, the receiver can
+retry a pending request at offset zero once. This uses one normal retry
+and a fresh signed frame. Progress, cancellation or a new download started
+after the route notification excludes that transfer from the early retry.
 
 If no `chunk_response` arrives within 30 seconds of the last received
 chunk, the stall detector re-sends the `chunk_request` for the current
@@ -2448,8 +2456,11 @@ sequenceDiagram
 
 Для `file_command` приоритет имеет D4. Если до открытия потока истёк срок
 ожидания FIND_NODE или исчерпан локальный лимит поиска, DHT-узел может до минуты
-использовать доступный маршрут через mesh к доверенному контакту. Это касается
-и первого ответа на запрос чанка. Новый поток D4 сразу получает приоритет.
+использовать доступный маршрут через mesh к доверенному контакту. Если лимит
+исчерпан до появления обратного маршрута, узел сохраняет один подписанный
+ответ до истечения исходного срока поиска. В это время лёгкий клиент может
+запрашивать маршрут через `route_query_v1` с обычным ограничением частоты.
+Новый поток D4 сразу получает приоритет.
 Этот же путь используют узлы без D4.
 
 1. **Прямая сессия**: попытка отправки напрямую адресату. Сессия должна
@@ -2926,6 +2937,12 @@ downloads.
 Таймаут зависания:               30 секунд с момента последнего chunk
 Макс. retry по chunk:            10
 ```
+
+Узел может объявить маршрут до обновления таблицы пересылки. Через две
+секунды после перехода на mesh получатель может один раз повторить запрос
+первого чанка с нулевым смещением. Он заново подписывает кадр и расходует
+одну попытку из общего лимита. Если уже пришли данные, загрузку отменили
+или начали после уведомления о маршруте, раннего повтора не будет.
 
 Если `chunk_response` не приходит в течение 30 секунд с момента
 последнего полученного chunk, детектор зависания повторно отправляет

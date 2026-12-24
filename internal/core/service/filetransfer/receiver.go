@@ -2008,7 +2008,7 @@ const (
 // entries. The single-pass design ensures that every state is handled exactly
 // once and new per-state rules cannot be silently missed.
 func (m *Manager) tickReceiverMappings() {
-	m.refreshReceiverRoutes(domain.PeerIdentity{})
+	m.refreshReceiverRoutes(domain.PeerIdentity{}, time.Time{})
 }
 
 // This predicate runs with m.mu held. The callback is a local read.
@@ -2020,11 +2020,20 @@ func (m *Manager) needsFileRoute(peer domain.PeerIdentity) bool {
 // A transient path disappearing must not reset offsets or consume retries.
 func (m *Manager) FileRouteChanged(peer domain.PeerIdentity) {
 	if !peer.IsZero() {
-		m.refreshReceiverRoutes(peer)
+		m.refreshReceiverRoutes(peer, time.Time{})
 	}
 }
 
-func (m *Manager) refreshReceiverRoutes(peer domain.PeerIdentity) {
+// RetryFirstMeshChunks covers a relay's first route publication. Only
+// downloads already waiting for offset zero at the time of the notification
+// may spend one of their usual retries. Later stalls keep the normal timeout.
+func (m *Manager) RetryFirstMeshChunks(peer domain.PeerIdentity, resumed time.Time) {
+	if !peer.IsZero() && !resumed.IsZero() {
+		m.refreshReceiverRoutes(peer, resumed)
+	}
+}
+
+func (m *Manager) refreshReceiverRoutes(peer domain.PeerIdentity, retryBefore time.Time) {
 	now := time.Now()
 	notify := !peer.IsZero()
 	var missing []domain.PeerIdentity
@@ -2035,10 +2044,15 @@ func (m *Manager) refreshReceiverRoutes(peer domain.PeerIdentity) {
 	changed := false
 
 	for id, rm := range m.receiverMaps {
-		if notify {
-			if rm.Sender != peer {
+		if notify && rm.Sender != peer {
+			continue
+		}
+		if !retryBefore.IsZero() {
+			if rm.State != receiverDownloading || rm.NextOffset != 0 || rm.ChunkRetries != 0 ||
+				rm.LastChunkAt.After(retryBefore) {
 				continue
 			}
+		} else if notify {
 			switch rm.State {
 			case receiverDownloading:
 				if m.peerReachable != nil && !m.peerReachable(peer) {
@@ -2061,7 +2075,7 @@ func (m *Manager) refreshReceiverRoutes(peer domain.PeerIdentity) {
 
 		// --- Active download: stall detection ---
 		case receiverDownloading:
-			if now.Sub(rm.LastChunkAt) < chunkRequestStallTimeout {
+			if retryBefore.IsZero() && now.Sub(rm.LastChunkAt) < chunkRequestStallTimeout {
 				continue
 			}
 
