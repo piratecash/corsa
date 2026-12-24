@@ -167,6 +167,40 @@ func TestD5PrimaryFile(t *testing.T) {
 	}
 }
 
+func TestD4FileMeshWithExhaustedLookupBudget(t *testing.T) {
+	nodes, keys, ids := d5Chain(t)
+	receiver, sender := nodes[0], nodes[3]
+	addLocalContact(t, receiver, keys[3])
+	addLocalContact(t, sender, keys[0])
+	data := bytes.Repeat([]byte("mixed"), 7000)
+	id := offerDHTFile(t, receiver, sender, data)
+
+	// Reproduce both ends after key, DM and announcement lookups. The
+	// receiver must wake up and the sender must retain its first reply.
+	for _, s := range []*Service{receiver, sender} {
+		d := s.localD2
+		d.mu.Lock()
+		for range d.starts {
+			d.recordStart(time.Now(), nil)
+		}
+		d.mu.Unlock()
+	}
+	if err := receiver.StartFileDownload(id); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, "mesh download and ACK before the first retry", func() bool {
+		_, _, state, _ := receiver.FileTransferProgress(id, false)
+		return state == "completed"
+	})
+	if !receiver.localD2.delivery.fileMeshAllowed(ids[3]) || !sender.localD2.delivery.fileMeshAllowed(ids[0]) {
+		t.Fatal("expected a mesh route on both endpoints")
+	}
+	got, err := os.ReadFile(receiver.FileTransferFilePath(id, false))
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("downloaded %d bytes: %v", len(got), err)
+	}
+}
+
 func TestD4FileMeshWindow(t *testing.T) {
 	one := domain.PeerIdentityFromWire(mustGenerateIdentity(t).Address)
 	two := domain.PeerIdentityFromWire(mustGenerateIdentity(t).Address)

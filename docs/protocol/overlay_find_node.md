@@ -184,7 +184,8 @@ attempts consume the shared FIND_NODE budget.
 
 The initiator sends `message.type=file_stream_v1` with the ordinary D4
 ticket. It waits for the exact line `file_ready_v1` terminated by LF over
-inner TLS. An older endpoint cannot acknowledge this operation. If FIND_NODE times out,
+inner TLS. An older endpoint cannot acknowledge this operation. If FIND_NODE times
+out or the local lookup budget is exhausted before a stream opens,
 a trusted contact with a usable file route can exchange signed encrypted commands
 over mesh for up to a minute. A new D4 stream takes precedence. Other failures
 leave the transfer waiting for another attempt. The short-lived stream
@@ -410,8 +411,9 @@ ID, подпись, разрешение на приём сообщений, п�
 
 Внутри TLS инициатор передаёт `message.type=file_stream_v1` с обычным
 билетом D4 и ждёт строку `file_ready_v1` с завершающим LF. Старый клиент
-её не отправит. При тайм-ауте FIND_NODE и доступном файловом маршруте узел до минуты
-обменивается с доверенным контактом подписанными зашифрованными командами через mesh.
+её не отправит. Если до открытия потока истёк срок ожидания FIND_NODE или исчерпан
+локальный лимит поиска, узел может до минуты обмениваться с доверенным контактом
+подписанными зашифрованными командами по доступному маршруту через mesh.
 Новый поток D4 сразу получает приоритет. При других ошибках загрузка ждёт повтора.
 Сессия принимает до 16 строк с подписанными кадрами `file_command` в
 каждую сторону, до 64 КиБ на строку. Сохраняются лимиты D4 в 20 секунд,

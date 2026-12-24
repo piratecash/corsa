@@ -365,7 +365,8 @@ func checkInteropFile(t *testing.T, a, b *gatedNode) {
 	if err := b.client.StartFileDownload(id); err != nil {
 		t.Fatal(err)
 	}
-	node.WaitForConditionForInterop(t, 90*time.Second, "missing file or acknowledgement", func() bool {
+	// A lost first reply would silently wait for the 30s chunk retry.
+	node.WaitForConditionForInterop(t, 10*time.Second, "missing file or acknowledgement", func() bool {
 		_, _, state, _ := b.client.FileTransferProgress(id, false)
 		return state == "completed"
 	})

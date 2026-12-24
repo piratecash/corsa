@@ -904,7 +904,7 @@ func (r *Router) SendSealedFileCommand(dst domain.PeerIdentity, encryptedPayload
 }
 
 // SendMeshFileCommand routes the original signed frame after a D4 lookup
-// timeout. The caller must not have handed these bytes to a stream.
+// timeout or budget refusal. The caller must not have handed these bytes to a stream.
 func (r *Router) SendMeshFileCommand(dst domain.PeerIdentity, data []byte) error {
 	frame, err := protocol.UnmarshalFileCommandFrame(data)
 	if err != nil || dst.IsZero() || frame.DST != dst || frame.SRC != r.localID || frame.Type != protocol.FileCommandFrameType {

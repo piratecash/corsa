@@ -86,7 +86,11 @@ func (s *Service) openFileRoute(peer domain.PeerIdentity, firstCommand []byte) b
 			return s.fileContact(peer) && s.isPeerReachable(peer)
 		})
 		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) && s.runCtx.Err() == nil && s.fileContact(peer) && s.isPeerReachable(peer) {
+			// A key exchange and the announcement can consume the local
+			// lookup budget. Both outcomes precede any stream write. Keep
+			// the first reply instead of waiting for a remote chunk retry.
+			if (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errD2Busy)) &&
+				s.runCtx.Err() == nil && s.fileContact(peer) && s.isPeerReachable(peer) {
 				d.allowFileMesh(peer, time.Now())
 				if firstCommand != nil {
 					s.sendOverlayFile(peer, firstCommand)
