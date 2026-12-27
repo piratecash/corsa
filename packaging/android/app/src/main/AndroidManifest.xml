@@ -42,10 +42,15 @@
           back with a file. singleTask keeps the same "one instance, at the
           root of its task" behaviour and lets the picker live in that task
           long enough to answer.
+
+          Switching between gesture and three-button navigation changes
+          the system resource overlay (assetsPaths). Let Gio handle the
+          new insets in place. Recreating GioActivity would block the UI
+          thread on Gio v0.10.3's second onCreateView handshake.
         -->
         <activity
             android:name="org.gioui.GioActivity"
-            android:configChanges="screenSize|screenLayout|smallestScreenSize|orientation|keyboardHidden"
+            android:configChanges="screenSize|screenLayout|smallestScreenSize|orientation|keyboardHidden|assetsPaths"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTask"
