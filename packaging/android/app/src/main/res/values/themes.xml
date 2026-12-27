@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Match the Gio surface before its first frame and on opaque system bars. -->
+    <color name="corsa_window_background">#0C0F14</color>
+    <style name="Theme.Corsa" parent="Theme.GioApp">
+        <item name="android:windowBackground">@color/corsa_window_background</item>
+        <item name="android:statusBarColor">@color/corsa_window_background</item>
+        <item name="android:navigationBarColor">@color/corsa_window_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

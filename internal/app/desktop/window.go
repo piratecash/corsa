@@ -1208,7 +1208,7 @@ func (w *Window) loop(window *app.Window) error {
 			// which the platform's launch URI can be read (Android).
 			w.readLaunchDeepLinkOnce(e)
 		case app.FrameEvent:
-			gtx := app.NewContext(&w.ops, e)
+			gtx := newWindowContext(&w.ops, e)
 			// Gio leaves Context.Locale zero and documents that it does so
 			// (layout.Context), and a zero Locale reads as left-to-right. The
 			// language on screen is this application's own choice rather than
@@ -1221,6 +1221,14 @@ func (w *Window) loop(window *app.Window) error {
 			e.Frame(gtx.Ops)
 		}
 	}
+}
+
+func newWindowContext(ops *op.Ops, e app.FrameEvent) layout.Context {
+	gtx := app.NewContext(ops, e)
+	// Paint the entire surface before layout clips to the safe area.
+	// Android's transparent system bars show the pixels behind the insets.
+	paint.Fill(gtx.Ops, color.NRGBA{R: 12, G: 15, B: 20, A: 255})
+	return gtx
 }
 
 func (w *Window) layout(gtx layout.Context) layout.Dimensions {
@@ -1413,7 +1421,6 @@ func (w *Window) layout(gtx layout.Context) layout.Dimensions {
 	w.syncContactProtection()
 	w.openDueNotices()
 	w.handleActions(gtx)
-	ui.Fill(gtx, color.NRGBA{R: 12, G: 15, B: 20, A: 255})
 
 	// Symmetric keyboard hide: when every editor of this window has lost
 	// focus (tap on a button, chat, etc.), ask the keyboard we opened to

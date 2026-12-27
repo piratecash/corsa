@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/domain/domaintest"
 	"github.com/piratecash/corsa/internal/core/service"
 
+	"gioui.org/app"
 	"gioui.org/f32"
 	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
@@ -25,6 +27,43 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
+
+func TestWindowBackgroundCoversSystemInsets(t *testing.T) {
+	size := image.Pt(100, 160)
+	surface, err := headless.NewWindow(size.X, size.Y)
+	if err != nil {
+		t.Skipf("no headless GPU context: %v", err)
+	}
+	defer surface.Release()
+	gtx := newWindowContext(new(op.Ops), app.FrameEvent{
+		Size:   size,
+		Metric: unit.Metric{PxPerDp: 2, PxPerSp: 2},
+		Insets: app.Insets{Top: 16, Bottom: 10, Left: 4, Right: 2},
+	})
+	if got := gtx.Constraints.Max; got != image.Pt(88, 108) {
+		t.Fatalf("content size with system insets = %v", got)
+	}
+	ui.Fill(gtx, color.NRGBA{R: 255, A: 255})
+	if err := surface.Frame(gtx.Ops); err != nil {
+		t.Fatal(err)
+	}
+	shot := image.NewRGBA(image.Rectangle{Max: size})
+	if err := surface.Screenshot(shot); err != nil {
+		t.Fatal(err)
+	}
+	content := image.Rect(8, 32, 96, 140)
+	for y := 0; y < size.Y; y++ {
+		for x := 0; x < size.X; x++ {
+			want := color.RGBA{R: 12, G: 15, B: 20, A: 255}
+			if image.Pt(x, y).In(content) {
+				want = color.RGBA{R: 255, A: 255}
+			}
+			if got := shot.RGBAAt(x, y); got != want {
+				t.Fatalf("pixel (%d,%d) = %v, want %v", x, y, got, want)
+			}
+		}
+	}
+}
 
 func TestMergeRecipientOrder(t *testing.T) {
 	recipients := []domain.PeerIdentity{domaintest.ID("a"), domaintest.ID("b"), domaintest.ID("c"), domaintest.ID("d")}
