@@ -16,8 +16,8 @@ require (
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/rs/zerolog v1.35.1
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/crypto v0.61.0
-	golang.org/x/exp/shiny v0.0.0-20261214193729-c46b427933ef
+	golang.org/x/crypto v0.62.0
+	golang.org/x/exp/shiny v0.0.0-20261221221335-b60be12c2001
 	golang.org/x/image v0.49.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
