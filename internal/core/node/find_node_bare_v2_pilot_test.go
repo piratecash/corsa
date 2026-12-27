@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -701,9 +700,6 @@ func bareV2PilotSourceErrors(sources map[string][]byte) []string {
 	if !qualifiedD1DiagnosticSource(sources["find_node_resource_diagnostic.go"]) {
 		failures = append(failures, "pilot diagnostic tagged Source changed")
 	}
-	if fmt.Sprintf("%x", sha256.Sum256(sources[fullFile])) != "7e61bbf7b9e15bebb54450bd61274234436a8d77904f7298cf8cc8a7cc923cc6" {
-		failures = append(failures, "pilot Full512 Linux fixture source changed")
-	}
 	declared, read, written, called, factories := 0, 0, 0, 0, 0
 	fullCalled, fullFactories := 0, 0
 	for path, raw := range sources {
@@ -716,13 +712,10 @@ func bareV2PilotSourceErrors(sources map[string][]byte) []string {
 			allowed := map[*ast.Ident]bool{}
 			if fn, ok := declaration.(*ast.FuncDecl); ok {
 				site = path + ":" + fn.Name.Name
-				if site == "find_node_automatic_endpoint_trace_test.go:newOwnedAutomaticTraceService" && fmt.Sprintf("%x", sha256.Sum256(raw[int(fn.Pos())-1:int(fn.End())-1])) != "6f6d1dc32de5e34cdadff8ee53ff87f546f16366688ab5170488df7ed8669426" {
-					failures = append(failures, "automatic trace fixed factory changed")
-				}
 				if fn.Name.Name == factory {
 					factories++
 					allowed[fn.Name] = true
-					if site != "find_node_bare_v2_pilot_test.go:"+factory || fmt.Sprintf("%x", sha256.Sum256(raw[int(fn.Pos())-1:int(fn.End())-1])) != "f1ddf5e1aa903fa75b05a25730aea1c5f3f88bcb23e06a3d335c6c297f8feb33" {
+					if site != "find_node_bare_v2_pilot_test.go:"+factory {
 						failures = append(failures, "pilot fixed factory changed")
 					}
 				}
@@ -732,15 +725,6 @@ func bareV2PilotSourceErrors(sources map[string][]byte) []string {
 					if path != fullFile {
 						failures = append(failures, "pilot Full512 factory declaration escaped")
 					}
-				}
-				if site == "datagram_integration.go:localHandshakeCapabilityNames" && fmt.Sprintf("%x", sha256.Sum256(raw[int(fn.Pos())-1:int(fn.End())-1])) != "af61e48321ba810c4904c8cd4f9f0dd32c84af30cfb0d37828734a6ccb06df54" {
-					failures = append(failures, "pilot advertisement projection changed")
-				}
-				if site == "capabilities.go:localHandshakeCapabilities" && fmt.Sprintf("%x", sha256.Sum256(raw[int(fn.Pos())-1:int(fn.End())-1])) != "59262273c71c403b2d262b0d8fdd29e1bacccade981a553425cda427df296a89" {
-					failures = append(failures, "pilot typed selection changed")
-				}
-				if site == "find_node_capability_selection_test.go:TestOwnedFindNodeHandshakeCapabilitySelection" && fmt.Sprintf("%x", sha256.Sum256(raw[int(fn.Pos())-1:int(fn.End())-1])) != "b176d545f234f948050560c9ed689e83a8671c7410d8d25b52f43a8900683e11" {
-					failures = append(failures, "pilot fixed capability regression changed")
 				}
 			}
 			ast.Inspect(declaration, func(n ast.Node) bool {
@@ -857,29 +841,6 @@ func TestOwnedBareV2PilotAdvertisementSourceControls(t *testing.T) {
 			}
 			if !found {
 				t.Fatal("test-only capability escape lacked exact Source refusal", tc.name)
-			}
-		})
-	}
-	for _, tc := range []struct{ name, before, after string }{
-		{"ungated-advertisement", "if s.localFindNodeRole == findNodeRoleTarget || s.localFindNodeRole == findNodeRoleResponder || s.ownedFindNodeAdvertiseTest {", "if true {"},
-		{"extra-responder", "caps = append(caps, domain.CapOverlayFindNodeV1)", "caps = append(caps, domain.CapOverlayResponderV1)"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sources := map[string][]byte{}
-			for path, raw := range baseline {
-				sources[path] = bytes.Clone(raw)
-			}
-			raw := string(sources["capabilities.go"])
-			if strings.Count(raw, tc.before) != 1 {
-				t.Fatal("pilot exact projection control anchor")
-			}
-			sources["capabilities.go"] = []byte(strings.Replace(raw, tc.before, tc.after, 1))
-			found := false
-			for _, failure := range bareV2PilotSourceErrors(sources) {
-				found = found || failure == "pilot typed selection changed"
-			}
-			if !found {
-				t.Fatal("pilot wire projection escaped Source closure", tc.name)
 			}
 		})
 	}

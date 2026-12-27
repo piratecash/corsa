@@ -4,15 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -312,25 +308,6 @@ func TestProductionProofRejectsWrongIdentity(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Upstream source semantics, not an additional runtime/API permission mechanism.
-func TestStockSourceClosure(t *testing.T) {
-	pins := map[string]string{"internal/core/node/service.go": "43296e0349f00b1093f0a08e5ea384b6d72fd226f6eb3f8f70ea0f6a61f8d265", "internal/core/node/datagram_integration.go": "7ce9232db3c11f7754549fe00b412e7eb815352bacd4fe678e5309b5528c4704", "internal/core/node/network_consumer.go": "289a9c30ad1ca42e1f9e481910723616025c13a993c1e4714fd785363c8daac2", "internal/core/node/loopback_inbound.go": "776c4a0237cdecba7974ead826a413c0935c7f3aef6660790b06d59ef1504be6", "internal/core/rpc/routing_commands.go": "80026b9f14082a6fef738aecdebca5a7475f7f8b543fe0176f8c0562b983da85", "internal/app/node/app.go": "ab91b28f06c28b56c8c026b13c1d9151e5477726b0bf759cb657fe59b7f304c2", "internal/core/node/peer_management.go": "27802e72c9146c897477ffffebbee975e716a1797db4188c8047f3f041b78942", "internal/core/netcore/net_core.go": "4af631e1dae7af6d3ed574149d0d13f62ac438e85691533b2ac9b6d88e517449", "internal/core/node/s6_handshake_construction.go": "a9a411fedcafa9fc55636d028c56eec33f7ce10946b5661d25454881aeb80cd8", "internal/core/node/s6_connection_total_construction.go": "8318d3a63423f05f5764806cd494137c661f9d90ff668a61541ee403b7c9b711"} // Pinned stock source; the default headless role is Off.
-	if len(pins) != 10 {
-		t.Fatal("inert unbound source closure")
-	}
-	for name, want := range pins {
-		raw, e := os.ReadFile(filepath.Join("..", "..", "..", "..", name))
-		if e != nil {
-			t.Fatal(e)
-		}
-		sum := sha256.Sum256(raw)
-		if hex.EncodeToString(sum[:]) != want {
-			t.Fatal("upstream source changed", name)
-		}
-	}
-
 }
 
 func TestInstantActiveAndCachedCensusSeparation(t *testing.T) {

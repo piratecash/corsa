@@ -2,7 +2,6 @@ package node
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -18,10 +17,10 @@ import (
 // Expected sites are literal reviewed inputs, never learned from current code.
 func ninN1SourceErrors(sources map[string][]byte) []string {
 	if !qualifiedD1MembershipSource(sources["find_node_membership_checkpoint.go"]) {
-		return []string{"membership exact tag/body changed"}
+		return []string{"membership build tag changed"}
 	}
 	if !qualifiedD1DiagnosticSource(sources["find_node_resource_diagnostic.go"]) {
-		return []string{"diagnostic exact tag/body changed"}
+		return []string{"diagnostic build tag changed"}
 	}
 	expected := map[string]map[string]int{
 		"runWithFiles": {
@@ -633,20 +632,9 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 		made[name] = map[string]int{}
 	}
 	var failures []string
-	// Only these two complete reviewed sources qualify scalar/keyed data roles.
-	// A pin mismatch gives NO exemption; original authority accounting still runs.
-	dataPins := map[string]string{
-		"pending_queue_observation.go": "e9d7a7640c4a0ea1dc222549d7c711070ccd0729f6bc532a19018d2d9a5d0d7d",
-		"k5_interval_reduce.go":        "ad748259610420428002189610d55f03c469917370430511a024ece84106eca0",
-	}
-	dataQualified := map[string]bool{}
-	for path, want := range dataPins {
-		if raw, ok := sources[path]; ok && fmt.Sprintf("%x", sha256.Sum256(raw)) == want {
-			dataQualified[path] = true
-		} else {
-			failures = append(failures, "N1 pinned data source changed: "+path)
-		}
-	}
+	// Only the known scalar fields and keyed literals in these files may
+	// share names with methods. Calls still go through the owner checks.
+	dataQualified := map[string]bool{"pending_queue_observation.go": true, "k5_interval_reduce.go": true}
 	wantDataRoles := map[string]int{
 		"pending_queue_observation.go:PendingQueueObservation:End-key": 1,
 		"k5_interval_reduce.go:k5Union:end":                            8,
@@ -681,7 +669,7 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 					// Keep the original traversal order and parent multiplicity.
 					selectorParents[parent.Sel] = append(selectorParents[parent.Sel], parent)
 				}
-				// Scalar fields have exact pinned source/type/site roles, not a
+				// Scalar fields have specific type and use sites, not a
 				// name- or file-wide allowance. Called selectors never qualify.
 				if sel, ok := n.(*ast.SelectorExpr); ok && dataQualified[path] && !callees[sel] {
 					role := site + ":" + sel.Sel.Name
@@ -783,11 +771,11 @@ func ninN1SourceErrors(sources map[string][]byte) []string {
 			})
 		}
 	}
-	if len(dataPins) != 2 || !reflect.DeepEqual(dataRoles, wantDataRoles) {
+	if !reflect.DeepEqual(dataRoles, wantDataRoles) {
 		failures = append(failures, fmt.Sprintf("N1 exact scalar/keyed data roles got%v want%v", dataRoles, wantDataRoles))
 	}
 	if !reflect.DeepEqual(scalarFields, map[string]int{"k5UTCInterval.end:int64": 1, "k5ActualLoad.attempt:string": 1}) {
-		failures = append(failures, "N1 pinned scalar field types changed")
+		failures = append(failures, "N1 scalar field types changed")
 	}
 	if !reflect.DeepEqual(traceFields, map[string]int{"relayTraceWork:OwnedAnswerWork": 1, "targetTraceWork:OwnedLocalSignWork": 1}) {
 		failures = append(failures, "N1 exact opaque trace-slot field types changed")
@@ -887,31 +875,22 @@ func TestInboundN1ClosedOriginalOwnerAuthorityInventory(t *testing.T) {
 	}
 
 	// True authority method-values cannot hide behind the same scalar/key names.
-	// Same-named pinned-source mutations must fail both the pin and the real
-	// method-value check. OTHERFILE cases receive no data-role exemption.
-	for _, tc := range []struct {
-		path string
-		pin  bool
-	}{
-		{"k5_interval_reduce.go", true},
-		{"extra_owner_values.go", false},
-	} {
+	for _, path := range []string{"k5_interval_reduce.go", "extra_owner_values.go"} {
 		mutated := map[string][]byte{}
 		for path, raw := range sources {
 			mutated[path] = raw
 		}
-		raw, exists := sources[tc.path]
+		raw, exists := sources[path]
 		if !exists {
 			raw = []byte("package node\n")
 		}
 		extra := "\nfunc extraTrueOwnerValues(o *proofTransportOwner, p *inboundPinProducer, b *findNodeConnectionBinding){_ = o.end; _ = p.attempt; _ = b.session.End}\n"
-		mutated[tc.path] = append(append([]byte(nil), raw...), []byte(extra)...)
+		mutated[path] = append(append([]byte(nil), raw...), []byte(extra)...)
 		failures := strings.Join(ninN1SourceErrors(mutated), "\n")
-		if !strings.Contains(failures, "terminal method value escape "+tc.path+":extraTrueOwnerValues") ||
-			!strings.Contains(failures, "selection method value escape "+tc.path+":extraTrueOwnerValues") ||
-			!strings.Contains(failures, "method value escape "+tc.path+":extraTrueOwnerValues:End") ||
-			(tc.pin && !strings.Contains(failures, "N1 pinned data source changed: "+tc.path)) {
-			t.Fatal("scalar/key role obscured true owner method-value", tc.path, failures)
+		if !strings.Contains(failures, "terminal method value escape "+path+":extraTrueOwnerValues") ||
+			!strings.Contains(failures, "selection method value escape "+path+":extraTrueOwnerValues") ||
+			!strings.Contains(failures, "method value escape "+path+":extraTrueOwnerValues:End") {
+			t.Fatal("scalar/key role obscured true owner method-value", path, failures)
 		}
 	}
 

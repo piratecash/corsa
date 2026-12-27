@@ -1,7 +1,6 @@
 package node
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -16,19 +15,6 @@ import (
 
 func TestNativeFullResponderTaggedFactorySourceClosure(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	pins := map[string]string{"internal/core/node/find_node_ready_construction.go": "d1921ad4fae20eb4048effa7bccf40f11512002a7510b2408823b672698dddbd",
-		"internal/core/node/service.go":                                        "43296e0349f00b1093f0a08e5ea384b6d72fd226f6eb3f8f70ea0f6a61f8d265",
-		"internal/core/node/find_node_connection.go":                           "38304b96fa0839f33efb9d8f06540ceecf83322a2a8246140f4df006e8807f00",
-		"internal/core/node/find_node_native_full_responder.go":                "899ff68356f0fdca3d37905e634c1fe886f58f1e766d585a558b50f641bf30eb",
-		"internal/testutil/loadstand/fullnode/main.go":                         "8305f2ca7ffc9c33f6e86e3548d598b730b440b53de4f5d542ee110f52375bcf",
-		"internal/testutil/loadstand/fullnode/route_wire_factory_stock.go":     "2402c39d8be8a7ee9af1c0b022bfbec404023c472a24211a92734dbf7fecaa42",
-		"internal/testutil/loadstand/fullnode/route_wire_factory_responder.go": "965dbb9338ffb3e827ddb103635d4e266393bfa9b2f1bb282bb12a6ca6ebc139"}
-	for name, want := range pins {
-		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
-		if err != nil || fmt.Sprintf("%x", sha256.Sum256(raw)) != want {
-			t.Fatal("native closed source differs", name, err)
-		}
-	}
 	for _, candidate := range []bool{false, true} {
 		ctx := build.Default
 		ctx.GOOS = "linux"

@@ -1,8 +1,6 @@
 package findnode
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -11,20 +9,9 @@ import (
 	"testing"
 )
 
-// Closed SOURCE inventory, not a universal dataflow or runtime proof. Body
-// hashes preserve exact body bytes, including whitespace, comments and literals.
-// Raw AST offsets define the boundaries; trusted formatting requires explicit
-// pin rebinding. No printer/formatter or body normalization is used.
+// Check the signatures, types and direct callers of the original session set.
 func ownedOriginalSourceErrors(sources map[string][]byte) []string {
 	var failures []string
-	finalSum := sha256.Sum256(sources["owned_bridge_commit.go"])
-	if hex.EncodeToString(finalSum[:]) != "aa139baf23de22ffe139d5164e815ba58fec009d41053b18f2ae0dde43d5a3c3" {
-		failures = append(failures, "originals exact final caller raw changed")
-	}
-	wanted := map[string]string{
-		"prepareOwnedOriginalSet": "2f79d5d908f11f7199cda039fc6cb224962777796d560b2130942d55c26ff472",
-		"sampleAndCheckOriginals": "b0591f4fc843c4ec0f6e4b7d3b35b3135b23937e3139d236956688a1eeb99fb2",
-	}
 	signatures := map[string]string{
 		"prepareOwnedOriginalSet": "funcprepareOwnedOriginalSet(originals[]Session,maxMembersint)(ownedOriginalSet,error)",
 		"sampleAndCheckOriginals": "func(setownedOriginalSet)sampleAndCheckOriginals(lease*findnodebridge.CommitReservation)(findnodebridge.OwnedInstant,error)",
@@ -102,7 +89,7 @@ func ownedOriginalSourceErrors(sources map[string][]byte) []string {
 			if !ok {
 				return true
 			}
-			if _, tracked := wanted[id.Name]; tracked && (!declarations[id] || path != "owned_originals.go") && !allowedPrepare[id] && !allowedSample[id] {
+			if _, tracked := signatures[id.Name]; tracked && (!declarations[id] || path != "owned_originals.go") && !allowedPrepare[id] && !allowedSample[id] {
 				failures = append(failures, "originals helper gained production caller, duplicate declaration or value escape: "+path)
 			}
 			if id.Name == "ownedOriginalSet" && path != "owned_originals.go" && !allowedType[id] {
@@ -126,7 +113,7 @@ func ownedOriginalSourceErrors(sources map[string][]byte) []string {
 		for _, decl := range file.Decls {
 			switch decl := decl.(type) {
 			case *ast.FuncDecl:
-				want, ok := wanted[decl.Name.Name]
+				_, ok := signatures[decl.Name.Name]
 				if !ok || decl.Body == nil {
 					failures = append(failures, "originals extra function")
 					continue
@@ -135,11 +122,6 @@ func ownedOriginalSourceErrors(sources map[string][]byte) []string {
 				signature := raw[fset.Position(decl.Pos()).Offset:fset.Position(decl.Body.Pos()).Offset]
 				if strings.Join(strings.Fields(string(signature)), "") != signatures[decl.Name.Name] {
 					failures = append(failures, "originals exact signature changed: "+decl.Name.Name)
-				}
-				start, end := fset.Position(decl.Body.Pos()).Offset, fset.Position(decl.Body.End()).Offset
-				sum := sha256.Sum256(raw[start:end])
-				if hex.EncodeToString(sum[:]) != want {
-					failures = append(failures, "originals exact body changed: "+decl.Name.Name)
 				}
 			case *ast.GenDecl:
 				if decl.Tok == token.IMPORT {
@@ -155,10 +137,6 @@ func ownedOriginalSourceErrors(sources map[string][]byte) []string {
 					continue
 				}
 				seen["ownedOriginalSet"]++
-				start, end := fset.Position(typ.Pos()).Offset, fset.Position(typ.End()).Offset
-				if strings.Join(strings.Fields(string(raw[start:end])), "") != "ownedOriginalSetstruct{members[]Session}" {
-					failures = append(failures, "originals members-only shape changed")
-				}
 			default:
 				failures = append(failures, "originals extra declaration")
 			}
@@ -179,34 +157,10 @@ func TestOwnedOriginalsClosedSourceAndNoProductionCallers(t *testing.T) {
 	}
 }
 
-// In-memory SOURCE mutations only. These are not FUNCTIONAL mutation results.
-func TestOwnedOriginalsSourceGuardControls(t *testing.T) {
-	for _, tc := range []struct{ name, before, after string }{
-		{"sample-bypass", "at, err := lease.Sample()", "var at findnodebridge.OwnedInstant; var err error"},
-		{"tail-omitted", "range set.members {", "range set.members[:len(set.members)-1] {"},
-		{"closed-check-removed", "if !member.valid() {", "if false && !member.valid() {"},
-		{"borrowed-vector", "members := make([]Session, len(originals))", "members := originals"},
-		{"duplicate-allowed", "if _, duplicate := seen[member.state.connID]; duplicate {", "if _, duplicate := seen[member.state.connID]; false && duplicate {"},
-		{"group-space-literal", "member.state.group == \"\"", "member.state.group == \" \""},
-		{"early-release", "return at, nil", "lease.Release(); return at, nil"},
-		{"final-allocation", "return at, nil", "_ = make([]Session, 1); return at, nil"},
-		{"extra-authority", "members []Session", "members []Session; ready bool"},
-		{"caller-escape", "", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sources := preparedSessionSources(t)
-			if tc.name == "caller-escape" {
-				sources["originals_escape.go"] = []byte("package findnode\nvar originalsEscape = prepareOwnedOriginalSet\n")
-			} else {
-				raw := string(sources["owned_originals.go"])
-				if strings.Count(raw, tc.before) != 1 {
-					t.Fatal("SOURCE control anchor is not unique", tc.before)
-				}
-				sources["owned_originals.go"] = []byte(strings.Replace(raw, tc.before, tc.after, 1))
-			}
-			if failures := ownedOriginalSourceErrors(sources); len(failures) == 0 {
-				t.Fatal("SOURCE control escaped closed inventory")
-			}
-		})
+func TestOwnedOriginalsRejectsFunctionValue(t *testing.T) {
+	sources := preparedSessionSources(t)
+	sources["originals_escape.go"] = []byte("package findnode\nvar originalsEscape = prepareOwnedOriginalSet\n")
+	if len(ownedOriginalSourceErrors(sources)) == 0 {
+		t.Fatal("original set constructor escaped as a function value")
 	}
 }

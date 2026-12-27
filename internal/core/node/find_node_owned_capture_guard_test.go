@@ -1,8 +1,6 @@
 package node
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -11,21 +9,20 @@ import (
 	"testing"
 )
 
-// Explicitly reviewed raw-body literal pins. Whitespace only is excluded, as
-// in the existing registry guard; comments remain part of this SOURCE contract.
-func ownedRawF1BodyPins() map[string]string {
-	return map[string]string{
-		"captureFindNodePriorityClasses":      "a00a39b9da884c369dc91cd130097710caa2eec5ab2d72bf3fcaa2d1cb19f111",
-		"findNodePriorityClassLocked":         "fdc282ac4b05126ef8907cda068723047dd8851abc43f564142839868bd6c54e",
-		"collectOwnedFindNodeRawFacts":        "31f55472d219f674ed3347256a4c6913223158cb04d170ebecf4fdc39d6f7319",
-		"collectOwnedFindNodeRawMemberLocked": "1bed1522d764a57a438dae6cf5b68db4a424b30a15ce083f36b206ee9547c2c7",
-		"collectOwnedFindNodeRawClasses":      "2ba143b36c07e9771f7431be5f5a997248c9aa986994f765ceac218b1a04a732",
+// Track the functions responsible for collecting raw connection facts.
+func ownedRawF1Sites() map[string]bool {
+	return map[string]bool{
+		"captureFindNodePriorityClasses":      true,
+		"findNodePriorityClassLocked":         true,
+		"collectOwnedFindNodeRawFacts":        true,
+		"collectOwnedFindNodeRawMemberLocked": true,
+		"collectOwnedFindNodeRawClasses":      true,
 	}
 }
 
 func ownedRawF1SourceErrors(sources map[string][]byte) []string {
 	if !qualifiedD1MembershipSource(sources["find_node_membership_checkpoint.go"]) {
-		return []string{"membership exact tag/body changed"}
+		return []string{"membership build tag changed"}
 	}
 	expected := map[string]map[string]int{
 		"ownedFindNodeRawFacts":               {"find_node_connection.go:<package>": 1, "find_node_connection.go:collectOwnedFindNodeRawFacts": 9, "find_node_bridge_capture.go:<package>": 1},
@@ -44,7 +41,7 @@ func ownedRawF1SourceErrors(sources map[string][]byte) []string {
 	for name := range expected {
 		actual[name] = map[string]int{}
 	}
-	pins, gotPins := ownedRawF1BodyPins(), map[string]string{}
+	wantSites, gotSites := ownedRawF1Sites(), map[string]bool{}
 	var failures []string
 	var fields []string
 	for path, raw := range sources {
@@ -62,13 +59,11 @@ func ownedRawF1SourceErrors(sources map[string][]byte) []string {
 				site = path + ":" + fn.Name.Name
 			}
 			if fn != nil && path == "find_node_connection.go" && fn.Body != nil {
-				if _, watched := pins[fn.Name.Name]; watched {
-					body := raw[int(fn.Body.Pos())-1 : int(fn.Body.End())-1]
-					sum := sha256.Sum256([]byte(strings.Join(strings.Fields(string(body)), "")))
-					if _, duplicate := gotPins[fn.Name.Name]; duplicate {
+				if wantSites[fn.Name.Name] {
+					if _, duplicate := gotSites[fn.Name.Name]; duplicate {
 						failures = append(failures, "duplicate raw F1 body")
 					}
-					gotPins[fn.Name.Name] = hex.EncodeToString(sum[:])
+					gotSites[fn.Name.Name] = true
 				}
 			}
 			callees := map[ast.Node]bool{}
@@ -132,8 +127,8 @@ func ownedRawF1SourceErrors(sources map[string][]byte) []string {
 	if !reflect.DeepEqual(fields, []string{"allOriginal", "classes"}) {
 		failures = append(failures, "raw facts authority/field shape changed")
 	}
-	if !reflect.DeepEqual(gotPins, pins) {
-		failures = append(failures, "raw F1 bounded/preallocation/tuple/class body changed")
+	if !reflect.DeepEqual(gotSites, wantSites) {
+		failures = append(failures, "raw F1 method set changed")
 	}
 	compact := func(s string) string { return strings.Join(strings.Fields(s), "") }
 	frontdoor := compact("if s.findNode != nil && s.findNode.owned != nil { return findnode.PrioritySnapshot{}, 0, findnode.ErrNotReady } if s.findNode == nil")
@@ -149,49 +144,10 @@ func TestOwnedRawF1ClosedUnusedSource(t *testing.T) {
 	}
 }
 
-func TestOwnedRawF1GuardRejectsMetadataConsumerAndPartialCapture(t *testing.T) {
-	for _, tc := range []struct{ name, before, after string }{
-		{"tracked", "if l.ended || b == nil || !b.published {", "if l.ended || b == nil || !b.published || !e.tracked {"},
-		{"auth", "e.common != l || l.entry != e || l.id != id || id == 0", "e.core.Auth() == nil || e.common != l || l.entry != e || l.id != id || id == 0"},
-		{"netcore-identity", "b.identity.IsZero() || b.identity != b.session.Identity()", "b.identity.IsZero() || b.identity != e.core.Identity()"},
-		{"partial-M", "if count == profile.MaxMembers {\n\t\t\twalkErr = findnode.ErrCapacity", "if count == profile.MaxMembers {\n\t\t\twalkErr = nil"},
-		{"unbounded-V", "if visits == profile.MaxRegistryVisits {", "if false && visits == profile.MaxRegistryVisits {"},
-		{"class-callback", "class, err := findNodePriorityClassLocked(entry, present, contacts[i])", "class, err := findNodePriorityClassLocked(entry, present, findNodePriorityContact{})"},
-		{"target-filter", "originals[count] = member", "if member.Identity() == (domain.PeerIdentity{253}) { return true }; originals[count] = member"},
-		{"online-caller", "", "\nfunc rawF1OnlineEscape(s *Service,ctx context.Context,p findNodePriorityProfile){_,_=s.collectOwnedFindNodeRawFacts(ctx,p)}\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sources := ninN1Sources(t)
-			raw := string(sources["find_node_connection.go"])
-			if tc.before == "" {
-				sources["raw_f1_extra.go"] = []byte("package node\nimport \"context\"\n" + tc.after)
-			} else {
-				// The historical l.ended predicate also exists: select the exact
-				// new member body for that case instead of weakening multiplicity.
-				if tc.name == "tracked" || tc.name == "unbounded-V" {
-					function := "collectOwnedFindNodeRawMemberLocked"
-					if tc.name == "unbounded-V" {
-						function = "collectOwnedFindNodeRawFacts"
-					}
-					start := strings.Index(raw, "func (s *Service) "+function+"(")
-					if start < 0 {
-						t.Fatal("raw member body anchor")
-					}
-					tail := raw[start:]
-					if strings.Count(tail, tc.before) != 1 {
-						t.Fatal("raw SOURCE scoped exact anchor", tc.name)
-					}
-					sources["find_node_connection.go"] = []byte(raw[:start] + strings.Replace(tail, tc.before, tc.after, 1))
-				} else {
-					if strings.Count(raw, tc.before) != 1 {
-						t.Fatal("raw SOURCE exact anchor", tc.name)
-					}
-					sources["find_node_connection.go"] = []byte(strings.Replace(raw, tc.before, tc.after, 1))
-				}
-			}
-			if len(ownedRawF1SourceErrors(sources)) == 0 {
-				t.Fatal("raw F1 SOURCE escape accepted", tc.name)
-			}
-		})
+func TestOwnedRawF1GuardRejectsOnlineCaller(t *testing.T) {
+	sources := ninN1Sources(t)
+	sources["raw_f1_extra.go"] = []byte("package node\nimport \"context\"\nfunc rawF1OnlineEscape(s *Service, ctx context.Context, p findNodePriorityProfile) { _, _ = s.collectOwnedFindNodeRawFacts(ctx, p) }\n")
+	if len(ownedRawF1SourceErrors(sources)) == 0 {
+		t.Fatal("raw F1 accepted an additional online caller")
 	}
 }

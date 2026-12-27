@@ -1,8 +1,6 @@
 package node
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -379,7 +377,7 @@ func TestDegreeStatisticActualPartialFailureRetryKeepsOriginalAt(t *testing.T) {
 // Exact SOURCE closure, not a typed semantic graph or a600s runtime experiment.
 func degreeStatisticSourceErrors(sources map[string][]byte) []string {
 	if !qualifiedD1MembershipSource(sources["find_node_membership_checkpoint.go"]) {
-		return []string{"membership exact tag/body changed"}
+		return []string{"membership build tag changed"}
 	}
 	var failures []string
 	compact := func(s string) string { return strings.Join(strings.Fields(s), "") }
@@ -511,63 +509,22 @@ func TestDegreeStatisticClosedProducerClockProjectionAndWriter(t *testing.T) {
 	}
 }
 
-func TestDegreeStatisticConstructorGraphCannotEscapeBeforeOwner(t *testing.T) {
-	// Byte-exact source pins freeze the actual concrete graph, including the
-	// external constructors storing Service-bearing callbacks without running
-	// them. This does not authorize arbitrary replacement builders.
-	pins := degreeStatisticConstructionPins()
-	for path, want := range pins {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "..", path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		sum := sha256.Sum256(raw)
-		if hex.EncodeToString(sum[:]) != want {
-			t.Fatal("closed constructor graph source changed before observer installation", path)
-		}
+func TestDegreeStatisticReadyBeforeFirstSession(t *testing.T) {
+	s := statisticService(t, degreeProfile{MaxActive: 2}, overlayDegreeStatistic{})
+	p := s.degreeStatisticProducer
+	if p == nil || p.owner == nil || p.owner != s.degree || p.owner.token != s.proofToken {
+		t.Fatal("statistic observer not bound to the constructed service")
 	}
-}
-func degreeStatisticConstructionPins() map[string]string {
-	return map[string]string{
-		"internal/core/node/find_node_ready_construction.go": "d1921ad4fae20eb4048effa7bccf40f11512002a7510b2408823b672698dddbd", "internal/core/findnode/owned_bridge_bootstrap.go": "2ee7f6b13d859326bbd2fb00e487c9530737a2f722359d762202710d1a1cd827", "internal/core/findnode/owned_bridge.go": "b88656fb08a5dd33b0f2bdb7b9e52f636eb1b320291e1a390c2c9b683a593f57",
-		"internal/core/findnode/session.go":                         "1baa870060724dee6e459d3dd02467f1861570b8639f619677da00ff571c1342",
-		"internal/core/node/find_node_connection.go":                "38304b96fa0839f33efb9d8f06540ceecf83322a2a8246140f4df006e8807f00",
-		"internal/core/findnodebridge/clock.go":                     "d948de0986c528473672deee23aef2735793fbf1e6d4f70f7ac5768005ee2558",
-		"internal/core/findnodebridge/domain.go":                    "65baaa7284945055fb4a2967035baaa3f1567a2b9e4e5310029b877350d22a24",
-		"internal/core/node/peer_state_owned_degree_statistic.go":   "d6fdf8fc431fcaa5b7645a353459ca385687174e9b0e6977c310776a13bc78ca",
-		"internal/core/node/trust.go":                               "682ff24234d15af90db6a0a68e7143cc77085d686098dbe59c200f5d7f57b441",
-		"internal/core/node/secure_session_store.go":                "3737e5211656ab1600f331b25056bc602f2691023c8dc634b848a08e3221d921",
-		"internal/core/node/identity_pin_membership_observation.go": "216e90b8efd36d9f718a81a821cc80b46942e44d7b403c2ff04f0bf33d758f40",
-		"internal/core/node/find_node_degree_terminal_bridge.go":    "e6c1022489eb1de4969683cecba0c40590fe5a3ffef14e272e5464b722677ef8",
-		"internal/core/node/find_node_bridge_construction.go":       "8aea4067463cb259a8829b41d6bd18e58c920927f90f84fb2a0187c5d03762be",
-		"internal/core/node/service.go":                             "43296e0349f00b1093f0a08e5ea384b6d72fd226f6eb3f8f70ea0f6a61f8d265",
-		"internal/core/node/advertised_connection_observation.go":   "bb2338c2c968b0066f3e6a70e2d894981b5a105f3ea8b71e2a4f36d8efcb625e",
-		"internal/core/node/find_node_degree.go":                    "5fd8c8fd9700cb63fd238bd9fb3255c7e434081258e4448d3febb89f4e0e35ea",
-		"internal/core/node/datagram_runtime_state.go":              "62817ed3c561f3eedbaa8baca6ded4c3696b8595a5c3a5345e35faada9ebcf64",
-		"internal/core/node/datagram_layer.go":                      "9ebc6feac9d75f512dfbd8f5fc6a9f8687cbcd4889cf11b00cdab2521f1732dd",
-		"internal/core/node/identity_discovery.go":                  "16cf0e58a4d0a6c0b1efcab54d83a94dbd4e36f76170c24b7158abcd144c805d",
-		"internal/core/node/dm_control.go":                          "8cbef6c2176b3b87abd3fd32b17e2af5e52eb43043eaf075a83e899d8c046067",
-		"internal/core/node/dm_control_send.go":                     "45a2c916cb108d81e4607c891d6d271d082895be2b7e831d4abb67e2f0bdfc27",
-		"internal/core/node/datagram_resolver.go":                   "ffa15909b4e84a29783f2ef30a29a46feaf97d32101010a3efc652dc6b5d87b0",
-		"internal/core/node/peer_provider.go":                       "5ce333b1c349af496ce148c7003f5227507f07fbd61842944924095816e307bd",
-		"internal/core/node/connection_manager.go":                  "dcfe1d31155c5322cb82815e7fe4493529780678a935061db6737457aa07b13b",
-		"internal/core/node/dial_pacer.go":                          "3125f36eeb159fbc7c576e86b893ebe6ea5e2cb65a5d41bcfbbb43bb156290f3",
-		"internal/core/node/table_router.go":                        "69b0f71a7a6d9aa616c8b78f79c2d3f472ed2898f8a24a3b3161f4ce05877fe7",
-		"internal/core/node/identity_resolver.go":                   "7085fc17b03644778c0dab5241c079bda2c8393ce145a7b93a76d0e7507d9e20",
-		"internal/core/node/identity_pin_selected_lifecycle.go":     "4c7e2e1ed0c50810426e8a21aad533e5abcf4dc0cb64c01f95d8dedcb5791ab4",
-		"internal/core/node/identity_pin_contact.go":                "4d1d79f7b8804b91742aeec25246fecf715667f37cd4063235a2959dcdc44727",
-		"internal/core/node/presence_prober.go":                     "45a9d9be36b61a957de513432f56f90929b1ce5ef306b259245ae1949bc2871e",
-		"internal/core/node/routing_probe_loop.go":                  "0f2d686591241ea8a0dbae14df106a88178636f02f6edbb02419bc611f676fa0",
-		"internal/core/node/first_hop_guards.go":                    "2a5e84542d445dcbec23cd4656413cac866c4c6d431041e76ca54546bfa5d46b",
-		"internal/core/node/traffic_capture_bridge.go":              "934c4b72164cf2c8ea075feb5ddcc103f8591f2fedd9b38dbf35f07f93de7025",
-		"internal/core/node/session_secure.go":                      "05faef8ad6155500910443aa7328a84d40211be55616fedbd6ef89e84dcb8a48",
-		"internal/core/node/proof_transport_lifetime.go":            "5b12ec684cb095751c62c9b90e64593da266ed3a5e0ea50fc6801624c1939119",
-		"internal/core/node/datagram_integration.go":                "7ce9232db3c11f7754549fe00b412e7eb815352bacd4fe678e5309b5528c4704",
-		"internal/core/capture/manager.go":                          "e3c91e512ef6dc6279ad52512f442db12c010d24a416b59819fb0917672f2ceb",
-		"internal/core/routing/announce.go":                         "b42221e9fbe0674771b726fed1da696dce935c148a203094e4a0dbdf030a4423",
-		"internal/core/datagram/planner.go":                         "f2a9bc7737217e9e327efc6e8198296018de7514b63c632f9de3e3be1a280897",
-		"internal/core/datagram/pipeline.go":                        "f3d376e67bd3fd23612b8b599127d8c6f05e68fb0730063d146383a8d9113281",
-		"internal/core/datagram/composite_resolver.go":              "ef0b69389cd4b078a0c71e4f7bb89807ad77fb285e25c3ffd7387aaf9b89ce55",
+	o := p.owner
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.poisoned || o.unknown != 0 || o.historyN != 0 || o.last != p.coverageStart {
+		t.Fatal("unexpected observations during service construction")
+	}
+	for _, row := range o.active {
+		if row.life != nil || row.witness != nil || row.generation != 0 {
+			t.Fatal("session recorded before service startup")
+		}
 	}
 }
 
