@@ -2,6 +2,7 @@ package qrcode
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -99,7 +100,16 @@ func functionMap(version, size int) [][]bool {
 			}
 		}
 	}
-	centers := alignmentCenters[version-1]
+	// Derive the grid independently of the encoder's table. For versions
+	// 2–14 the centres are evenly spaced from 6 to size-7 inclusive.
+	var centers []int
+	if version > 1 {
+		count := version/7 + 2
+		step := (size - 13) / (count - 1)
+		for i := 0; i < count; i++ {
+			centers = append(centers, 6+i*step)
+		}
+	}
 	for _, cy := range centers {
 		for _, cx := range centers {
 			if reserved[cy][cx] {
@@ -346,8 +356,28 @@ func TestEncodeDecodeRoundtrip(t *testing.T) {
 	}
 }
 
+func TestEncodeEveryVersion(t *testing.T) {
+	// Byte-mode capacities at error correction level M.
+	for i, capacity := range []int{14, 26, 42, 62, 84, 106, 122, 152, 180, 213, 251, 287, 331, 362} {
+		version := i + 1
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			payload := bytes.Repeat([]byte{'x'}, capacity)
+			matrix, err := Encode(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := matrix.Size(); got != 17+4*version {
+				t.Fatalf("unexpected size %d for version %d", got, version)
+			}
+			if !bytes.Equal(decode(t, matrix), payload) {
+				t.Fatal("roundtrip lost the payload")
+			}
+		})
+	}
+}
+
 // TestEncodeContactLinkSizeBand: the real link lands in the §4.8 band —
-// version ~10–11 at level M (57–61 modules).
+// version ~11–12 at level M (61–65 modules).
 func TestEncodeContactLinkSizeBand(t *testing.T) {
 	link := "corsa:aabbccddeeff00112233445566778899aabbccdd?v=1&net=corsa-mainnet" +
 		"&pk=" + strings.Repeat("A", 43) + "&bk=" + strings.Repeat("B", 43) + "&bs=" + strings.Repeat("C", 86)

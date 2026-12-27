@@ -4,6 +4,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/draw"
 	"io"
 	"strings"
 
@@ -215,40 +216,39 @@ func (w *Window) importContactLink(link string) bool {
 	return true
 }
 
-// contactLinkQRImage renders the link as a QR module image with the
-// mandatory 4-module quiet zone at 4 px per module; the widget scales it.
+// One texel per module, including the four-module white quiet zone.
 func contactLinkQRImage(link string) (widget.Image, error) {
 	matrix, err := qrcode.Encode([]byte(link))
 	if err != nil {
 		return widget.Image{}, err
 	}
-	const scale, quiet = 4, 4
-	side := (matrix.Size() + 2*quiet) * scale
+	const quiet = 4
+	side := matrix.Size() + 2*quiet
 	img := image.NewRGBA(image.Rect(0, 0, side, side))
-	for y := 0; y < side; y++ {
-		for x := 0; x < side; x++ {
-			img.Set(x, y, color.White)
-		}
-	}
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
 	dark := color.RGBA{A: 255}
 	for my := 0; my < matrix.Size(); my++ {
 		for mx := 0; mx < matrix.Size(); mx++ {
-			if !matrix.Dark(mx, my) {
-				continue
-			}
-			for dy := 0; dy < scale; dy++ {
-				for dx := 0; dx < scale; dx++ {
-					img.Set((quiet+mx)*scale+dx, (quiet+my)*scale+dy, dark)
-				}
+			if matrix.Dark(mx, my) {
+				img.SetRGBA(quiet+mx, quiet+my, dark)
 			}
 		}
 	}
-	return widget.Image{Src: paint.NewImageOp(img), Fit: widget.Contain}, nil
+	src := paint.NewImageOp(img)
+	src.Filter = paint.FilterNearest
+	return widget.Image{Src: src, Fit: widget.Contain}, nil
 }
 
 func (w *Window) layoutIdentityQR(gtx layout.Context, sideDp unit.Dp) layout.Dimensions {
 	side := min(gtx.Dp(sideDp), gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
-	gtx.Constraints.Min = image.Pt(side, side)
-	gtx.Constraints.Max = image.Pt(side, side)
-	return w.identityPanelQRImage.Layout(gtx)
+	qr := w.identityPanelQRImage
+	// Snap to whole physical pixels per module, even at fractional DPI.
+	if modules := qr.Src.Size().X; modules > 0 && side >= modules {
+		side = side / modules * modules
+		if gtx.Metric.PxPerDp > 0 {
+			qr.Scale = 1 / gtx.Metric.PxPerDp
+		}
+	}
+	gtx.Constraints = layout.Exact(image.Pt(side, side))
+	return qr.Layout(gtx)
 }

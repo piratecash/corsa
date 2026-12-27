@@ -1,7 +1,7 @@
 // Package qrcode is a dependency-free QR encoder for the corsa: contact
 // link (docs/protocol/identity-lookup.md §4.8): byte mode, error-correction
 // level M, versions 1–14 — comfortably above the ~230–260-byte link with
-// the margin §4.8 budgets (version ~10–11 at M).
+// the margin §4.8 budgets (version ~11–12 at M).
 //
 // Level M is a deliberate §4.8 choice: ECC here trades density against
 // physical damage to the printed code, not against forgery — the box-key
@@ -79,10 +79,10 @@ var alignmentCenters = [][]int{
 	{6, 22, 38},
 	{6, 24, 42},
 	{6, 26, 46},
-	{6, 28, 52},
-	{6, 30, 56},
-	{6, 32, 60},
-	{6, 34, 64},
+	{6, 28, 50},
+	{6, 30, 54},
+	{6, 32, 58},
+	{6, 34, 62},
 	{6, 26, 46, 66},
 }
 

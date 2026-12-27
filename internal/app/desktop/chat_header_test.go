@@ -12,6 +12,7 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 
 	"github.com/piratecash/corsa/internal/core/contactlink"
@@ -238,6 +239,39 @@ func TestPeerContactModalCopiesTheCredentialItShows(t *testing.T) {
 			if _, got, ok := router.WriteClipboard(); !ok || string(got) != link {
 				t.Fatal("copy link did not write the verified contact link")
 			}
+		}
+	}
+}
+
+func TestContactQRUsesWholePixelsPerModule(t *testing.T) {
+	// A 252-byte contact uses version 12, plus four white modules per edge.
+	const modules = 65 + 2*4
+	qr, err := contactLinkQRImage(strings.Repeat("x", 252))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if qr.Src.Size() != image.Pt(modules, modules) || qr.Src.Filter != paint.FilterNearest {
+		t.Fatal("expected one unfiltered texel per module including the quiet zone")
+	}
+	w := newIdentityLayoutTestWindow(t)
+	w.openIdentityPanel("", qr)
+	for _, tc := range []struct {
+		density float32
+		bounds  image.Point
+		pixels  int
+	}{
+		{1, image.Pt(378, 310), 4},
+		{1, image.Pt(256, 310), 3},
+		{1.25, image.Pt(450, 302), 4},
+		{2, image.Pt(756, 620), 8},
+	} {
+		gtx := layout.Context{
+			Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: tc.density, PxPerSp: tc.density},
+			Constraints: layout.Constraints{Max: tc.bounds},
+		}
+		side := modules * tc.pixels
+		if got := w.layoutIdentityQR(gtx, 292).Size; got != image.Pt(side, side) {
+			t.Errorf("bounds %v at %gx: QR size %v, want %d px per module", tc.bounds, tc.density, got, tc.pixels)
 		}
 	}
 }

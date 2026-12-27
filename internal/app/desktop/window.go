@@ -7149,6 +7149,9 @@ func (w *Window) layoutIdentityPanelOverlay(gtx layout.Context) layout.Dimension
 	if !w.identityPanelPeer.IsZero() {
 		title = "chat.contact"
 	}
+	// In landscape, stacking the ID below the QR can leave only one
+	// physical pixel per module. Put it beside the code instead.
+	sideBySide := gtx.Constraints.Max.Y < gtx.Dp(440) && gtx.Constraints.Max.X >= gtx.Dp(364)
 	return w.kit().Modal(gtx, ui.Modal{
 		Title:         w.t(title),
 		CloseHint:     w.t("clients.close_identity"),
@@ -7158,8 +7161,12 @@ func (w *Window) layoutIdentityPanelOverlay(gtx layout.Context) layout.Dimension
 		CornerRadius:  unit.Dp(ui.ModalIdentityRadiusDp),
 		Sizing:        ui.ModalSizingContent,
 		BackdropAlpha: 217, // 85% of 255.
-		Content:       w.layoutIdentityPanelList,
-		Footer:        w.layoutIdentityPanelFooter,
+		Content: func(gtx layout.Context) layout.Dimensions {
+			return w.layoutIdentityPanelList(gtx, sideBySide)
+		},
+		Footer: func(gtx layout.Context) layout.Dimensions {
+			return w.layoutIdentityPanelFooter(gtx, sideBySide)
+		},
 	})
 }
 
@@ -7170,29 +7177,43 @@ func (w *Window) identityPanelItems() []event.Tag {
 	return []event.Tag{&w.identityPanelClose, &w.copyIdentityButton, &w.shareContactButton}
 }
 
-func (w *Window) layoutIdentityPanelList(gtx layout.Context) layout.Dimensions {
+func (w *Window) layoutIdentityPanelList(gtx layout.Context, sideBySide bool) layout.Dimensions {
 	qrLimit := gtx.Constraints.Max.Y
-	wideShort := !w.identityPanelPeer.IsZero() && qrLimit < gtx.Dp(unit.Dp(216)) && gtx.Constraints.Max.X >= gtx.Dp(unit.Dp(300))
-	if wideShort {
+	if sideBySide {
 		qrLimit = min(qrLimit, gtx.Constraints.Max.X/2)
 	}
 	qr := func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, qrLimit)
 		gtx.Constraints.Min.Y = min(gtx.Constraints.Min.Y, gtx.Constraints.Max.Y)
-		return w.layoutIdentityQR(gtx, unit.Dp(176))
+		return w.layoutIdentityQR(gtx, unit.Dp(292))
 	}
 	return w.identityPanelList.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
-		if w.identityPanelPeer.IsZero() {
-			return layout.Center.Layout(gtx, qr)
-		}
-		if wideShort {
-			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(12))}.Layout(gtx,
-				layout.Flexed(1, w.layoutPeerIdentityPanelSummary),
+		if sideBySide {
+			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(12)}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					if w.identityPanelPeer.IsZero() {
+						return w.layoutIdentityPanelAddress(gtx)
+					}
+					return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(6)}.Layout(gtx,
+						layout.Rigid(w.layoutPeerIdentityPanelSummary),
+						layout.Rigid(w.layoutIdentityPanelAddress),
+					)
+				}),
 				layout.Rigid(qr),
 			)
 		}
-		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(unit.Dp(12))}.Layout(gtx,
-			layout.Rigid(w.layoutPeerIdentityPanelSummary),
+		if w.identityPanelPeer.IsZero() {
+			return layout.Center.Layout(gtx, qr)
+		}
+		gap := gtx.Dp(12)
+		return layout.Flex{Axis: layout.Vertical, Gap: gap}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				dims := w.layoutPeerIdentityPanelSummary(gtx)
+				// Keep the full code visible. Very long aliases can scroll.
+				minSide := 2 * w.identityPanelQRImage.Src.Size().X
+				qrLimit = min(qrLimit, max(minSide, qrLimit-dims.Size.Y-gap))
+				return dims
+			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Center.Layout(gtx, qr)
 			}),
@@ -7200,7 +7221,7 @@ func (w *Window) layoutIdentityPanelList(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-func (w *Window) layoutIdentityPanelFooter(gtx layout.Context) layout.Dimensions {
+func (w *Window) layoutIdentityPanelAddress(gtx layout.Context) layout.Dimensions {
 	hasLink := w.identityPanelContactLink != ""
 	address := w.chatAddressLabel(w.t("chat.identity_label") + " " + w.identityPanelAddress().String())
 	address.WrapPolicy = text.WrapGraphemes
@@ -7208,19 +7229,25 @@ func (w *Window) layoutIdentityPanelFooter(gtx layout.Context) layout.Dimensions
 	addressLabel := func(gtx layout.Context) layout.Dimensions {
 		return address.Layout(leftToRight(gtx))
 	}
+	if !hasLink {
+		return layout.Center.Layout(gtx, addressLabel)
+	}
+	return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(6))}.Layout(gtx,
+		layout.Flexed(1, addressLabel),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return w.kit().SquareIconButton(gtx, &w.copyIdentityButton, w.copyIcon, w.t("chat.copy_id"))
+		}),
+	)
+}
+
+func (w *Window) layoutIdentityPanelFooter(gtx layout.Context, sideBySide bool) layout.Dimensions {
+	hasLink := w.identityPanelContactLink != ""
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: 16, Right: 16, Bottom: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				if !hasLink {
-					return layout.Center.Layout(gtx, addressLabel)
-				}
-				return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(unit.Dp(6))}.Layout(gtx,
-					layout.Flexed(1, addressLabel),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return w.kit().SquareIconButton(gtx, &w.copyIdentityButton, w.copyIcon, w.t("chat.copy_id"))
-					}),
-				)
-			})
+			if sideBySide {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Left: 16, Right: 16, Bottom: 14}.Layout(gtx, w.layoutIdentityPanelAddress)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return w.kit().ModalActionFooter(gtx, func(gtx layout.Context) layout.Dimensions {
