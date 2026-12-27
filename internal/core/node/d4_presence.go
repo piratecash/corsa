@@ -47,7 +47,24 @@ func (p *presenceProber) startDHTProbe(ctx context.Context, frame protocol.Datag
 	p.nextDHT = now.Add(dhtProbeInterval)
 	p.mu.Unlock()
 	return s.goOwnedRunWorker(s.runCtx.Done(), func() {
-		_, answer := s.d4Contact(ctx, frame.Dst, protocol.Frame{Type: d4Presence, ID: frame.Src.String(), Body: string(frame.Payload)})
+		if !s.d4CanOpen() {
+			p.sendMeshProbe(ctx, frame)
+			return
+		}
+		// Shorten the lookup only when a datagram path already exists.
+		// Without datagrams the authenticated D4 probe is self-contained.
+		var meshReady func() bool
+		if s.meshPresenceReachable(frame.Dst) {
+			meshReady = func() bool { return s.meshPresenceReachable(frame.Dst) }
+		}
+		request := protocol.Frame{Type: d4Presence, ID: frame.Src.String(), Body: string(frame.Payload)}
+		_, answer, lookupErr := s.d4Exchange(ctx, frame.Dst, request, false, meshReady)
+		if d4LookupAllowsMesh(lookupErr) || lookupErr == errD2NoNeighbor {
+			// The question has not been written. Keep its label and
+			// original deadline so either transport uses the same verifier.
+			p.sendMeshProbe(ctx, frame)
+			return
+		}
 		// An incomplete circuit gives no evidence that the peer is offline.
 		// Only a signed answer to this exact sealed request can renew presence.
 		if len(answer) > 0 {

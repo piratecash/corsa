@@ -42,8 +42,9 @@ func (s *Service) startD4Control(e protocol.Envelope, seenID protocol.MessageID)
 		defer release()
 		frame := ownDMFrame(e)
 		frame.Type = "send_control_message"
-		_, raw, lookupErr := s.d4Exchange(s.runCtx, target, frame, seenID != "")
-		if d4LookupAllowsMesh(lookupErr) && s.runCtx.Err() == nil && s.recipientHasPath(e.Recipient) {
+		meshReady := func() bool { return s.recipientHasPath(e.Recipient) }
+		_, raw, lookupErr := s.d4Exchange(s.runCtx, target, frame, seenID != "", meshReady)
+		if d4LookupAllowsMesh(lookupErr) && s.runCtx.Err() == nil && meshReady() {
 			// Includes the encrypted signed receipt for a mesh-delivered DM.
 			// The control owner alone retries after a possible D4 write.
 			e.Hops = effectiveHopBudget(e.Hops)

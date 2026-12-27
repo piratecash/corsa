@@ -99,8 +99,7 @@ before opening a session and dispatches the same encrypted envelope over mesh.
 The same timing applies to encrypted controls including signed receipts, trusted
 file commands and key discovery. Key discovery requires routes for both
 `get_identity` and `key_material`. An unanswered identity request can be retried
-up to twice with fresh labels within the same deadline. Relays and presence probes
-keep their usual deadlines.
+up to twice with fresh labels within the same deadline. Relay deadlines are unchanged.
 
 When the local FIND_NODE budget is exhausted before a session opens, an available mesh
 route can carry the DM, encrypted control or key request immediately. This uses no additional
@@ -127,7 +126,8 @@ T signs `overlay_contact_v1` in the inner TLS introduction for presence probes a
 for signed `dm_control` datagrams. Only T can consume them. The receiver checks the authenticated
 sender and local destination and applies the usual datagram admission and signature checks.
 A positive acknowledgement is internal to the operation. It creates no chat row or DM delivery
-receipt. The lookup timeout exception above does not apply to presence probes.
+receipt. A presence probe can use the existing sealed `get_identity` datagram
+when the lookup cannot start or expires before a D4 write.
 An encrypted `seen` command may request `reply_seen`. A supporting target returns
 a signed `seen_ack` on the same D4 stream. Earlier protocol 33 peers may send it separately.
 See [presence](presence.md) for proof verification and scheduling.
@@ -330,7 +330,7 @@ FIND_NODE отправитель начинает проверять маршр�
 для доверенных контактов и поиск ключей. Для ключей нужны маршруты для `get_identity`
 и `key_material`. Если ответа на запрос записи нет, узел может повторить запрос
 до двух раз с новыми метками в пределах исходного срока. Сроки ожидания на ретрансляторах
-и при проверке присутствия сохраняются.
+сохраняются.
 
 Если локальный лимит FIND_NODE исчерпан до открытия сессии, отправитель может сразу передать
 сообщение, зашифрованную команду или запрос ключа по доступному маршруту mesh. Дополнительный
@@ -358,7 +358,8 @@ FIND_NODE отправитель начинает проверять маршр�
 Если включён обработчик датаграмм, T также объявляет `contact_reactions_v1` для подписанных
 датаграмм `dm_control`. Получатель сверяет отправителя с участником сессии, проверяет адресата,
 лимиты и подпись датаграммы. Внутреннее подтверждение приёма не создаёт запись чата или
-квитанцию доставки личного сообщения. Проверки присутствия при тайм-ауте на mesh не переходят.
+квитанцию доставки личного сообщения. Если поиск не начался или истёк до передачи запроса
+через D4, для проверки присутствия доступна датаграмма `get_identity` с запечатанной заявкой.
 Для зашифрованной команды `seen` можно запросить `reply_seen`. Получатель с поддержкой
 этого поля возвращает подписанный `seen_ack` в том же потоке D4. Более ранние узлы
 протокола 33 могут ответить отдельно. Проверка подписи и расписание описаны

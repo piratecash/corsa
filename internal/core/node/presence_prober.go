@@ -308,7 +308,7 @@ func (p *presenceProber) probeDue(ctx context.Context, now presenceInstant) {
 			p.deferNext(contact, now)
 			continue
 		}
-		if p.svc.dhtPrimary() && !p.dhtProbeDue(now) {
+		if p.svc.dhtPrimary() && !p.dhtProbeDue(now) && !p.svc.meshPresenceReachable(contact) {
 			// Leave this contact due for the next window.
 			continue
 		}
@@ -463,12 +463,8 @@ func (p *presenceProber) sendProbe(ctx context.Context, target domain.PeerIdenti
 	}
 	p.mu.Unlock()
 
-	if p.svc.dhtPrimary() {
-		if p.startDHTProbe(ctx, frame, now) {
-			return true
-		}
-		p.dropAttempt(label)
-		return false
+	if p.startDHTProbe(ctx, frame, now) {
+		return true
 	}
 	return p.sendMeshProbe(ctx, frame)
 }
@@ -477,6 +473,12 @@ func (p *presenceProber) sendMeshProbe(ctx context.Context, frame protocol.Datag
 	label, target := frame.Src, frame.Dst
 	layer := p.svc.datagramLayer()
 	if layer == nil || layer.pipeline == nil || ctx.Err() != nil {
+		p.dropAttempt(label)
+		return false
+	}
+	// A D4 lookup may outlive the contact or its pending probe. The
+	// fallback is optional and cannot turn a local failure into a strike.
+	if p.svc.dhtPrimary() && (!p.ownsAttempt(label) || !p.svc.contactForPresence(target) || !p.svc.meshPresenceReachable(target)) {
 		p.dropAttempt(label)
 		return false
 	}

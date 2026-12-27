@@ -6169,9 +6169,6 @@ func contactPresence(status service.NodeStatus, fingerprint domain.PeerIdentity)
 	return contactPresenceOffline
 }
 
-// layoutContactPresenceAvatar is the contact-list-specific replacement for
-// the old 10dp reachability dot. Other status surfaces intentionally keep
-// layoutReachableIndicator: this redesign belongs to the user list only.
 func (w *Window) layoutContactPresenceAvatar(gtx layout.Context, status service.NodeStatus, fingerprint domain.PeerIdentity) layout.Dimensions {
 	const avatarSize = unit.Dp(38)
 	const avatarIconSize = unit.Dp(23)
@@ -6190,33 +6187,7 @@ func (w *Window) layoutContactPresenceAvatar(gtx layout.Context, status service.
 	// Stack's north-west zero-value alignment inside the avatar circle.
 	return layout.Stack{Alignment: layout.Center}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-			switch style.shape {
-			case avatarShapeFilled:
-				defer clip.Ellipse{Max: bounds}.Push(gtx.Ops).Pop()
-				paint.ColorOp{Color: style.edge}.Add(gtx.Ops)
-				paint.PaintOp{}.Add(gtx.Ops)
-			case avatarShapeOutline:
-				stroke := clip.Stroke{
-					Path:  clip.Ellipse{Max: bounds}.Path(gtx.Ops),
-					Width: float32(gtx.Dp(unit.Dp(1.5))),
-				}.Op().Push(gtx.Ops)
-				paint.ColorOp{Color: style.edge}.Add(gtx.Ops)
-				paint.PaintOp{}.Add(gtx.Ops)
-				stroke.Pop()
-			case avatarShapeStriped:
-				// A STRIPED green disc: still green, still a whole avatar,
-				// but visibly not the solid one.
-				//
-				// The first version put small white dots on the rim of the
-				// solid disc, and at 38dp that reads as "online" with a
-				// smudge — the distinction the source exists to show was
-				// invisible in the only place it matters. Stripes cover the
-				// whole face, so the difference survives the size the
-				// contact list actually uses: green says "we believe they
-				// are here", the breaks say "we did not hear it from them".
-				_ = layoutStripedDisc(gtx, bounds, style.edge)
-			}
-			return layout.Dimensions{Size: bounds}
+			return layoutPresenceDisc(gtx, bounds, style)
 		}),
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 			if icon == nil {
@@ -6225,6 +6196,38 @@ func (w *Window) layoutContactPresenceAvatar(gtx layout.Context, status service.
 			return ui.Icon(gtx, icon, avatarIconSize, style.icon)
 		}),
 	)
+}
+
+// The contact avatar and chat header use the same presence evidence
+// and distinguish proven, inferred and unknown states at both sizes.
+func layoutPresenceDisc(gtx layout.Context, bounds image.Point, style presenceAvatarStyle) layout.Dimensions {
+	switch style.shape {
+	case avatarShapeFilled:
+		defer clip.Ellipse{Max: bounds}.Push(gtx.Ops).Pop()
+		paint.ColorOp{Color: style.edge}.Add(gtx.Ops)
+		paint.PaintOp{}.Add(gtx.Ops)
+	case avatarShapeOutline:
+		stroke := clip.Stroke{
+			Path:  clip.Ellipse{Max: bounds}.Path(gtx.Ops),
+			Width: float32(gtx.Dp(unit.Dp(1.5))),
+		}.Op().Push(gtx.Ops)
+		paint.ColorOp{Color: style.edge}.Add(gtx.Ops)
+		paint.PaintOp{}.Add(gtx.Ops)
+		stroke.Pop()
+	case avatarShapeStriped:
+		// A STRIPED green disc: still green, still a whole avatar,
+		// but visibly not the solid one.
+		//
+		// The first version put small white dots on the rim of the
+		// solid disc, and at 38dp that reads as "online" with a
+		// smudge — the distinction the source exists to show was
+		// invisible in the only place it matters. Stripes cover the
+		// whole face, so the difference survives the size the
+		// contact list actually uses: green says "we believe they
+		// are here", the breaks say "we did not hear it from them".
+		_ = layoutStripedDisc(gtx, bounds, style.edge)
+	}
+	return layout.Dimensions{Size: bounds}
 }
 
 // avatarShape is how the presence ring around a contact is drawn.

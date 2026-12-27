@@ -302,11 +302,13 @@ func (s *Service) d4Contact(parent context.Context, target domain.PeerIdentity, 
 	if !s.d4CanOpen() {
 		return false, nil
 	}
-	wrote, reply, _ := s.d4Exchange(parent, target, frame, false)
+	wrote, reply, _ := s.d4Exchange(parent, target, frame, false, nil)
 	return wrote, reply
 }
 
-func (s *Service) d4Exchange(parent context.Context, target domain.PeerIdentity, frame protocol.Frame, replySeen bool) (wrote bool, reply []byte, lookupErr error) {
+// The caller owns any alternative transport. A nil readiness check
+// gives D4 its entire lookup deadline.
+func (s *Service) d4Exchange(parent context.Context, target domain.PeerIdentity, frame protocol.Frame, replySeen bool, meshReady func() bool) (wrote bool, reply []byte, lookupErr error) {
 	if !s.dhtPrimary() || s.runCtx == nil || target.IsZero() || s.isSelfIdentity(target) || !d4FrameFits(frame) {
 		return
 	}
@@ -322,14 +324,12 @@ func (s *Service) d4Exchange(parent context.Context, target domain.PeerIdentity,
 	defer stop()
 	capability := d4Contacts
 	attempts := 2
-	var meshReady func() bool
 	switch frame.Type {
 	case d4Presence:
 		attempts = 1
 	case d4Reactions:
 		capability = d4Reactions
 	case "send_control_message":
-		meshReady = func() bool { return s.recipientHasPath(target.String()) }
 	default:
 		return
 	}

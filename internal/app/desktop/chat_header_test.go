@@ -72,7 +72,26 @@ func TestChatHeaderKeepsIDAtRightEdgeAndOpensContactModal(t *testing.T) {
 				return input.SemanticDesc{}
 			}
 			w.prefs.SetAlias(peer, "PC")
+			// A route alone must not make the header show a contact
+			// online when the sidebar has no proof.
+			w.snap.NodeStatus.ReachableIDs = map[domain.PeerIdentity]bool{peer: true}
+			w.snap.NodeStatus.Presence = domain.PresenceSet{}
 			short := frame()
+			checkPresence := func() {
+				t.Helper()
+				want := w.contactPresenceDescription(now, w.snap.NodeStatus, peer, false)
+				for _, node := range router.AppendSemantics(nil) {
+					if node.Desc.Description == want {
+						return
+					}
+				}
+				t.Fatalf("header missing sidebar presence %q", want)
+			}
+			checkPresence()
+			w.snap.NodeStatus.ReachableIDs = nil
+			w.snap.NodeStatus.Presence[peer] = domain.OnlinePresence(domain.PresenceSourceProof)
+			frame()
+			checkPresence()
 			button := idButton()
 			wantLabel := "ID: " + tc.id
 			if button.Bounds.Max.X != tc.width || button.Label != wantLabel {

@@ -75,6 +75,37 @@ func TestD6Presence(t *testing.T) {
 	}
 }
 
+func TestD6PresenceDatagramWithoutLookupCapacity(t *testing.T) {
+	nodes, keys, ids := d5Chain(t)
+	a, b := nodes[0], nodes[3]
+	rememberLivenessContact(t, a, keys[3])
+	rememberLivenessContact(t, b, keys[0])
+	waitFor(t, 6*time.Second, "bidirectional probe transport", func() bool {
+		return a.meshPresenceReachable(ids[3]) && b.meshPresenceReachable(ids[0])
+	})
+	// A route alone must not count as a proof. A has no local FIND_NODE
+	// starts left, and B has postponed background lookups for a file.
+	exhaustD5LookupBudget(a)
+	b.presenceProber.deferDHTForFile()
+	for _, pair := range []struct {
+		s      *Service
+		target domain.PeerIdentity
+	}{{a, ids[3]}, {b, ids[0]}} {
+		if pair.s.PresenceSnapshot().Get(pair.target).IsProven() {
+			t.Fatal("presence proven before asking the contact")
+		}
+		p := pair.s.presenceProber
+		p.probeNow([]domain.PeerIdentity{pair.target})
+		p.probeDue(t.Context(), p.now())
+	}
+	waitFor(t, 5*time.Second, "signed datagram replies", func() bool {
+		return a.PresenceSnapshot().Get(ids[3]).IsProven() && b.PresenceSnapshot().Get(ids[0]).IsProven()
+	})
+	if a.DHTStats().LookupSuccesses != 0 || b.DHTStats().LookupSuccesses != 0 || b.DHTStats().LookupFailures != 0 {
+		t.Fatal("a presence probe consumed a reserved lookup")
+	}
+}
+
 func TestD6PresenceSessionAndReplay(t *testing.T) {
 	target, key, recipient := livenessGateNode(t)
 	_, asker, sender := livenessGateNode(t)

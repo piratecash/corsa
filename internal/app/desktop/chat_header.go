@@ -62,7 +62,13 @@ func (w *Window) layoutChatHeader(gtx layout.Context, compact bool) layout.Dimen
 				}
 				children = append(children,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return w.layoutReachableIndicator(gtx, w.snap.NodeStatus, peer)
+						status := w.snap.NodeStatus
+						style := contactPresenceAvatarStyle(contactPresence(status, peer))
+						side := gtx.Dp(unit.Dp(10))
+						bounds := image.Pt(side, side)
+						defer clip.Rect{Max: bounds}.Push(gtx.Ops).Pop()
+						semantic.DescriptionOp(w.contactPresenceDescription(gtx.Now, status, peer, false)).Add(gtx.Ops)
+						return layoutPresenceDisc(gtx, bounds, style)
 					}),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						label := material.Label(w.theme, unit.Sp(15), name)
