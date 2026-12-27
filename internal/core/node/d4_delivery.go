@@ -54,6 +54,13 @@ func (d *d4Delivery) originAvailable(now time.Time) bool {
 	return busy < d4PerUpstreamLimit
 }
 
+// Only lookup failures before a session opens qualify. The shared
+// FIND_NODE budget can be spent on identity, keys and a receipt before
+// the first reply. A usable mesh route needs no further lookup start.
+func d4LookupAllowsMesh(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errD2Busy)
+}
+
 // Check only the oldest blocked row once per retry pass. This does no
 // I/O and spends no starts. The actual lookup still enforces both limits.
 func (s *Service) d4ReadyForRetry(recipient string) bool {
@@ -68,7 +75,8 @@ func (s *Service) d4ReadyForRetry(recipient string) bool {
 	budget := d.hasBudget(time.Now(), nil)
 	d.mu.Unlock()
 	var zero domain.PeerIdentity
-	return idle && budget && !s.d2Select(zero, domain.PeerIdentityFromWire(recipient), zero, true).id.IsZero()
+	return idle && (budget || s.recipientHasPath(recipient)) &&
+		!s.d2Select(zero, domain.PeerIdentityFromWire(recipient), zero, true).id.IsZero()
 }
 
 // One local DM lookup at a time. A second dispatch for the same row
@@ -130,8 +138,7 @@ func (s *Service) startD4(due dueDispatch) bool {
 		})
 		if err != nil {
 			// A v33 relay can have a mesh route but no closer XOR hop.
-			// Only a lookup timeout precedes all application writes here.
-			if errors.Is(err, context.DeadlineExceeded) && s.runCtx.Err() == nil && current() && s.recipientHasPath(e.Recipient) {
+			if d4LookupAllowsMesh(err) && s.runCtx.Err() == nil && current() && s.recipientHasPath(e.Recipient) {
 				park = false
 				stage = "mesh"
 				s.dht.fallbacks.Add(1)

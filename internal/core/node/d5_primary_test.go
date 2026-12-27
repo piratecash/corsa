@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/identity"
 	"github.com/piratecash/corsa/internal/core/protocol"
@@ -173,6 +174,86 @@ func TestD5PrimaryKey(t *testing.T) {
 			}
 
 		})
+	}
+}
+
+func exhaustD5LookupBudget(s *Service) {
+	d := s.localD2
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for range d.starts {
+		d.recordStart(time.Now(), nil)
+	}
+}
+
+func TestD5PrimaryReplyWithExhaustedLookupBudget(t *testing.T) {
+	nodes, keys, ids := d5Chain(t)
+	a, target := nodes[0], nodes[3]
+	addLocalContact(t, a, keys[3])
+	addLocalContact(t, target, keys[0])
+	exhaustD5LookupBudget(a)
+	exhaustD5LookupBudget(target)
+	if !a.d4ReadyForRetry(ids[3].String()) {
+		t.Fatal("a reply with a working mesh route would stay parked")
+	}
+	id, err := protocol.NewMessageID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Truncate(time.Second)
+	body, err := directmsg.EncryptForMessageWithSignedReceipts(keys[0],
+		domain.DMRecipient{Address: ids[3], BoxKeyBase64: identity.BoxPublicKeyBase64(keys[3].BoxPublicKey)},
+		domain.OutgoingDM{Body: "reply", CreatedAt: domain.TimeOf(at)}, "dm", string(id), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := incomingMessage{
+		ID: id, Topic: "dm", Sender: a.Address(), Recipient: target.Address(),
+		Flag: protocol.MessageFlagImmutable, CreatedAt: at, Body: body,
+	}
+	if ok, _, code := a.storeIncomingMessage(t.Context(), msg, true); !ok || code != "" {
+		t.Fatalf("send: %v %s", ok, code)
+	}
+	waitFor(t, 5*time.Second, "reply over mesh", func() bool {
+		target.gossipMu.RLock()
+		defer target.gossipMu.RUnlock()
+		return len(target.topics["dm"]) == 1 && target.topics["dm"][0].ID == id
+	})
+	waitFor(t, 5*time.Second, "signed receipt over mesh", func() bool {
+		a.deliveryMu.RLock()
+		defer a.deliveryMu.RUnlock()
+		return a.awaitingDelivered[a.ownMessageIdentity(id, target.Address())] == nil
+	})
+	if calls := a.router.(*d5MeshProbe).calls.Load(); calls != 1 || a.DHTStats().MeshFallbacks != 1 {
+		t.Fatalf("mesh dispatch count=%d, stats=%+v", calls, a.DHTStats())
+	}
+}
+
+func TestD5PrimaryPinnedKeyWithExhaustedLookupBudget(t *testing.T) {
+	nodes, _, ids := d5Chain(t)
+	a, target := nodes[0], nodes[3]
+	record, body := target.SelfIdentityRecord()
+	if _, err := a.importVerifiedIdentityRecord(a.LayerNetwork(), record, body); err != nil {
+		t.Fatal(err)
+	}
+	key, err := target.OwnLayerKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := announcementOf(key)
+	waitFor(t, 6*time.Second, "mesh key material and target proof", func() bool {
+		return datagramReachableNow(t, a, ids[3], domain.DTypeGetIdentity) && datagramReachableNow(t, a, ids[3], domain.DTypeKeyMaterial)
+	})
+	exhaustD5LookupBudget(a)
+	result, err := a.EnsureLayerKey(t.Context(), layerKeyRequestFor(t, ids[3], domain.Some(pin)))
+	got, ok := result.Key.Get()
+	if err != nil || !ok || !pin.Names(got) || result.LiveAnswer().Valid() {
+		t.Fatalf("pinned key present=%v live=%v err=%v", ok, result.LiveAnswer().Valid(), err)
+	}
+	pin.KID[0] ^= 1
+	result, err = a.EnsureLayerKey(t.Context(), layerKeyRequestFor(t, ids[3], domain.Some(pin)))
+	if err != ErrLayerKeyNotReceived || result.Key.Present() {
+		t.Fatalf("conflicting pin accepted: %v", err)
 	}
 }
 

@@ -363,10 +363,10 @@ const (
 	d4MeshPoll  = 250 * time.Millisecond
 )
 
-// A light client's relay may have learned this destination before its
-// next periodic announcement. Use the existing rate-limited query.
+// Both light and Full origins can need a route their neighbor has
+// learned but has not announced yet. Transit lookups have no mesh poll.
 func (s *Service) queryMissingMeshRoute(target domain.PeerIdentity, now, next time.Time) time.Time {
-	if s.lightDHT() && !now.Before(next) && len(s.routingTable.Lookup(target)) == 0 {
+	if s.dhtPrimary() && s.routingTable != nil && !now.Before(next) && len(s.routingTable.Lookup(target)) == 0 {
 		s.triggerRouteQueryAsync(target)
 		return now.Add(routing.DefaultTriggerMinSpacing)
 	}

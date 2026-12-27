@@ -249,6 +249,11 @@ func (r *DMRouter) noteRecipientResolution(state ebus.IdentityResolutionState) {
 		r.outbox.noteDMAvailability(state.Target, true)
 	case domain.DMAvailabilityYes:
 		r.outbox.noteDMAvailability(state.Target, false)
+		// A lookup started by opening the chat can finish after the
+		// send's own key request failed. Retry held rows on that proof.
+		if state.Usable && state.Lifecycle == domain.IdentityResolutionSucceeded {
+			r.noteRecipientNews(state.Target)
+		}
 	}
 }
 

@@ -93,7 +93,7 @@ have one reserved slot. Reconnecting the upstream does not reset its quota.
 
 Local DMs and retries prefer DHT. After one second without a FIND_NODE answer,
 the origin checks for a usable mesh route every 250 ms until the lookup ends.
-A light client missing a route can ask its uplinks via the rate-limited
+An origin in either `light` or `xor` mode can ask neighbors for a missing route via the rate-limited
 `route_query_v1`. When a route is available, the sender stops the lookup
 before opening a session and dispatches the same encrypted envelope over mesh.
 The same timing applies to encrypted controls including signed receipts, trusted
@@ -102,7 +102,9 @@ file commands and key discovery. Key discovery requires routes for both
 up to twice with fresh labels within the same deadline. Relays and presence probes
 keep their usual deadlines.
 
-A busy circuit, exhausted budget, missing path, failed session setup or missing receipt leaves the DM in the outbox
+When the local FIND_NODE budget is exhausted before a session opens, an available mesh
+route can carry the DM, encrypted control or key request immediately. This uses no additional
+lookup starts. A busy circuit, missing path, failed session setup or missing receipt leaves the DM in the outbox
 under the retry policy. Only one local DM lookup runs at a time. Direct-only v2
 frames still require a direct connection. Every participant
 must have negotiated `overlay_dm_v1`. Each intermediate hop must also have signed
@@ -115,8 +117,8 @@ even in an unreachable target.
 
 Losing one XOR neighbor leaves the others available for the next lookup. When the
 sender lacks a D4 first hop or local lookup capacity, the two-second retry pass
-checks the oldest such DM. A usable session and available
-budget let the queue retry early with the same message ID. Reconnecting neither resets the
+checks the oldest such DM. With an eligible neighbor and a free circuit, the queue can retry
+early using the same message ID if it has lookup budget or a mesh route. Reconnecting neither resets the
 FIND_NODE limits nor proves the recipient online. Queue order and receipt deadlines still apply.
 
 In `xor` and `light`, each contact operation uses a fresh D4 ticket and the same lookup limits.
@@ -132,9 +134,11 @@ See [presence](presence.md) for proof verification and scheduling.
 
 For a first message by ID, a sender in `xor` or `light` mode requests the signed record and public layer key
 together over DHT. Existing verified local material remains usable under the contact
-policy. After a FIND_NODE timeout, a datagram-enabled sender can use the protocol 33
-requests `get_identity` and `key_material` within the original time limit. Both
-paths require the same verified key pair. On the D4 path, one fresh
+policy. After a FIND_NODE timeout or local budget exhaustion, a datagram-enabled sender can use the protocol 33
+requests `get_identity` and `key_material` within the original time limit. If the current verified
+record allows DMs and matches a stored pin for the published generation, the sender can fetch
+just that public key. It checks the pin and record again before use. This fetch provides no
+fresh identity proof. On the D4 path, one fresh
 session carries `message.type=get_dm_keys_v1` inside the same authenticated request as a DM.
 The target answers only for itself. Its JSON line contains `record` (the signed identity record)
 and `key_material` (standard base64 of the binary KeyMaterialResponse). The sender verifies the
@@ -319,7 +323,7 @@ DHT обязательна. Desktop Full и полный `corsa-node` работ
 
 Собственные сообщения и повторы сначала используют DHT. Через секунду без ответа
 FIND_NODE отправитель начинает проверять маршрут mesh каждые 250 мс до конца поиска.
-Если маршрут отсутствует, лёгкий клиент может запросить его у соседей через
+Если маршрут отсутствует, отправитель в режиме `light` или `xor` может запросить его у соседей через
 `route_query_v1` с обычным ограничением частоты. Когда маршрут доступен, отправитель
 завершает поиск до открытия сессии и передаёт тот же зашифрованный конверт через mesh.
 Так же работают зашифрованные команды, включая подписанные квитанции, файловые команды
@@ -328,7 +332,9 @@ FIND_NODE отправитель начинает проверять маршр�
 до двух раз с новыми метками в пределах исходного срока. Сроки ожидания на ретрансляторах
 и при проверке присутствия сохраняются.
 
-Если нет пути, исчерпан лимит, канал занят, сессия не открылась или квитанция не пришла,
+Если локальный лимит FIND_NODE исчерпан до открытия сессии, отправитель может сразу передать
+сообщение, зашифрованную команду или запрос ключа по доступному маршруту mesh. Дополнительный
+запуск FIND_NODE не требуется. Если нет пути, канал занят, сессия не открылась или квитанция не пришла,
 сообщение остаётся в очереди по правилам повторной отправки. Одновременно выполняется
 один локальный поиск для сообщений. Для кадров прямой доставки v2 по-прежнему
 нужно прямое соединение. Все участники должны согласовать `overlay_dm_v1`.
@@ -341,8 +347,8 @@ FIND_NODE отправитель начинает проверять маршр�
 
 При потере одного XOR-соседа следующий поиск использует оставшихся. Если для D4
 не хватает соседа или свободного места для поиска, очередь раз в две секунды
-проверяет самое старое из таких сообщений. Когда есть подходящая
-сессия и свободный лимит, очередь может повторить поиск раньше с прежним ID сообщения.
+проверяет самое старое из таких сообщений. При наличии подходящего соседа и свободного канала
+очередь может повторить отправку раньше с прежним ID, если доступен лимит поиска или маршрут mesh.
 Переподключение не сбрасывает лимиты FIND_NODE и не подтверждает статус контакта.
 Порядок доставки и срок ожидания квитанции сохраняются.
 
@@ -360,9 +366,12 @@ FIND_NODE отправитель начинает проверять маршр�
 
 При первой отправке по ID узел в роли `xor` или `light` запрашивает подписанную запись и открытый ключ
 вместе через DHT. Проверенные локальные данные доступны по правилам защиты контакта.
-При тайм-ауте FIND_NODE узел с включёнными датаграммами может за оставшееся время
-запросить ключи через `get_identity` и `key_material` протокола 33. Проверки пары ключей
-совпадают для обоих путей. В защищённой сессии D4 узел передаёт `message.type=get_dm_keys_v1`. Получатель отвечает
+При тайм-ауте FIND_NODE или исчерпании локального лимита узел с включёнными датаграммами
+может за оставшееся время запросить ключи через `get_identity` и `key_material` протокола 33.
+Если текущая проверенная запись разрешает личные сообщения и подтверждает закреплённый ID
+ключа публикуемого поколения, можно запросить только этот открытый ключ. Перед использованием
+узел повторно сверяет привязку и запись. Такой ответ не подтверждает личность заново.
+В защищённой сессии D4 узел передаёт `message.type=get_dm_keys_v1`. Получатель отвечает
 только за себя. В строке JSON он возвращает подписанную запись `record` и бинарный ответ
 KeyMaterialResponse в стандартном base64 в поле `key_material`. Отправитель проверяет сеть,
 ID, подпись, разрешение на приём сообщений, поколение, формат ML-KEM-768, хеш и прежнюю

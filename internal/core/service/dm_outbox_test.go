@@ -92,6 +92,39 @@ func TestNewsAboutARecipientLiftsTheLookupPause(t *testing.T) {
 	}
 }
 
+func TestDMOutboxRetriesHeldMessagesOnIdentityProof(t *testing.T) {
+	g := newGatedClient(t)
+	online := g.switchableRecipient(t)
+	r := newRouterForTest(t, g.client, DMRouterOpts{EventBus: ebus.New()})
+	for _, body := range []string{"first", "second"} {
+		if err := r.SendMessageAsync(g.peer(), domain.OutgoingDM{Body: body}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held := awaitPendingRows(t, g, 2)
+	awaitNoLayerLookup(t, g)
+	online.Store(true)
+	state := ebus.IdentityResolutionState{
+		Target: g.peer(), Authority: domain.IdentityAuthorityAuthoritative, DMAvailable: domain.DMAvailabilityYes,
+		Usable: true, Lifecycle: domain.IdentityResolutionActive,
+	}
+	r.noteRecipientResolution(state)
+	if !lookupPaused(g) {
+		t.Fatal("an unfinished lookup lifted the pause")
+	}
+	state.Lifecycle = domain.IdentityResolutionSucceeded
+	r.noteRecipientResolution(state)
+	due := r.outbox.claimEveryDue()
+	if len(due) != 1 || due[0].peer != g.peer() || r.drainPendingTo(t.Context(), due[0]) != outboxDrained {
+		t.Fatal("completed lookup did not drain the queue")
+	}
+	for _, row := range held {
+		if storedRow(t, g, row.ID).DeliveryStatus != domain.DeliveryStatusSent {
+			t.Fatal("message still held after proof")
+		}
+	}
+}
+
 func awaitPendingRows(t *testing.T, g gatedClient, n int) []chatlog.Entry {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

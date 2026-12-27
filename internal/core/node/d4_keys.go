@@ -60,12 +60,17 @@ func (s *Service) d4ResolveKeys(parent context.Context, req domain.LayerKeyReque
 		meshReady = func() bool { return layer.meshKeysReachable(lookupCtx, req.Peer) }
 	}
 	lookup, first, secret, err := s.lookupD2(lookupCtx, req.Peer, true, 2, meshReady)
-	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+	if err != nil {
+		if !d4LookupAllowsMesh(err) || ctx.Err() != nil || meshReady == nil {
+			return domain.LayerKeyResult{}, false
+		}
+		// A refused start did not poll for a usable route. On timeout
+		// lookupCtx may already be done, so use the reserved time below.
+		if errors.Is(err, errD2Busy) && !meshReady() {
+			return domain.LayerKeyResult{}, false
+		}
 		result := s.resolveMeshKeyPair(ctx, req)
 		return result, result.Key.Present()
-	}
-	if err != nil {
-		return domain.LayerKeyResult{}, false
 	}
 	p := &d4Path{request: lookup.Request, down: first.core}
 	if !s.d4Reserve(p) {
@@ -104,9 +109,33 @@ func (layer *datagramLayer) meshKeysReachable(ctx context.Context, peer domain.P
 	return true
 }
 
-// An older XOR relay may have a route but no closer XOR neighbor. Ask
-// the owner for a fresh target proof before fetching its advertised key.
+// Check the pin against the current verified record. Reading the stored
+// announcement supplies no fresh proof of identity.
+func (s *Service) pinnedMeshRecord(req domain.LayerKeyRequest, pin domain.LayerKeyAnnouncement) (domain.VerifiedRecordView, bool) {
+	body, storedAt, found := s.trust.storedRecordFor(req.Network, req.Peer)
+	if !found || !body.DM || pin.Gen != domain.PublishedGeneration(req.Network) {
+		return domain.VerifiedRecordView{}, false
+	}
+	if announced, ok := body.LayerKeys.ForKind(req.Kind).BestSupported(); !ok || announced != pin {
+		return domain.VerifiedRecordView{}, false
+	}
+	return domain.VerifiedRecordView{Peer: body.Address, Seq: body.Seq, LayerKeys: body.LayerKeys, StoredAt: storedAt}, true
+}
+
+// An older XOR relay may have a route but no closer XOR neighbor.
 func (s *Service) resolveMeshKeyPair(ctx context.Context, req domain.LayerKeyRequest) domain.LayerKeyResult {
+	// A send may already have the signed announcement and its pin, but
+	// lack the public key. Recheck the record after the network round trip.
+	if pin, pinned := req.Pinned.Get(); pinned {
+		if _, ok := s.pinnedMeshRecord(req, pin); ok {
+			key, err := s.requestMeshLayerKey(ctx, req.Peer, pin)
+			view, current := s.pinnedMeshRecord(req, pin)
+			if err != nil || ctx.Err() != nil || !current || !pin.Names(key) {
+				return domain.LayerKeyResult{}
+			}
+			return domain.LayerKeyResult{Record: domain.Some(view), Key: domain.Some(key)}
+		}
+	}
 	question := targetProofQuestion{
 		purpose: targetProofLayerRecord, target: req.Peer, admits: admitsAnyRecord, wait: layerRecordLiveAnswerWait,
 	}
