@@ -23,14 +23,16 @@ func TestChatHeaderKeepsIDAtRightEdgeAndOpensContactModal(t *testing.T) {
 	const address = "ae47201ce461599cbb1562eb159fcee0075fdcdd"
 	peer := domain.PeerIdentityFromWire(address)
 	for _, tc := range []struct {
-		name    string
-		width   int
-		compact bool
-		id      string
+		name      string
+		width     int
+		compact   bool
+		shortened bool
 	}{
-		{"phone", 320, true, "ae47201c…5fdcdd"},
-		{"narrow desktop pane", 420, false, "ae47201c…5fdcdd"},
-		{"wide desktop pane", 660, false, address},
+		{"phone", 320, true, true},
+		{"narrow desktop pane", 420, false, true},
+		{"desktop screenshot", 519, false, false},
+		{"wide single pane", 586, true, false},
+		{"wide desktop pane", 660, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newIdentityLayoutTestWindow(t)
@@ -93,16 +95,28 @@ func TestChatHeaderKeepsIDAtRightEdgeAndOpensContactModal(t *testing.T) {
 			frame()
 			checkPresence()
 			button := idButton()
-			wantLabel := "ID: " + tc.id
+			wantLabel := "ID: " + address
 			if button.Bounds.Max.X != tc.width || button.Label != wantLabel {
 				t.Fatalf("ID button = %q at %v, want %q at the right edge (%d)", button.Label, button.Bounds, wantLabel, tc.width)
 			}
-			if !tc.compact {
-				const inset = 4
-				const dividerHeight = 1
-				if button.Bounds.Min.Y != inset || short.Size.Y-button.Bounds.Max.Y-dividerHeight != inset {
-					t.Fatalf("ID button at %v in header %v, want equal spacing above and below", button.Bounds, short.Size)
+			inset, divider := 4, 1
+			if tc.compact {
+				inset, divider = 0, 0
+			}
+			if button.Bounds.Min.Y != inset || short.Size.Y-button.Bounds.Max.Y-divider != 4 {
+				t.Fatalf("ID button at %v must share the first row in header %v", button.Bounds, short.Size)
+			}
+			if (button.Bounds.Dx() < 200) != tc.shortened || button.Bounds.Dx() <= 44 || button.Bounds.Dy() != 44 {
+				t.Fatalf("unexpected ID size %v, compact ID %t", button.Bounds.Size(), tc.shortened)
+			}
+			var pq image.Rectangle
+			for _, node := range router.AppendSemantics(nil) {
+				if strings.HasPrefix(node.Desc.Description, "PQ · ") {
+					pq = node.Desc.Bounds
 				}
+			}
+			if pq.Dx() < 44 || pq.Max.X+1 != button.Bounds.Min.X || pq.Min.Y != button.Bounds.Min.Y || pq.Max.Y != button.Bounds.Max.Y {
+				t.Fatalf("PQ %v and ID %v must be separated by one divider", pq, button.Bounds)
 			}
 			if tc.compact {
 				var backBounds image.Rectangle
@@ -112,9 +126,8 @@ func TestChatHeaderKeepsIDAtRightEdgeAndOpensContactModal(t *testing.T) {
 						break
 					}
 				}
-				height := button.Bounds.Dy()
-				if backBounds.Size() != image.Pt(height, height) || backBounds.Min.Y != button.Bounds.Min.Y {
-					t.Fatalf("Back %v is not square and aligned with ID %v", backBounds, button.Bounds)
+				if backBounds.Size() != image.Pt(44, 44) || backBounds.Max.X > pq.Min.X || backBounds.Min.Y != button.Bounds.Min.Y {
+					t.Fatalf("Back %v must be square and on the same row as ID %v", backBounds, button.Bounds)
 				}
 			}
 
@@ -271,5 +284,27 @@ func TestContactPanelMainnetQRAndClipboard(t *testing.T) {
 	w.openIdentityPanel(current, qr)
 	if w.identityPanelContactLink != current {
 		t.Fatal("own card did not default to mainnet on reopen")
+	}
+}
+
+func TestChatHeaderIDKeepsBothEnds(t *testing.T) {
+	const address = "ae47201ce461599cbb1562eb159fcee0075fdcdd"
+	w := newIdentityLayoutTestWindow(t)
+	for _, tc := range []struct {
+		width int
+		scale float32
+		want  string
+	}{
+		{320, 1, address},
+		{110, 1, "ae47201c…5fdcdd"},
+		{62, 1, "ae47…dcdd"},
+		{62, 1.3, "ae4…cdd"},
+	} {
+		gtx := layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: tc.scale},
+			Constraints: layout.Constraints{Max: image.Pt(tc.width, 44)}}
+		label := w.chatHeaderIDLabel(gtx, address)
+		if label.Text != tc.want || label.MaxLines != 1 {
+			t.Errorf("width %d scale %.1f: ID %q, want %q", tc.width, tc.scale, label.Text, tc.want)
+		}
 	}
 }

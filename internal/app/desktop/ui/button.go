@@ -7,6 +7,9 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -72,6 +75,45 @@ func (k Kit) ButtonFrame(gtx layout.Context, button *widget.Clickable, variant B
 	})
 }
 
+// SplitButton gives two related actions one outline. Each half retains
+// its own clickable, keyboard focus, semantics and hover highlight.
+func (k Kit) SplitButton(gtx layout.Context, first, second *widget.Clickable, showFocus bool, left, right layout.Widget) layout.Dimensions {
+	palette := actionButtonPalette(ButtonPrimary)
+	border := widget.Border{Color: palette.border, CornerRadius: ModalButtonRadiusDp, Width: 1}
+	showFocus = showFocus && !first.Hovered() && !second.Hovered()
+	segment := func(btn *widget.Clickable, body layout.Widget) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			side := gtx.Dp(SquareIconButtonSideDp)
+			gtx.Constraints.Min = image.Pt(min(side, gtx.Constraints.Max.X), min(side, gtx.Constraints.Max.Y))
+			fill := palette.fill
+			if gtx.Enabled() {
+				switch {
+				case btn.Pressed():
+					fill = actionButtonPalette(ButtonSelected).border
+				case btn.Hovered() || (showFocus && gtx.Focused(btn)):
+					fill = actionButtonPalette(ButtonSelected).fill
+				}
+			}
+			return k.Chip(gtx, btn, fill, 0, func(gtx layout.Context) layout.Dimensions {
+				pointer.CursorPointer.Add(gtx.Ops)
+				return body(gtx)
+			})
+		})
+	}
+	return border.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		// Clip only the outside corners. The frame shows through the gap
+		// as a straight divider even when one side is highlighted.
+		m := op.Record(gtx.Ops)
+		dims := layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(1)}.Layout(gtx,
+			segment(first, left), segment(second, right))
+		content := m.Stop()
+		defer clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(border.CornerRadius)).Push(gtx.Ops).Pop()
+		paint.Fill(gtx.Ops, border.Color)
+		content.Add(gtx.Ops)
+		return dims
+	})
+}
+
 type TextButtonStyle struct {
 	kit          Kit
 	button       *widget.Clickable
@@ -101,4 +143,28 @@ func (b TextButtonStyle) Layout(gtx layout.Context) layout.Dimensions {
 			return layout.Center.Layout(gtx, label.Layout)
 		})
 	})
+}
+
+// WrapActions packs buttons into rows by their actual translated widths.
+// Record each interactive child once to keep its input and focus intact.
+func WrapActions(gtx layout.Context, gap unit.Dp, actions ...layout.Widget) layout.Dimensions {
+	cs := gtx.Constraints
+	gtx.Constraints.Min = image.Point{}
+	space := gtx.Dp(gap)
+	var x, y, right, bottom int
+	for _, action := range actions {
+		record := op.Record(gtx.Ops)
+		size := action(gtx).Size
+		draw := record.Stop()
+		if x > 0 && x+size.X > cs.Max.X {
+			x, y = 0, bottom+space
+		}
+		offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
+		draw.Add(gtx.Ops)
+		offset.Pop()
+		right = max(right, x+size.X)
+		bottom = max(bottom, y+size.Y)
+		x += size.X + space
+	}
+	return layout.Dimensions{Size: cs.Constrain(image.Pt(right, bottom))}
 }

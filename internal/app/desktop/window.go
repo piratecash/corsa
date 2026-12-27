@@ -98,6 +98,8 @@ type Window struct {
 	updateButton             widget.Clickable
 	compactBackBtn           widget.Clickable
 	chatIdentityButton       widget.Clickable
+	chatProtectionButton     widget.Clickable
+	chatPointerReturn        *widget.Clickable
 	chatIdentityPeer         domain.PeerIdentity
 	sendButton               widget.Clickable
 	myIdentityButton         widget.Clickable
@@ -3166,25 +3168,17 @@ func (w *Window) layoutMain(gtx layout.Context) layout.Dimensions {
 		return w.layoutMainCompact(gtx, status, recipients)
 	}
 
-	return layout.Flex{
-		Axis:    layout.Horizontal,
-		Spacing: layout.SpaceBetween,
-	}.Layout(gtx,
-		layout.Flexed(0.3, func(gtx layout.Context) layout.Dimensions {
+	// At the single-pane breakpoint 30% would leave barely 180dp for
+	// the identity, avatar, contact name and menu.
+	sidebar := max(gtx.Dp(236), (gtx.Constraints.Max.X-gtx.Dp(6))*3/10)
+	return layout.Flex{Gap: gtx.Dp(6)}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X, gtx.Constraints.Max.X = sidebar, sidebar
 			return w.layoutContactsCard(gtx, status, recipients)
 		}),
-		layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
-		layout.Flexed(0.7, func(gtx layout.Context) layout.Dimensions {
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return layoutPanel(gtx, layout.Inset{}, desktopPanelRadius, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					// The header and composer reserve room above the touch
-					// keyboard. The history takes the space between them.
-					layout.Rigid(keyboardTailRow(&w.touchKbd, w.layoutDesktopChatHeader)),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return w.layoutChatCard(gtx, status)
-					}),
-					layout.Rigid(keyboardTailRow(&w.touchKbd, w.layoutComposerCard)),
-				)
+				return w.layoutChatCard(gtx, w.layoutDesktopChatHeader)
 			})
 		}),
 	)
@@ -3216,17 +3210,11 @@ func (w *Window) layoutMainCompact(gtx layout.Context, status service.NodeStatus
 		)
 	}
 
-	return layout.Flex{
-		Axis: layout.Vertical,
-	}.Layout(gtx,
-		layout.Rigid(keyboardTailRow(&w.touchKbd, func(gtx layout.Context) layout.Dimensions {
+	return w.layoutChatCard(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.UniformInset(chatHeaderInset).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return w.layoutChatHeader(gtx, true)
-		})),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return w.layoutChatCard(gtx, status)
-		}),
-		layout.Rigid(keyboardTailRow(&w.touchKbd, w.layoutComposerCard)),
-	)
+		})
+	})
 }
 
 // layoutPendingDeletesCaption renders what this conversation still owes —
@@ -3244,9 +3232,9 @@ func (w *Window) layoutPendingDeletesCaption(gtx layout.Context, peer domain.Pee
 		return layout.Dimensions{}
 	}
 	lbl := material.Caption(w.theme, caption)
-	lbl.Color = color.NRGBA{R: 230, G: 176, B: 96, A: 255}
-	lbl.MaxLines = 1
-	return lbl.Layout(gtx)
+	lbl.Color = pqWaitingColor()
+	lbl.MaxLines = 2
+	return layout.Inset{Top: 4}.Layout(gtx, lbl.Layout)
 }
 
 // headerPendingCaption is the whole caption: what is still to be SENT and
@@ -3746,6 +3734,18 @@ func (w *Window) layoutIdentitySearchEditor(gtx layout.Context) layout.Dimension
 	})
 }
 
+// The header and the list open the same menu, but return focus to the
+// originating button. Opening it from the header never selects a peer.
+func (w *Window) openPeerMenu(peer domain.PeerIdentity, pos image.Point, source *widget.Clickable) {
+	w.contextMenuPeer = peer
+	w.contextMenuPos = pos
+	w.showDeleteConfirm = false
+	w.showClearChatConfirm = false
+	w.showAliasEditor = false
+	w.peerMenuFocus.open(source)
+	w.composerKeyboardPending = false
+}
+
 func (w *Window) layoutRecipientButton(gtx layout.Context, status service.NodeStatus, fingerprint domain.PeerIdentity, contactRow bool) layout.Dimensions {
 	btn := w.recipientButton(fingerprint)
 	rc := w.recipientRightClickState(fingerprint)
@@ -3762,11 +3762,7 @@ func (w *Window) layoutRecipientButton(gtx layout.Context, status service.NodeSt
 		// tracker (lastCursorPos) because card-local coordinates don't
 		// account for scroll offset and nested layout transforms.
 		openMenu := func(pos image.Point) {
-			w.contextMenuPeer = fingerprint
-			w.contextMenuPos = pos
-			w.showDeleteConfirm = false
-			w.showClearChatConfirm = false
-			w.showAliasEditor = false
+			w.openPeerMenu(fingerprint, pos, w.recipientMenuButton(fingerprint))
 			// Two panes: auto-select this identity so the chat appears beside
 			// the list the menu was opened from.
 			//
@@ -3782,16 +3778,6 @@ func (w *Window) layoutRecipientButton(gtx layout.Context, status service.NodeSt
 				w.recipientEditor.SetText(fpStr)
 				w.router.SelectPeer(fingerprint)
 			}
-			// Focus goes to the MENU's first item, not to the composer.
-			// Focusing the composer (which this used to do) put focus on a
-			// widget hidden under the overlay: Tab kept walking the background,
-			// and the next Enter could send the draft instead of activating the
-			// highlighted menu item. Returned to this row's "⋯" button on close.
-			w.peerMenuFocus.open(w.recipientMenuButton(fingerprint))
-			// Whatever gains focus, opening the menu must NOT raise the
-			// keyboard — the user reached for a menu, not the input. Suppress
-			// any raise a same-frame selection might have set.
-			w.composerKeyboardPending = false
 		}
 		slopPx := float32(gtx.Dp(longPressSlop))
 		for {
@@ -3877,18 +3863,20 @@ func (w *Window) layoutRecipientButton(gtx layout.Context, status service.NodeSt
 			}
 		}
 
-		bg := color.NRGBA{R: 34, G: 46, B: 62, A: 255}
-		if fingerprint == w.snap.ActivePeer {
-			bg = color.NRGBA{R: 57, G: 98, B: 170, A: 255}
+		bg := ui.PanelFill()
+		selected := fingerprint == w.snap.ActivePeer
+		if selected {
+			bg = color.NRGBA{R: 35, G: 60, B: 90, A: 255}
+		} else if btn.Hovered() || gtx.Focused(btn) {
+			bg = color.NRGBA{R: 34, G: 46, B: 62, A: 255}
 		}
 
-		return material.Clickable(gtx, btn, func(gtx layout.Context) layout.Dimensions {
+		return w.kit().Chip(gtx, btn, bg, 9, func(gtx layout.Context) layout.Dimensions {
 			// Register right-click tag inside the Clickable's clip area.
 			// Clickable only handles ButtonPrimary, so ButtonSecondary
 			// events propagate to our tag without conflict.
 			event.Op(gtx.Ops, rc)
 
-			ui.Fill(gtx, bg)
 			// Tight padding matching the window-edge inset (Top/Bottom 4,
 			// Left/Right 6) so the card content sits close to its border.
 			dims := layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4), Left: unit.Dp(6), Right: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -3965,6 +3953,10 @@ func (w *Window) layoutRecipientButton(gtx layout.Context, status service.NodeSt
 					}),
 				)
 			})
+			if selected {
+				stripe := image.Rect(0, gtx.Dp(6), gtx.Dp(3), dims.Size.Y-gtx.Dp(6))
+				paint.FillShape(gtx.Ops, ui.MessageAuthorColor(true), clip.UniformRRect(stripe, gtx.Dp(2)).Op(gtx.Ops))
+			}
 			// DescriptionOp is deliberately emitted after every child in the
 			// clickable area. Gio keeps one description per semantic area, so
 			// avatar/timestamp descriptions emitted earlier would overwrite one
@@ -3975,77 +3967,50 @@ func (w *Window) layoutRecipientButton(gtx layout.Context, status service.NodeSt
 	})
 }
 
-func (w *Window) layoutChatCard(gtx layout.Context, status service.NodeStatus) layout.Dimensions {
-	recipient := w.snap.ActivePeer
-	// Rows the conversation list will actually be laid out with below — zero on
-	// every early-return path here, each of which lays out no list at all.
-	// Recorded BEFORE those returns and before any row lays out, so a menu
-	// activated by keyboard/Narrator later in THIS frame already sees the cache
-	// dropped rather than a rectangle the new content moved (see menuRectSig).
-	listRows := len(w.snap.ActiveMessages)
-	if recipient.IsZero() {
-		listRows = 0
-	}
-	w.setMenuListItems(&w.chatItems, listRows)
-	var rows []string
-
-	if recipient.IsZero() {
-		rows = append(rows, w.t("chat.choose"))
-		return w.card(gtx, w.t("chat.title"), rows)
-	}
-
-	conversation := w.snap.ActiveMessages
-	if len(conversation) == 0 {
-		if !w.snap.CacheReady {
-			return w.layoutLoadingCard(gtx, "")
-		}
-		rows = append(rows, w.t("chat.empty"))
-		return w.card(gtx, "", rows)
-	}
-
-	return w.card(gtx, "", rows, func(gtx layout.Context) layout.Dimensions {
-		return w.layoutConversation(gtx, recipient, conversation)
+// The header, history and composer share a single fixed backdrop.
+// Only the history scrolls. Its height yields to the composer and keyboard.
+func (w *Window) layoutChatCard(gtx layout.Context, header layout.Widget) layout.Dimensions {
+	gtx.Constraints.Min = gtx.Constraints.Max
+	return layout.Background{}.Layout(gtx, ui.ChatWallpaper, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(keyboardTailRow(&w.touchKbd, func(gtx layout.Context) layout.Dimensions {
+				return ui.ChatHeaderBackdrop(gtx, header)
+			})),
+			layout.Flexed(1, w.layoutChatHistory),
+			layout.Rigid(keyboardTailRow(&w.touchKbd, w.layoutComposerCard)),
+		)
 	})
 }
 
-func (w *Window) layoutLoadingCard(gtx layout.Context, title string) layout.Dimensions {
-	return layout.UniformInset(unit.Dp(0)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		ui.Fill(gtx, ui.PanelFill())
+func (w *Window) layoutChatHistory(gtx layout.Context) layout.Dimensions {
+	recipient := w.snap.ActivePeer
+	conversation := w.snap.ActiveMessages
+	if recipient.IsZero() {
+		conversation = nil
+	}
+	// Invalidate stale menu anchors even on frames without a list.
+	w.setMenuListItems(&w.chatItems, len(conversation))
 
-		inset := layout.UniformInset(unit.Dp(8))
-		return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{
-				Axis: layout.Vertical,
-			}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					label := material.Label(w.theme, unit.Sp(20), title)
-					label.Color = color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+	return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		if len(conversation) != 0 {
+			return w.layoutConversation(gtx, recipient, conversation)
+		}
+		hint := w.t("chat.empty")
+		switch {
+		case recipient.IsZero():
+			hint = w.t("chat.title") + "\n" + w.t("chat.choose")
+		case !w.snap.CacheReady:
+			hint = w.t("chat.loading")
+		}
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return ui.Filled(gtx, ui.PanelFill(), 12, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 6, Bottom: 6, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					label := material.Body2(w.theme, hint)
+					label.Alignment = text.Middle
+					label.Color = ui.MessageStatusColor()
 					return label.Layout(gtx)
-				}),
-				layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{
-							Axis:      layout.Vertical,
-							Alignment: layout.Middle,
-						}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								label := material.Label(w.theme, unit.Sp(32), ". . .")
-								label.Color = color.NRGBA{R: 120, G: 144, B: 176, A: 255}
-								label.Alignment = text.Middle
-								return label.Layout(gtx)
-							}),
-							layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								label := material.Label(w.theme, unit.Sp(16), w.t("chat.loading"))
-								label.Color = color.NRGBA{R: 196, G: 205, B: 218, A: 255}
-								label.Alignment = text.Middle
-								return label.Layout(gtx)
-							}),
-						)
-					})
-				}),
-			)
+				})
+			})
 		})
 	})
 }
@@ -4056,7 +4021,7 @@ func (w *Window) layoutComposerCard(gtx layout.Context) layout.Dimensions {
 	sendStatus := w.snap.SendStatus
 	maxInputHeight := max(gtx.Constraints.Max.Y/3-gtx.Dp(unit.Dp(76)), gtx.Dp(unit.Dp(62)))
 
-	return w.card(gtx, "", nil, func(gtx layout.Context) layout.Dimensions {
+	return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		footerMacro := op.Record(gtx.Ops)
 		footerDims := w.layoutComposerFooter(gtx, status)
 		footerCall := footerMacro.Stop()
@@ -4091,11 +4056,22 @@ func (w *Window) layoutComposerCard(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-const composerFooterStackMaxDp = 360
+const (
+	footerGap       = unit.Dp(12)
+	networkPadding  = unit.Dp(8)
+	networkIconGap  = unit.Dp(10)
+	networkIconSize = unit.Dp(24)
+)
 
 func (w *Window) layoutComposerFooter(gtx layout.Context, status service.NodeStatus) layout.Dimensions {
+	state, connected, total, pending := networkStatusSummary(status)
+	label := w.t("compose.network_status", strings.ToUpper(state), connected, total, pending)
+	if label == "compose.network_status" {
+		label = "NET " + strings.ToUpper(state) + " | " + strconv.Itoa(connected) + "/" + strconv.Itoa(total) + " peers | " + strconv.Itoa(pending) + " pending"
+	}
+	breakdown := w.networkBreakdownText(status)
 	statusRow := func(gtx layout.Context) layout.Dimensions {
-		return w.layoutNetworkStatus(gtx, status)
+		return w.layoutNetworkStatus(gtx, state, label, breakdown)
 	}
 
 	// Android used to get the network bar alone — the console was a second
@@ -4104,7 +4080,19 @@ func (w *Window) layoutComposerFooter(gtx layout.Context, status service.NodeSta
 	consoleButton := func(gtx layout.Context) layout.Dimensions {
 		return layout.E.Layout(gtx, w.layoutConsoleButton)
 	}
-	if gtx.Constraints.Max.X < gtx.Dp(unit.Dp(composerFooterStackMaxDp)) {
+	// Fit the actual counters and translated button, independently of
+	// whether the contact list is visible beside this conversation.
+	measure := gtx
+	measure.Constraints = layout.Constraints{Max: image.Pt(1<<20, 1<<20)}
+	m := op.Record(gtx.Ops)
+	textWidth := material.Caption(w.theme, label).Layout(directedByContent(measure, label)).Size.X
+	if breakdown != "" {
+		textWidth = max(textWidth, material.Caption(w.theme, breakdown).Layout(leftToRight(measure)).Size.X)
+	}
+	m.Stop()
+	badgeWidth := textWidth + 2*gtx.Dp(networkPadding) + gtx.Dp(networkIconGap) + gtx.Dp(networkIconSize)
+	consoleWidth := w.kit().ToolbarButtonWidth(measure, w.consoleToolbarButton())
+	if badgeWidth+gtx.Dp(footerGap)+consoleWidth > gtx.Constraints.Max.X {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(w.layoutConsoleButton),
@@ -4115,45 +4103,37 @@ func (w *Window) layoutComposerFooter(gtx layout.Context, status service.NodeSta
 
 	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 		layout.Flexed(1, statusRow),
-		layout.Rigid(layout.Spacer{Width: unit.Dp(12)}.Layout),
+		layout.Rigid(layout.Spacer{Width: footerGap}.Layout),
 		layout.Rigid(consoleButton),
 	)
 }
 
-func (w *Window) layoutSendStatusRow(gtx layout.Context, statusText string) layout.Dimensions {
-	textMacro := op.Record(gtx.Ops)
-	paint.ColorOp{Color: color.NRGBA{R: 196, G: 205, B: 218, A: 255}}.Add(gtx.Ops)
-	textMaterial := textMacro.Stop()
-
-	selectionMacro := op.Record(gtx.Ops)
-	paint.ColorOp{Color: color.NRGBA{R: 72, G: 96, B: 140, A: 180}}.Add(gtx.Ops)
-	selectionMaterial := selectionMacro.Stop()
-
-	w.sendStatusSelectable.SetText(statusText)
-
-	return layout.Inset{Bottom: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return w.sendStatusSelectable.Layout(
-			gtx,
-			w.theme.Shaper,
-			font.Font{Typeface: w.theme.Face},
-			w.theme.TextSize,
-			textMaterial,
-			selectionMaterial,
-		)
+// Keep composer notices aligned even when their text is shorter than
+// the input field. Only a visible notice reserves space above the editor.
+func layoutComposerNotice(gtx layout.Context, fill color.NRGBA, body layout.Widget) layout.Dimensions {
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return ui.Filled(gtx, fill, 6, func(gtx layout.Context) layout.Dimensions {
+			return layout.UniformInset(6).Layout(gtx, body)
+		})
 	})
 }
 
-func (w *Window) layoutNetworkStatus(gtx layout.Context, status service.NodeStatus) layout.Dimensions {
-	state, connected, total, pending := networkStatusSummary(status)
-	labelText := w.t("compose.network_status", strings.ToUpper(state), connected, total, pending)
-	if labelText == "compose.network_status" {
-		labelText = "NET " + strings.ToUpper(state) + " | " + strconv.Itoa(connected) + "/" + strconv.Itoa(total) + " peers | " + strconv.Itoa(pending) + " pending"
-	}
-	breakdownText := w.networkBreakdownText(status)
+func (w *Window) layoutSendStatusRow(gtx layout.Context, statusText string) layout.Dimensions {
+	return layoutComposerNotice(gtx, ui.ChipFill(false), func(gtx layout.Context) layout.Dimensions {
+		label := material.Caption(w.theme, statusText)
+		label.State = &w.sendStatusSelectable
+		label.Color = ui.MessageStatusColor()
+		label.SelectionColor = color.NRGBA{R: 72, G: 96, B: 140, A: 180}
+		return label.Layout(directedByContent(gtx, statusText))
+	})
+}
+
+func (w *Window) layoutNetworkStatus(gtx layout.Context, state, labelText, breakdownText string) layout.Dimensions {
 	bg, fg := networkStateColors(state)
 
 	return layout.UniformInset(unit.Dp(0)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		inset := layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4), Left: unit.Dp(8), Right: unit.Dp(8)}
+		inset := layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4), Left: networkPadding, Right: networkPadding}
 		macro := op.Record(gtx.Ops)
 		dims := inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
@@ -4181,10 +4161,10 @@ func (w *Window) layoutNetworkStatus(gtx layout.Context, status service.NodeStat
 						}),
 					)
 				}),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
+				layout.Rigid(layout.Spacer{Width: networkIconGap}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					semantic.DescriptionOp(w.t("compose.network_security")).Add(gtx.Ops)
-					return ui.Icon(gtx, w.shieldIcon, unit.Dp(24), fg)
+					return ui.Icon(gtx, w.shieldIcon, networkIconSize, fg)
 				}),
 			)
 		})
@@ -4363,7 +4343,7 @@ func composerSendActionState(hasRecipient, deletePending, hasContent bool) (enab
 }
 
 func (w *Window) messageInputCard(gtx layout.Context, recipient domain.PeerIdentity, maxInputHeight, footerReserve int) layout.Dimensions {
-	borderColor := color.NRGBA{R: 96, G: 114, B: 142, A: 255}
+	borderColor := color.NRGBA{R: 52, G: 68, B: 89, A: 255}
 	backgroundColor := color.NRGBA{R: 25, G: 31, B: 40, A: 255}
 	editorBg := backgroundColor
 	scrollTrack := color.NRGBA{R: 38, G: 46, B: 58, A: 255}
@@ -4416,9 +4396,9 @@ func (w *Window) messageInputCard(gtx layout.Context, recipient domain.PeerIdent
 	// difference was drawn as padding under the editor. It is stated as a
 	// size the layout asks for now, instead of being the leftover of a number
 	// that was wrong.
-	return ui.Filled(gtx, borderColor, 0, func(gtx layout.Context) layout.Dimensions {
+	return ui.Filled(gtx, borderColor, 18, func(gtx layout.Context) layout.Dimensions {
 		return layout.UniformInset(cardBorder).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return ui.Filled(gtx, backgroundColor, 0, func(gtx layout.Context) layout.Dimensions {
+			return ui.Filled(gtx, backgroundColor, 17, func(gtx layout.Context) layout.Dimensions {
 				return cardPad.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{
 						Axis: layout.Vertical,
@@ -4444,7 +4424,11 @@ func (w *Window) messageInputCard(gtx layout.Context, recipient domain.PeerIdent
 								layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 									w.messageEditor.SingleLine = false
 									w.messageEditor.Submit = false
-									editor := composerEditorStyle(w.theme, &w.messageEditor, w.t("compose.placeholder"))
+									hint := w.t("compose.placeholder")
+									if gtx.Constraints.Max.X < gtx.Sp(340) {
+										hint = w.t("compose.placeholder_short")
+									}
+									editor := composerEditorStyle(w.theme, &w.messageEditor, hint)
 
 									radius := gtx.Dp(unit.Dp(12))
 									defer clip.UniformRRect(image.Rectangle{Max: image.Pt(gtx.Constraints.Max.X, editorHeight)}, radius).Push(gtx.Ops).Pop()
@@ -4554,9 +4538,17 @@ func (w *Window) messageInputCard(gtx layout.Context, recipient domain.PeerIdent
 func (w *Window) layoutComposerSendButton(gtx layout.Context, enabled bool, description string, showReason bool) layout.Dimensions {
 	background := color.NRGBA{R: 31, G: 91, B: 176, A: 255}
 	foreground := color.NRGBA{R: 245, G: 249, B: 255, A: 255}
+	hover := gtx.Enabled() && w.sendButton.Hovered()
+	if enabled && (hover || gtx.Focused(&w.sendButton)) {
+		background = color.NRGBA{R: 46, G: 133, B: 230, A: 255}
+	}
 	if !enabled {
 		gtx = gtx.Disabled()
 		foreground = color.NRGBA{R: 190, G: 201, B: 216, A: 255}
+		if hover {
+			background = color.NRGBA{R: 114, G: 148, B: 189, A: 255}
+			foreground = color.NRGBA{R: 233, G: 240, B: 250, A: 255}
+		}
 	}
 	if !showReason {
 		button := material.IconButton(w.theme, &w.sendButton, w.sendIcon, description)
@@ -5299,69 +5291,25 @@ func (w *Window) layoutFileActionButtons(gtx layout.Context, msg service.DirectM
 		go openFile(revealPath)
 	}
 
-	// Layout: [Show in Folder] [Open] left-aligned, plus [Delete]
-	// only on outgoing rows. Default Spacing (SpaceEnd) packs items
-	// to the start so the row width grows naturally with the
-	// number of children — outgoing rows have three buttons,
-	// incoming rows have two.
-	//
-	// Android has neither a file-manager "reveal" nor an external-open
-	// path for app-private files (gogio ships no FileProvider — see
-	// open_android.go). Both buttons are replaced there by a single
-	// [Save as…] button that exports the file through the system
-	// document picker (SAF), reusing the reveal Clickable slot.
-	var children []layout.FlexChild
+	// Android exports through SAF. Desktop exposes reveal and open.
+	// Keep the full set of actions even when the file bubble is narrow.
+	action := func(button *widget.Clickable, key string) layout.Widget {
+		style := w.kit().TextButton(button, w.t(key), ui.ButtonSecondary)
+		style.Inset = layout.Inset{Top: 3, Bottom: 3, Left: 8, Right: 8}
+		style.CornerRadius = 5
+		style.TextSize = 11
+		return style.Layout
+	}
+	var actions []layout.Widget
 	if runtime.GOOS == "android" {
-		children = []layout.FlexChild{
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				matBtn := w.kit().TextButton(revealBtn, w.t("file.export"), ui.ButtonSecondary)
-				matBtn.Inset = layout.Inset{
-					Top: unit.Dp(3), Bottom: unit.Dp(3),
-					Left: unit.Dp(8), Right: unit.Dp(8),
-				}
-				matBtn.CornerRadius = unit.Dp(5)
-				matBtn.TextSize = unit.Sp(11)
-				return matBtn.Layout(gtx)
-			}),
-		}
+		actions = []layout.Widget{action(revealBtn, "file.export")}
 	} else {
-		children = []layout.FlexChild{
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				matBtn := w.kit().TextButton(revealBtn, w.t("file.show_in_folder"), ui.ButtonSecondary)
-				matBtn.Inset = layout.Inset{
-					Top: unit.Dp(3), Bottom: unit.Dp(3),
-					Left: unit.Dp(8), Right: unit.Dp(8),
-				}
-				matBtn.CornerRadius = unit.Dp(5)
-				matBtn.TextSize = unit.Sp(11)
-				return matBtn.Layout(gtx)
-			}),
-			layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				matBtn := w.kit().TextButton(openBtn, w.t("file.open_file"), ui.ButtonSecondary)
-				matBtn.Inset = layout.Inset{
-					Top: unit.Dp(3), Bottom: unit.Dp(3),
-					Left: unit.Dp(8), Right: unit.Dp(8),
-				}
-				matBtn.CornerRadius = unit.Dp(5)
-				matBtn.TextSize = unit.Sp(11)
-				return matBtn.Layout(gtx)
-			}),
-		}
+		actions = []layout.Widget{action(revealBtn, "file.show_in_folder"), action(openBtn, "file.open_file")}
 	}
 	if isMine {
-		if len(children) > 0 {
-			children = append(children,
-				layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
-			)
-		}
-		children = append(children,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return w.layoutFileCardDeleteButton(gtx, msg)
-			}),
-		)
+		actions = append(actions, func(gtx layout.Context) layout.Dimensions { return w.layoutFileCardDeleteButton(gtx, msg) })
 	}
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, children...)
+	return ui.WrapActions(gtx, 6, actions...)
 }
 
 // layoutFileCardDeleteButton renders the per-row Delete button for
@@ -5477,7 +5425,7 @@ func (w *Window) snapPreview(recipient domain.PeerIdentity) string {
 	ps, ok := w.snap.Peers[recipient]
 	if ok && ps.Preview.Body != "" {
 		if ps.Preview.Sender == me {
-			return "You: " + ps.Preview.Body
+			return w.t("chat.you_label") + " · " + ps.Preview.Body
 		}
 		return ps.Preview.Body
 	}
@@ -6170,9 +6118,10 @@ func contactPresence(status service.NodeStatus, fingerprint domain.PeerIdentity)
 }
 
 func (w *Window) layoutContactPresenceAvatar(gtx layout.Context, status service.NodeStatus, fingerprint domain.PeerIdentity) layout.Dimensions {
-	const avatarSize = unit.Dp(38)
-	const avatarIconSize = unit.Dp(23)
+	return w.layoutPresenceAvatar(gtx, status, fingerprint, 38, 23)
+}
 
+func (w *Window) layoutPresenceAvatar(gtx layout.Context, status service.NodeStatus, fingerprint domain.PeerIdentity, avatarSize, avatarIconSize unit.Dp) layout.Dimensions {
 	style := contactPresenceAvatarStyle(contactPresence(status, fingerprint))
 	icon := w.personIcon
 	if style.outlineIcon {
@@ -6207,13 +6156,13 @@ func layoutPresenceDisc(gtx layout.Context, bounds image.Point, style presenceAv
 		paint.ColorOp{Color: style.edge}.Add(gtx.Ops)
 		paint.PaintOp{}.Add(gtx.Ops)
 	case avatarShapeOutline:
-		stroke := clip.Stroke{
-			Path:  clip.Ellipse{Max: bounds}.Path(gtx.Ops),
-			Width: float32(gtx.Dp(unit.Dp(1.5))),
-		}.Op().Push(gtx.Ops)
-		paint.ColorOp{Color: style.edge}.Add(gtx.Ops)
-		paint.PaintOp{}.Add(gtx.Ops)
-		stroke.Pop()
+		// Strokes straddle their path. Keep the outside half inside the
+		// avatar's clip, including odd pixel widths on HiDPI screens.
+		width := max(1, gtx.Dp(1.5))
+		ring := image.Rectangle{Max: bounds}.Inset((width + 1) / 2)
+		paint.FillShape(gtx.Ops, style.edge, clip.Stroke{
+			Path: clip.Ellipse(ring).Path(gtx.Ops), Width: float32(width),
+		}.Op())
 	case avatarShapeStriped:
 		// A STRIPED green disc: still green, still a whole avatar,
 		// but visibly not the solid one.
@@ -6581,7 +6530,7 @@ func intToString(v int) string {
 func (w *Window) layoutConversation(gtx layout.Context, recipient domain.PeerIdentity, conversation []service.DirectMessage) layout.Dimensions {
 	w.chatViewportH = gtx.Constraints.Max.Y
 
-	// The row count behind menuRectSig is recorded in layoutChatCard, above the
+	// The row count behind menuRectSig is recorded in layoutChatHistory, above the
 	// early returns that lay out no list — not here, where those paths never
 	// reach it.
 	// The divider goes INSIDE the element of the message it sits above, not
@@ -6595,6 +6544,12 @@ func (w *Window) layoutConversation(gtx layout.Context, recipient domain.PeerIde
 		divided := unreadDividerAbove(firstUnread, hasDivider, message)
 		child := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if index > 0 && sameChatDay(message.Timestamp, conversation[index-1].Timestamp) {
+					return layout.Dimensions{}
+				}
+				return w.layoutChatDate(gtx, message.Timestamp)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !divided {
 					return layout.Dimensions{}
 				}
@@ -6602,7 +6557,10 @@ func (w *Window) layoutConversation(gtx layout.Context, recipient domain.PeerIde
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Bottom: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return w.layoutChatBubble(gtx, recipient, message)
+					last := index == len(conversation)-1 || conversation[index+1].Sender != message.Sender ||
+						!sameChatDay(conversation[index+1].Timestamp, message.Timestamp) ||
+						unreadDividerAbove(firstUnread, hasDivider, conversation[index+1])
+					return w.layoutChatBubble(gtx, recipient, message, last)
 				})
 			}),
 		)
@@ -6625,19 +6583,58 @@ func (w *Window) layoutConversation(gtx layout.Context, recipient domain.PeerIde
 	return dims
 }
 
-func (w *Window) layoutChatBubble(gtx layout.Context, recipient domain.PeerIdentity, message service.DirectMessage) layout.Dimensions {
-	me := w.snap.MyAddress
-	isMine := message.Sender == me
+func sameChatDay(a, b time.Time) bool {
+	ay, am, ad := a.Local().Date()
+	by, bm, bd := b.Local().Date()
+	return ay == by && am == bm && ad == bd
+}
 
-	return layout.UniformInset(unit.Dp(0)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		if isMine {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return w.chatBubbleCard(gtx, message, true, w.t("chat.you_label"))
+func (w *Window) layoutChatDate(gtx layout.Context, at time.Time) layout.Dimensions {
+	if at.IsZero() {
+		return layout.Dimensions{}
+	}
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	return layout.Inset{Top: 4, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return ui.Filled(gtx, ui.PanelFill(), 12, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 3, Bottom: 3, Left: 11, Right: 11}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					label := material.Caption(w.theme, at.Local().Format("02.01.2006"))
+					label.Color = ui.MessageStatusColor()
+					return label.Layout(leftToRight(gtx))
+				})
 			})
-		}
-		return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return w.chatBubbleCard(gtx, message, false, w.peerDisplayName(recipient))
 		})
+	})
+}
+
+func (w *Window) layoutChatBubble(gtx layout.Context, recipient domain.PeerIdentity, message service.DirectMessage, last bool) layout.Dimensions {
+	mine := message.Sender == w.snap.MyAddress
+	side, author := layout.W, w.peerDisplayName(recipient)
+	if mine {
+		side, author = layout.E, w.t("chat.you_label")
+	}
+	// Align against the entire list row, even when both bubbles are short.
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	return side.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		width := gtx.Constraints.Max.X
+		limit := width * 4 / 5
+		if message.Command == domain.DMCommandFileAnnounce || message.ReplyTo != "" {
+			limit = max(limit, width-gtx.Dp(24))
+		}
+		bubble := func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, limit)
+			return w.chatBubbleCard(gtx, message, mine, author)
+		}
+		if mine {
+			return bubble(gtx)
+		}
+		return layout.Flex{Alignment: layout.End, Gap: gtx.Dp(7)}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !last {
+					return layout.Spacer{Width: 30}.Layout(gtx)
+				}
+				return w.layoutPresenceAvatar(gtx, w.snap.NodeStatus, recipient, 30, 18)
+			}), layout.Rigid(bubble))
 	})
 }
 
@@ -6676,25 +6673,28 @@ func (w *Window) chatBubbleCard(gtx layout.Context, message service.DirectMessag
 		openMsgMenu(rc.pressCursor)
 	}
 
-	// Record the bubble content first to measure its size.
+	// Only plain text with a short receipt can share a line with its status.
+	inline := message.Command != domain.DMCommandFileAnnounce && !strings.Contains(message.Body, "\n") &&
+		(message.ReceiptStatus == "" || message.ReceiptStatus == "delivered" || message.ReceiptStatus == "seen")
 	macro := op.Record(gtx.Ops)
 	dims := w.kit().MessageBubble(gtx, ui.MessageBubble{
-		Mine:      isMine,
-		Quote:     w.bubbleQuote(message, isMine),
-		Header:    w.bubbleHeader(message, author, isMine, openMsgMenu),
-		Body:      w.bubbleBody(message, isMine),
-		Reactions: w.bubbleReactions(message),
-		Status:    w.bubbleStatus(message, isMine),
-		Highlight: w.msgHighlight.levelFor(messageRef(message)),
+		Mine:         isMine,
+		Quote:        w.bubbleQuote(message, isMine),
+		Menu:         w.bubbleMenu(message, openMsgMenu),
+		InlineStatus: inline,
+		Body:         w.bubbleBody(message, isMine),
+		Reactions:    w.bubbleReactions(message),
+		Status:       w.bubbleStatus(message, isMine),
+		Highlight:    w.msgHighlight.levelFor(messageRef(message)),
 	})
 	bubbleCall := macro.Stop()
 
 	// Create a clip area sized to the bubble so that event.Op is scoped
-	// exclusively to this message. Without this, widget.Border does not
-	// create an input clip and all message tags share the parent list's
+	// exclusively to this message. Without it, all message tags share the parent list's
 	// area, causing the wrong message to be selected on right-click.
 	defer clip.Rect(image.Rectangle{Max: dims.Size}).Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, rc)
+	semantic.DescriptionOp(author + " · " + message.Timestamp.Local().Format(chatTimestampLayout)).Add(gtx.Ops)
 	bubbleCall.Add(gtx.Ops)
 
 	return dims
@@ -6710,38 +6710,15 @@ func (w *Window) bubbleQuote(message service.DirectMessage, isMine bool) layout.
 	}
 }
 
-// bubbleHeader is the author, the timestamp and the "⋯" button.
-//
-// The author is Flexed with a single ellipsized line, so a long alias can never
-// push the timestamp or the button past the clip; the rigid trailing children
-// are measured first and always keep their space, landing the button in the
-// bubble's top-right corner.
-func (w *Window) bubbleHeader(message service.DirectMessage, author string, isMine bool, openMenu func(image.Point)) layout.Widget {
+// Keep a separate click target for touch and keyboard use. The message
+// text remains selectable and right-click/long press still cover the card.
+func (w *Window) bubbleMenu(message service.DirectMessage, openMenu func(image.Point)) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				label := material.Caption(w.theme, author)
-				label.Color = ui.MessageAuthorColor(isMine)
-				label.MaxLines = 1
-				return label.Layout(directedByContent(gtx, author))
-			}),
-			layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				label := material.Caption(w.theme, message.Timestamp.Local().Format(chatTimestampLayout))
-				label.Color = color.NRGBA{R: 160, G: 185, B: 220, A: 255}
-				return label.Layout(leftToRight(gtx))
-			}),
-			layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				// "⋯" — always-available touch path to the message menu
-				// (long-press is limited by Gio's pointer-grab threshold).
-				btn := w.msgMenuButton(messageRef(message))
-				for btn.Clicked(gtx) {
-					openMenu(w.menuAnchorForClick(btn, gtx))
-				}
-				return w.menuDotsButton(gtx, btn, ui.MessageStatusColor(), w.t("context.menu_button_message"))
-			}),
-		)
+		btn := w.msgMenuButton(messageRef(message))
+		for btn.Clicked(gtx) {
+			openMenu(w.menuAnchorForClick(btn, gtx))
+		}
+		return w.menuDotsButton(gtx, btn, ui.MessageStatusColor(), w.t("context.menu_button_message"))
 	}
 }
 
@@ -6799,36 +6776,49 @@ func (w *Window) bubbleReactions(message service.DirectMessage) layout.Widget {
 	}
 }
 
-// bubbleStatus is the line under the body: the protection mark at the left
-// and the delivery status at the right, and nil when the message has neither
-// — a classic incoming message, or a classic outgoing one whose status has
-// not come back yet.
+// A timestamp belongs to both sides. A delivery receipt belongs only to
+// our own messages. The mark is derived independently from the envelope.
 func (w *Window) bubbleStatus(message service.DirectMessage, isMine bool) layout.Widget {
-	return ui.MessageStatusRow(w.bubbleProtectionMark(message), w.bubbleDeliveryStatus(message, isMine))
+	delivery := w.bubbleDeliveryStatus(message, isMine)
+	right := delivery
+	if !message.Timestamp.IsZero() {
+		right = func(gtx layout.Context) layout.Dimensions {
+			clock := material.Caption(w.theme, message.Timestamp.Local().Format("15:04"))
+			clock.Color = ui.MessageStatusColor()
+			gtx = leftToRight(gtx)
+			if delivery == nil {
+				return clock.Layout(gtx)
+			}
+			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(5)}.Layout(gtx, layout.Rigid(clock.Layout), layout.Rigid(delivery))
+		}
+	}
+	return ui.MessageStatusRow(w.bubbleProtectionMark(message), right)
 }
 
-// bubbleDeliveryStatus is the delivery text under the caller's own messages,
-// and nil when there is nothing to say — an incoming message, or an outgoing
-// one whose status has not come back yet.
 func (w *Window) bubbleDeliveryStatus(message service.DirectMessage, isMine bool) layout.Widget {
 	if !isMine {
 		return nil
 	}
-	text, ok := messageStatusText(message, w.t)
+	status, ok := messageStatusText(message, w.t)
 	if !ok {
 		return nil
 	}
 	return func(gtx layout.Context) layout.Dimensions {
-		label := material.Caption(w.theme, text)
+		label := material.Caption(w.theme, status)
 		label.Color = ui.MessageStatusColor()
-		// Ticks and a timestamp: technical, and left to right everywhere.
+		if !message.DeliveredAt.Valid() {
+			switch message.ReceiptStatus {
+			case "queued", "retrying", string(domain.DeliveryStatusAwaitingKey):
+				label.Color = color.NRGBA{R: 255, G: 219, B: 141, A: 255}
+			case "failed", "expired", string(domain.DeliveryStatusUndeliverable):
+				label.Color = color.NRGBA{R: 255, G: 202, B: 196, A: 255}
+			}
+		}
 		return label.Layout(leftToRight(gtx))
 	}
 }
 
-// chatTimestampLayout is how every date in the chat is written: the bubble
-// header, the delivery line and the reply quote all use it, and a date that
-// changed shape between them would read as two different clocks.
+// Full timestamp for quotes, accessible labels and receipts on a different day.
 const chatTimestampLayout = "02.01.2006 15:04"
 
 // messageStatusText renders the delivery line for one outgoing message and
@@ -6841,19 +6831,26 @@ const chatTimestampLayout = "02.01.2006 15:04"
 // stays a pure function for tests.
 func messageStatusText(message service.DirectMessage, tr func(string, ...any) string) (string, bool) {
 	deliveredAt := func() string {
-		return message.DeliveredAt.Time().Local().Format(chatTimestampLayout)
+		at := message.DeliveredAt.Time().Local()
+		if sameChatDay(at, message.Timestamp) {
+			if at.Format("15:04") == message.Timestamp.Local().Format("15:04") {
+				return ""
+			}
+			return " " + at.Format("15:04")
+		}
+		return " " + at.Format(chatTimestampLayout)
 	}
 	switch {
 	case message.ReceiptStatus == "seen" && message.DeliveredAt.Valid():
-		return "✓✓ " + deliveredAt(), true
+		return "✓✓" + deliveredAt(), true
 	case message.ReceiptStatus == "seen":
 		return "✓✓", true
 	case message.ReceiptStatus == "delivered" && message.DeliveredAt.Valid():
-		return "✓ " + deliveredAt(), true
+		return "✓" + deliveredAt(), true
 	case message.ReceiptStatus == "delivered":
 		return "✓", true
 	case message.DeliveredAt.Valid():
-		return "✓ " + deliveredAt(), true
+		return "✓" + deliveredAt(), true
 	}
 	pending := map[string]string{
 		"queued":   "chat.status.queued",
@@ -7868,45 +7865,8 @@ func (w *Window) selectLanguage(code string) {
 	w.invalidate()
 }
 
-func (w *Window) card(gtx layout.Context, titleText string, rows []string, extras ...func(layout.Context) layout.Dimensions) layout.Dimensions {
-	inset := layout.UniformInset(unit.Dp(8))
-	return layoutPanel(gtx, inset, 0, func(gtx layout.Context) layout.Dimensions {
-		children := make([]layout.FlexChild, 0, len(rows)+len(extras)+2)
-		if strings.TrimSpace(titleText) != "" {
-			children = append(children,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					label := material.Label(w.theme, unit.Sp(16), titleText)
-					label.Color = color.NRGBA{R: 255, G: 255, B: 255, A: 255}
-					return label.Layout(gtx)
-				}),
-				layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-			)
-		}
-
-		for _, row := range rows {
-			text := row
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				label := material.Body2(w.theme, text)
-				label.Color = color.NRGBA{R: 196, G: 205, B: 218, A: 255}
-				return label.Layout(gtx)
-			}))
-			children = append(children, layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout))
-		}
-
-		for _, extra := range extras {
-			children = append(children, layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout))
-			children = append(children, layout.Rigid(extra))
-		}
-
-		return layout.Flex{
-			Axis: layout.Vertical,
-		}.Layout(gtx, children...)
-	})
-}
-
 func layoutPanel(gtx layout.Context, inset layout.Inset, cornerRadius unit.Dp, body layout.Widget) layout.Dimensions {
-	// Paint only the measured height so rigid panels such as the composer
-	// end at their content even when the maximum height is much larger.
+	// Paint the measured height instead of the maximum offered height.
 	macro := op.Record(gtx.Ops)
 	dims := inset.Layout(gtx, body)
 	contentOps := macro.Stop()

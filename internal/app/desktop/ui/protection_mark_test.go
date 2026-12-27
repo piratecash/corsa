@@ -36,7 +36,7 @@ func statusRowBounds(t *testing.T, row layout.Widget, width int, direction syste
 		Ops:         new(op.Ops),
 		Source:      router.Source(),
 		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
-		Constraints: layout.Constraints{Max: image.Pt(width, 100)},
+		Constraints: layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, 100)},
 		Locale:      system.Locale{Direction: direction},
 	}
 	dims := row(gtx)

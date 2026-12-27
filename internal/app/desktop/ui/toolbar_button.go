@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"image"
 	"image/color"
 
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -54,6 +56,17 @@ type ToolbarButtonOpts struct {
 	// Active is true while the surface the button owns is open, which paints
 	// it like a selected tab.
 	Active bool
+}
+
+// ToolbarButtonWidth measures the translated label without handling any clicks.
+func (k Kit) ToolbarButtonWidth(gtx layout.Context, opts ToolbarButtonOpts) int {
+	gtx.Constraints.Min = image.Point{}
+	m := op.Record(gtx.Ops)
+	label := material.Label(k.Theme, toolbarButtonTextSp, opts.Label)
+	label.MaxLines = 1
+	width := label.Layout(gtx).Size.X
+	m.Stop()
+	return width + 2*gtx.Dp(toolbarButtonPaddingXDp) + gtx.Dp(toolbarButtonGapDp) + gtx.Dp(toolbarButtonIconDp)
 }
 
 // ToolbarButton fits its content and centers it when the caller sets a minimum width.

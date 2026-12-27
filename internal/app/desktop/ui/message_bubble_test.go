@@ -96,10 +96,10 @@ func TestMessageBubbleCapsItsWidth(t *testing.T) {
 	}
 }
 
-// Which side of the chat a bubble sits on is the list's business; what the
-// bubble itself changes with the sender is the border and the author colour,
-// and nothing else.
 func TestMessageBubbleColoursDifferBySender(t *testing.T) {
+	if MessageBubbleFill(true) == MessageBubbleFill(false) {
+		t.Error("incoming and outgoing fills must differ")
+	}
 	if MessageBubbleBorder(true) == MessageBubbleBorder(false) {
 		t.Fatal("both senders draw the same border, so nothing tells them apart")
 	}
@@ -174,6 +174,68 @@ func TestAHighlightIsTheBubblesOwnColourAtPartialOpacity(t *testing.T) {
 		// light: it must not wrap the alpha byte round to nothing.
 		if over, ok := MessageBubbleHighlight(mine, 4); !ok || over != full {
 			t.Fatalf("mine=%v: strength 4 gives %v, want the peak %v", mine, over, full)
+		}
+	}
+}
+
+func TestBubbleFitsInlineOrWrapsWithoutReplayingWidgets(t *testing.T) {
+	for _, width := range []int{180, 400} {
+		calls := 0
+		slot := func(w int) layout.Widget {
+			return func(gtx layout.Context) layout.Dimensions {
+				calls++
+				return layout.Dimensions{Size: image.Pt(w, 20)}
+			}
+		}
+		size := testKit(t).MessageBubble(testGtx(width, 400, 1), MessageBubble{
+			Body: slot(90), Status: MessageStatusRow(slot(20), slot(52)), Menu: slot(24), InlineStatus: true,
+		}).Size
+		if size.X > width || calls != 4 || (size.Y > 40) != (width == 180) {
+			t.Errorf("available %d: size %v, widget layouts %d", width, size, calls)
+		}
+	}
+}
+
+func TestFileActionsWrapBeforeClipping(t *testing.T) {
+	for _, tc := range []struct{ width, height int }{{360, 24}, {210, 54}, {128, 84}} {
+		slot := func(w int) layout.Widget {
+			return func(gtx layout.Context) layout.Dimensions {
+				if gtx.Constraints.Max.X < w {
+					t.Error("button width lost to a preceding button")
+				}
+				return layout.Dimensions{Size: image.Pt(w, 24)}
+			}
+		}
+		size := WrapActions(testGtx(tc.width, 200, 1), 6, slot(114), slot(60), slot(90)).Size
+		if size.X > tc.width || size.Y != tc.height {
+			t.Errorf("available %d: size %v", tc.width, size)
+		}
+	}
+}
+
+func TestReactionsShareFileFooterWithStatusAndMenu(t *testing.T) {
+	kit := testKit(t)
+	slot := func(size image.Point) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions {
+			return layout.Dimensions{Size: gtx.Constraints.Constrain(size)}
+		}
+	}
+	for _, width := range []int{310, 520} {
+		file := MessageBubble{
+			Body:   slot(image.Pt(290, 76)),
+			Status: MessageStatusRow(nil, slot(image.Pt(36, 16))),
+			Menu:   slot(image.Pt(24, 28)),
+		}
+		bare := kit.MessageBubble(testGtx(width, 400, 1), file).Size
+		file.Reactions = slot(image.Pt(48, 22))
+		reacted := kit.MessageBubble(testGtx(width, 400, 1), file).Size
+		if reacted != bare {
+			t.Errorf("one reaction added a row or widened the file: %v → %v", bare, reacted)
+		}
+		file.Reactions = slot(image.Pt(270, 22))
+		dense := kit.MessageBubble(testGtx(width, 400, 1), file).Size
+		if dense.X > bare.X || dense.Y <= reacted.Y {
+			t.Errorf("crowded reactions should wrap within the file width: %v", dense)
 		}
 	}
 }

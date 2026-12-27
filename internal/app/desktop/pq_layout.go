@@ -1,13 +1,12 @@
 package desktop
 
 import (
-	"image"
 	"image/color"
 	"strings"
 
 	"gioui.org/io/event"
 	"gioui.org/layout"
-	"gioui.org/op/clip"
+	"gioui.org/op"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
@@ -168,10 +167,24 @@ func (w *Window) queueWaitingCaption(peer domain.PeerIdentity) string {
 func (w *Window) msgMenuProtectionNotes(gtx layout.Context, message service.DirectMessage) layout.Dimensions {
 	me := w.snap.MyAddress
 	notes := messageProtectionNotes(message, me, w.contactProtectionView(conversationPeer(message, me)))
-	if len(notes) == 0 {
+	rows := make([]layout.FlexChild, 0, len(notes)+2)
+	if !message.Timestamp.IsZero() {
+		author := w.peerDisplayName(message.Sender)
+		if message.Sender == me {
+			author = w.t("chat.you_label")
+		}
+		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			label := material.Caption(w.theme, author+" · "+message.Timestamp.Local().Format(chatTimestampLayout))
+			label.Color = ui.MessageAuthorColor(message.Sender == me)
+			return inkAlignedLabel(gtx, label)
+		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			label := w.chatAddressLabel(conversationPeer(message, me).String())
+			return inkAlignedLabel(leftToRight(gtx), label)
+		}))
+	}
+	if len(rows) == 0 && len(notes) == 0 {
 		return layout.Dimensions{}
 	}
-	rows := make([]layout.FlexChild, 0, len(notes))
 	for _, key := range notes {
 		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -219,6 +232,9 @@ func (w *Window) peerMenuProtectionLines(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{}
 	}
 	lines := contactProtectionLines(*view)
+	if view.KeyVerified {
+		lines = append(lines, pqContactLine{key: "pq.release.key_verified"})
+	}
 	if len(lines) == 0 {
 		return layout.Dimensions{}
 	}
@@ -293,42 +309,44 @@ func (w *Window) layoutQueuePlaque(gtx layout.Context) layout.Dimensions {
 	if plaque.sendingOff {
 		text = w.t("chat.pq_plaque.disabled")
 	}
-	button := func(btn *widget.Clickable, label string, variant ui.ButtonVariant) layout.FlexChild {
-		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				style := w.kit().TextButton(btn, label, variant)
-				style.Inset = layout.Inset{Top: unit.Dp(2), Bottom: unit.Dp(2), Left: unit.Dp(6), Right: unit.Dp(6)}
-				return style.Layout(gtx)
-			})
-		})
+	label := material.Caption(w.theme, text)
+	label.Color = pqWaitingColor()
+	button := func(btn *widget.Clickable, title string, variant ui.ButtonVariant) layout.Widget {
+		style := w.kit().TextButton(btn, title, variant)
+		style.Inset = layout.Inset{Top: 2, Bottom: 2, Left: 6, Right: 6}
+		return style.Layout
 	}
-	children := []layout.FlexChild{
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			label := material.Caption(w.theme, text)
-			label.Color = pqWaitingColor()
-			return label.Layout(gtx)
-		}),
-	}
+	var actions []layout.Widget
 	if !plaque.sendingOff {
 		if plaque.sendOffered {
-			children = append(children, button(&w.pq.plaqueSend, w.t("context.send_without_pq"), ui.ButtonPrimary))
+			actions = append(actions, button(&w.pq.plaqueSend, w.t("context.send_without_pq"), ui.ButtonPrimary))
 		}
-		children = append(children, button(&w.pq.plaqueDetails, w.t("chat.pq_plaque.details"), ui.ButtonSecondary))
+		actions = append(actions, button(&w.pq.plaqueDetails, w.t("chat.pq_plaque.details"), ui.ButtonSecondary))
 	}
-	return layout.Inset{Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Stack{}.Layout(gtx,
-			layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-				defer clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, gtx.Dp(unit.Dp(6))).Push(gtx.Ops).Pop()
-				paint.ColorOp{Color: color.NRGBA{R: 52, G: 44, B: 30, A: 255}}.Add(gtx.Ops)
-				paint.PaintOp{}.Add(gtx.Ops)
-				return layout.Dimensions{Size: gtx.Constraints.Min}
-			}),
-			layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-				return layout.UniformInset(unit.Dp(6)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, children...)
-				})
-			}),
-		)
+	return layoutComposerNotice(gtx, color.NRGBA{R: 52, G: 44, B: 30, A: 255}, func(gtx layout.Context) layout.Dimensions {
+		if len(actions) == 0 {
+			return label.Layout(gtx)
+		}
+		// Keep the actions together below the notice when side by side
+		// would squeeze the explanation into a column of single words.
+		measure := gtx
+		measure.Constraints.Min.X = 0
+		m := op.Record(gtx.Ops)
+		dims := ui.WrapActions(measure, 4, actions...)
+		draw := m.Stop()
+		controls := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			draw.Add(gtx.Ops)
+			return dims
+		})
+		m = op.Record(gtx.Ops)
+		labelWidth := label.Layout(measure).Size.X
+		m.Stop()
+		if labelWidth+gtx.Dp(4)+dims.Size.X > gtx.Constraints.Max.X {
+			return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(4)}.Layout(gtx,
+				layout.Rigid(label.Layout), controls)
+		}
+		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(4)}.Layout(gtx,
+			layout.Flexed(1, label.Layout), controls)
 	})
 }
 

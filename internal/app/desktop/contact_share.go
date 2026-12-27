@@ -33,6 +33,7 @@ func (w *Window) handleIdentityPanelOpen(gtx layout.Context) {
 			w.router.SetSendStatus(w.t("status.contact_share_failed", err.Error()))
 			return
 		}
+		w.noteChatHeaderActivation(gtx, &w.chatIdentityButton)
 		w.showIdentityPanel(&w.chatIdentityButton, peer, link, qr)
 		w.touchKbd.cancelPendingShow()
 		gtx.Execute(key.FocusCmd{})

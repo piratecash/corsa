@@ -452,38 +452,36 @@ Neither the modal card's shadow nor the popup's is implemented. Gio has no
 box-shadow primitive, and faking one with stacked translucent rectangles draws
 over the backdrop and reads worse than its absence.
 
-**Message bubble** (`message_bubble.go`) is the frame around one chat message
-and, above all, the ORDER of the five things it can hold: reply quote, header,
-body, reaction chips, status line, with 4/4/8/6dp between them. It used to
-be a sequence of appends inside one 180-line function, where a fifth part could
-be added in four places and three of them would have looked almost right. A
-slot the caller leaves nil takes its spacer with it, so a message with no
-reactions pays nothing for the slot. What goes IN the slots stays with the
-screen: the quote resolves a unique message reference by ID, the body may be a
-file card, the status line reads delivery receipts. Only the border colour and the author
-colour follow the sender; which side of the chat the bubble sits on is the
-list's business, not the bubble's. The one thing that is not a slot is
-`Highlight`, a level from 0 to 1 that fills the bubble with its own border
-colour at a fraction of that colour's opacity — no new colour, the message lit
-rather than repainted. It is a level and not a flag because the only thing that
-ever sets it is a fade, and a caller holding a flag would have to own the
-fade's colours to animate it. This is not the general fill proposed in
-`docs/design/CHANGES-reactions.md` §4 and does not decide it.
+**Chat layout.** Below 600 dp, Back switches between the chat and the contact
+list. In the two-pane layout My identity stays above the list. The network
+status and console stay under the editor, leaving the full left column for
+contacts. The console button sits beside the network badge whenever the
+translated label and counters fit, even in a single pane. One wallpaper spans
+the header, history, composer and footer. Status and PQ notices have separate fills.
+Both headers show the contact title and presence.
+PQ and ID share one rounded outline with separate targets. The full ID stays
+on one line when it fits. On narrower screens the middle is replaced with
+an ellipsis. Tap the address to open the full contact card. The PQ button opens the contact menu and reflects the stored
+key state, including conflicts, downgrade and waiting. Check the individual
+message's protection mark and menu for the encryption actually used.
 
-**Status line** (`ui.MessageStatusRow`, `message_bubble.go`) is the bubble's
-last slot: the protection mark at the left edge and the delivery status (ticks,
-time, `queued`/`sent`/…) at the right, either part optional. The row is a
-horizontal flex — `Rigid(mark)`, `Flexed(1)`, `Rigid(status)` — so it spans the
-bubble, which is always as wide as its header, and the empty middle pushes the
-status to the right edge. That is a visible change: the status used to sit at
-the LEFT edge, because the bubble's vertical flex passes no minimum width and a
-`layout.E` around it had nothing to align against. The row is laid out left to
-right in every locale, the Arabic build included: it is technical text, like
-the ticks it carries, and the mark stays on the left. When both parts are
-absent the row is nil, and the bubble drops the 6dp gap with it — a classic
-incoming message has neither (an incoming message has no delivery status), so
-it looks exactly as it did before the mark existed. An outgoing message has a
-row when it has a status OR a mark; an incoming one only when it has a mark.
+**Message bubble** (`message_bubble.go`). Incoming bubbles sit on the left,
+outgoing on the right. Their fill, border and small lower corner identify
+the sender. A regular text bubble uses up to 80% of the row and 520 dp.
+Quotes and file cards can take more of a narrow row. File actions wrap to
+keep the buttons accessible. The quote, optional header, selectable body
+or attachment and reaction chips stay in order. The status and menu fit
+beside short text or move below it. Reactions share the footer with the status
+and menu when they fit. Crowded rows wrap within the file card width.
+Each widget handles input once, even when measuring whether the content
+fits. A reply jump still highlights the destination over the normal fill.
+
+**Status line** (`ui.MessageStatusRow`). The layer count, message time and
+outgoing receipt run left to right in all locales. A receipt in the same
+minute shows only ticks. Later receipts show their time, plus the date on
+a different local day. Day labels and unread dividers are part of the
+following message row so the list indices still match the message indices.
+The message menu includes the author, timestamp and full contact ID.
 
 **Protection mark** (`protection_mark.go`; the mapping in
 `desktop/message_protection.go`) says that a message was read under more than
@@ -1749,7 +1747,7 @@ The node-owned sources are the durable `last_online_at` on the contact and the `
 
 A timestamp in the future is refused on the way in — the sender is the one party who gains from appearing recently online. Refusing a row never refuses the conversation: the chatlog query skips future rows while still returning the honest message behind them, so a forged date costs the forger their own last-online line rather than erasing it.
 
-The node writes `last_online_at` at most once per contact per minute on the DM path. Persisting means marshalling every contact and rewriting the trust file, and an inbound DM — including the retries and re-gossips that arrive before the dedup gate — would otherwise buy one of those each. The durable value only has to survive a restart, so a minute of resolution costs nothing there, while the running sidebar still learns of every arrival through `identity.presence.observed`. Today is shown as local `HH:MM`, then “Yesterday”, a localized plural phrase for 2–6 calendar days, and a locale-specific short date. On compact rows the visual timestamp is hidden before it can steal space from the contact name, while accessibility keeps the full value. The clickable contact row emits one authoritative description (“Online”, “Last online: …”, or an unknown-status combination), so child avatar and timestamp operations cannot overwrite each other. This avatar/timestamp treatment is scoped to contact rows; the compact chat header keeps its small reachability dot.
+The node writes `last_online_at` at most once per contact per minute on the DM path. Persisting means marshalling every contact and rewriting the trust file, and an inbound DM — including the retries and re-gossips that arrive before the dedup gate — would otherwise buy one of those each. The durable value only has to survive a restart, so a minute of resolution costs nothing there, while the running sidebar still learns of every arrival through `identity.presence.observed`. Today is shown as local `HH:MM`, then “Yesterday”, a localized plural phrase for 2–6 calendar days, and a locale-specific short date. On compact rows the visual timestamp is hidden before it can steal space from the contact name, while accessibility keeps the full value. The clickable contact row emits one authoritative description (“Online”, “Last online: …”, or an unknown-status combination), so child avatar and timestamp operations cannot overwrite each other. The chat header uses the same presence avatar and a localized status.
 
 ### Counted phrases (plural forms)
 
@@ -2359,37 +2357,39 @@ hover: компонент, скопированный на глаз, — это 
 Тени карточки модалки и попапа не реализованы. В Gio нет примитива box-shadow,
 а имитация слоями рисуется поверх подложки и выглядит хуже, чем её отсутствие.
 
-**Пузырь сообщения** (`message_bubble.go`) — рамка вокруг одного сообщения и,
-главное, ПОРЯДОК пяти его частей: цитата, шапка, тело, чипы реакций, строка
-статуса, с промежутками 4/4/8/6dp. Раньше это была череда append внутри
-функции на 180 строк, где пятую часть можно было вставить в четыре разных
-места, и три из них выглядели бы почти правильно. Слот, оставленный nil,
-забирает с собой и свой отступ, поэтому сообщение без реакций за слот не
-платит. Что именно лежит В слотах — дело экрана: цитата разрешает единственный
-ref сообщения по ID, телом может быть карточка файла, строка статуса читает квитанции. От
-отправителя зависят только цвет рамки и цвет автора; на какой стороне чата
-стоит пузырь — дело списка, а не пузыря. Единственное, что не является слотом,
-— `Highlight`, уровень от 0 до 1: он заливает пузырь его же цветом рамки на
-часть её непрозрачности — нового цвета не вводится, сообщение подсвечивается, а
-не перекрашивается. Именно уровень, а не флаг, потому что единственное, что его
-ставит, — затухание, и вызывающему с флагом пришлось бы владеть цветами
-затухания, чтобы его анимировать. Это не общая заливка из §4
-`docs/design/CHANGES-reactions.md` и её не решает.
+**Компоновка чата.** При ширине меньше 600 dp кнопка «Назад» возвращает
+из чата к контактам. В двухколоночном режиме «Мой identity» остаётся над
+списком. Статус сети и консоль находятся под редактором, контакты занимают
+всю высоту слева. Кнопка консоли и статус сети стоят рядом, если ширины
+хватает для переведённой надписи и счётчиков, даже в режиме одного чата.
+Шапка, история, поле ввода и панель сети лежат на общем фоне. У статуса
+отправки и уведомления PQ отдельные подложки.
+В шапке видны название чата и статус контакта.
+У PQ и ID общая рамка и отдельные области нажатия. Полный ID показывается
+в одну строку, когда хватает места. На узком экране многоточие заменяет
+середину адреса. Нажатие на адрес открывает полную карточку. Кнопка PQ открывает меню контакта и отражает состояние
+ключа, включая конфликты, понижение версии и ожидание. Защиту конкретного
+сообщения показывают значок слоёв и меню этого сообщения.
 
-**Строка статуса** (`ui.MessageStatusRow`, `message_bubble.go`) — последний
-слот пузыря: значок защиты у левого края и статус доставки (галочки, время,
-`в очереди`/`отправлено`/…) у правого, любая из частей необязательна. Строка —
-горизонтальный flex `Rigid(значок)`, `Flexed(1)`, `Rigid(статус)`, поэтому она
-тянется на всю ширину пузыря (а пузырь всегда шириной с шапку), и пустая
-середина прижимает статус к правому краю. Это видимое изменение: раньше статус
-стоял у ЛЕВОГО края — вертикальный flex пузыря не передаёт минимальную ширину,
-и `layout.E` вокруг статуса было не к чему выравнивать. Строка раскладывается
-слева направо в любой локали, включая арабскую: это технический текст, как
-галочки в ней, и значок остаётся слева. Если обеих частей нет, строка — nil, и
-пузырь убирает вместе с ней отступ 6dp: у классического входящего нет ни того,
-ни другого (статуса доставки у входящих нет), и он выглядит ровно как до
-появления значка. У своего сообщения строка есть, если есть статус ИЛИ значок;
-у входящего — только если есть значок.
+**Пузырь сообщения** (`message_bubble.go`). Входящие сообщения выровнены
+слева, исходящие справа. Их различают заливка, рамка и форма нижнего угла.
+Ширина обычного текста ограничена 80% строки и 520 dp. Цитаты и файлы могут
+занять больше места на узком экране. Кнопки действий с файлом переносятся
+на следующую строку. Внутри идут цитата, необязательная шапка, выделяемый
+текст или карточка вложения, затем реакции. Статус и меню располагаются
+рядом с коротким текстом или под ним. Реакции помещаются в строку статуса,
+пока хватает места. Если их много, они переносятся в пределах ширины
+карточки файла. При измерении каждый компонент
+обрабатывает ввод один раз. Переход по цитате подсвечивает сообщение
+поверх обычной заливки.
+
+**Строка статуса** (`ui.MessageStatusRow`). Число слоёв, время сообщения и
+квитанция исходящего читаются слева направо во всех локалях. При доставке
+в ту же минуту остаются только галочки. В остальных случаях видны время
+доставки и дата, если локальный день отличается. Дата и разделитель
+непрочитанных входят в строку следующего сообщения, поэтому индексы списка
+совпадают с индексами сообщений. Меню показывает автора, дату и время,
+полный ID собеседника.
 
 **Значок защиты** (`protection_mark.go`; отображение — в
 `desktop/message_protection.go`) говорит, что сообщение прочитано из-под
@@ -3644,7 +3644,7 @@ Sidebar сразу начинается с карточки «Мой identity»:
 
 Время в будущем отвергается на входе — отправитель единственный, кому выгодно выглядеть недавно онлайн. Отказ от строки никогда не означает отказа от диалога: запрос chatlog пропускает будущие строки, но возвращает честное сообщение за ними, поэтому подделка стоит подделывающему его собственной строки last-online, а не стирает её.
 
-Нода пишет `last_online_at` не чаще одного раза на контакт в минуту на DM-пути. Запись означает маршалинг всех контактов и перезапись trust-файла, а входящий DM — включая ретраи и повторный gossip, приходящие до гейта дедупликации — покупал бы по такой записи каждый. Durable-значению достаточно пережить рестарт, поэтому минутное разрешение там ничего не стоит, а работающий сайдбар всё равно узнаёт о каждом приходе через `identity.presence.observed`. Сегодняшнее время отображается локальным `HH:MM`, затем используются «Вчера», локализованная plural-форма для 2–6 календарных дней и соответствующая локали короткая дата. В компактной строке визуальный timestamp скрывается раньше, чем начнёт отнимать место у имени; accessibility по-прежнему получает полное значение. Clickable-строка контакта публикует одно итоговое описание («Онлайн», «Последний раз онлайн: …» либо комбинацию с неизвестным статусом), поэтому дочерние avatar/timestamp операции не затирают друг друга. Такой аватар и timestamp применяются только к строкам контактов; компактный заголовок чата сохраняет маленькую точку достижимости.
+Нода пишет `last_online_at` не чаще одного раза на контакт в минуту на DM-пути. Запись означает маршалинг всех контактов и перезапись trust-файла, а входящий DM — включая ретраи и повторный gossip, приходящие до гейта дедупликации — покупал бы по такой записи каждый. Durable-значению достаточно пережить рестарт, поэтому минутное разрешение там ничего не стоит, а работающий сайдбар всё равно узнаёт о каждом приходе через `identity.presence.observed`. Сегодняшнее время отображается локальным `HH:MM`, затем используются «Вчера», локализованная plural-форма для 2–6 календарных дней и соответствующая локали короткая дата. В компактной строке визуальный timestamp скрывается раньше, чем начнёт отнимать место у имени; accessibility по-прежнему получает полное значение. Clickable-строка контакта публикует одно итоговое описание («Онлайн», «Последний раз онлайн: …» либо комбинацию с неизвестным статусом), поэтому дочерние avatar/timestamp операции не затирают друг друга. В шапке чата видны тот же аватар присутствия и локализованный статус.
 
 ### Архитектура RPC
 

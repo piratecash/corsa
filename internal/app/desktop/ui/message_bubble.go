@@ -10,7 +10,6 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
-	"gioui.org/widget"
 )
 
 // message_bubble.go is the frame around one chat message: its border, its
@@ -33,7 +32,7 @@ const (
 	// A message line longer than this is harder to read, not easier.
 	MessageBubbleMaxWidthDp = unit.Dp(520)
 	// messageBubbleRadiusDp rounds the border.
-	messageBubbleRadiusDp = unit.Dp(8)
+	messageBubbleRadiusDp = unit.Dp(16)
 	// messageBubbleInsetDp is the air between the border and the content.
 	messageBubbleInsetDp = unit.Dp(10)
 
@@ -45,13 +44,14 @@ const (
 	messageBubbleStatusGapDp    = unit.Dp(6)
 )
 
-// MessageBubbleBorder is the only colour a bubble carries. The design leaves
-// the inside unfilled: mine and theirs differ by this line and by which side of
-// the chat they sit on.
-//
-// A light fill behind each is proposed in docs/design/CHANGES-reactions.md §4
-// and deliberately not taken — it is the product owner's call, and taking it
-// here would make a layout round decide a visual question.
+// MessageBubbleFill and the small corner both identify the author.
+func MessageBubbleFill(mine bool) color.NRGBA {
+	if mine {
+		return color.NRGBA{R: 0x25, G: 0x4d, B: 0x88, A: 255}
+	}
+	return color.NRGBA{R: 0x1d, G: 0x29, B: 0x39, A: 255}
+}
+
 func MessageBubbleBorder(mine bool) color.NRGBA {
 	if mine {
 		return color.NRGBA{R: 0x4a, G: 0x6d, B: 0xb0, A: 255}
@@ -62,17 +62,6 @@ func MessageBubbleBorder(mine bool) color.NRGBA {
 // MessageBubbleHighlight is the fill behind a bubble the reader was SENT to —
 // the message a reply quote points at — and the second return says whether
 // there is anything to paint at all.
-//
-// It is the bubble's own border colour at a fraction of its opacity, so no new
-// colour enters the palette: the message reads as itself, lit. This is not the
-// general fill proposed in docs/design/CHANGES-reactions.md §4 and does not
-// decide it — that one distinguishes mine from theirs on every bubble and is
-// still the product owner's call; this one marks exactly one message and fades.
-//
-// The two peaks differ because the two borders are not equally bright: the blue
-// of a sent message carries at a lower alpha than the grey of a received one,
-// and matching the numbers rather than the appearance left one side looking
-// washed out beside the other.
 func MessageBubbleHighlight(mine bool, strength float32) (color.NRGBA, bool) {
 	if strength <= 0 {
 		return color.NRGBA{}, false
@@ -92,9 +81,7 @@ func MessageBubbleHighlight(mine bool, strength float32) (color.NRGBA, bool) {
 	return fill, true
 }
 
-// MessageAuthorColor is the author name in the bubble's header. The timestamp
-// and the "⋯" button beside it are the same on both sides; only the name
-// changes.
+// MessageAuthorColor identifies the author in the message menu.
 func MessageAuthorColor(mine bool) color.NRGBA {
 	if mine {
 		return color.NRGBA{R: 0xad, G: 0xcd, B: 0xff, A: 255}
@@ -102,13 +89,12 @@ func MessageAuthorColor(mine bool) color.NRGBA {
 	return color.NRGBA{R: 0xa2, G: 0xb0, B: 0xc4, A: 255}
 }
 
-// MessageStatusColor is the delivery line under the caller's own messages, and
-// the "⋯" button in every bubble's header.
+// MessageStatusColor is shared by the time, receipt, protection mark and menu.
 func MessageStatusColor() color.NRGBA {
-	return color.NRGBA{R: 0x6e, G: 0x82, B: 0xa0, A: 180}
+	return color.NRGBA{R: 0xbd, G: 0xd2, B: 0xee, A: 255}
 }
 
-// MessageBubble is one message's frame and its five slots, top to bottom.
+// MessageBubble holds the ordered content and the trailing controls.
 type MessageBubble struct {
 	// Mine picks the border and the author colour. Which SIDE of the chat the
 	// bubble sits on is the caller's — it is a property of the list, not of the
@@ -117,8 +103,7 @@ type MessageBubble struct {
 	// Quote is the reply block, drawn above the header. nil when the message
 	// answers nothing.
 	Quote layout.Widget
-	// Header is the author, the timestamp and the menu button. Always present:
-	// every message has all three.
+	// Header is optional in a one-to-one conversation.
 	Header layout.Widget
 	// Body is the message text or the file card. Always present.
 	Body layout.Widget
@@ -130,6 +115,9 @@ type MessageBubble struct {
 	// protection mark and the delivery status. nil when the message has
 	// neither, which drops the gap above it.
 	Status layout.Widget
+	// Menu stays reachable on touch even for a short one-line text.
+	Menu         layout.Widget
+	InlineStatus bool
 	// Highlight fills the bubble, 0 for none and 1 for the full strength of
 	// MessageBubbleHighlight. It is a level rather than a flag because the
 	// only thing that sets it is a fade, and a caller holding a flag would
@@ -141,62 +129,111 @@ type MessageBubble struct {
 func (k Kit) MessageBubble(gtx layout.Context, bubble MessageBubble) layout.Dimensions {
 	gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(MessageBubbleMaxWidthDp))
 
-	border := widget.Border{
-		Color:        MessageBubbleBorder(bubble.Mine),
-		CornerRadius: messageBubbleRadiusDp,
-		Width:        unit.Dp(1),
-	}
-	return border.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		// The content is recorded before it is added so the fill can go
-		// UNDER it: a bubble is sized by what it holds, and the fill needs
-		// that size. A Stack.Expanded would take the size from the
-		// constraints instead, which is the whole column, not the bubble.
-		content := op.Record(gtx.Ops)
-		dims := layout.UniformInset(messageBubbleInsetDp).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, messageBubbleSlots(bubble)...)
-		})
-		call := content.Stop()
-
-		// Filling the whole rectangle, border included: widget.Border paints
-		// its stroke AFTER this closure returns, so the line is drawn over
-		// the fill's edge rather than beside it.
-		if fill, ok := MessageBubbleHighlight(bubble.Mine, bubble.Highlight); ok {
-			area := clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(messageBubbleRadiusDp)).Push(gtx.Ops)
-			paint.Fill(gtx.Ops, fill)
-			area.Pop()
-		}
-		call.Add(gtx.Ops)
-		return dims
+	gtx.Constraints.Min.X = 0
+	content := op.Record(gtx.Ops)
+	pad := layout.Inset{Top: 6, Bottom: 6, Left: messageBubbleInsetDp, Right: messageBubbleInsetDp}
+	dims := pad.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return bubbleContent(gtx, bubble)
 	})
+	call := content.Stop()
+	radius := min(gtx.Dp(messageBubbleRadiusDp), dims.Size.X/2, dims.Size.Y/2)
+	frame := clip.UniformRRect(image.Rectangle{Max: dims.Size}, radius)
+	if bubble.Mine {
+		frame.SE = min(radius, gtx.Dp(4))
+	} else {
+		frame.SW = min(radius, gtx.Dp(4))
+	}
+	area := frame.Push(gtx.Ops)
+	paint.Fill(gtx.Ops, MessageBubbleFill(bubble.Mine))
+	if fill, ok := MessageBubbleHighlight(bubble.Mine, bubble.Highlight); ok {
+		paint.Fill(gtx.Ops, fill)
+	}
+	area.Pop()
+	paint.FillShape(gtx.Ops, MessageBubbleBorder(bubble.Mine), clip.Stroke{Path: frame.Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+	call.Add(gtx.Ops)
+	return dims
 }
 
-// messageBubbleSlots turns the five slots into flex children, dropping the ones
-// the caller left nil along with the spacer that would have preceded them.
+// Record each interactive widget just once. Re-measuring a selectable, menu
+// button or file card would also drain its events a second time.
+func bubbleContent(gtx layout.Context, bubble MessageBubble) layout.Dimensions {
+	record := func(gtx layout.Context, widget layout.Widget) (image.Point, op.CallOp) {
+		m := op.Record(gtx.Ops)
+		dims := widget(gtx)
+		return dims.Size, m.Stop()
+	}
+	place := func(x, y int, call op.CallOp) {
+		defer op.Offset(image.Pt(x, y)).Push(gtx.Ops).Pop()
+		call.Add(gtx.Ops)
+	}
+
+	body, drawBody := record(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, messageBubbleSlots(bubble)...)
+	})
+	// A reaction replaces the text as the left side of the final line.
+	// Keep the card above it at its original width.
+	left, drawLeft := body, drawBody
+	top := 0
+	inline := bubble.InlineStatus && bubble.Quote == nil && bubble.Header == nil
+	lineLimit := gtx.Constraints.Max.X
+	if bubble.Reactions != nil {
+		drawBody.Add(gtx.Ops)
+		top = body.Y + gtx.Dp(messageBubbleReactionsGapDp)
+		chips := gtx
+		if !inline {
+			// A file or quote should not get wider when someone reacts.
+			lineLimit = min(lineLimit, body.X)
+			chips.Constraints.Max.X = lineLimit
+		}
+		left, drawLeft = record(chips, bubble.Reactions)
+		inline = true
+	}
+
+	size := image.Pt(max(body.X, left.X), top+left.Y)
+	if bubble.Status == nil && bubble.Menu == nil {
+		place(0, top, drawLeft)
+		return layout.Dimensions{Size: size}
+	}
+	menu, drawMenu := record(gtx, optionalWidget(bubble.Menu))
+	gtx.Constraints.Max.X = max(0, gtx.Constraints.Max.X-menu.X)
+	if !inline {
+		gtx.Constraints.Min.X = max(0, body.X-menu.X)
+	}
+	status, drawStatus := record(gtx, optionalWidget(bubble.Status))
+	width, height := status.X+menu.X, max(status.Y, menu.Y)
+	combined := left.X + gtx.Dp(10) + width
+	if inline && combined <= lineLimit {
+		if bubble.Reactions != nil {
+			top = body.Y + gtx.Dp(messageBubbleStatusGapDp)
+		}
+		size.X = max(size.X, combined)
+		rowHeight := max(left.Y, height)
+		size.Y = top + rowHeight
+		top += (rowHeight - left.Y) / 2
+		height = rowHeight
+	} else {
+		size.X = max(size.X, width)
+		size.Y += gtx.Dp(messageBubbleStatusGapDp) + height
+	}
+	place(0, top, drawLeft)
+	place(size.X-width, size.Y-height+(height-status.Y)/2, drawStatus)
+	place(size.X-menu.X, size.Y-height+(height-menu.Y)/2, drawMenu)
+	return layout.Dimensions{Size: size}
+}
+
+// The content slots precede the status and menu. Omit gaps for missing slots.
 func messageBubbleSlots(bubble MessageBubble) []layout.FlexChild {
-	children := make([]layout.FlexChild, 0, 9)
+	children := make([]layout.FlexChild, 0, 5)
 	if bubble.Quote != nil {
 		children = append(children,
 			layout.Rigid(bubble.Quote),
 			layout.Rigid(layout.Spacer{Height: messageBubbleHeaderGapDp}.Layout),
 		)
 	}
-	children = append(children,
-		layout.Rigid(bubble.Header),
-		layout.Rigid(layout.Spacer{Height: messageBubbleBodyGapDp}.Layout),
-		layout.Rigid(bubble.Body),
-	)
-	if bubble.Reactions != nil {
-		children = append(children,
-			layout.Rigid(layout.Spacer{Height: messageBubbleReactionsGapDp}.Layout),
-			layout.Rigid(bubble.Reactions),
-		)
+	if bubble.Header != nil {
+		children = append(children, layout.Rigid(bubble.Header), layout.Rigid(layout.Spacer{Height: messageBubbleBodyGapDp}.Layout))
 	}
-	if bubble.Status != nil {
-		children = append(children,
-			layout.Rigid(layout.Spacer{Height: messageBubbleStatusGapDp}.Layout),
-			layout.Rigid(bubble.Status),
-		)
-	}
+	children = append(children, layout.Rigid(bubble.Body))
 	return children
 }
 
@@ -205,7 +242,7 @@ func messageBubbleSlots(bubble MessageBubble) []layout.FlexChild {
 // is nil when both are, so the bubble drops the gap above it too — an empty
 // row would leave 6dp of air under every classic incoming message.
 //
-// The row spans the width it is given; the empty middle is what pushes the
+// The row uses its intrinsic width unless the body sets a minimum, pushing the
 // status to the right. It is laid out left to right in every locale: it is
 // technical, like the ticks and the time it carries, and the mark stays on
 // the left in an Arabic window too.
@@ -215,12 +252,12 @@ func MessageStatusRow(mark, status layout.Widget) layout.Widget {
 	}
 	return func(gtx layout.Context) layout.Dimensions {
 		gtx.Locale.Direction = system.LTR
-		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(optionalWidget(mark)),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Min.X, 0)}
-			}),
-			layout.Rigid(optionalWidget(status)),
+		gap := 0
+		if mark != nil && status != nil {
+			gap = gtx.Dp(7)
+		}
+		return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceBetween, Gap: gap}.Layout(gtx,
+			layout.Rigid(optionalWidget(mark)), layout.Rigid(optionalWidget(status)),
 		)
 	}
 }
