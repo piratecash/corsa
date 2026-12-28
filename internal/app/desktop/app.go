@@ -8,6 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/piratecash/corsa/internal/core/appdata"
 	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/debugserver"
 	"github.com/piratecash/corsa/internal/core/domain"
@@ -104,6 +105,13 @@ func Run() error {
 	}
 	if deepLinkSocket != nil {
 		shutdown.closeLinks = deepLinkSocket.Close
+	}
+	lock, err := appdata.LockProfile(cfg.Node.IdentityPath)
+	if err != nil {
+		return err
+	}
+	if lock != nil {
+		shutdown.unlock = lock.Close
 	}
 
 	// Wipe attachment staging copies from previous runs before any UI
@@ -348,6 +356,7 @@ func Run() error {
 // component registers its stage as soon as it exists, before the next
 // operation that can fail. The UI takes ownership only after NewWindow.
 type desktopShutdown struct {
+	unlock                         func() error
 	once                           sync.Once
 	workers                        sync.WaitGroup
 	closeLinks                     func() error
@@ -366,6 +375,9 @@ func (s *desktopShutdown) run() {
 }
 
 func (s *desktopShutdown) stop() {
+	if s.unlock != nil {
+		defer func() { _ = s.unlock() }()
+	}
 	if s.closeLinks != nil {
 		if err := s.closeLinks(); err != nil {
 			log.Warn().Err(err).Msg("deep link socket close failed")

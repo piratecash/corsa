@@ -207,6 +207,12 @@ test-all: lint enforce-netcore-boundary test-v test-cgo
 enforce-netcore-boundary:
 	@./scripts/enforce-netcore-boundary.sh
 
+# Signed app and node must agree on their Team ID, group and storage mode.
+# Keep test and custom-volume builds separate from the signed artifacts.
+.PHONY: build-macos-protected
+build-macos-protected: build-dirs
+	bash packaging/macos/build-protected.sh
+
 .PHONY: build-node-macos-arm64
 build-node-macos-arm64: build-dirs
 	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) GOOS=darwin GOARCH=arm64 $(GO) build -ldflags="$(GO_LDFLAGS)" -o $(DIST_DIR)/corsa-node-darwin-arm64 ./cmd/corsa-node

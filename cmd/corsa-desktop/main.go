@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 
 	"github.com/piratecash/corsa/internal/app/desktop"
@@ -28,7 +29,11 @@ func main() {
 		log.Error().Err(err).Msg("corsa-desktop exited with error")
 		// The log line reaches a terminal only; a refusal the user has to
 		// act on is also shown where a GUI launch can see it.
-		reportPinStoreRefused(err, showStartupNotice)
+		if errors.Is(err, appdata.ErrProtection) {
+			reportDataDirUnavailable(err)
+		} else {
+			reportPinStoreRefused(err, showStartupNotice)
+		}
 		cleanup()
 		os.Exit(1)
 	}

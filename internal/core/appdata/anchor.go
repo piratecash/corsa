@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -40,6 +41,12 @@ var (
 // configured directory is never created here, and a link whose target is
 // gone stops the start instead of being worked around.
 func Anchor() error {
+	if Protected() {
+		if err := anchorProtected(); err != nil {
+			return fmt.Errorf("%w: %w", ErrProtection, err)
+		}
+		return nil
+	}
 	configured := strings.TrimSpace(os.Getenv(DataDirEnv))
 	if configured == "" {
 		return requireReachableLinkTarget(DefaultDir())
@@ -77,6 +84,14 @@ func requireExistingDir(dir string) error {
 func requireReachableLinkTarget(dir string) error {
 	if _, err := os.Lstat(dir); err != nil {
 		return nil
+	}
+	// A downgraded/dev build must not follow the link left by migration
+	// and ask macOS to grant access to the signed build's container.
+	if runtime.GOOS == "darwin" {
+		target, err := os.Readlink(dir)
+		if err == nil && strings.HasSuffix(filepath.Dir(target), ".chat.corsa") && filepath.Base(target) == "CorsaCore" {
+			return fmt.Errorf("%w: use the signed macOS build for this migrated profile", ErrProtection)
+		}
 	}
 	if _, err := os.Stat(dir); err != nil {
 		return fmt.Errorf("%w: %s: %w", ErrDataDirLinkBroken, dir, err)

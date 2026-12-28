@@ -1,6 +1,9 @@
 package main
 
 import (
+	"errors"
+
+	"github.com/piratecash/corsa/internal/core/appdata"
 	"github.com/rs/zerolog/log"
 )
 
@@ -16,7 +19,11 @@ const (
 // log line reaches a terminal; a GUI launch can also show the platform notice.
 func reportDataDirUnavailable(cause error) {
 	log.Error().Err(cause).Msg("corsa-desktop refusing to start: data directory unavailable")
-	if err := showStartupNotice(dataDirUnavailableHint + "\n\n" + cause.Error()); err != nil {
+	text := dataDirUnavailableHint + "\n\n" + cause.Error()
+	if errors.Is(cause, appdata.ErrProtection) {
+		text = cause.Error()
+	}
+	if err := showStartupNotice(text); err != nil {
 		log.Error().Err(err).Msg("data_dir_notice_show_failed")
 	}
 }

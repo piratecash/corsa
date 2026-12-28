@@ -66,7 +66,10 @@ func Setup() func() {
 
 	// On Windows GUI applications stdout may not exist (invalid handle).
 	// Detect this early so we never pass a broken writer to zerolog.
-	stdoutAvailable := isWriterUsable(os.Stdout)
+	// A terminal launching the signed macOS build must not receive the raw
+	// private event stream. Its separate diagnostic log is allowlisted.
+	diagnostics := appdata.DiagnosticDir()
+	stdoutAvailable := diagnostics == "" && isWriterUsable(os.Stdout)
 
 	dir := logDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -104,6 +107,10 @@ func Setup() func() {
 		out = io.MultiWriter(cw, out)
 	}
 	log.Logger = zerolog.New(out).With().Timestamp().Caller().Logger()
+	closeDiagnostic := func() {}
+	if diagnostics != "" {
+		log.Logger, closeDiagnostic = withDiagnostic(log.Logger, diagnostics)
+	}
 
 	// Set the global zerolog level from CORSA_LOG_LEVEL env var.
 	// Supported values: trace, debug, info, warn (default), error.
@@ -149,6 +156,7 @@ func Setup() func() {
 	return func() {
 		recoverAndLog(dir)
 		stopShrink()
+		closeDiagnostic()
 		_ = f.Close()
 		if stderrFile != nil {
 			_ = stderrFile.Close()

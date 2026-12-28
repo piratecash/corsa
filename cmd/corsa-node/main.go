@@ -56,6 +56,14 @@ func runNode() (exitCode int) {
 		log.Error().Err(err).Msg("corsa-node refusing to start: data directory unavailable")
 		return 1
 	}
+	if appdata.Protected() {
+		lock, err := appdata.LockProfile(config.Default().Node.IdentityPath)
+		if err != nil {
+			log.Error().Err(err).Msg("cannot lock Corsa profile")
+			return 1
+		}
+		defer func() { _ = lock.Close() }()
+	}
 
 	cleanup := crashlog.Setup()
 	defer cleanup()

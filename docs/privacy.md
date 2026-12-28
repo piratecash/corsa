@@ -28,6 +28,15 @@ Does **not** protect against:
 
 ### Where Corsa keeps its data
 
+The table below describes the standard build. A separate [signed macOS 15+ build](design/macos-app-data-protection.md)
+uses an App Group shared by Desktop and the node. Back up your profile and quit
+both before first launch. That launch moves the default folder into the group
+and leaves a compatibility link. Custom paths and external vault links require
+the standard build. The protected build keeps full logs private and publishes
+filtered events to `~/Library/Logs/Corsa/corsa.log`. Other processes running as
+you can read these events. A process with sufficient macOS permissions may
+also access the container. Continue to encrypt your disk and backups.
+
 | Platform | Default data directory |
 |----------|------------------------|
 | Windows  | `%APPDATA%\CorsaCore` (`C:\Users\<you>\AppData\Roaming\CorsaCore`) |
@@ -243,6 +252,16 @@ Corsa шифрует сообщения в сети, но на вашем ком
   [Память, подкачка и гибернация](#память-подкачка-и-гибернация).
 
 ### Где Corsa хранит данные
+
+В таблице приведены пути для обычной сборки. Отдельная [подписанная сборка для macOS 15+](design/macos-app-data-protection.md)
+использует общий контейнер Desktop и узла. Перед первым стартом сделайте
+резервную копию и закройте оба приложения. При запуске стандартный каталог
+переместится внутрь группы, а на прежнем месте останется ссылка. Для нестандартных
+путей и ссылок на внешние тома используйте обычную сборку. Подробные журналы
+остаются внутри. Отфильтрованные события доступны другим процессам пользователя
+через `tail -F "$HOME/Library/Logs/Corsa/corsa.log"`. Программы с достаточными
+разрешениями macOS могут получить доступ и к контейнеру. Шифрование диска
+и резервных копий по-прежнему важно.
 
 | Платформа | Папка данных по умолчанию |
 |-----------|---------------------------|
