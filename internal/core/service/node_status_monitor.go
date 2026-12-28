@@ -170,6 +170,11 @@ type NodeStatusMonitor struct {
 	// health delta) are safe to enrich.
 	ebusHealthSeeded map[string]struct{}
 
+	// One timestamp per displayed address and the subset absent from
+	// the last complete sample. Guarded by mu, like status.
+	peerObserved map[string]time.Time
+	missingPeers map[string]struct{}
+
 	// heldPresence keeps last-online observations whose identity had no
 	// contact row when they arrived, keyed by address. The presence topics
 	// and TopicContactAdded are independent subscriber goroutines, so a DM
@@ -422,6 +427,8 @@ func (m *NodeStatusMonitor) Reset() {
 	m.mu.Lock()
 	m.status = NodeStatus{}
 	m.ebusHealthSeeded = nil
+	m.peerObserved = nil
+	m.missingPeers = nil
 	m.ebusAggregateCountersSeeded = false
 	m.ebusVersionPolicySeeded = false
 	// Held observations belong to the identity that made them. Kept across a
@@ -860,6 +867,17 @@ func (m *NodeStatusMonitor) claimHeldPresenceForKnownContactsLocked() {
 	}
 }
 
+// Traffic and health subscriptions can drain at different speeds. Ignore
+// absences in any number of queued samples predating this observation.
+// Call only for addresses with rows, so no-op removals cannot grow the map.
+func (m *NodeStatusMonitor) observePeerLocked(addr string) {
+	if m.peerObserved == nil {
+		m.peerObserved = make(map[string]time.Time)
+	}
+	m.peerObserved[addr] = m.clock()
+	delete(m.missingPeers, addr)
+}
+
 func (m *NodeStatusMonitor) applyPeerHealthDelta(delta ebus.PeerHealthDelta) {
 	m.mu.Lock()
 	if m.ebusHealthSeeded == nil {
@@ -868,6 +886,7 @@ func (m *NodeStatusMonitor) applyPeerHealthDelta(delta ebus.PeerHealthDelta) {
 	m.ebusHealthSeeded[string(delta.Address)] = struct{}{}
 
 	addr := string(delta.Address)
+	m.observePeerLocked(addr)
 
 	// ── 1. Build the expected set of ConnIDs for this address ──
 	expectedConnIDs := make(map[uint64]struct{}, 1+len(delta.InboundConnIDs))
@@ -1205,6 +1224,9 @@ func (m *NodeStatusMonitor) applySlotStateDelta(address domain.PeerAddress, slot
 		})
 		changed = true
 	}
+	if found || changed {
+		m.observePeerLocked(addr)
+	}
 	m.mu.Unlock()
 
 	// Only wake the UI on a real change. A no-op delta (the same slot state
@@ -1243,6 +1265,9 @@ func (m *NodeStatusMonitor) applyPeerPendingDelta(delta ebus.PeerPendingDelta) {
 		})
 		changed = true
 	}
+	if found || changed {
+		m.observePeerLocked(addr)
+	}
 	m.mu.Unlock()
 
 	// Only wake the UI on a real change. A no-op delta (the same pending count
@@ -1259,27 +1284,57 @@ func (m *NodeStatusMonitor) applyPeerPendingDelta(delta ebus.PeerPendingDelta) {
 // Traffic counters are address-level, so all per-ConnID rows for each
 // address are updated with the same snapshot values.
 func (m *NodeStatusMonitor) applyTrafficBatch(batch ebus.PeerTrafficBatch) {
+	changes := make(map[domain.PeerAddress]ebus.PeerTrafficSnapshot, len(batch.Peers))
+	for _, snap := range batch.Peers {
+		changes[snap.Address] = snap
+	}
 	m.mu.Lock()
 	updated := false
-	for _, snap := range batch.Peers {
-		addr := string(snap.Address)
-		for i := range m.status.PeerHealth {
-			if m.status.PeerHealth[i].Address != addr {
-				continue
+	var missing map[string]struct{}
+	rows := m.status.PeerHealth
+	kept := rows[:0]
+	for i := range rows {
+		row := &rows[i]
+		addr := domain.PeerAddress(row.Address)
+		if snap, ok := changes[addr]; ok {
+			if batch.Current == nil {
+				m.observePeerLocked(row.Address)
 			}
-			m.status.PeerHealth[i].BytesSent = snap.BytesSent
-			m.status.PeerHealth[i].BytesReceived = snap.BytesReceived
-			m.status.PeerHealth[i].TotalTraffic = snap.BytesSent + snap.BytesReceived
+			row.BytesSent = snap.BytesSent
+			row.BytesReceived = snap.BytesReceived
+			row.TotalTraffic = snap.BytesSent + snap.BytesReceived
 			updated = true
-			// don't break — update all rows for this address
+		} else if batch.Current != nil && (batch.CapturedAt.IsZero() || batch.CapturedAt.After(m.peerObserved[row.Address])) {
+			// A sample can precede a concurrent reconnect or enqueue.
+			// Require two full misses, even for apparently disconnected
+			// rows. Connected and PendingCount themselves can be stale.
+			if _, known := batch.Current[addr]; !known {
+				if _, repeated := m.missingPeers[row.Address]; repeated {
+					delete(m.ebusHealthSeeded, row.Address)
+					delete(m.peerObserved, row.Address)
+					updated = true
+					continue
+				}
+				if missing == nil {
+					missing = make(map[string]struct{})
+				}
+				missing[row.Address] = struct{}{}
+			}
 		}
-		// Peer not in PeerHealth yet — skip. The next TopicPeerHealthChanged
-		// will create the entry; traffic catches up next tick.
+		if len(kept) != i {
+			rows[len(kept)] = *row
+		}
+		kept = rows[:len(kept)+1]
+	}
+	clear(rows[len(kept):])
+	m.status.PeerHealth = kept
+	if batch.Current != nil {
+		m.missingPeers = missing
 	}
 	m.mu.Unlock()
 
 	if updated {
-		// Traffic batch touched only per-peer byte counters → PeerHealth
+		// Traffic batch touched only per-peer rows → PeerHealth
 		// domain. This matters because the resource sampler's own loopback
 		// RPC generates traffic deltas: without the lightweight path "measure
 		// memory" indirectly re-triggers the full deepCopyNodeStatus every
@@ -1339,7 +1394,9 @@ func (m *NodeStatusMonitor) applyCaptureStarted(ev ebus.CaptureSessionStarted) {
 func (m *NodeStatusMonitor) applyCaptureStopped(ev ebus.CaptureSessionStopped) {
 	m.mu.Lock()
 	session, ok := m.status.CaptureSessions[ev.ConnID]
-	if !ok {
+	// A replacement can start while the old writer is syncing. Its start
+	// command gets a fresh directory even if the clock has not advanced.
+	if !ok || (ev.FilePath != "" && session.FilePath != "" && ev.FilePath != session.FilePath) {
 		m.evictExpiredCaptureSessionsLocked()
 		m.mu.Unlock()
 		if ev.Error != "" || ev.DroppedEvents != 0 {
@@ -1347,7 +1404,7 @@ func (m *NodeStatusMonitor) applyCaptureStopped(ev ebus.CaptureSessionStopped) {
 				Uint64("conn_id", uint64(ev.ConnID)).
 				Str("error", ev.Error).
 				Int64("dropped_events", ev.DroppedEvents).
-				Msg("capture session stopped with diagnostics but no entry existed")
+				Msg("capture session stopped with diagnostics but no matching entry existed")
 		}
 		return
 	}
@@ -1422,6 +1479,9 @@ func (m *NodeStatusMonitor) mergeNodeStatusLocked(s NodeStatus) {
 	// probe entries into the existing collection, keeping ebus-driven
 	// values for any keys that overlap (they are fresher).
 	m.status.PeerHealth = mergePeerHealth(m.status.PeerHealth, s.PeerHealth, m.ebusHealthSeeded)
+	for _, row := range s.PeerHealth {
+		m.observePeerLocked(row.Address)
+	}
 	m.status.Contacts = mergeContacts(m.status.Contacts, s.Contacts)
 	m.status.AggregateStatus = mergeAggregateStatus(
 		m.status.AggregateStatus, s.AggregateStatus,

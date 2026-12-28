@@ -181,6 +181,7 @@ type imageViewer struct {
 	focusRing    menuFocusState
 
 	cache viewerImageCache
+	tiles thumbnailCache
 
 	// viewport and fit are what the last drawn frame measured: the box the
 	// picture is drawn in, and the size the picture is at zoom 100 —
@@ -204,6 +205,7 @@ func newImageViewer(parent *Window) *imageViewer {
 		parent:         parent,
 		zoom:           viewerMinZoom(),
 		carousel:       layout.List{Axis: layout.Horizontal},
+		tiles:          thumbnailCache{storeMaxPx: viewerTileMaxPx, maxEntries: viewerTileCacheEntries},
 		carouselTarget: -1,
 	}
 }
@@ -280,6 +282,7 @@ func (w *Window) closeImageViewer() {
 	viewer.standalone = false
 	viewer.gestures.reset()
 	viewer.cache.retain(imageSource{})
+	viewer.tiles.clear()
 	// The viewer can be opened from the console's Files tab, and closing it
 	// puts the console back in front. The keyboard has to go back INTO the
 	// console then: the fallback the focus ring restores to is the composer,
@@ -455,6 +458,9 @@ const viewerItemsPollInterval = 500 * time.Millisecond
 // the index — callers decide what the new list means for what is on screen.
 func (v *imageViewer) rebuildItems(now time.Time) {
 	snap := v.parent.snap
+	if snap.ActivePeer != v.itemsPeer {
+		v.tiles.clear()
+	}
 	v.items = collectViewerItems(snap.ActiveMessages, snap.MyAddress, snap.ActivePeer, v.parent.resolveViewerFile)
 	v.itemsPeer = snap.ActivePeer
 	v.itemsGen = snap.DMGeneration
@@ -848,7 +854,7 @@ func (v *imageViewer) confirmDeleteCurrent() {
 // whatever takes its place — the next one, or the previous one when the last
 // image goes, and the viewer closes on an empty list.
 //
-// It also drops the file from BOTH bitmap caches. The chat bubble behind the
+// It also drops the file from all bitmap caches. The chat bubble behind the
 // viewer reads the same thumbnail entry, so leaving it there would keep the
 // preview of a deleted file on screen until an unrelated eviction reached
 // it.
@@ -858,6 +864,7 @@ func (v *imageViewer) dropCurrentItem() {
 		return
 	}
 	v.cache.forget(item.path)
+	v.tiles.forget(item.path)
 	v.parent.thumbCache.forget(item.path)
 
 	v.items = append(v.items[:v.index], v.items[v.index+1:]...)
@@ -871,14 +878,13 @@ func (v *imageViewer) dropCurrentItem() {
 // deleteLocalFileCopy erases this node's copy of the file behind item and
 // keeps the message.
 //
-// The bitmaps go first and synchronously: every surface that draws a preview
-// reads those two caches, and the erasure itself runs on a background
-// goroutine — leaving them filled would repaint the picture of a file that is
-// being deleted for as long as that takes.
+// Drop the bitmaps synchronously so no surface repaints a file while its
+// erasure runs in the background.
 func (w *Window) deleteLocalFileCopy(item viewerItem) {
 	w.thumbCache.forget(item.path)
 	if w.imageViewer != nil {
 		w.imageViewer.cache.forget(item.path)
+		w.imageViewer.tiles.forget(item.path)
 	}
 	if w.router == nil {
 		return

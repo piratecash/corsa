@@ -286,7 +286,13 @@ type PeerTrafficSnapshot struct {
 // UI notification — avoiding the r.mu.Lock() contention storm that occurs
 // when each peer delta triggers a separate notify()+buildSnapshotLocked.
 type PeerTrafficBatch struct {
-	Peers []PeerTrafficSnapshot
+	// CapturedAt is the local sampling time, before publication. Subscribers
+	// on other topics may already have processed a newer connection change.
+	CapturedAt time.Time
+	// Current is the full address set at sampling time, including peers
+	// without any traffic. Nil means the producer supplied deltas only.
+	Current map[domain.PeerAddress]struct{}
+	Peers   []PeerTrafficSnapshot
 }
 
 // CaptureSessionStarted is the payload for TopicCaptureSessionStarted.
@@ -323,6 +329,7 @@ type CaptureSessionStarted struct {
 // can surface a failure reason even after the session row is cleared.
 type CaptureSessionStopped struct {
 	ConnID        domain.ConnID
+	FilePath      string // Same session path as Started, even after a replacement on this ConnID.
 	Error         string
 	DroppedEvents int64
 }

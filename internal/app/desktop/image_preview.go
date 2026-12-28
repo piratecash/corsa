@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -149,6 +150,9 @@ type decodeEstimate struct {
 // and the least-recently-rendered ones are evicted; a re-scrolled card
 // simply decodes again.
 type thumbnailCache struct {
+	// Immutable after construction. The zero value uses file-card sizes.
+	storeMaxPx int
+	maxEntries int
 	mu         sync.Mutex
 	entries    map[string]*thumbnailEntry
 	lru        []string // least-recently used first; keys mirror entries
@@ -221,7 +225,8 @@ func (tc *thumbnailCache) insertLocked(path string, e *thumbnailEntry) {
 // evictLocked drops least-recently-used entries until both the count cap
 // and the byte budget hold. Caller holds tc.mu.
 func (tc *thumbnailCache) evictLocked() {
-	for (len(tc.entries) > thumbnailCacheMaxEntries || tc.totalBytes > thumbnailCacheMaxBytes) && len(tc.lru) > 0 {
+	maxEntries := cmp.Or(tc.maxEntries, thumbnailCacheMaxEntries)
+	for (len(tc.entries) > maxEntries || tc.totalBytes > thumbnailCacheMaxBytes) && len(tc.lru) > 0 {
 		victim := tc.lru[0]
 		tc.lru = tc.lru[1:]
 		if e := tc.entries[victim]; e != nil {
@@ -305,6 +310,17 @@ type thumbnailLookup struct {
 	Pending bool
 }
 
+// ready reuses a file-card preview without starting a full-size decode or
+// changing which chat cards the LRU keeps when the viewer scrolls.
+func (tc *thumbnailCache) ready(src imageSource) *thumbnailEntry {
+	tc.mu.Lock()
+	defer tc.mu.Unlock()
+	if e := tc.entries[src.Path]; e != nil && e.contentID == src.ContentID && e.state == thumbReady {
+		return e
+	}
+	return nil
+}
+
 // lookup atomically fetches the cache entry for path under a single
 // lock acquisition, kicking off a background decode on first
 // request. Use this instead of get()+isPending() when both pieces
@@ -382,7 +398,8 @@ func (tc *thumbnailCache) decodeInBackground(path string, entry *thumbnailEntry,
 
 	// Read the decode cost (DecodeConfig only — no pixel allocation) and
 	// reject bombs before admission.
-	est, err := estimateDecodeBytes(path, thumbnailStoreMaxPx)
+	storeMaxPx := cmp.Or(tc.storeMaxPx, thumbnailStoreMaxPx)
+	est, err := estimateDecodeBytes(path, storeMaxPx)
 	if err != nil {
 		tc.mu.Lock()
 		if alive() {
@@ -392,7 +409,6 @@ func (tc *thumbnailCache) decodeInBackground(path string, entry *thumbnailEntry,
 		window.Invalidate()
 		return
 	}
-	natural := est.Natural
 
 	// Skip everything if the entry was evicted before we even got here.
 	tc.mu.Lock()
@@ -414,7 +430,7 @@ func (tc *thumbnailCache) decodeInBackground(path string, entry *thumbnailEntry,
 	}
 	tc.mu.Unlock()
 
-	img, err := decodeImageFile(path, thumbnailStoreMaxPx)
+	decoded := decodeBitmap(path, storeMaxPx, est.Natural, entry.contentID)
 
 	tc.mu.Lock()
 	if !alive() {
@@ -423,21 +439,9 @@ func (tc *thumbnailCache) decodeInBackground(path string, entry *thumbnailEntry,
 		tc.mu.Unlock()
 		return
 	}
-	if err != nil {
-		entry.state = thumbFailed
-	} else {
-		entry.op = paint.NewImageOp(img)
-		sz := img.Bounds().Size()
-		entry.bounds = sz
-		entry.natural = natural
-		// The stored bitmap is always *image.NRGBA (downscaleToMaxPx
-		// converts even when it does not shrink), so 4 bytes/pixel is
-		// exact, not an assumption.
-		entry.byteSize = int64(sz.X) * int64(sz.Y) * 4
-		tc.totalBytes += entry.byteSize
-		entry.state = thumbReady
-		tc.evictLocked()
-	}
+	*entry = decoded
+	tc.totalBytes += entry.byteSize
+	tc.evictLocked()
 	tc.mu.Unlock()
 
 	window.Invalidate()
@@ -510,7 +514,7 @@ func modelBytesPerPixel(m color.Model) int64 {
 	}
 }
 
-// scaledBitmapBytes returns the size of the NRGBA bitmap that
+// scaledBitmapBytes returns the size of the RGBA bitmap that
 // downscaleToMaxPx will produce for a WxH source bounded to maxPx. It is
 // allocated WHILE the full-resolution decode is still alive, so admission
 // has to reserve both — otherwise many cheap sources (e.g. 1 byte/px
@@ -534,7 +538,7 @@ func scaledBitmapBytes(w, h, maxPx int) int64 {
 
 // estimateDecodeBytes reads only the header (DecodeConfig) and returns
 // the estimated PEAK byte cost of producing a bitmap whose long side is
-// bounded by storeMaxPx (full-resolution decode + the NRGBA output that
+// bounded by storeMaxPx (full-resolution decode + the RGBA output that
 // coexists with it), rejecting files over the size or memory limits
 // without allocating any pixels.
 func estimateDecodeBytes(path string, storeMaxPx int) (decodeEstimate, error) {
@@ -562,7 +566,7 @@ func estimateDecodeBytes(path string, storeMaxPx int) (decodeEstimate, error) {
 	if decoded > maxImageDecodeMemBytes {
 		return decodeEstimate{}, fmt.Errorf("image too large to decode: %dx%d (~%dMB decoded)", cfg.Width, cfg.Height, decoded>>20)
 	}
-	// Peak = full-resolution decode + the NRGBA bitmap built from it while
+	// Peak = full-resolution decode + the RGBA bitmap built from it while
 	// the former is still referenced.
 	return decodeEstimate{
 		PeakBytes: decoded + scaledBitmapBytes(cfg.Width, cfg.Height, storeMaxPx),
@@ -570,11 +574,29 @@ func estimateDecodeBytes(path string, storeMaxPx int) (decodeEstimate, error) {
 	}, nil
 }
 
-// decodeImageFile decodes the image at path into an *image.NRGBA whose long
+// decodeBitmap prepares the entire immutable render result before either
+// cache takes its publication lock. Gio retains *image.RGBA directly. Giving
+// it any other bitmap format would allocate a second output at this point.
+func decodeBitmap(path string, storeMaxPx int, natural image.Point, contentID string) thumbnailEntry {
+	img, err := decodeImageFile(path, storeMaxPx)
+	if err != nil {
+		return thumbnailEntry{contentID: contentID, state: thumbFailed}
+	}
+	return thumbnailEntry{
+		contentID: contentID,
+		state:     thumbReady,
+		op:        paint.NewImageOp(img),
+		bounds:    img.Bounds().Size(),
+		natural:   natural,
+		byteSize:  int64(len(img.Pix)),
+	}
+}
+
+// decodeImageFile decodes the image at path into an *image.RGBA whose long
 // side is at most storeMaxPx. Callers gate the cost first with
 // estimateDecodeBytes; this re-checks the file size but assumes admission
 // already bounded the peak.
-func decodeImageFile(path string, storeMaxPx int) (image.Image, error) {
+func decodeImageFile(path string, storeMaxPx int) (*image.RGBA, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -596,27 +618,27 @@ func decodeImageFile(path string, storeMaxPx int) (image.Image, error) {
 	return downscaleToMaxPx(img, storeMaxPx), nil
 }
 
-// downscaleToMaxPx returns an *image.NRGBA whose long side is at most
-// maxPx. It ALWAYS produces NRGBA (4bpp) — even when the source is already
+// downscaleToMaxPx returns an *image.RGBA whose long side is at most
+// maxPx. It ALWAYS produces RGBA (4bpp) — even when the source is already
 // small — so the cached byte size is exactly w×h×4 and a 16-bit (8bpp)
 // source never sneaks into a cache at double the accounted cost. The
 // full-resolution decode is released to the GC.
-func downscaleToMaxPx(img image.Image, maxPx int) *image.NRGBA {
+func downscaleToMaxPx(img image.Image, maxPx int) *image.RGBA {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	long := max(w, h)
 	if long <= maxPx {
-		if nrgba, ok := img.(*image.NRGBA); ok {
-			return nrgba
+		if rgba, ok := img.(*image.RGBA); ok && b.Min == (image.Point{}) && rgba.Stride == w*4 && cap(rgba.Pix) == w*h*4 {
+			return rgba
 		}
-		dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+		dst := image.NewRGBA(image.Rect(0, 0, w, h))
 		draw.Draw(dst, dst.Bounds(), img, b.Min, draw.Src)
 		return dst
 	}
 	scale := float64(maxPx) / float64(long)
 	nw := max(1, int(float64(w)*scale))
 	nh := max(1, int(float64(h)*scale))
-	dst := image.NewNRGBA(image.Rect(0, 0, nw, nh))
+	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
 	xdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, xdraw.Src, nil)
 	return dst
 }

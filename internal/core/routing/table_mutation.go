@@ -697,12 +697,16 @@ func (t *Table) ForgetUplink(uplink PeerIdentity) int {
 // without the peer shipping a full announce. Returns the number of claims
 // refreshed (0 when the peer offers no learned routes).
 //
-// No dirty mark / journal: ExpiresAt is not a wire-projected field, so a TTL
-// bump must not synthesise an announce delta — see refreshViaLocked.
+// A TTL change renews the local transit snapshot without announcing a delta.
 func (t *Table) RefreshRoutesVia(via PeerIdentity, now time.Time) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.store.refreshViaLocked(via, now)
+	return t.store.refreshViaLocked(via, now, t.markExpiryChangedLocked)
+}
+
+func (t *Table) markExpiryChangedLocked(identity PeerIdentity) {
+	t.markSnapDirtyNoJournalLocked(identity)
+	t.dirty.Store(true)
 }
 
 // ReconcileSyncVector is the version-vector receive path for the digest
@@ -728,7 +732,7 @@ func (t *Table) ReconcileSyncVector(peer PeerIdentity, want []DigestEntry, now t
 			wantSeq[e.Identity] = e.MaxSeqNo
 		}
 	}
-	match, refreshed, resurrect := t.store.reconcileSyncVectorLocked(peer, wantSeq, now, t.health.isDeadLocked)
+	match, refreshed, resurrect := t.store.reconcileSyncVectorLocked(peer, wantSeq, now, t.health.isDeadLocked, t.markExpiryChangedLocked)
 	// During refill a digest of a superset is not a match. Otherwise the
 	// sender can suppress the very full sync needed to recover omitted paths.
 	if match && t.store.edge == nil && now.Before(t.store.refillUntil) {

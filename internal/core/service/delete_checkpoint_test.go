@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -161,5 +162,80 @@ func TestTheStartupCheckpointWaitsForTheDatabase(t *testing.T) {
 	time.Sleep(40 * time.Millisecond)
 	if got := probe.attempts(); got != settled {
 		t.Errorf("the checkpointer kept running after it finally succeeded: %d → %d", settled, got)
+	}
+}
+
+func TestShutdownDrainSharesOneRunningCheckpoint(t *testing.T) {
+	for _, active := range []bool{false, true} {
+		t.Run(map[bool]string{true: "running", false: "final"}[active], func(t *testing.T) {
+			entered := make(chan struct{}, 2)
+			release := make(chan struct{})
+			var unblock sync.Once
+			defer unblock.Do(func() { close(release) })
+			cp := newDeleteCheckpointer(func() *chatlog.Store {
+				entered <- struct{}{}
+				<-release
+				return nil
+			}, context.Background)
+			cp.delay = time.Hour
+			r := &DMRouter{deleteCheckpoint: cp}
+			if active {
+				go cp.run()
+				<-entered
+			} else {
+				cp.request()
+			}
+			done := make(chan bool, 1)
+			go func() { done <- r.ShutdownDrain(40 * time.Millisecond) }()
+			select {
+			case ok := <-done:
+				if ok {
+					t.Fatal("reported success while the writer was blocked")
+				}
+			case <-time.After(time.Second):
+				t.Fatal("checkpoint exceeded the shutdown budget")
+			}
+			if !active {
+				select {
+				case <-entered:
+				case <-time.After(time.Second):
+					t.Fatal("no final write")
+				}
+			}
+			for range 4 {
+				if r.ShutdownDrain(time.Millisecond) {
+					t.Fatal("lost original worker")
+				}
+			}
+			if len(entered) != 0 {
+				t.Fatal("overlapping final checkpoints")
+			}
+			unblock.Do(func() { close(release) })
+			if !r.ShutdownDrain(2 * time.Second) {
+				t.Fatal("retry failed to join")
+			}
+			if active && len(entered) != 1 {
+				t.Fatal("final pass missing after in-flight write")
+			}
+		})
+	}
+}
+
+func TestShutdownWaitReusesBlockedJoin(t *testing.T) {
+	var w shutdownWait
+	var calls atomic.Int32
+	release := make(chan struct{})
+	wait := func() { calls.Add(1); <-release }
+	for range 8 {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+		ok := w.wait(ctx, wait)
+		cancel()
+		if ok {
+			t.Fatal("early success")
+		}
+	}
+	close(release)
+	if !w.wait(t.Context(), wait) || calls.Load() != 1 {
+		t.Fatalf("join ran %d times", calls.Load())
 	}
 }

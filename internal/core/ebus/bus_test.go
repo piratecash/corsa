@@ -430,3 +430,31 @@ func TestConcurrentPublish(t *testing.T) {
 		t.Fatalf("expected 100, got %d", count.Load())
 	}
 }
+
+func TestShutdownClosesSubscriptionAdmission(t *testing.T) {
+	b := New()
+	start := make(chan struct{})
+	var producers sync.WaitGroup
+	for i := 0; i < 32; i++ {
+		producers.Go(func() {
+			<-start
+			b.Subscribe("race", func() {})
+		})
+	}
+	done := make(chan struct{})
+	go func() { <-start; b.Shutdown(); close(done) }()
+	close(start)
+	producers.Wait()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("shutdown missed a registered worker")
+	}
+	defer b.Shutdown()
+	if b.Subscribe("late", func() {}) != 0 || b.Subscribe("late", func() {}, WithSync()) != 0 {
+		t.Fatal("accepted subscription after shutdown")
+	}
+	if sent, dropped := b.PublishReporting("race"); sent != 0 || dropped != 0 {
+		t.Fatal("subscriptions survived shutdown")
+	}
+}

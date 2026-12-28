@@ -545,6 +545,10 @@ func TestHeldMessageIsNotReportedAsSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitPendingRows(t, g, 1)
+	// SQLite can expose the row before the async sender publishes its status.
+	if !r.DrainSends(5 * time.Second) {
+		t.Fatal("sender did not finish")
+	}
 	if got := r.Snapshot().SendStatus; got != "message waits for the recipient's key" {
 		t.Fatalf("send status = %q", got)
 	}

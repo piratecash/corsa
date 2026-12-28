@@ -228,3 +228,45 @@ func TestThumbnailCacheClearGivesEverythingBack(t *testing.T) {
 			len(cache.entries), len(cache.lru), cache.totalBytes)
 	}
 }
+
+// Gio retains RGBA directly. Conversion, including alpha premultiplication,
+// must already be complete when the decoder hands the result to the cache.
+func TestDecodeBitmapReadyForGio(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "alpha.png")
+	fill := color.NRGBA{R: 220, G: 100, B: 40, A: 128}
+	writePNG(t, path, 32, fill)
+	for _, edge := range []int{32, 16} {
+		img, err := decodeImageFile(path, edge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := color.RGBAModel.Convert(fill).(color.RGBA)
+		if got := img.RGBAAt(edge/2, edge/2); got != want {
+			t.Fatalf("edge %d, premultiplied pixel = %+v, want %+v", edge, got, want)
+		}
+		if img.Stride != edge*4 || int64(len(img.Pix)) != scaledBitmapBytes(32, 32, edge) {
+			t.Fatalf("edge %d, unexpected storage: stride %d, bytes %d", edge, img.Stride, len(img.Pix))
+		}
+		entry := decodeBitmap(path, edge, image.Pt(32, 32), "alpha")
+		if entry.state != thumbReady || entry.op.Size() != img.Bounds().Size() || entry.byteSize != int64(len(img.Pix)) ||
+			entry.natural != image.Pt(32, 32) || entry.contentID != "alpha" {
+			t.Fatalf("edge %d, invalid render result: %+v", edge, entry)
+		}
+	}
+}
+
+func TestDownscaleKeepsOnlyPackedRGBA(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	if got := downscaleToMaxPx(src, 8); got != src {
+		t.Fatal("copied a render-ready RGBA")
+	}
+	crop := src.SubImage(image.Rect(0, 0, 4, 4))
+	if got := downscaleToMaxPx(crop, 8); got.Stride != 16 || cap(got.Pix) != 4*4*4 {
+		t.Fatal("a crop kept the larger source allocation")
+	}
+	gray := image.NewGray(image.Rect(0, 0, 8, 8))
+	gray.SetGray(1, 1, color.Gray{Y: 123})
+	if got := downscaleToMaxPx(gray, 8).RGBAAt(1, 1); got != (color.RGBA{R: 123, G: 123, B: 123, A: 255}) {
+		t.Fatalf("gray conversion = %+v", got)
+	}
+}

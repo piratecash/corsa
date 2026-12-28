@@ -101,7 +101,10 @@ func TestS6PendingQueueContinuousRun(t *testing.T) {
 			waitS6Pending(t, entered)
 			clock.set(13*time.Hour, nil)
 			concurrent := frame
+			want := 1
+			concurrent.Body = "latest"
 			if !sameKey {
+				want = 2
 				concurrent.ID = "s6-concurrent"
 			}
 			if !s.queuePeerFrame(addr, concurrent) {
@@ -110,22 +113,22 @@ func TestS6PendingQueueContinuousRun(t *testing.T) {
 			releaseOnce.Do(func() { close(release) })
 			waitS6Pending(t, done)
 			// No source query between the original count 1 and the later
-			// higher count 2. A refreshed gauge cannot preserve the decrease.
+			// count. A refreshed gauge cannot preserve the decrease.
 			clock.set(36*time.Hour, nil)
-			after := requireS6Pending(t, s, 2)
+			after := requireS6Pending(t, s, int64(want))
 			if after.Sequence != 4 || after.RunStart.Earliest != 12*time.Hour || after.RunStart.Latest != 12*time.Hour ||
 				after.LongestGrowingRun.Lower != 24*time.Hour || after.LongestGrowingRun.Upper != 24*time.Hour {
 				t.Fatalf("hidden decrease did not reset exact run: %+v", after)
 			}
 			clock.set(36*time.Hour+time.Nanosecond, nil)
-			if got := requireS6Pending(t, s, 2).LongestGrowingRun.Lower; got != 24*time.Hour+time.Nanosecond {
+			if got := requireS6Pending(t, s, int64(want)).LongestGrowingRun.Lower; got != 24*time.Hour+time.Nanosecond {
 				t.Fatalf("duration boundary = %v", got)
 			}
 			s.deliveryMu.RLock()
 			slots, keys := len(s.pending[addr]), len(s.pendingKeys)
 			s.deliveryMu.RUnlock()
-			if slots != 2 || (sameKey && keys != 1) || (!sameKey && keys != 2) {
-				t.Fatalf("existing requeue semantics changed: slots=%d keys=%d", slots, keys)
+			if slots != want || keys != want || len(s.pendingReserved) != 0 || s.pending[addr][want-1].Frame.Body != "latest" {
+				t.Fatalf("incorrect requeue or lost update: slots=%d keys=%d", slots, keys)
 			}
 		})
 	}

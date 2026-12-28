@@ -87,7 +87,7 @@ func (s *Service) StopOutgoingDelivery(ctx context.Context, ref domain.MessageRe
 	s.beginPendingQueueObservationLocked()
 	s.gossipMu.Lock()
 
-	result := s.stopOwnDeliveryLocked(message, time.Now().UTC())
+	result := s.stopOwnDeliveryLocked(message, s.deliveryNow())
 	affected := s.clearPendingMessageLocked(message)
 	aggregate := s.aggregateAfterPendingClearLocked(affected)
 

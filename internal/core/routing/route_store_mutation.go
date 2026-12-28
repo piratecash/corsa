@@ -1134,11 +1134,11 @@ func (s *routeStore) CompactExpired(now time.Time) (int, []PeerIdentity, []PeerI
 // ship a full announce. Returns the number of claims refreshed.
 //
 // TTL is NOT a wire-projected field, so this refresh deliberately does NOT
-// journal a route change or mark the snapshot dirty — it must not synthesise
-// a delta (see the wireChanged contract in ApplyUpdate). Claims with a zero
+// journal a route change. Only the local snapshot needs updating to avoid
+// using the old expiry for transit. Claims with a zero
 // ExpiresAt (direct routes, "never expires") are left untouched. Caller must
 // hold t.mu (writer).
-func (s *routeStore) refreshViaLocked(via PeerIdentity, now time.Time) int {
+func (s *routeStore) refreshViaLocked(via PeerIdentity, now time.Time, changed func(PeerIdentity)) int {
 	refreshed := 0
 	newExpiry := now.Add(s.defaultTTL)
 	for identity, bucket := range s.buckets {
@@ -1158,7 +1158,10 @@ func (s *routeStore) refreshViaLocked(via PeerIdentity, now time.Time) int {
 				// participates in the digest nor needs a TTL bump.
 				continue
 			}
-			claim.ExpiresAt = newExpiry
+			if !claim.ExpiresAt.Equal(newExpiry) {
+				claim.ExpiresAt = newExpiry
+				changed(identity)
+			}
 			refreshed++
 		}
 	}
@@ -1182,8 +1185,8 @@ func (s *routeStore) refreshViaLocked(via PeerIdentity, now time.Time) int {
 // adopt, which is exactly why a whole-table digest could never match
 // under the cap while this per-identity reconcile can.
 //
-// Like refreshViaLocked this does NOT journal a change or mark the
-// snapshot dirty: TTL is not a wire-projected field, so a refresh must
+// Like refreshViaLocked this updates the snapshot without journaling
+// a change. TTL is not a wire-projected field, so a refresh must
 // not fan out a spurious delta. Caller must hold t.mu (writer): mutates
 // ExpiresAt.
 //
@@ -1198,7 +1201,7 @@ func (s *routeStore) refreshViaLocked(via PeerIdentity, now time.Time) int {
 // eviction/reseed. `isDead` is the same callback the projection uses
 // (Direct claims never reach this loop — they are identity == peer and
 // skipped above).
-func (s *routeStore) reconcileSyncVectorLocked(peer PeerIdentity, want map[PeerIdentity]uint64, now time.Time, isDead func(identity, uplink PeerIdentity) bool) (match bool, refreshed int, resurrect []PeerIdentity) {
+func (s *routeStore) reconcileSyncVectorLocked(peer PeerIdentity, want map[PeerIdentity]uint64, now time.Time, isDead func(identity, uplink PeerIdentity) bool, changed func(PeerIdentity)) (match bool, refreshed int, resurrect []PeerIdentity) {
 	newExpiry := now.Add(s.defaultTTL)
 	match = true
 	for identity, bucket := range s.buckets {
@@ -1217,7 +1220,10 @@ func (s *routeStore) reconcileSyncVectorLocked(peer PeerIdentity, want map[PeerI
 				continue
 			}
 			if seq, ok := want[identity]; ok && seq == claim.SeqNo {
-				claim.ExpiresAt = newExpiry
+				if !claim.ExpiresAt.Equal(newExpiry) {
+					claim.ExpiresAt = newExpiry
+					changed(identity)
+				}
 				refreshed++
 				if isDead != nil && isDead(identity, claim.Uplink) {
 					// Confirmed-current but health-Dead: hand to the caller for

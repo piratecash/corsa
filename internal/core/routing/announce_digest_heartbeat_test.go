@@ -225,3 +225,42 @@ func TestReconcileDigestSuppression_EmptyLiveSetClearsAll(t *testing.T) {
 		t.Fatal("empty live set must evict all digest windows")
 	}
 }
+
+func TestHeartbeatRepublishesExpiryWithoutAnnouncing(t *testing.T) {
+	for _, mode := range []string{"digest", "vector"} {
+		t.Run(mode, func(t *testing.T) {
+			now := time.Unix(1_700_000_000, 0)
+			me, via, dest, other := domaintest.ID("me"), domaintest.ID("via"), domaintest.ID("dest"), domaintest.ID("other")
+			tbl := NewTable(WithLocalOrigin(me), WithClock(func() time.Time { return now }))
+			mustUpdateRoute(t, tbl, RouteEntry{Identity: dest, Origin: me, NextHop: via, Hops: 2, SeqNo: 1, Source: RouteSourceAnnouncement})
+			first, _ := tbl.SnapshotIncremental(false)
+			old := first.Routes[dest][0].ExpiresAt
+			tbl.ConsumeDirty()
+			base, head := tbl.AnnounceToWithChangeHead(other)
+			tbl.ReleaseAnnounceEntries(base)
+			now = old.Add(-time.Second)
+			if mode == "digest" {
+				if tbl.RefreshRoutesVia(via, now) != 1 {
+					t.Fatal("no refresh")
+				}
+			} else if _, n := tbl.ReconcileSyncVector(via, []DigestEntry{{Identity: dest, MaxSeqNo: 1}}, now); n != 1 {
+				t.Fatal("no confirmation")
+			}
+			if !tbl.ConsumeDirty() {
+				t.Fatal("heartbeat did not wake the snapshot publisher")
+			}
+			now = old.Add(time.Millisecond)
+			inc, _ := tbl.SnapshotIncremental(false)
+			full, _ := tbl.SnapshotIncremental(true)
+			got := inc.Routes[dest][0].ExpiresAt
+			if !got.After(now) || !got.Equal(full.Routes[dest][0].ExpiresAt) || !first.Routes[dest][0].ExpiresAt.Equal(old) {
+				t.Fatalf("expiry in previous, incremental, full snapshots = %v, %v, %v", old, got, full.Routes[dest][0].ExpiresAt)
+			}
+			delta, _, reset := tbl.AnnounceDeltaTo(other, head)
+			defer tbl.ReleaseAnnounceEntries(delta)
+			if reset || len(delta) != 0 {
+				t.Fatal("heartbeat changed the wire projection")
+			}
+		})
+	}
+}

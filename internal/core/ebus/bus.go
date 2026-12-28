@@ -30,7 +30,6 @@ import (
 	"reflect"
 	"slices"
 	"sync"
-	"sync/atomic"
 
 	"github.com/rs/zerolog/log"
 )
@@ -50,7 +49,8 @@ type Bus struct {
 	mu     sync.RWMutex
 	subs   map[string][]subscriber
 	wg     sync.WaitGroup
-	nextID uint64 // atomic counter for subscription IDs
+	nextID uint64
+	closed bool // guarded by mu, terminal after Shutdown
 }
 
 type subscriber struct {
@@ -84,7 +84,7 @@ func New() *Bus {
 // the publisher's goroutine.
 //
 // Returns a SubscriptionID that can be passed to Unsubscribe to remove the
-// handler.
+// handler. Once shutdown starts, registration returns zero.
 func (b *Bus) Subscribe(topic string, handler interface{}, opts ...SubOption) SubscriptionID {
 	if b == nil {
 		return 0
@@ -99,7 +99,15 @@ func (b *Bus) Subscribe(topic string, handler interface{}, opts ...SubOption) Su
 		o(&opt)
 	}
 
-	id := SubscriptionID(atomic.AddUint64(&b.nextID, 1))
+	// Admission, worker accounting and registration must be indivisible
+	// with respect to Shutdown's traversal and subsequent Wait.
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return 0
+	}
+	b.nextID++
+	id := SubscriptionID(b.nextID)
 	s := subscriber{
 		id:    id,
 		fn:    fn,
@@ -113,9 +121,7 @@ func (b *Bus) Subscribe(topic string, handler interface{}, opts ...SubOption) Su
 		go b.drainLoop(topic, s)
 	}
 
-	b.mu.Lock()
 	b.subs[topic] = append(b.subs[topic], s)
-	b.mu.Unlock()
 
 	return id
 }
@@ -297,13 +303,14 @@ func (b *Bus) Shutdown() {
 	}
 
 	b.mu.Lock()
+	b.closed = true
 	for topic, subs := range b.subs {
 		for _, s := range subs {
 			if s.quit != nil {
 				close(s.quit)
 			}
 		}
-		b.subs[topic] = nil
+		delete(b.subs, topic)
 	}
 	b.mu.Unlock()
 

@@ -67,6 +67,11 @@ const (
 	viewerThumbRadiusDp        = 5
 	viewerImageRadiusDp        = 4
 
+	// At three physical pixels per dp the widest tile needs only 144px.
+	// Even a full cache of square tiles holds less than 16 MiB of pixels.
+	viewerTileMaxPx        = 3 * viewerThumbWidthDp
+	viewerTileCacheEntries = 192
+
 	viewerNameSizeSp  = 14
 	viewerMetaSizeSp  = 12
 	viewerStateSizeSp = 12
@@ -696,9 +701,8 @@ func (v *imageViewer) layoutActionRow(gtx layout.Context, compact bool) layout.D
 // layoutCarousel is the thumbnail strip. It appears from two images: a strip
 // of one is a decoration.
 //
-// The tiles come from the thumbnail cache the chat has already filled, so
-// opening the viewer decodes exactly one picture — the one being shown — and
-// not the whole conversation.
+// Reuse file-card bitmaps that are already available. Misses go into a
+// smaller format so a wide strip can stay resident between redraws.
 func (v *imageViewer) layoutCarousel(gtx layout.Context, compact bool) layout.Dimensions {
 	if len(v.items) < 2 {
 		return layout.Dimensions{}
@@ -716,7 +720,10 @@ func (v *imageViewer) layoutCarousel(gtx layout.Context, compact bool) layout.Di
 		width = viewerCompactThumbWidthDp
 		height = viewerCompactThumbHeightDp
 	}
-	stripWidth := len(v.items)*gtx.Dp(unit.Dp(width+viewerThumbGapDp)) - gtx.Dp(unit.Dp(viewerThumbGapDp))
+	// Leave room for partial tiles and Gio's extra focus targets at both
+	// edges. Keep the viewport within the cache even on a spanning display.
+	gap := gtx.Dp(unit.Dp(viewerThumbGapDp))
+	stripWidth := min(len(v.items), viewerTileCacheEntries-4)*(gtx.Dp(unit.Dp(width))+gap) - gap
 	gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, stripWidth)
 	gtx.Constraints.Min.X = gtx.Constraints.Max.X
 	gtx.Constraints.Min.Y = gtx.Dp(unit.Dp(height))
@@ -752,7 +759,10 @@ func (v *imageViewer) layoutThumbTile(gtx layout.Context, index, width, height i
 		inner := image.Rect(borderWidth, borderWidth, size.X-borderWidth, size.Y-borderWidth)
 		paint.FillShape(gtx.Ops, viewerThumbFill(), clip.UniformRRect(inner, max(0, radius-borderWidth)).Op(gtx.Ops))
 
-		entry := v.parent.thumbCache.get(item.source(), v.parent.window)
+		entry := v.parent.thumbCache.ready(item.source())
+		if entry == nil {
+			entry = v.tiles.get(item.source(), v.parent.window)
+		}
 		if entry == nil {
 			return layout.Dimensions{Size: size}
 		}

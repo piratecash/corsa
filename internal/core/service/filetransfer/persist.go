@@ -112,9 +112,10 @@ type persistedDownload struct {
 
 // persistedTransferFile is the top-level JSON structure written to disk.
 type persistedTransferFile struct {
-	Version   int                      `json:"version"`
-	UpdatedAt time.Time                `json:"updated_at"`
-	Transfers []persistedTransferEntry `json:"transfers"`
+	ProgressID string                   `json:"progress_id,omitempty"`
+	Version    int                      `json:"version"`
+	UpdatedAt  time.Time                `json:"updated_at"`
+	Transfers  []persistedTransferEntry `json:"transfers"`
 	// Cleanups is absent in files written before durable cleanup existed;
 	// an older binary reading a newer file ignores it, which costs it
 	// nothing it had before.
@@ -260,13 +261,22 @@ func (m *Manager) saveMappingsLockedErr() error {
 		return nil
 	}
 
+	// Invalidate old slots before attempting a replacement. Even a failed
+	// save can leave a new index visible if only the directory sync failed.
+	// In that case the next block must publish a full baseline again.
+	hadProgress := len(m.progress.Changes) != 0
+	m.progress.slots = nil
+	var next transferProgress
 	entries := make([]persistedTransferEntry, 0, len(m.senderMaps)+len(m.receiverMaps))
-
 	for _, sm := range m.senderMaps {
-		entries = append(entries, senderMappingToEntry(sm))
+		entry := senderMappingToEntry(sm)
+		next.index(len(entries), &entry)
+		entries = append(entries, entry)
 	}
 	for _, rm := range m.receiverMaps {
-		entries = append(entries, receiverMappingToEntry(rm))
+		entry := receiverMappingToEntry(rm)
+		next.index(len(entries), &entry)
+		entries = append(entries, entry)
 	}
 
 	cleanups := make([]persistedCleanup, 0, len(m.pendingCleanups))
@@ -307,14 +317,23 @@ func (m *Manager) saveMappingsLockedErr() error {
 	}
 
 	pf := persistedTransferFile{
-		Version:   persistVersion,
-		UpdatedAt: time.Now(),
-		Transfers: entries,
-		Cleanups:  cleanups,
+		ProgressID: next.IndexID,
+		Version:    persistVersion,
+		UpdatedAt:  time.Now(),
+		Transfers:  entries,
+		Cleanups:   cleanups,
 	}
 
 	if err := atomicWriteJSON(m.mappingsPath, pf); err != nil {
 		return err
+	}
+	m.progress = next
+	if hadProgress {
+		// The new index already contains every change and cannot read
+		// this older revision, even if its removal fails.
+		if err := os.Remove(m.progressPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Warn().Err(err).Msg("file_transfer: obsolete progress file remains")
+		}
 	}
 	// Every save includes the entire set of cleanup revisions.
 	m.cleanupsDirty = false
@@ -364,6 +383,10 @@ func (m *Manager) loadMappings() (activeHashes map[string]int) {
 		m.startupErr = err
 		return nil
 	}
+	if err := m.restoreProgress(&pf); err != nil {
+		m.startupErr = fmt.Errorf("read transfer progress: %w", err)
+		return nil
+	}
 	activeHashes = make(map[string]int)
 	senderRepaired := false
 
@@ -409,7 +432,10 @@ func (m *Manager) loadMappings() (activeHashes map[string]int) {
 			Msg("file_transfer: restored unfinished attachment erasures")
 	}
 
-	for _, entry := range pf.Transfers {
+	for i, entry := range pf.Transfers {
+		if pf.ProgressID != "" {
+			m.progress.index(i, &entry)
+		}
 		switch entry.Role {
 		case "sender":
 			sm := entryToSenderMapping(entry)

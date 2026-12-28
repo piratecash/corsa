@@ -675,7 +675,7 @@ func (s *Service) claimEmissionLocked(ids []messageIdentity, now time.Time, send
 	// now, only harder to see. See deliveryNow.
 	claimedAt := s.deliveryNow()
 	for _, id := range ids {
-		if _, withdrawn := s.cancelledDeliveries[id]; withdrawn {
+		if s.deliveryCancelledLocked(id, claimedAt) {
 			claim.Withheld = withhold(claim.Withheld, id)
 			continue
 		}
@@ -746,7 +746,7 @@ func (s *Service) confirmEmission(claim emissionOutcome, stranded map[messageIde
 			claim.Withheld = withhold(claim.Withheld, id)
 			continue
 		}
-		if _, withdrawn := s.cancelledDeliveries[id]; withdrawn {
+		if s.deliveryCancelledLocked(id, claimedAt) {
 			claim.Withheld = withhold(claim.Withheld, id)
 			continue
 		}
@@ -1061,12 +1061,30 @@ func (s *Service) noteDeliveryCancelledLocked(id messageIdentity, now time.Time)
 	if s.cancelledDeliveries == nil {
 		s.cancelledDeliveries = make(map[messageIdentity]time.Time, 1)
 	}
-	for old, at := range s.cancelledDeliveries {
-		if now.Sub(at) > cancelledDeliveryMemory {
-			delete(s.cancelledDeliveries, old)
+	s.cancelledDeliveries[id] = now
+}
+
+// The dispatch gate must observe expiry even between two periodic sweeps.
+// Caller holds deliveryMu for writing.
+func (s *Service) deliveryCancelledLocked(id messageIdentity, now time.Time) bool {
+	at, ok := s.cancelledDeliveries[id]
+	if ok && now.Sub(at) >= cancelledDeliveryMemory {
+		delete(s.cancelledDeliveries, id)
+		return false
+	}
+	return ok
+}
+
+// One pass per withdrawal batch or maintenance sweep, never one per ID.
+func (s *Service) pruneCancelledDeliveriesLocked(now time.Time) {
+	for id, at := range s.cancelledDeliveries {
+		if now.Sub(at) >= cancelledDeliveryMemory {
+			delete(s.cancelledDeliveries, id)
 		}
 	}
-	s.cancelledDeliveries[id] = now
+	if len(s.cancelledDeliveries) == 0 {
+		s.cancelledDeliveries = nil
+	}
 }
 
 // cancelledDeliveryMemory is how long a withdrawal shadows a backlog

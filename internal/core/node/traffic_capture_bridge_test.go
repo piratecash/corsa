@@ -6,8 +6,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -187,6 +185,9 @@ func TestTrafficCaptureBridgePublishesStartedStoppedEvents(t *testing.T) {
 	defer mu.Unlock()
 	if len(stopped) != 1 {
 		t.Fatalf("expected 1 stopped event, got %d", len(stopped))
+	}
+	if stopped[0].FilePath != ev.FilePath {
+		t.Fatalf("explicit stop path = %q, want %q", stopped[0].FilePath, ev.FilePath)
 	}
 	if stopped[0].ConnID != connID {
 		t.Fatalf("stopped ConnID = %d, want %d", stopped[0].ConnID, connID)
@@ -423,34 +424,17 @@ func newStartupCaptureService(t *testing.T, cfg config.Node) (*Service, *capture
 	resolver := &stubCaptureResolver{byID: map[domain.ConnID]capture.ConnInfo{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
+	svc := &Service{cfg: cfg}
 	mgr := capture.NewManager(ctx, capture.ManagerOpts{
-		BaseDir:      t.TempDir(),
-		Clock:        time.Now,
-		ConnResolver: resolver,
-		Factory:      memFactory,
+		OnSessionEvicted: svc.publishCaptureSessionEvicted,
+		BaseDir:          t.TempDir(),
+		Clock:            time.Now,
+		ConnResolver:     resolver,
+		Factory:          memFactory,
 	})
 	t.Cleanup(mgr.Close)
-	return &Service{cfg: cfg, captureManager: mgr}, mgr, resolver
-}
-
-// waitForSessionDir blocks until the auto-start goroutine inside
-// Manager.OnNewConnection has finished its filesystem work (MkdirAll of the
-// session dir happens before the writer attach). Without this barrier the
-// test can exit while MkdirAll races t.TempDir's RemoveAll cleanup —
-// Manager.Close does not wait for a still-pending session's setup goroutine.
-func waitForSessionDir(t *testing.T, filePath string) {
-	t.Helper()
-	dir := filepath.Dir(filePath)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := os.Stat(dir); err == nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("session dir %s not created within deadline", dir)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	svc.captureManager = mgr
+	return svc, mgr, resolver
 }
 
 // TestStartConfiguredCaptureInstallsStandingAllRule guards the startup
@@ -493,7 +477,7 @@ func TestStartConfiguredCaptureInstallsStandingAllRule(t *testing.T) {
 	}
 
 	// First connection arrives — the standing rule must auto-start capture.
-	// OnNewConnection + publishAutoStartedCapture mirror the wiring in
+	// OnNewConnection + publishOneCaptureStarted mirror the wiring in
 	// notifyCaptureNewConn (the registry/sink half needs a live conn).
 	connID := domain.ConnID(1)
 	info := capture.ConnInfo{
@@ -502,8 +486,11 @@ func TestStartConfiguredCaptureInstallsStandingAllRule(t *testing.T) {
 		PeerDir:  domain.PeerDirectionInbound,
 	}
 	resolver.byID[connID] = info
-	mgr.OnNewConnection(info)
-	svc.publishAutoStartedCapture(connID)
+	entry := mgr.OnNewConnection(info)
+	if entry == nil {
+		t.Fatal("expected an auto-start reservation")
+	}
+	svc.publishOneCaptureStarted(*entry)
 
 	snap, ok := mgr.SessionSnapshotByID(connID)
 	if !ok {
@@ -531,18 +518,17 @@ func TestStartConfiguredCaptureInstallsStandingAllRule(t *testing.T) {
 		t.Fatalf("started Scope = %q, want %q", ev.Scope, domain.CaptureScopeAll)
 	}
 
-	// Barrier against the TempDir cleanup race (see waitForSessionDir).
-	waitForSessionDir(t, snap.FilePath)
-
-	// Peer disconnects — the auto-started session has no Stop* RPC call to
-	// publish its teardown, so notifyCaptureConnClosed must emit Stopped or
-	// the status monitor keeps showing an active recording forever.
+	// The close hook is nonblocking. Manager.Close joins the final report.
 	svc.notifyCaptureConnClosed(connID)
+	mgr.Close()
 
 	mu.Lock()
 	defer mu.Unlock()
 	if len(stopped) != 1 {
 		t.Fatalf("expected 1 stopped event after connection close, got %d", len(stopped))
+	}
+	if stopped[0].FilePath != snap.FilePath {
+		t.Fatalf("disconnect stop path = %q, want %q", stopped[0].FilePath, snap.FilePath)
 	}
 	if stopped[0].ConnID != connID {
 		t.Fatalf("stopped ConnID = %d, want %d", stopped[0].ConnID, connID)

@@ -519,7 +519,8 @@ type Service struct {
 	//
 	// Fields owned by this mutex:
 	//   • pending       — recipient → queued envelopes awaiting delivery
-	//   • pendingKeys   — envelope-id dedup set for pending frames
+	//   • pendingKeys   — full keys of visible pending frames
+	//   • pendingReserved, pendingOrder — in-flight slots and ordering across drains
 	//   • outbound      — envelope-id → last-known outbound delivery state
 	//                     (queued/retrying/terminal) for UI + sync-out
 	//   • relayRetry    — envelope-id → relay retry bookkeeping (attempts,
@@ -534,9 +535,11 @@ type Service struct {
 	//   • receipts      — recipient → persisted DeliveryReceipt batches
 	//   • upstream      — peer address → upstream-subscription marker; set of
 	//                     peers that have subscribed to our outbox
-	deliveryMu  sync.RWMutex
-	pending     map[domain.PeerAddress][]pendingFrame
-	pendingKeys map[pendingKey]struct{}
+	deliveryMu      sync.RWMutex
+	pending         map[domain.PeerAddress][]pendingFrame
+	pendingKeys     map[pendingKey]struct{}
+	pendingReserved map[pendingKey]*pendingAttempt
+	pendingOrder    uint64
 	// Nil in ordinary roots. The candidate clock and source are fixed before use;
 	// all mutable source state is owned by deliveryMu, like pending itself.
 	pendingObservation         *pendingQueueObservation
@@ -593,8 +596,8 @@ type Service struct {
 	// that cancellation reports "never emitted", the router recalls the
 	// message and schedules nothing, and the snapshot then sends it.
 	//
-	// Entries are pruned by age on write; the window that matters is the
-	// life of one backlog push.
+	// Check expiry at claim time. Reclaim unused keys once per batch
+	// and periodically even when no further cancellations arrive.
 	cancelledDeliveries map[messageIdentity]time.Time
 	// frozenDeliveries are ids a conversation wipe is deciding about. No
 	// path may put them on the wire while they are here, and unlike
@@ -1882,6 +1885,7 @@ type peerHealth struct {
 }
 
 type pendingFrame struct {
+	order    uint64 // queue position independent of wall-clock changes, protected by deliveryMu
 	Frame    protocol.Frame
 	QueuedAt time.Time
 	Retries  int
@@ -3789,8 +3793,6 @@ func (s *Service) handleConn(conn net.Conn, reservation *connbudget.Reservation)
 	defer func() {
 		wireReader.finish()
 		owner.end()
-		// Capture lifecycle hook: stop capture for this connection.
-		s.notifyCaptureConnClosed(connID)
 
 		if addr := s.inboundPeerAddress(connID); addr != "" {
 			s.trackInboundDisconnectWithPresenceEvidence(connID, addr, peerOfflineEvidence)
@@ -3801,6 +3803,9 @@ func (s *Service) handleConn(conn net.Conn, reservation *connbudget.Reservation)
 		// close is needed — a Service whose Network could not reach this
 		// core (an override) never got this far, registerInboundConn refused.
 		s.unregisterInboundConn(wire)
+		// A capture start rechecks the registry after reserving a session.
+		// Retire the registry entry before the final disconnect notification.
+		s.notifyCaptureConnClosed(connID)
 		wireObserver.finish(connID, routeWireRead)
 		wireObserver.finish(connID, routeWireWrite)
 		terminal.finish(terminalOutcome, false)
@@ -6966,6 +6971,9 @@ func (s *Service) dropPendingForRecipient(recipient string) {
 	s.beginPendingQueueObservationLocked()
 	log.Trace().Str("site", "dropPendingForRecipient").Str("phase", "lock_held").Str("recipient", recipient).Msg("delivery_mu_writer")
 
+	s.discardPendingAttemptsLocked(func(frame protocol.Frame) bool {
+		return frame.Type == "send_message" && frame.Recipient == recipient
+	})
 	var dropped int
 	var affected []ebus.PeerPendingDelta
 	for addr, frames := range s.pending {
@@ -6983,6 +6991,7 @@ func (s *Service) dropPendingForRecipient(recipient string) {
 		if len(kept) == origLen {
 			continue // nothing changed for this peer
 		}
+		clear(frames[len(kept):])
 		if len(kept) == 0 {
 			delete(s.pending, addr)
 			affected = append(affected, ebus.PeerPendingDelta{Address: addr, Count: 0})
@@ -9438,34 +9447,40 @@ func (s *Service) clearPendingMessageLocked(message messageIdentity) []ebus.Peer
 	if strings.TrimSpace(string(message.MessageID)) == "" {
 		return nil
 	}
+	return s.clearPendingWhereLocked(func(frame protocol.Frame) bool {
+		return frameCarriesMessage(frame, message)
+	})
+}
+
+// clearPendingWhereLocked filters each queue once, including reservations
+// whose send might fail after the withdrawal completes. Caller holds
+// deliveryMu and owns the pending observation transaction.
+func (s *Service) clearPendingWhereLocked(matches func(protocol.Frame) bool) []ebus.PeerPendingDelta {
+	s.discardPendingAttemptsLocked(matches)
 	var affected []ebus.PeerPendingDelta
 	for address, items := range s.pending {
-		origLen := len(items)
-		remaining := items[:0]
-		for _, item := range items {
-			// Matched through frameEnvelope, so a push_message — whose id
-			// lives in Item, not in the flat field — is removed like any
-			// other. The open-coded pair of type checks here missed it,
-			// and a withdrawn message therefore stayed in the ring: the
-			// in-memory withdrawal shadow expires after five minutes, and
-			// the next flush handed the recalled message over.
-			if frameCarriesMessage(item.Frame, message) {
-				delete(s.pendingKeys, pendingFrameKey(address, item.Frame))
+		n := 0
+		for i := range items {
+			if matches(items[i].Frame) {
+				delete(s.pendingKeys, pendingFrameKey(address, items[i].Frame))
 				continue
 			}
-			remaining = append(remaining, item)
+			if n != i {
+				items[n] = items[i]
+			}
+			n++
 		}
-		if len(remaining) == origLen {
-			continue // nothing changed for this peer
-		}
-		s.stagePendingQueueObservationLocked(int64(len(remaining)) - int64(origLen))
-		if len(remaining) == 0 {
-			delete(s.pending, address)
-			affected = append(affected, ebus.PeerPendingDelta{Address: address, Count: 0})
+		if n == len(items) {
 			continue
 		}
-		s.pending[address] = append([]pendingFrame(nil), remaining...)
-		affected = append(affected, ebus.PeerPendingDelta{Address: address, Count: len(remaining)})
+		s.stagePendingQueueObservationLocked(int64(n - len(items)))
+		clear(items[n:])
+		if n == 0 {
+			delete(s.pending, address)
+		} else {
+			s.pending[address] = items[:n]
+		}
+		affected = append(affected, ebus.PeerPendingDelta{Address: address, Count: n})
 	}
 	return affected
 }
@@ -9487,31 +9502,9 @@ func (s *Service) clearPendingReceiptLocked(target receiptIdentity, signed bool)
 		strings.TrimSpace(target.Status) == "" || !target.senderKnown() {
 		return nil
 	}
-	var affected []ebus.PeerPendingDelta
-	for address, items := range s.pending {
-		origLen := len(items)
-		remaining := items[:0]
-		for _, item := range items {
-			if item.Frame.Type == "relay_delivery_receipt" &&
-				identityFromRelayFrame(item.Frame) == target && (item.Frame.Signature != "") == signed {
-				delete(s.pendingKeys, pendingFrameKey(address, item.Frame))
-				continue
-			}
-			remaining = append(remaining, item)
-		}
-		if len(remaining) == origLen {
-			continue // nothing changed for this peer
-		}
-		s.stagePendingQueueObservationLocked(int64(len(remaining)) - int64(origLen))
-		if len(remaining) == 0 {
-			delete(s.pending, address)
-			affected = append(affected, ebus.PeerPendingDelta{Address: address, Count: 0})
-			continue
-		}
-		s.pending[address] = append([]pendingFrame(nil), remaining...)
-		affected = append(affected, ebus.PeerPendingDelta{Address: address, Count: len(remaining)})
-	}
-	return affected
+	return s.clearPendingWhereLocked(func(frame protocol.Frame) bool {
+		return frame.Type == "relay_delivery_receipt" && identityFromRelayFrame(frame) == target && (frame.Signature != "") == signed
+	})
 }
 
 // localTopicSnapshot returns a copy of s.topics[topic] with transit
@@ -9863,8 +9856,6 @@ func (s *Service) attachOutboundNetCore(session *peerSession) error {
 	// the old behaviour was everywhere.
 	session.onStranded = s.recordStrandedDeliveries
 	session.onClose = func() {
-		// Capture lifecycle hook: stop capture before registry removal.
-		s.notifyCaptureConnClosed(connID)
 		s.routeWireObserver().finish(connID, routeWireWrite)
 		log.Trace().Str("site", "attachOutboundNetCore_onClose").Str("phase", "lock_wait").Uint64("conn_id", uint64(connID)).Msg("peer_mu_writer")
 		s.peerMu.Lock()
@@ -9882,6 +9873,8 @@ func (s *Service) attachOutboundNetCore(session *peerSession) error {
 		adCloseLocked = false
 		s.peerMu.Unlock()
 		log.Trace().Str("site", "attachOutboundNetCore_onClose").Str("phase", "lock_released").Uint64("conn_id", uint64(connID)).Msg("peer_mu_writer")
+		// As on inbound close, no new capture can validate this ID now.
+		s.notifyCaptureConnClosed(connID)
 	}
 	birthCompleted = true
 	return nil
@@ -11720,19 +11713,32 @@ func (s *Service) messageDeliveryExpiredAt(now, createdAt time.Time, ttlSeconds 
 	return !expiresAt.After(now)
 }
 
-func (s *Service) pendingFrameExpired(frame protocol.Frame, queuedAt time.Time, now time.Time) bool {
-	if frame.Type != "send_message" || frame.Topic != "dm" {
+// A send_message is owned by the sender's retry engine. All other
+// pending frames also have a local queue lifetime, independent of the
+// message timestamp. Push payloads carry their own timing inside Item.
+func (s *Service) pendingFrameExpired(frame protocol.Frame, queuedAt, now time.Time) bool {
+	if frame.Type != "send_message" && !now.Before(queuedAt.Add(pendingFrameTTL)) {
+		return true
+	}
+	created, ttl := frame.CreatedAt, frame.TTLSeconds
+	switch frame.Type {
+	case "push_message":
+		if frame.Item == nil {
+			return false
+		}
+		created, ttl = frame.Item.CreatedAt, frame.Item.TTLSeconds
+	case "send_message", "relay_message":
+		if !protocol.IsDMTopic(frame.Topic) {
+			return false
+		}
+	default:
 		return false
 	}
-	createdAt, err := time.Parse(time.RFC3339, strings.TrimSpace(frame.CreatedAt))
-	if err != nil {
+	if ttl <= 0 {
 		return false
 	}
-	if frame.TTLSeconds <= 0 {
-		return false
-	}
-	expiresAt := createdAt.UTC().Add(time.Duration(frame.TTLSeconds) * time.Second)
-	return !expiresAt.After(now)
+	createdAt, err := time.Parse(time.RFC3339, strings.TrimSpace(created))
+	return err == nil && s.messageDeliveryExpiredAt(now, createdAt, ttl)
 }
 
 func incomingMessageFromFrame(frame protocol.Frame) (incomingMessage, error) {

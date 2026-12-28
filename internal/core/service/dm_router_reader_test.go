@@ -70,6 +70,7 @@ func newReaderTestRouter(t *testing.T, peer domain.PeerIdentity, messages []Dire
 func openedReader() openReader {
 	reader := openReaderFor(nil)
 	reader.awaitingOpenLoad = false
+	reader.contentPending = false
 	return reader
 }
 

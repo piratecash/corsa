@@ -2552,3 +2552,91 @@ func TestPeerDHTRelayUpdatesPerConnection(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyTrafficBatchReconcilesOnlyCompleteMembership(t *testing.T) {
+	m := newTestMonitor()
+	m.applyPeerHealthDelta(ebus.PeerHealthDelta{Address: "inbound", Connected: true, InboundConnIDs: []uint64{3}})
+	for i := 0; i < 200; i++ {
+		a := domain.PeerAddress(time.Unix(int64(i), 0).String())
+		m.applyPeerHealthDelta(ebus.PeerHealthDelta{Address: a, Connected: i%2 == 0})
+		if i%2 == 1 {
+			m.applyPeerPendingDelta(ebus.PeerPendingDelta{Address: a, Count: 1})
+		}
+		m.applyTrafficBatch(ebus.PeerTrafficBatch{Current: map[domain.PeerAddress]struct{}{a: {}, "inbound": {}}})
+		m.applyTrafficBatch(ebus.PeerTrafficBatch{})
+		want := min(i+2, 3) // live inbound, current and at most one first miss
+		if len(m.status.PeerHealth) != want || len(m.ebusHealthSeeded) != want || len(m.peerObserved) != want || len(m.missingPeers) != want-2 {
+			t.Fatalf("retained %d rows, %d addresses, %d observations and %d candidates", len(m.status.PeerHealth), len(m.ebusHealthSeeded), len(m.peerObserved), len(m.missingPeers))
+		}
+	}
+	quiet := ebus.PeerTrafficBatch{Current: map[domain.PeerAddress]struct{}{"inbound": {}}}
+	m.applyTrafficBatch(quiet)
+	m.applyTrafficBatch(quiet)
+	if len(m.status.PeerHealth) != 1 || m.status.PeerHealth[0].ConnID != 3 || len(m.ebusHealthSeeded) != 1 || len(m.missingPeers) != 0 {
+		t.Fatal("quiet tick lost the live inbound or retained stale connected/pending rows")
+	}
+}
+
+func TestApplyTrafficBatchNewObservationCancelsFirstMiss(t *testing.T) {
+	m := newTestMonitor()
+	empty := ebus.PeerTrafficBatch{Current: map[domain.PeerAddress]struct{}{}}
+	m.applyPeerHealthDelta(ebus.PeerHealthDelta{Address: "returning"})
+	m.applyTrafficBatch(empty)
+	m.applyPeerHealthDelta(ebus.PeerHealthDelta{Address: "returning", Connected: true, ConnID: 9, InboundConnIDs: []uint64{10}})
+	m.applyTrafficBatch(empty)
+	m.applyPeerPendingDelta(ebus.PeerPendingDelta{Address: "returning", Count: 1})
+	m.applyTrafficBatch(empty)
+	m.applySlotStateDelta("returning", "active")
+	m.applyTrafficBatch(empty)
+	m.applyTrafficBatch(ebus.PeerTrafficBatch{Peers: []ebus.PeerTrafficSnapshot{{Address: "returning", BytesSent: 42}}})
+	m.applyTrafficBatch(empty)
+	m.applyTrafficBatch(ebus.PeerTrafficBatch{Current: map[domain.PeerAddress]struct{}{"returning": {}}})
+	m.applyTrafficBatch(empty)
+	if len(m.status.PeerHealth) != 2 || len(m.ebusHealthSeeded) != 1 || len(m.missingPeers) != 1 {
+		t.Fatal("a late sample removed live per-connection rows")
+	}
+	for _, row := range m.status.PeerHealth {
+		if row.BytesSent != 42 || row.PendingCount != 1 || row.SlotState != "active" {
+			t.Fatalf("lost changes during grace period: %+v", row)
+		}
+	}
+	m.applyTrafficBatch(empty)
+	if len(m.status.PeerHealth) != 0 || len(m.ebusHealthSeeded) != 0 || len(m.missingPeers) != 0 {
+		t.Fatal("second miss did not retire all rows and tracking state")
+	}
+	m.applyPeerPendingDelta(ebus.PeerPendingDelta{Address: "old", Count: 1})
+	m.applyTrafficBatch(empty)
+	m.Reset()
+	if m.missingPeers != nil || m.peerObserved != nil {
+		t.Fatal("reset retained retirement candidates")
+	}
+}
+
+func TestApplyTrafficBatchBacklogCannotRetireNewerConnection(t *testing.T) {
+	now := time.Unix(100, 0)
+	m := NewNodeStatusMonitor(NodeStatusMonitorOpts{Clock: func() time.Time { return now }})
+	for range 200 {
+		addr := domain.PeerAddress(now.String())
+		m.applySlotStateDelta(addr, "")
+		m.applyPeerPendingDelta(ebus.PeerPendingDelta{Address: addr})
+		now = now.Add(time.Second)
+	}
+	if len(m.peerObserved) != 0 {
+		t.Fatal("recorded observations for absent rows")
+	}
+
+	m.applyPeerHealthDelta(ebus.PeerHealthDelta{Address: "live", Connected: true, ConnID: 11, InboundConnIDs: []uint64{12}})
+	empty := ebus.PeerTrafficBatch{Current: map[domain.PeerAddress]struct{}{}}
+	for i := -3; i <= 1; i++ {
+		empty.CapturedAt = now.Add(time.Duration(i) * time.Second)
+		m.applyTrafficBatch(empty)
+	}
+	if len(m.status.PeerHealth) != 2 || len(m.missingPeers) != 1 {
+		t.Fatal("samples queued before reconnect retired newer rows")
+	}
+	empty.CapturedAt = now.Add(2 * time.Second)
+	m.applyTrafficBatch(empty)
+	if len(m.status.PeerHealth) != 0 || len(m.peerObserved) != 0 || len(m.missingPeers) != 0 {
+		t.Fatal("two fresh misses did not retire all rows and tracking state")
+	}
+}

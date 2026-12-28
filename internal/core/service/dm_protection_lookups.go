@@ -34,9 +34,10 @@ type layerLookups struct {
 	pausedUntil map[domain.PeerIdentity]layerLookupPauseEntry
 	stopped     bool
 
-	lifetime context.Context
-	cancel   context.CancelFunc
-	running  sync.WaitGroup
+	lifetime    context.Context
+	cancel      context.CancelFunc
+	running     sync.WaitGroup
+	stoppedWait shutdownWait
 }
 
 // layerLookupPauseEntry is the pause after a fruitless resolution of a
@@ -228,17 +229,7 @@ func (l *layerLookups) stop(timeout time.Duration) bool {
 	l.mu.Unlock()
 	l.cancel()
 
-	done := make(chan struct{})
-	go func() {
-		l.running.Wait()
-		close(done)
-	}()
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case <-done:
-		return true
-	case <-timer.C:
-		return false
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return l.stoppedWait.wait(ctx, l.running.Wait)
 }

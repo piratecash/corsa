@@ -19,9 +19,16 @@ func (m *Manager) ForceSessionFailed(connID domain.ConnID) {
 	}
 }
 
-// EvictFailedSessionForTest wraps the unexported evictFailedSession.
+// EvictFailedSessionForTest wakes the failed session so the worker can
+// complete the real eviction path before the test checks the registry.
 func (m *Manager) EvictFailedSessionForTest(connID domain.ConnID) {
-	m.evictFailedSession(connID)
+	m.mu.Lock()
+	s := m.sessions[connID]
+	m.mu.Unlock()
+	if s != nil {
+		s.initiateStop()
+		m.workers.Wait()
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -68,7 +75,12 @@ func (ts *TestSession) WaitDone()                         { ts.s.waitDone() }
 func (ts *TestSession) DroppedEvents() int64              { return ts.s.droppedEvents.Load() }
 func (ts *TestSession) Snapshot() SessionSnapshot         { return ts.s.snapshot() }
 func (ts *TestSession) AttachWriter(w Writer, ctxDone <-chan struct{}) bool {
-	return ts.s.attachWriter(w, ctxDone)
+	if !ts.s.attachWriter(w) {
+		_ = w.Close()
+		return false
+	}
+	go ts.s.runWriter(ctxDone)
+	return true
 }
 func (ts *TestSession) NotifyFailed()                      { ts.s.notifyFailed() }
 func (ts *TestSession) SetOnFailed(fn func(domain.ConnID)) { ts.s.onFailed = fn }

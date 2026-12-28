@@ -10,6 +10,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/node"
 	"github.com/piratecash/corsa/internal/core/protocol"
+	"github.com/piratecash/corsa/internal/core/rpc"
 )
 
 func TestGlobalPublicationRPCUsesRuntimeAndSQLiteWithoutRecursion(t *testing.T) {
@@ -137,5 +138,94 @@ func TestGlobalRPCOperationLeaseDrainsBeforeClose(t *testing.T) {
 	}
 	if err := <-closeDone; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Pause between the command handler's validation and the SDK provider.
+type pausedGlobalPublisher struct {
+	next    globalRPCPublisher
+	entered chan struct{}
+	resume  chan struct{}
+	result  chan error
+}
+
+func (p *pausedGlobalPublisher) PublishGlobalMessage(ctx context.Context, command domain.OutgoingGlobalMessage) (domain.GlobalPublication, error) {
+	close(p.entered)
+	<-ctx.Done()
+	<-p.resume
+	publication, err := p.next.PublishGlobalMessage(ctx, command)
+	p.result <- err
+	return publication, err
+}
+
+func TestGlobalCommandCloseBeforeProvider(t *testing.T) {
+	for _, path := range []string{"named", "console"} {
+		t.Run(path, func(t *testing.T) {
+			r, err := New(testRuntimeConfig(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &pausedGlobalPublisher{
+				next: globalRPCPublisher{runtime: r}, entered: make(chan struct{}),
+				resume: make(chan struct{}), result: make(chan error, 1),
+			}
+			rpc.RegisterGlobalPublisherCommand(r.cmdTable, p)
+			commandDone := make(chan error, 1)
+			go func() {
+				var err error
+				if path == "named" {
+					_, err = r.Execute("publishGlobal", map[string]any{"body": "before close"})
+				} else {
+					_, err = r.ExecuteCommand("publishGlobal body=closing")
+				}
+				commandDone <- err
+			}()
+			select {
+			case <-p.entered:
+			case err := <-commandDone:
+				t.Fatalf("command missed provider: %v", err)
+			case <-time.After(2 * time.Second):
+				t.Fatal("command did not start")
+			}
+			closed := make(chan error, 1)
+			go func() { closed <- r.Close() }()
+			select {
+			case <-r.commands.Done():
+			case <-time.After(2 * time.Second):
+				close(p.resume)
+				t.Fatal("Close did not cancel commands")
+			}
+			// A request without an SDK command context must still acquire
+			// its own lease. It must see the closed gate during the drain.
+			external := make(chan error, 1)
+			go func() {
+				_, err := p.next.PublishGlobalMessage(context.Background(), domain.OutgoingGlobalMessage{Body: "too late"})
+				external <- err
+			}()
+			select {
+			case err := <-external:
+				close(p.resume)
+				if !errors.Is(err, errClosed) {
+					t.Fatalf("external RPC bypassed admission: %v", err)
+				}
+			case <-time.After(2 * time.Second):
+				close(p.resume)
+				t.Fatal("new admission blocked behind its own drain")
+			}
+			select {
+			case err := <-p.result:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("provider tried to acquire another lease: %v", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("admitted publisher blocked during shutdown")
+			}
+			if err := <-commandDone; err == nil {
+				t.Fatal("cancelled publication succeeded")
+			}
+			if err := <-closed; err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

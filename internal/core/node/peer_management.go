@@ -82,6 +82,7 @@ func (s *Service) bootstrapLoop(ctx context.Context) {
 			return
 		case <-ticks:
 			s.cleanupExpiredMessagesForce()
+			s.sweepExpiredPending(time.Now().UTC())
 			s.cleanupExpiredNotices()
 			s.evictStalePeers()
 			s.evictOrphanedHealthEntries()
@@ -474,6 +475,7 @@ func (s *Service) evictOrphanedHealthEntries() {
 		// permanently eroding the maxPendingFramesTotal budget and making
 		// a returning peer's re-queue hit the "already queued" branch
 		// without any frame actually queued.
+		s.discardAddressAttemptsLocked(addr)
 		s.capPendingRingLocked(addr, 0)
 		delete(s.metaOrphanFirstSeen, addr)
 		evictedAddrs = append(evictedAddrs, addr)
@@ -5962,6 +5964,16 @@ func (s *Service) queuePeerFrame(address domain.PeerAddress, frame protocol.Fram
 		return false
 	}
 
+	if attempt := s.pendingReserved[key]; attempt != nil {
+		// Keep the latest payload for the single slot still being sent.
+		replacement := frame
+		attempt.replacement = &replacement
+		s.commitPendingQueueObservationLocked()
+		s.deliveryMu.Unlock()
+		s.peerMu.Unlock()
+		return true
+	}
+
 	if _, exists := s.pendingKeys[key]; exists {
 		// Key already queued. For frames where metadata can change
 		// between queuing and drain (e.g. announce_peer node_type),
@@ -5994,7 +6006,7 @@ func (s *Service) queuePeerFrame(address domain.PeerAddress, frame protocol.Fram
 	s.capPendingRingLocked(primary, ringSize-1)
 	// Global ceiling stays a hard reject: it is the absolute aggregate backstop
 	// across ALL peers (the per-peer ring only bounds one peer at a time).
-	if len(s.pendingKeys) >= maxPendingFramesTotal {
+	if len(s.pendingKeys)+len(s.pendingReserved) >= maxPendingFramesTotal {
 		s.commitPendingQueueObservationLocked()
 		s.deliveryMu.Unlock()
 		log.Trace().Str("site", "queuePeerFrame").Str("phase", "lock_released_globalfull").Str("address", string(address)).Msg("delivery_mu_writer")
@@ -6120,97 +6132,32 @@ func (s *Service) flushPendingPeerFrames(address domain.PeerAddress) {
 	s.deliveryMu.Lock()
 	s.beginPendingQueueObservationLocked()
 	log.Trace().Str("site", "flushPendingPeerFrames_take").Str("phase", "lock_held").Str("address", string(address)).Msg("delivery_mu_writer")
-	frames := append([]pendingFrame(nil), s.pending[primary]...)
-	delete(s.pending, primary)
-	s.stagePendingQueueObservationLocked(-int64(len(frames)))
-	for _, frame := range frames {
-		delete(s.pendingKeys, pendingFrameKey(primary, frame.Frame))
-	}
+	attempts := s.takePendingLocked(primary, nil)
 	s.commitPendingQueueObservationLocked()
 	s.deliveryMu.Unlock()
 	log.Trace().Str("site", "flushPendingPeerFrames_take").Str("phase", "lock_released").Str("address", string(address)).Msg("delivery_mu_writer")
 	s.peerMu.Unlock()
 	log.Trace().Str("site", "flushPendingPeerFrames_take").Str("phase", "lock_released").Str("address", string(address)).Msg("peer_mu_writer")
 
-	remaining := make([]pendingFrame, 0)
-	now := time.Now().UTC()
-	for _, item := range frames {
-		if s.pendingFrameExpired(item.Frame, item.QueuedAt, now) {
-			s.markOutboundTerminal(item.Frame, "expired", "message delivery expired")
-			continue
-		}
-		if item.Frame.Type != "send_message" && now.Sub(item.QueuedAt) > pendingFrameTTL {
-			s.markOutboundTerminal(item.Frame, "expired", "pending queue expired")
-			continue
-		}
-		// A parked frame is a delivery like any other: wrapped with its
-		// dispatch so the session's writer takes the pre-wire gate and
-		// confirms it. Wrapping it as a legacy item left a frame that
-		// really did go out unconfirmed, so it read as queued and was
-		// re-sent on the next tick.
-		if s.enqueueSessionSendItem(session, legacyPeerSendItem(item.Frame)) {
-			s.clearOutboundQueued(s.ownMessageIdentity(protocol.MessageID(item.Frame.ID), item.Frame.Recipient))
-			continue
-		}
-		item.Retries++
-		if item.Retries >= maxPendingFrameRetries {
-			s.markOutboundTerminal(item.Frame, "failed", "max retries exceeded")
-			continue
-		}
-		s.markOutboundRetrying(item.Frame, item.QueuedAt, item.Retries, "retry queued delivery")
-		remaining = append(remaining, item)
-	}
-	if len(remaining) == 0 {
-		// refreshAggregatePendingLocked reads s.pending (deliveryMu)
-		// and writes s.aggregateStatus (statusMu, INNERMOST).
-		// Canonical order: peerMu → deliveryMu → statusMu.
-		log.Trace().Str("site", "flushPendingPeerFrames_drain_empty").Str("phase", "lock_wait").Str("address", string(address)).Msg("peer_mu_writer")
-		s.peerMu.Lock()
-		log.Trace().Str("site", "flushPendingPeerFrames_drain_empty").Str("phase", "lock_held").Str("address", string(address)).Msg("peer_mu_writer")
-		s.deliveryMu.RLock()
-		s.statusMu.Lock()
-		s.refreshAggregatePendingLocked()
-		aggSnap := s.aggregateStatus
-		s.statusMu.Unlock()
-		s.deliveryMu.RUnlock()
-		s.peerMu.Unlock()
-		log.Trace().Str("site", "flushPendingPeerFrames_drain_empty").Str("phase", "lock_released").Str("address", string(address)).Msg("peer_mu_writer")
-		s.emitPeerPendingChanged(primary, 0)
-		s.eventBus.Publish(ebus.TopicAggregateStatusChanged, aggSnap)
+	if len(attempts) == 0 {
 		return
 	}
-
-	log.Trace().Str("site", "flushPendingPeerFrames_requeue").Str("phase", "lock_wait").Str("address", string(address)).Msg("peer_mu_writer")
-	s.peerMu.Lock()
-	log.Trace().Str("site", "flushPendingPeerFrames_requeue").Str("phase", "lock_held").Str("address", string(address)).Msg("peer_mu_writer")
-	log.Trace().Str("site", "flushPendingPeerFrames_requeue").Str("phase", "lock_wait").Str("address", string(address)).Msg("delivery_mu_writer")
-	s.deliveryMu.Lock()
-	s.beginPendingQueueObservationLocked()
-	log.Trace().Str("site", "flushPendingPeerFrames_requeue").Str("phase", "lock_held").Str("address", string(address)).Msg("delivery_mu_writer")
-	s.pending[primary] = append(s.pending[primary], remaining...)
-	s.stagePendingQueueObservationLocked(int64(len(remaining)))
-	for _, item := range remaining {
-		s.pendingKeys[pendingFrameKey(primary, item.Frame)] = struct{}{}
+	defer s.finishPendingAttempts(map[domain.PeerAddress][]pendingAttempt{primary: attempts}, "retry queued delivery", false)
+	for i := range attempts {
+		a := &attempts[i]
+		item := a.item
+		if s.pendingFrameExpired(item.Frame, item.QueuedAt, time.Now().UTC()) {
+			a.result = pendingExpired
+			continue
+		}
+		// Admission attaches the dispatch so the writer applies the same
+		// pre-wire gate and confirmation as a direct send.
+		if s.enqueueSessionSendItem(session, legacyPeerSendItem(item.Frame)) {
+			a.result = pendingSent
+		} else {
+			a.failedSend()
+		}
 	}
-	// Re-appending the undelivered frames on top of any frames that arrived
-	// during the unlocked delivery window can push the queue past the ring
-	// bound — enforce it here too (evict-oldest) so the re-queue path cannot
-	// grow s.pending unbounded across reconnect cycles.
-	s.capPendingRingLocked(primary, s.pendingRingSize())
-	pendingCount := len(s.pending[primary])
-	// statusMu is INNERMOST per canonical peerMu → deliveryMu → statusMu
-	// order — refreshAggregatePendingLocked writes s.aggregateStatus.
-	s.statusMu.Lock()
-	s.refreshAggregatePendingLocked()
-	aggSnap := s.aggregateStatus
-	s.statusMu.Unlock()
-	s.commitPendingQueueObservationLocked()
-	s.deliveryMu.Unlock()
-	log.Trace().Str("site", "flushPendingPeerFrames_requeue").Str("phase", "lock_released").Str("address", string(address)).Msg("delivery_mu_writer")
-	s.peerMu.Unlock()
-	log.Trace().Str("site", "flushPendingPeerFrames_requeue").Str("phase", "lock_released").Str("address", string(address)).Msg("peer_mu_writer")
-	s.emitPeerPendingChanged(primary, pendingCount)
-	s.eventBus.Publish(ebus.TopicAggregateStatusChanged, aggSnap)
 }
 
 // flushPendingFireAndForget drains fire-and-forget frames (push_message,
@@ -6302,8 +6249,11 @@ func (s *Service) flushPendingFireAndForget(id domain.ConnID, address domain.Pee
 	s.eventBus.Publish(ebus.TopicAggregateStatusChanged, aggSnap)
 
 	remoteAddr := s.Network().RemoteAddr(id)
-	flushedAt := time.Now().UTC()
 	for _, item := range toSend {
+		flushedAt := time.Now().UTC()
+		if s.pendingFrameExpired(item.Frame, item.QueuedAt, flushedAt) {
+			continue
+		}
 		// Fire-and-forget per-item flush — Network-routed for test
 		// observability; ctx is Service lifecycle (s.runCtx).
 		// The ring is a SINK like any other, so it takes the same two

@@ -554,6 +554,7 @@ func (r *DMRouter) removeLocalMessage(ctx context.Context, store *chatlog.Store,
 	// removed says whether a row actually went. A re-issued delete finds
 	// nothing to remove, and moving the version for it would mark every
 	// load and decrypt in flight as stale for nothing.
+	defer r.beginSeenDeletion()()
 	var removed bool
 	if route.SchedulesPeerDeletion() {
 		var err error
@@ -699,6 +700,7 @@ func (r *DMRouter) evictDeletedMessageFromUI(peer domain.PeerIdentity, target do
 			r.refreshActiveMessagesLocked()
 		}
 	}
+	r.seenInvalidations.Add(1)
 	// seenMessageIDs is the dedup gate for inbound new-message events;
 	// drop the entry so a future re-delivery of the same ID (e.g. peer
 	// resends the message after we re-add a contact) is not silently
@@ -1119,6 +1121,7 @@ func (r *DMRouter) applyInboundDelete(envelopeSender domain.PeerIdentity, target
 	// not reach the peer about a message this node is erasing right now.
 	r.wipeTombstones.NoteRefs([]domain.MessageRef{{Topic: "dm", ID: string(target), Sender: entry.Sender, Recipient: entry.Recipient}}, time.Now().UTC())
 	resumeReactions := r.client.HoldReactionSends(envelopeSender)
+	defer r.beginSeenDeletion()()
 	inboundRemoved, err := store.DeleteByRef(r.opContext(), domain.MessageRef{Topic: "dm", ID: string(target), Sender: entry.Sender, Recipient: entry.Recipient})
 	resumeReactions()
 	if err != nil {
@@ -1348,6 +1351,7 @@ func (r *DMRouter) settleMessageDeleteAck(envelopeSender domain.PeerIdentity, ac
 		resumeReactions := r.client.HoldReactionSends(envelopeSender)
 		removed, err := false, error(nil)
 		if intent.Ref.Sender != "" && intent.Ref.Recipient != "" {
+			defer r.beginSeenDeletion()()
 			removed, err = store.DeleteByRef(ctx, intent.Ref)
 		} else {
 			_, present, lookupErr := store.EntryInConversation(ctx, envelopeSender, ack.TargetID)

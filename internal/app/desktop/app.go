@@ -76,15 +76,15 @@ func Run() error {
 	// so the deferred cleanup here is the path for failures BEFORE the window
 	// runs. On Android app.Main returns as soon as the Activity is up, while
 	// the Activity and the UI goroutine keep running and keep using the node,
-	// the bus and the database. Letting these defers fire there closed the
+	// the bus and the database. Letting the fallback fire there closed the
 	// state database out from under a live UI: everything after it got
 	// "sql: database is closed".
 	uiOwnsShutdown := false
+	shutdown := desktopShutdown{cancel: cancelNode}
 	defer func() {
-		if uiOwnsShutdown {
-			return
+		if !uiOwnsShutdown {
+			shutdown.run()
 		}
-		cancelNode()
 	}()
 
 	// A corsa: link on the command line, on a desktop that answers a
@@ -102,15 +102,9 @@ func Run() error {
 	if deepLinkDelivered {
 		return nil
 	}
-	defer func() {
-		// A startup error must release the socket before another launch can
-		// mistake this instance for a Desktop that will deliver links.
-		if !uiOwnsShutdown && deepLinkSocket != nil {
-			if err := deepLinkSocket.Close(); err != nil {
-				log.Warn().Err(err).Msg("deep link socket close failed")
-			}
-		}
-	}()
+	if deepLinkSocket != nil {
+		shutdown.closeLinks = deepLinkSocket.Close
+	}
 
 	// Wipe attachment staging copies from previous runs before any UI
 	// (and thus any new pick) exists — the one moment no draft or
@@ -139,6 +133,7 @@ func Run() error {
 	}
 
 	eventBus := ebus.New()
+	shutdown.stopBus = eventBus.Shutdown
 
 	// The shared state database opens before any service exists: an
 	// unreadable, foreign or unmigratable file must stop the process here,
@@ -164,24 +159,10 @@ func Run() error {
 			log.Warn().Err(err).Msg("layered_delivery_notice_save_failed")
 		}
 	}
-	// The deferred cleanup covers the paths that never reach the UI's shutdown
-	// hook — a failure while building the app. Once the window takes over,
-	// uiOwnsShutdown alone decides, and it is written on THIS goroutine before
-	// the window starts: a second flag set by the hook would be read here
-	// while the UI goroutine writes it, which on Android is a real race,
-	// because app.Main returns while that goroutine keeps running.
-	defer func() {
-		if uiOwnsShutdown {
-			return
-		}
-		if err := database.Close(); err != nil {
-			log.Error().Err(err).Msg("state database close failed")
-		}
-	}()
+	shutdown.closeDB = database.Close
 
 	nodeService, err := newNode(cfg.Node, id, eventBus)
 	if err != nil {
-		eventBus.Shutdown()
 		return fmt.Errorf("create desktop node: %w", err)
 	}
 	// A node that must not start (an unsafe or lost pin store, an unusable
@@ -202,28 +183,11 @@ func Run() error {
 	if err != nil {
 		return fmt.Errorf("pprof debug server (CORSA_PPROF_ADDR=%q): %w", cfg.Node.PprofAddr, err)
 	}
-	defer func() {
-		if uiOwnsShutdown {
-			return
-		}
-		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = pprofShutdown(sctx)
-	}()
-
+	shutdown.stopDebug = pprofShutdown
 	runtime := NewNodeRuntime(nodeService)
-
+	shutdown.waitNode = runtime.Wait
 	client := service.NewDesktopClient(cfg.App, cfg.Node, id, nodeService, database)
-	// Registered after the database's own deferred close, so it runs before
-	// it on a path that never reaches the window.
-	defer func() {
-		if uiOwnsShutdown {
-			return
-		}
-		if !client.Close(5 * time.Second) {
-			log.Warn().Msg("client background work did not stop within 5s")
-		}
-	}()
+	shutdown.closeClient = client.Close
 	if err := client.BackfillEstablished(ctx, time.Now().UTC()); err != nil {
 		log.Warn().Err(err).Msg("chatlog established backfill failed")
 	}
@@ -278,6 +242,9 @@ func Run() error {
 	if err != nil {
 		return fmt.Errorf("create dm router: %w", err)
 	}
+	shutdown.drainSends = router.DrainSends
+	shutdown.stopLoops = router.StopLoops
+	shutdown.drainRouter = router.ShutdownDrain
 	if isAndroid {
 		// Phone layout: come up on the contact list. Without this the
 		// router's startup would open the first conversation (and clear
@@ -301,19 +268,19 @@ func Run() error {
 	// metrics collector baseline is captured.
 	runtime.Start(ctx)
 
-	go metricsCollector.Run(ctx)
+	shutdown.workers.Go(func() { metricsCollector.Run(ctx) })
 
 	// Resource sampler — refreshes node memory + uptime into
 	// service.NodeStatus once a second so the Info tab ticks live.
 	// There is no ebus event for resource usage, so this dedicated
 	// ticker is the resource-data analogue of the ebus deltas that keep
 	// the other status fields fresh. Runs for the app lifetime.
-	go statusMonitor.RunResourceSampler(ctx)
+	shutdown.workers.Go(func() { statusMonitor.RunResourceSampler(ctx) })
 
 	// Drive the coalesced status-notify loop for the app lifetime. Bounds the
 	// NodeStatus deep-copy rate under a status-event storm (see
 	// service.StatusNotifyCoalescer).
-	go statusNotifier.Run(ctx)
+	shutdown.workers.Go(func() { statusNotifier.Run(ctx) })
 
 	// Build command table — single source of truth for all RPC commands.
 	// Desktop UI calls this directly (no HTTP), HTTP server wraps it for external clients.
@@ -331,13 +298,7 @@ func Run() error {
 	// way to hand env credentials to an Android app process, no CLI to
 	// serve, and an extra listening socket in a mobile app is pure attack
 	// surface.
-	// stopRPC shuts the RPC server down exactly once and reports whether
-	// that shutdown completed cleanly. It exists as a named func because
-	// the UI-driven exit terminates the process via os.Exit, which skips
-	// the defer below — without an explicit call in the shutdown
-	// sequence the server would keep accepting chatlog commands right
-	// through the drain and past the router gates.
-	stopRPC := func() bool { return true }
+	// Shut down external commands before closing the router gates.
 	if isAndroid {
 		log.Info().Msg("rpc server disabled on android")
 	} else if cfg.RPC.AuthEnabled() {
@@ -352,29 +313,7 @@ func Run() error {
 		if err := rpcServer.StartAsync(); err != nil {
 			log.Error().Err(err).Msg("rpc server failed to start")
 		}
-		var rpcOnce sync.Once
-		rpcStopped := true
-		stopRPC = func() bool {
-			rpcOnce.Do(func() {
-				// Bounded: plain Shutdown waits for active connections
-				// with no deadline - a keep-alive client would block
-				// application exit forever. A timeout error means an
-				// in-flight handler may STILL be running (fasthttp does
-				// not abort handlers) — the caller must treat that as
-				// an unclean stage and keep the chatlog open.
-				if err := rpcServer.ShutdownWithTimeout(5 * time.Second); err != nil {
-					log.Error().Err(err).Msg("rpc server shutdown failed")
-					rpcStopped = false
-				}
-			})
-			return rpcStopped
-		}
-		defer func() {
-			if uiOwnsShutdown {
-				return
-			}
-			stopRPC()
-		}()
+		shutdown.stopRPC = rpcServer.ShutdownWithTimeout
 	} else {
 		log.Info().Msg("rpc server disabled: CORSA_RPC_USERNAME and CORSA_RPC_PASSWORD not set")
 	}
@@ -394,134 +333,106 @@ func Run() error {
 	// which is the default — see internal/core/updatecheck. It is started
 	// here, alongside the other ctx-bound workers, and only here: a headless
 	// node (cmd/corsa-node) has no user to consent and never gets one.
-	go window.RunReleaseChecker(ctx)
+	shutdown.workers.Go(func() { window.RunReleaseChecker(ctx) })
 
-	// From here the UI owns the teardown, on both platforms but for two
-	// different reasons. On desktop its exit paths (window closed) terminate
-	// the process straight from the event loop, so the defers above never get
-	// to run. On Android app.Main RETURNS as soon as the Activity is up, while
-	// the Activity and the UI goroutine keep working — the defers would get to
-	// run, far too early, which is what uiOwnsShutdown stops.
-	//
-	// So the data-integrity part lives here: stop the node first (no new
-	// chatlog writes), then close the chatlog — sql.DB.Close waits out
-	// in-flight queries, so sqlite finishes its WAL work instead of dying
-	// inside os.Exit.
-	window.SetShutdown(func() {
-		// The deep link socket goes FIRST, before any of the stages
-		// below. It answers "ok" and hands the link to the frame
-		// goroutine — which by this point is already gone, so an
-		// accepted link would be acknowledged to a process that then
-		// exits, and then dropped. Closing the socket here removes it,
-		// so the next launch becomes the owner and opens the link
-		// itself. Waiting for cancelNode (stage 4) would leave that
-		// window open for the whole drain.
-		if deepLinkSocket != nil {
-			if err := deepLinkSocket.Close(); err != nil {
-				log.Warn().Err(err).Msg("deep link socket close failed")
-			}
-		}
-
-		// Shutdown ordering — producers stop before their consumers'
-		// state is torn down, and everything settles before sqlite
-		// closes:
-		//
-		//  1. RPC server — an external client must not inject new
-		//     chatlog commands past the gates below (os.Exit skips the
-		//     defer that normally stops it);
-		//  2. UI-side goroutines (12s bound: their delete/complete
-		//     operations carry 10s contexts);
-		//  3. outbound sends, via the router's send-only gate
-		//     (DrainSends) — while the node is STILL UP, so they can
-		//     reach the wire;
-		//  4. the router's producer loops (they publish terminal
-		//     outcomes), then the node (publishers): cancel and wait
-		//     out Service.Run + its background pool;
-		//  5. the event bus, AFTER publishers stopped: control DMs
-		//     (message_delete / ACKs) are not persisted in the chatlog,
-		//     so an event published after handler teardown would be
-		//     lost forever. Handler-spawned work still registers with
-		//     the router gate, which is why the gate closes after the
-		//     bus. Bounded externally — bus handlers can wait up to 10s
-		//     per event and Bus.Shutdown itself has no timeout;
-		//  6. the router's full gate + remaining in-flight work, then the
-		//     client's own background work, which only sends start;
-		//  7. the chatlog. Every wait is bounded; on timeout the DB is
-		//     deliberately LEFT OPEN — see the stage below — because
-		//     closing it under writers that are still running is what
-		//     loses their terminal writes, while SQLite recovers an
-		//     unclosed WAL crash-consistently on the next start.
-		// clean starts from the RPC stage: a false return means a
-		// handler may still be running inside fasthttp — it calls
-		// straight into the CommandTable → chatlog.
-		clean := stopRPC()
-		if !window.drainUIOps(12 * time.Second) {
-			log.Warn().Msg("ui goroutines did not finish within 12s")
-			clean = false
-		}
-		if !router.DrainSends(12 * time.Second) {
-			log.Warn().Msg("outbound sends did not drain within 12s")
-			clean = false
-		}
-		// Producer loops stop BEFORE the bus drain: they publish
-		// terminal delete/conversation outcomes, and an event published
-		// after the bus is drained would be dropped.
-		if !router.StopLoops(5 * time.Second) {
-			log.Warn().Msg("router loops did not stop within 5s")
-			clean = false
-		}
-		cancelNode()
-		if !runtime.Wait(5 * time.Second) {
-			log.Warn().Msg("node did not stop within 5s")
-			clean = false
-		}
-		// A timed-out stage means its goroutines may still be running.
-		// Tearing down their dependencies under them (bus, chatlog)
-		// would turn a slow exit into lost control DMs and writes to a
-		// closed database - so once any stage fails to join, further
-		// DESTRUCTIVE teardown is skipped and the process exits with
-		// the chatlog left open: sqlite WAL recovers that state
-		// crash-consistently on the next start, which closing the DB
-		// under active writers would not.
-		if clean {
-			busDone := make(chan struct{})
-			go func() {
-				eventBus.Shutdown()
-				close(busDone)
-			}()
-			select {
-			case <-busDone:
-			case <-time.After(10 * time.Second):
-				log.Warn().Msg("event bus did not drain within 10s")
-				clean = false
-			}
-		}
-		if clean && !router.ShutdownDrain(5*time.Second) {
-			log.Warn().Msg("router did not drain within 5s")
-			clean = false
-		}
-		// The client's own background work (a contact's layer resolution
-		// a send started) writes to the database; every send that can
-		// start one has drained by now, so it is stopped and joined here.
-		if clean && !client.Close(5*time.Second) {
-			log.Warn().Msg("client background work did not stop within 5s")
-			clean = false
-		}
-		// Either way the decision is made here; Run handed ownership over
-		// before starting the window, so nothing revisits it.
-		if clean {
-			if err := database.Close(); err != nil {
-				log.Error().Err(err).Msg("state database close failed on ui shutdown")
-			} else {
-				log.Info().Msg("state database closed on ui shutdown")
-			}
-		} else {
-			log.Warn().Msg("shutdown incomplete: leaving state database open for crash-consistent WAL recovery on next start")
-		}
-	})
+	shutdown.drainUI = window.drainUIOps
+	window.SetShutdown(shutdown.run)
 	// From here the UI owns the shutdown. On Android this is what keeps the
 	// resources alive after app.Main returns; on desktop it changes nothing,
 	// because app.Main does not return at all.
 	uiOwnsShutdown = true
 	return window.Run()
+}
+
+// Both a failed startup and UI exit own the same ordered shutdown. Each
+// component registers its stage as soon as it exists, before the next
+// operation that can fail. The UI takes ownership only after NewWindow.
+type desktopShutdown struct {
+	once                           sync.Once
+	workers                        sync.WaitGroup
+	closeLinks                     func() error
+	stopRPC                        func(time.Duration) error
+	stopDebug                      func(context.Context) error
+	drainUI, drainSends, stopLoops func(time.Duration) bool
+	cancel                         context.CancelFunc
+	waitNode                       func(time.Duration) bool
+	stopBus                        func()
+	drainRouter, closeClient       func(time.Duration) bool
+	closeDB                        func() error
+}
+
+func (s *desktopShutdown) run() {
+	s.once.Do(s.stop)
+}
+
+func (s *desktopShutdown) stop() {
+	if s.closeLinks != nil {
+		if err := s.closeLinks(); err != nil {
+			log.Warn().Err(err).Msg("deep link socket close failed")
+		}
+	}
+	clean := true
+	if s.stopRPC != nil {
+		if err := s.stopRPC(5 * time.Second); err != nil {
+			log.Error().Err(err).Msg("rpc server shutdown failed")
+			clean = false
+		}
+	}
+	if s.stopDebug != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if err := s.stopDebug(ctx); err != nil {
+			log.Warn().Err(err).Msg("profiling server shutdown failed")
+		}
+		cancel()
+	}
+	join := func(label string, fn func(time.Duration) bool, timeout time.Duration) {
+		if fn != nil && !fn(timeout) {
+			log.Warn().Str("stage", label).Dur("timeout", timeout).Msg("desktop shutdown timed out")
+			clean = false
+		}
+	}
+	// Let outstanding sends reach the wire before stopping publishers.
+	join("ui", s.drainUI, 12*time.Second)
+	join("sends", s.drainSends, 12*time.Second)
+	join("router loops", s.stopLoops, 5*time.Second)
+	s.cancel()
+	join("node", s.waitNode, 5*time.Second)
+	join("desktop workers", func(timeout time.Duration) bool { return waitDesktopStage(s.workers.Wait, timeout) }, 5*time.Second)
+
+	// A timed-out publisher or RPC may still use the bus and database.
+	// The bus can itself start router work, so it must drain first.
+	if clean && s.stopBus != nil {
+		clean = waitDesktopStage(s.stopBus, 10*time.Second)
+		if !clean {
+			log.Warn().Msg("event bus did not drain within 10s")
+		}
+	}
+	if clean {
+		join("router", s.drainRouter, 5*time.Second)
+	}
+	if clean {
+		join("client", s.closeClient, 5*time.Second)
+	}
+	if !clean {
+		log.Warn().Msg("shutdown incomplete: leaving state database open for crash-consistent WAL recovery on next start")
+		return
+	}
+	if s.closeDB != nil {
+		if err := s.closeDB(); err != nil {
+			log.Error().Err(err).Msg("state database close failed")
+		} else {
+			log.Info().Msg("state database closed")
+		}
+	}
+}
+
+func waitDesktopStage(stop func(), timeout time.Duration) bool {
+	done := make(chan struct{})
+	go func() { defer close(done); stop() }()
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
 }

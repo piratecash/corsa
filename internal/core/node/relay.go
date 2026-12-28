@@ -2441,18 +2441,6 @@ func (s *Service) noteOutboundQueuedLocked(frame protocol.Frame, errText string)
 	s.outbound[s.ownMessageIdentity(protocol.MessageID(frame.ID), frame.Recipient)] = state
 }
 
-func (s *Service) markOutboundRetrying(frame protocol.Frame, queuedAt time.Time, retries int, errText string) {
-	if frame.Type != "send_message" || frame.ID == "" {
-		return
-	}
-	log.Trace().Str("site", "markOutboundRetrying").Str("phase", "lock_wait").Str("msg_id", frame.ID).Msg("delivery_mu_writer")
-	s.deliveryMu.Lock()
-	log.Trace().Str("site", "markOutboundRetrying").Str("phase", "lock_held").Str("msg_id", frame.ID).Msg("delivery_mu_writer")
-	s.markOutboundRetryingLocked(frame, queuedAt, retries, errText)
-	s.deliveryMu.Unlock()
-	log.Trace().Str("site", "markOutboundRetrying").Str("phase", "lock_released").Str("msg_id", frame.ID).Msg("delivery_mu_writer")
-}
-
 // markOutboundRetryingLocked updates outbound state to "retrying" in memory.
 // Caller MUST hold s.deliveryMu.Lock. drainPendingForIdentities collects these
 // as deferred actions and applies them with the pending-queue return as one
@@ -2474,18 +2462,6 @@ func (s *Service) markOutboundRetryingLocked(frame protocol.Frame, queuedAt time
 	state.LastAttemptAt = time.Now().UTC()
 	state.Error = errText
 	s.outbound[s.ownMessageIdentity(protocol.MessageID(frame.ID), frame.Recipient)] = state
-}
-
-func (s *Service) markOutboundTerminal(frame protocol.Frame, status, errText string) {
-	if frame.Type != "send_message" || frame.ID == "" {
-		return
-	}
-	log.Trace().Str("site", "markOutboundTerminal").Str("phase", "lock_wait").Str("msg_id", frame.ID).Str("status", status).Msg("delivery_mu_writer")
-	s.deliveryMu.Lock()
-	log.Trace().Str("site", "markOutboundTerminal").Str("phase", "lock_held").Str("msg_id", frame.ID).Str("status", status).Msg("delivery_mu_writer")
-	s.markOutboundTerminalLocked(frame, status, errText)
-	s.deliveryMu.Unlock()
-	log.Trace().Str("site", "markOutboundTerminal").Str("phase", "lock_released").Str("msg_id", frame.ID).Str("status", status).Msg("delivery_mu_writer")
 }
 
 // markOutboundTerminalLocked updates outbound state to a terminal status in
@@ -2530,6 +2506,8 @@ func (s *Service) sweepTerminalOutbound(now time.Time) {
 		return
 	}
 	s.lastOutboundTerminalSweep = now
+	// Withdrawal windows expire even on an idle node.
+	s.pruneCancelledDeliveriesLocked(now)
 
 	removed := 0
 	for id, ob := range s.outbound {
@@ -2566,23 +2544,6 @@ func (s *Service) clearConfirmedOutboundLocked(message messageIdentity) {
 		return
 	}
 	delete(s.outbound, message)
-}
-
-func (s *Service) clearOutboundQueued(message messageIdentity) {
-	if strings.TrimSpace(string(message.MessageID)) == "" {
-		return
-	}
-	log.Trace().Str("site", "clearOutboundQueued").Str("phase", "lock_wait").Str("msg_id", string(message.MessageID)).Msg("delivery_mu_writer")
-	s.deliveryMu.Lock()
-	log.Trace().Str("site", "clearOutboundQueued").Str("phase", "lock_held").Str("msg_id", string(message.MessageID)).Msg("delivery_mu_writer")
-	if _, ok := s.outbound[message]; !ok {
-		s.deliveryMu.Unlock()
-		log.Trace().Str("site", "clearOutboundQueued").Str("phase", "lock_released_noop").Str("msg_id", string(message.MessageID)).Msg("delivery_mu_writer")
-		return
-	}
-	delete(s.outbound, message)
-	s.deliveryMu.Unlock()
-	log.Trace().Str("site", "clearOutboundQueued").Str("phase", "lock_released").Str("msg_id", string(message.MessageID)).Msg("delivery_mu_writer")
 }
 
 // clearOutboundQueuedLocked removes outbound delivery state for a message in

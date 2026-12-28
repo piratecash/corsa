@@ -504,17 +504,18 @@ func prepare(ctx context.Context, db *sql.DB, cfg Config, location Location, now
 	// to start over a busy checkpoint would be an outage we inflicted on
 	// ourselves.
 	migrated := len(bootstrap)+len(applied) > 0
-	if err := checkpointWAL(ctx, db); err != nil {
-		if migrated {
-			return nil, err
-		}
-		log.Warn().Err(err).Msg("storage: could not truncate the write-ahead log at startup; the next deletion or checkpoint retires it")
+	if err := startupCheckpoint(ctx, db, migrated); err != nil {
+		return nil, err
 	}
 
 	// Re-applied here because a sidecar can appear at any point above, and
 	// because NOTHING that can fail may run after the ready line: a monitor
 	// reading it would otherwise count a process that never started as up.
 	if err := restrictDatabaseFiles(location.Path); err != nil {
+		return nil, err
+	}
+
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
@@ -689,6 +690,22 @@ const checkpointRetryWindow = 5 * time.Second
 
 // checkpointRetryInterval is the poll interval of that wait.
 const checkpointRetryInterval = 50 * time.Millisecond
+
+// A busy WAL on reopen is recoverable. Caller cancellation still aborts
+// startup, including cancellation while waiting for a pooled connection.
+func startupCheckpoint(ctx context.Context, db *sql.DB, migrated bool) error {
+	err := checkpointWAL(ctx, db)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		if migrated {
+			return err
+		}
+		log.Warn().Err(err).Msg("storage: could not truncate the write-ahead log at startup; the next deletion or checkpoint retires it")
+	}
+	return nil
+}
 
 // checkpointWAL folds the write-ahead log back into the database file and
 // truncates it, retrying while a reader holds it.

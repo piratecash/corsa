@@ -1,6 +1,7 @@
 package capture
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"sync"
@@ -46,20 +47,25 @@ type session struct {
 	// droppedEvents is incremented atomically on ring overflow (plan §9).
 	droppedEvents atomic.Int64
 
-	lastError error
+	// Protected by the owning manager's mu, including after detachment.
+	disconnected bool
+	lastError    error
 
 	// notify signals the writer goroutine that new events are available
 	// or that the session should transition to drain/stop.
 	notify chan struct{}
 
-	// writerDone is closed when the writer goroutine exits.
+	// Parallel starts share the result of the single factory call. Only
+	// the opening worker writes openErr, before closing opened.
+	opened  chan struct{}
+	openErr error
+
+	// writerDone lets explicit stops wait for an attached writer.
 	writerDone chan struct{}
 
 	writer Writer
 
-	// onFailed is called when the session enters sessionFailed state.
-	// The manager uses this callback to self-evict dead sessions from
-	// m.sessions so that subsequent start commands can re-create them.
+	// Optional failure notification after the final Sync and Close.
 	onFailed func(domain.ConnID)
 }
 
@@ -75,7 +81,7 @@ type sessionOpts struct {
 	queueSize int
 
 	// onFailed is called by the writer goroutine when the session enters
-	// sessionFailed. The manager uses this to self-evict dead sessions.
+	// sessionFailed.
 	onFailed func(domain.ConnID)
 }
 
@@ -100,27 +106,22 @@ func newSession(opts sessionOpts) *session {
 		state:      initialState,
 		notify:     make(chan struct{}, 1),
 		writerDone: make(chan struct{}),
+		opened:     make(chan struct{}),
 		writer:     opts.writer,
 		onFailed:   opts.onFailed,
 	}
 }
 
-// attachWriter transitions a pending session to active with the given writer
-// and starts the writer goroutine. If the session was already stopped/failed
-// (e.g. connection closed before file was ready), it closes w and returns false.
-func (s *session) attachWriter(w Writer, ctxDone <-chan struct{}) bool {
+// attachWriter only transfers ownership. The manager runs the writer or
+// closes a refused file after releasing its registration lock.
+func (s *session) attachWriter(w Writer) bool {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.state != sessionPending {
-		// Connection closed or stop arrived before file was ready.
-		s.mu.Unlock()
-		_ = w.Close()
 		return false
 	}
 	s.writer = w
 	s.state = sessionActive
-	s.mu.Unlock()
-
-	go s.runWriter(ctxDone)
 	return true
 }
 
@@ -204,14 +205,7 @@ func (s *session) snapshot() SessionSnapshot {
 //   - disk error → mark session as failed, close file
 func (s *session) runWriter(ctxDone <-chan struct{}) {
 	defer close(s.writerDone)
-	defer func() {
-		if err := s.writer.Sync(); err != nil {
-			s.setError(fmt.Errorf("capture sync: %w", err))
-		}
-		if err := s.writer.Close(); err != nil {
-			s.setError(fmt.Errorf("capture close: %w", err))
-		}
-	}()
+	defer s.finishWriter(s.writer)
 
 	eventIndex := 0
 
@@ -232,7 +226,7 @@ func (s *session) runWriter(ctxDone <-chan struct{}) {
 		s.mu.Unlock()
 
 		for _, ev := range events {
-			if err := s.writeEvent(ev, eventIndex); err != nil {
+			if err := s.writeEvent(s.writer, ev, eventIndex); err != nil {
 				s.setError(fmt.Errorf("capture write: %w", err))
 				s.mu.Lock()
 				s.state = sessionFailed
@@ -242,7 +236,6 @@ func (s *session) runWriter(ctxDone <-chan struct{}) {
 					Str("file", s.filePath).
 					Err(err).
 					Msg("capture_writer: disk error, session failed")
-				s.notifyFailed()
 				return
 			}
 			eventIndex++
@@ -254,7 +247,6 @@ func (s *session) runWriter(ctxDone <-chan struct{}) {
 				s.mu.Lock()
 				s.state = sessionFailed
 				s.mu.Unlock()
-				s.notifyFailed()
 				return
 			}
 		}
@@ -262,11 +254,10 @@ func (s *session) runWriter(ctxDone <-chan struct{}) {
 		if currentState == sessionDraining {
 			s.mu.Lock()
 			remaining := s.ring.drain()
-			s.state = sessionStopped
 			s.mu.Unlock()
 
 			for _, ev := range remaining {
-				if err := s.writeEvent(ev, eventIndex); err != nil {
+				if err := s.writeEvent(s.writer, ev, eventIndex); err != nil {
 					s.setError(fmt.Errorf("capture write (drain): %w", err))
 					break
 				}
@@ -281,23 +272,59 @@ func (s *session) runWriter(ctxDone <-chan struct{}) {
 	}
 }
 
-func (s *session) writeEvent(ev Event, eventIndex int) error {
+// A disconnect can arrive while a standing rule is still opening its
+// file. Drain the accepted prefix into that original file without ever
+// restoring the stopped session to the registry or accepting new traffic.
+func (s *session) drainPending(w Writer) {
+	s.initiateStop()
+	defer s.finishWriter(w)
+	s.mu.Lock()
+	events := s.ring.drain()
+	s.mu.Unlock()
+	for i, ev := range events {
+		if err := s.writeEvent(w, ev, i); err != nil {
+			s.setError(fmt.Errorf("capture write (pending): %w", err))
+			break
+		}
+	}
+}
+
+func (s *session) finishWriter(w Writer) {
+	if err := w.Sync(); err != nil {
+		s.setError(fmt.Errorf("capture sync: %w", err))
+	}
+	if err := w.Close(); err != nil {
+		s.setError(fmt.Errorf("capture close: %w", err))
+	}
+	s.mu.Lock()
+	failed := s.lastError != nil
+	if failed {
+		s.state = sessionFailed
+	} else {
+		s.state = sessionStopped
+	}
+	s.mu.Unlock()
+	if failed {
+		s.notifyFailed()
+	}
+}
+
+func (s *session) writeEvent(w Writer, ev Event, eventIndex int) error {
 	switch s.format {
 	case domain.CaptureFormatPretty:
-		return renderPrettyLine(s.writer, ev, eventIndex > 0)
+		return renderPrettyLine(w, ev, eventIndex > 0)
 	default:
-		return renderCompactLine(s.writer, ev)
+		return renderCompactLine(w, ev)
 	}
 }
 
 func (s *session) setError(err error) {
 	s.mu.Lock()
-	s.lastError = err
+	s.lastError = errors.Join(s.lastError, err)
 	s.mu.Unlock()
 }
 
-// notifyFailed calls the onFailed callback so the manager can self-evict
-// the dead session. Safe to call from the writer goroutine.
+// notifyFailed reports terminal errors from the writer goroutine.
 func (s *session) notifyFailed() {
 	if s.onFailed != nil {
 		s.onFailed(s.connID)

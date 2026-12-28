@@ -41,6 +41,10 @@ type StartEntry struct {
 	PeerDir  domain.PeerDirection
 	Format   domain.CaptureFormat
 	FilePath string
+	// Internal diagnostics used for the paired stop event. The RPC keeps
+	// its existing entry schema and reports failures via StopResult.Errors.
+	Error         string
+	DroppedEvents int64
 }
 
 // RuleEntry describes a capture rule that was installed or removed.

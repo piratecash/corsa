@@ -123,7 +123,7 @@ func (c *deleteCheckpointer) run() {
 		// that asked for it is long gone.
 		switch {
 		case c.stopped:
-			c.pending = false
+			// stopWithin owns the final pass, including requests made mid-run.
 		case failed:
 			c.failures++
 			c.pending = false
@@ -172,59 +172,66 @@ func (c *deleteCheckpointer) retryDelayLocked() time.Duration {
 	return delay
 }
 
-// stop refuses further requests, waits for a run already under way, and — if a
-// checkpoint was still owed — RUNS it rather than dropping it.
-//
-// Dropping it was the hole. The coalescing window is a second, and a user who
-// deletes a message and closes the application lands inside it every time: the
-// timer is cancelled, the process exits, and the pages holding what they just
-// erased stay in the write-ahead log until some later run happens to fill it.
-// The deletion was reported as done.
-//
-// Called on shutdown, so the checkpoint has to finish before the database is
-// closed — which is also why it is done here, synchronously, rather than handed
-// to a goroutine nothing joins.
+// stop is the unbounded form for owners that must join before returning.
 func (c *deleteCheckpointer) stop() {
+	c.stopWithin(context.Background())
+}
+
+// stopWithin waits for an existing checkpoint, then runs the final one
+// within the remaining drain budget. The driver or store accessor may
+// outlive cancellation, so even the final pass has a joinable completion.
+func (c *deleteCheckpointer) stopWithin(ctx context.Context) bool {
 	if c == nil {
-		return
+		return true
 	}
 	c.mu.Lock()
-	c.stopped = true
-	// `running` counts as owed. A pass under way when the process starts
-	// shutting down cannot report its own failure any more — its deferred
-	// handler sees stopped=true and stands down without re-arming or recording
-	// anything — so a BUSY database at that instant would leave the deletion in
-	// the log with nobody left to retire it. It also cannot cover frames written
-	// after it began. One extra truncation at shutdown is the cheaper side of
-	// this trade by a wide margin.
-	owed := c.pending || c.timer != nil || c.failures > 0 || c.running
-	c.pending = false
-	c.failures = 0
-	if c.timer != nil {
-		c.timer.Stop()
-		c.timer = nil
-	}
-	done := c.inFlight
-	c.mu.Unlock()
-
-	// WAIT FIRST. SQLite refuses a checkpoint that overlaps another one
-	// outright — busy, without consulting the busy handler — so running the
-	// final pass while one is under way would return BUSY, and the pass we
-	// interrupted has already seen stopped=true and will not re-arm. The
-	// deletion would stay in the log with nothing left to retire it.
-	if done != nil {
-		<-done
-	}
-
-	if owed {
-		if store := c.store(); store != nil {
-			if err := store.CheckpointWAL(c.ctx()); err != nil {
-				// Nothing left to retry with — the process is going. Said
-				// out loud because what stays behind is the content of a
-				// deleted message, in a file the user believes is clean.
-				log.Warn().Err(err).
-					Msg("dm_router: the write-ahead log still holds a deletion at shutdown; the next start truncates it")
-			}
+	if !c.stopped {
+		c.stopped = true
+		// A checkpoint already running may not include the last deletion.
+		c.pending = c.pending || c.timer != nil || c.failures > 0 || c.running
+		if c.timer != nil {
+			c.timer.Stop()
+			c.timer = nil
 		}
 	}
+	for {
+		done := c.inFlight
+		if done == nil {
+			if !c.pending {
+				c.mu.Unlock()
+				return true
+			}
+			if ctx.Err() != nil {
+				c.mu.Unlock()
+				return false
+			}
+			done = make(chan struct{})
+			c.inFlight = done
+			c.pending = false
+			go c.finalCheckpoint(ctx, done)
+		}
+		c.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return false
+		}
+		c.mu.Lock()
+	}
+}
+
+func (c *deleteCheckpointer) finalCheckpoint(ctx context.Context, done chan struct{}) {
+	var err error
+	if store := c.store(); store != nil {
+		err = store.CheckpointWAL(ctx)
+		if err != nil && ctx.Err() == nil {
+			log.Warn().Err(err).Msg("dm_router: the write-ahead log still holds a deletion at shutdown; the next start truncates it")
+		}
+	}
+	c.mu.Lock()
+	// A later Close supplies a fresh budget if this attempt was cancelled.
+	c.pending = err != nil && ctx.Err() != nil
+	c.inFlight = nil
+	close(done)
+	c.mu.Unlock()
 }

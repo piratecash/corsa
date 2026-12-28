@@ -268,6 +268,7 @@ func (s *Service) finishAddressEviction(eviction *addressEviction) {
 	s.ipStateMu.Unlock()
 	s.deliveryMu.Lock()
 	s.beginPendingQueueObservationLocked()
+	s.discardAddressAttemptsLocked(address)
 	if _, ok := s.pending[address]; ok {
 		s.capPendingRingLocked(address, 0)
 		s.statusMu.Lock()

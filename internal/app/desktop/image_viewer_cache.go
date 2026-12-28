@@ -5,7 +5,6 @@ import (
 	"sync"
 
 	"gioui.org/app"
-	"gioui.org/op/paint"
 )
 
 // image_viewer_cache.go holds the bitmaps the in-app image viewer paints.
@@ -19,7 +18,7 @@ import (
 // a scrolled conversation would decode every card at viewer size to show it
 // at 260dp.
 //
-// The two caches share what actually bounds memory — estimateDecodeBytes and
+// The caches share what actually bounds memory — estimateDecodeBytes and
 // the byte-weighted thumbDecodeAdmit budget — so a viewer decode and a screen
 // of thumbnails cannot both claim the peak at once.
 type viewerImageCache struct {
@@ -58,7 +57,7 @@ const viewerStoreMaxPx = 4096
 const viewerCacheMaxEntries = 3
 
 // viewerCacheMaxBytes bounds what the preload may add. Full-resolution
-// bitmaps are large — a 12MP photo is 48MB as NRGBA — so "three of them" is
+// bitmaps are large — a 12MP photo is 48MB as RGBA — so "three of them" is
 // not a memory bound by itself, and on Android it is an out-of-memory kill.
 // The picture on screen is always kept; the neighbours are kept while they
 // fit under this.
@@ -227,27 +226,16 @@ func (c *viewerImageCache) decodeInBackground(path string, entry *thumbnailEntry
 		return
 	}
 
-	img, err := decodeImageFile(path, viewerStoreMaxPx)
+	decoded := decodeBitmap(path, viewerStoreMaxPx, est.Natural, entry.contentID)
 
 	c.mu.Lock()
 	if !alive() {
 		c.mu.Unlock()
 		return
 	}
-	if err != nil {
-		entry.state = thumbFailed
-	} else {
-		entry.op = paint.NewImageOp(img)
-		size := img.Bounds().Size()
-		entry.bounds = size
-		entry.natural = est.Natural
-		// decodeImageFile always returns *image.NRGBA, so 4 bytes per pixel
-		// is exact rather than an assumption.
-		entry.byteSize = int64(size.X) * int64(size.Y) * 4
-		entry.state = thumbReady
-		c.totalBytes += entry.byteSize
-		c.evictBeyondBudgetLocked()
-	}
+	*entry = decoded
+	c.totalBytes += entry.byteSize
+	c.evictBeyondBudgetLocked()
 	c.mu.Unlock()
 
 	window.Invalidate()

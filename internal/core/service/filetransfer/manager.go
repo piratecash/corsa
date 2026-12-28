@@ -205,7 +205,8 @@ type Manager struct {
 	store              *FileStore
 	downloadDir        string
 	startupErr         error
-	mappingsPath       string // path to persisted transfers JSON
+	mappingsPath       string           // path to persisted transfers JSON
+	progress           transferProgress // active counters relative to the last durable index
 	localID            *identity.Identity
 	sendCommand        func(dst domain.PeerIdentity, payload domain.FileCommandPayload) error
 	peerBoxKey         func(domain.PeerIdentity) (string, bool) // returns base64 box key
@@ -894,7 +895,13 @@ func (m *Manager) HandleChunkRequest(
 			sm.ProgressBytes = endOffset
 		}
 		sm.LastServedAt = time.Now()
-		m.saveMappingsLocked()
+		// The response is already on the wire. Keep the in-memory counters
+		// on a write failure, so the next successful update catches up.
+		if err := m.saveProgressLocked(progressOwner{sm.Ref, "sender"}, chunkProgress{
+			Bytes: sm.BytesServed, Offset: sm.ProgressBytes, Epoch: sm.ServingEpoch, At: sm.LastServedAt,
+		}); err != nil {
+			log.Error().Err(err).Msg("file_transfer: persist served chunk progress failed")
+		}
 	}
 	m.mu.Unlock()
 	return CommandAccepted

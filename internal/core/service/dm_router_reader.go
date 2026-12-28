@@ -99,6 +99,9 @@ type openReader struct {
 	// the screen, and it shows the end, places the divider and reads the
 	// conversation. A report away from the end cancels it instead.
 	awaitingOpenLoad bool
+	// Going into the background cancels automatic reading but does not
+	// make a failed load of this visit successful.
+	contentPending bool
 	// readWhileOpening is what met the reader and was read while the open
 	// waited for its load — the seeded message, an arrival into the warm
 	// cache with the end on screen, a badged message a report took. Those
@@ -109,7 +112,7 @@ type openReader struct {
 // openReaderFor is the reader of a conversation that is being opened, with the
 // badge it had at that moment.
 func openReaderFor(unreadAtOpen map[domain.MessageID]struct{}) openReader {
-	return openReader{atEnd: true, unreadAtOpen: unreadAtOpen, awaitingOpenLoad: true}
+	return openReader{atEnd: true, unreadAtOpen: unreadAtOpen, awaitingOpenLoad: true, contentPending: true}
 }
 
 // noReader is the reader when no conversation is open. Nothing arrives into a
@@ -599,7 +602,18 @@ func (r *DMRouter) markConversationSeen(ctx context.Context, peer domain.PeerIde
 	if r.markConversationSeenFn != nil {
 		return r.markConversationSeenFn(ctx, peer, batch)
 	}
-	return r.client.MarkConversationSeen(ctx, peer, batch)
+	err := r.client.MarkConversationSeen(ctx, peer, batch)
+	if err == nil && len(batch) > 0 {
+		// A long-unread history may just have become eligible for compaction,
+		// even if the user receives no more events.
+		r.mu.Lock()
+		if len(r.seenMessageIDs) >= seenSweepBatch {
+			r.seenSinceSweep += len(batch)
+			r.scheduleSeenSweepLocked()
+		}
+		r.mu.Unlock()
+	}
+	return err
 }
 
 // indexOfMessage is where messageID sits in messages, or -1.

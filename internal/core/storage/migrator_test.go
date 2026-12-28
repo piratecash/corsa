@@ -798,3 +798,42 @@ func TestMigrationFailsWhenOnlyTheTimestampIsRewritten(t *testing.T) {
 		t.Fatalf("result = %+v, want the step reported as failed", result)
 	}
 }
+
+func TestReopenCheckpointCancelledWhileWaitingForConnection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	if err := openTest(t, path, testCatalog()).Close(); err != nil {
+		t.Fatal(err)
+	}
+	db := openRaw(t, path)
+	db.SetMaxOpenConns(1)
+	held, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- startupCheckpoint(ctx, db, false) }()
+	for db.Stats().WaitCount == 0 {
+		if ctx.Err() != nil {
+			t.Fatal("checkpoint did not wait for a connection")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("checkpoint returned %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("checkpoint did not observe cancellation")
+	}
+	if err := held.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if n := db.Stats().InUse; n != 0 {
+		t.Fatalf("%d connections in use", n)
+	}
+}

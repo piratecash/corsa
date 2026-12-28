@@ -156,13 +156,14 @@ type DMRouter struct {
 	// SetStartupAutoSelect before Start; read under mu.
 	noStartupAutoSelect bool
 
-	opMu        sync.RWMutex
-	opClosed    bool
-	sendsClosed bool
-	inflight    sync.WaitGroup
-	sendOps     sync.WaitGroup
-	loopOps     sync.WaitGroup
-	loopCtx     context.Context
+	opMu                          sync.RWMutex
+	opClosed                      bool
+	sendsClosed                   bool
+	inflight                      sync.WaitGroup
+	sendOps                       sync.WaitGroup
+	loopOps                       sync.WaitGroup
+	sendsDone, loopsDone, opsDone shutdownWait
+	loopCtx                       context.Context
 	// opCtx outlives loopCtx. It is the context of repository work that no
 	// caller supplied one for — UI actions and ebus handlers — and it is
 	// cancelled only at the very end of ShutdownDrain, after the bus has
@@ -282,9 +283,15 @@ type DMRouter struct {
 		peer domain.PeerIdentity
 		text string
 	}
-	seenMessageIDs map[string]messageGate
-	peerGen        map[domain.PeerIdentity]uint64 // bumped by RemovePeer; goroutines compare to detect stale sends
-	initialSynced  bool
+	seenMessageIDs    map[string]messageGate
+	seenSinceSweep    int
+	seenCompacting    bool
+	seenRevision      uint64
+	seenInvalidations atomic.Uint64
+	seenDeletes       atomic.Int64
+	seenSerial        uint64
+	peerGen           map[domain.PeerIdentity]uint64 // bumped by RemovePeer; goroutines compare to detect stale sends
+	initialSynced     bool
 	// replayingStartup is true while the startup buffer is being drained. It
 	// suppresses the notification SOUND only: history is not news. The unread
 	// badge is deliberately NOT suppressed — it is a set of ids, so a message
@@ -432,8 +439,9 @@ type DMRouter struct {
 // it was captured. Only the UI goroutine reads and writes the atomic pointer,
 // so no additional synchronization is needed between snapshot consumers.
 type routerSnapshotCache struct {
-	gen  uint64
-	snap RouterSnapshot
+	contentPending bool
+	gen            uint64
+	snap           RouterSnapshot
 }
 
 // dmSnapshotPart caches the EXPENSIVE DMRouter-owned collections of a
@@ -598,7 +606,7 @@ func (r *DMRouter) Snapshot() RouterSnapshot {
 		return RouterSnapshot{}
 	}
 	snap := cached.snap
-	snap.CacheReady = !snap.ActivePeer.IsZero() && r.cache.MatchesPeer(snap.ActivePeer)
+	snap.CacheReady = !cached.contentPending && !snap.ActivePeer.IsZero() && r.cache.MatchesPeer(snap.ActivePeer)
 	return snap
 }
 
@@ -724,17 +732,9 @@ func (r *DMRouter) DrainSends(timeout time.Duration) bool {
 	r.sendsClosed = true
 	r.opMu.Unlock()
 
-	done := make(chan struct{})
-	go func() {
-		r.sendOps.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return true
-	case <-time.After(timeout):
-		return false
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return r.sendsDone.wait(ctx, r.sendOps.Wait)
 }
 
 // StopLoops cancels the long-lived retry/reaper loops and waits —
@@ -748,17 +748,9 @@ func (r *DMRouter) StopLoops(timeout time.Duration) bool {
 	if r.loopCancel != nil {
 		r.loopCancel()
 	}
-	done := make(chan struct{})
-	go func() {
-		r.loopOps.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return true
-	case <-time.After(timeout):
-		return false
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return r.loopsDone.wait(ctx, r.loopOps.Wait)
 }
 
 // ShutdownDrain stops the router for process exit: it closes the
@@ -768,44 +760,25 @@ func (r *DMRouter) StopLoops(timeout time.Duration) bool {
 // Part of the shutdown ordering documented in desktop.Run: UI-side
 // sends → router drain → ebus shutdown → node stop → chatlog close.
 func (r *DMRouter) ShutdownDrain(timeout time.Duration) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 	r.opMu.Lock()
 	r.opClosed = true
 	r.opMu.Unlock()
-
 	if r.loopCancel != nil {
 		r.loopCancel()
 	}
-
-	done := make(chan struct{})
-	go func() {
-		r.inflight.Wait()
-		close(done)
-	}()
-	drained := true
-	select {
-	case <-done:
-	case <-time.After(timeout):
-		drained = false
-	}
-
-	// AFTER the drain, not before it. A deletion finishing inside the drain
-	// asks for a checkpoint, and a checkpointer stopped first refuses that
-	// request outright — so the pages of the last message the user deleted
-	// stay legible in the write-ahead log, on a path that reported the
-	// deletion as done. Stopping here means every request the drain produced
-	// is either already run or owed, and stop() runs what is owed
-	// synchronously before the composition root closes the database.
-	r.deleteCheckpoint.stop()
-
-	// Repository work stops LAST: everything above may still have been
-	// writing a terminal outcome, and cancelling their context earlier is
-	// what would lose it. On a timed-out drain it is cancelled too — the
-	// stragglers are no longer allowed to reach a database the composition
-	// root is about to release.
 	if r.opCancel != nil {
-		r.opCancel()
+		defer r.opCancel()
 	}
-	return drained
+
+	// A deletion still in flight can request another checkpoint. Close the
+	// checkpointer only after all such writers have joined. The caller must
+	// retain the database on timeout and can rejoin on a later Close.
+	if !r.opsDone.wait(ctx, r.inflight.Wait) {
+		return false
+	}
+	return r.deleteCheckpoint.stopWithin(ctx)
 }
 
 // selectPeerCore shares logic for SelectPeer and AutoSelectPeer.
@@ -827,8 +800,8 @@ func (r *DMRouter) selectPeerCore(peerAddress domain.PeerIdentity, userClicked b
 	changed := r.activePeer != peerAddress
 	needLoad := changed
 	needRetryMark := false
-	if !changed && userClicked && !r.cache.MatchesPeer(peerAddress) {
-		// Same peer re-clicked but cache never loaded (previous load failed).
+	if !changed && userClicked && (r.reader.contentPending || !r.cache.MatchesPeer(peerAddress)) {
+		// A warm cache may belong to a previous visit whose rows are no longer on screen.
 		// Treat as needing a fresh load. Only for explicit clicks —
 		// programmatic re-selection of the same peer is a true no-op.
 		needLoad = true
@@ -877,6 +850,7 @@ func (r *DMRouter) selectPeerCore(peerAddress domain.PeerIdentity, userClicked b
 		r.reader.atEnd = true
 		r.reader.unreadAtOpen = oldUnread
 		r.reader.awaitingOpenLoad = true
+		r.reader.contentPending = true
 		r.reader.readWhileOpening = nil
 		r.requestScrollToEndLocked()
 	case needRetryMark:
@@ -1694,6 +1668,7 @@ func (r *DMRouter) RemovePeer(identity domain.PeerIdentity) (bool, error) {
 	// Delete chat history from the local database. This is the gate
 	// operation: if it fails, the peer is NOT removed and peerGen stays
 	// unchanged so in-flight goroutines remain valid.
+	defer r.beginSeenDeletion()()
 	if _, err := r.client.DeletePeerHistory(r.opContext(), identity); err != nil {
 		log.Error().Str("identity", id).Err(err).Msg("failed to delete identity chat history")
 		return false, fmt.Errorf("delete identity %s: %w", id, err)
@@ -1737,6 +1712,7 @@ func (r *DMRouter) RemovePeer(identity domain.PeerIdentity) (bool, error) {
 
 	r.mu.Lock()
 	delete(r.peers, identity)
+	r.forgetPeerMessagesLocked(identity)
 	delete(r.unreadIDs, identity)
 	delete(r.peerRefreshMu, identity)
 	delete(r.pendingDeleteReconcile, identity)
@@ -2238,7 +2214,10 @@ func (r *DMRouter) onNewMessage(event protocol.LocalChangeEvent) {
 	// contact removed while it runs must not be recreated by the sidebar row
 	// this would otherwise write for it. A conversation new to this process
 	// has generation zero on both sides and is created normally.
-	r.mu.Lock()
+	apply, canAnnounce := r.lockLiveMessage(event, peerID)
+	if !apply {
+		return
+	}
 	// The sound is decided here, once, and remembered on the id itself.
 	//
 	// It cannot be decided by the dedup gate: a path that fails to apply a
@@ -2252,7 +2231,7 @@ func (r *DMRouter) onNewMessage(event protocol.LocalChangeEvent) {
 	// So the fact recorded is the one being asked about: this message has
 	// been announced. Everything else about it may be reopened; that may not.
 	replaying := r.replayingStartup
-	announce := event.Sender != r.client.Address().String() && !replaying
+	announce := canAnnounce && event.Sender != r.client.Address().String() && !replaying
 	if event.MessageID != "" {
 		// Read before writing: what is being decided is whether the sound was
 		// still owed, and the write settles it either way.
@@ -2260,6 +2239,7 @@ func (r *DMRouter) onNewMessage(event protocol.LocalChangeEvent) {
 		r.markMessageRefHandledLocked(localMessageRef(event))
 	}
 	stampAtEvent := peerStamp{gen: r.peerGen[peerID], epochs: r.backwardsEpoch[peerID]}
+	r.scheduleSeenSweepLocked()
 	r.mu.Unlock()
 
 	if !r.isActivePeer(peerID) {
@@ -2646,6 +2626,9 @@ func (r *DMRouter) resetIdentityState() {
 	r.reader = noReader()
 	r.activeMessages = nil
 	r.seenMessageIDs = make(map[string]messageGate)
+	r.seenSinceSweep = 0
+	r.seenRevision++
+	r.seenInvalidations.Add(1)
 	r.initialSynced = false
 	r.setSendStatusLocked("")
 	r.pendingScrollToEnd = false
@@ -2740,6 +2723,7 @@ func (r *DMRouter) loadConversation(peerAddress domain.PeerIdentity, epochBefore
 	}
 	held := r.heldMessageIDsLocked(peerAddress)
 	r.cache.Load(peerAddress, messages, authoritativeUpTo)
+	r.reader.contentPending = false
 	r.refreshActiveMessagesLocked()
 	// The load an open is waiting for shows the end, places the divider and
 	// reads the whole conversation — whoever ran it: when the selection's own
@@ -2792,15 +2776,15 @@ func (r *DMRouter) loadConversation(peerAddress domain.PeerIdentity, epochBefore
 //
 // A failed read suppresses nothing, so every header decides for itself: a
 // badge too many is cleared by opening the conversation, a badge lost is not.
-func (r *DMRouter) alreadyReadHeaderIDs(ctx context.Context, headers []DMHeader, me domain.PeerIdentity, seen map[string]struct{}) map[domain.MessageRef]struct{} {
+func (r *DMRouter) alreadyReadHeaderIDs(ctx context.Context, headers []DMHeader, me domain.PeerIdentity, seen []bool) map[domain.MessageRef]struct{} {
 	reader := r.chatHistory()
 	if reader == nil {
 		return nil
 	}
 
 	candidates := make([]domain.MessageRef, 0, len(headers))
-	for _, header := range headers {
-		if _, already := seen[headerMessageRef(header).Key()]; already {
+	for i, header := range headers {
+		if seen[i] {
 			continue
 		}
 		if header.Recipient != me || header.Sender == me {
@@ -4203,7 +4187,8 @@ func (r *DMRouter) reloadAndRefreshPreview(peerID domain.PeerIdentity, messageID
 // messageGate is what this process remembers about one message id. Two facts,
 // because they are reopened by different things.
 type messageGate struct {
-	ref domain.MessageRef
+	serial uint64 // an old compaction cannot retire a reinserted reference
+	ref    domain.MessageRef
 	// handled — the message has been through onNewMessage or the header
 	// repair and needs no rediscovery. This is the dedup gate, and a failed
 	// apply REOPENS it: the work has to be tried again.
@@ -4272,7 +4257,7 @@ func (r *DMRouter) repairUnreadFromHeaders(status NodeStatus) {
 	me := r.client.Address()
 
 	// ---------------------------------------------------------------
-	// Phase 1 (short lock): read mutable flags, snapshot seenMessageIDs.
+	// Phase 1 (short lock): capture flags and conversation generations.
 	// The write lock is released before the O(N) header scan so that
 	// Snapshot() callers (UI goroutine, 60 FPS) are not blocked for the
 	// duration of the full iteration. Previously the entire loop ran
@@ -4280,6 +4265,7 @@ func (r *DMRouter) repairUnreadFromHeaders(status NodeStatus) {
 	// ---------------------------------------------------------------
 	r.mu.Lock()
 	firstSync := !r.initialSynced
+	checkRead := firstSync || r.seenRevision != 0
 	if firstSync {
 		r.initialSynced = true
 	}
@@ -4299,16 +4285,6 @@ func (r *DMRouter) repairUnreadFromHeaders(status NodeStatus) {
 	// header only decides for messages the database does not know; for the
 	// rest the database decides, through seedUnreadIDs.
 
-	// Copy seenMessageIDs keys for the lock-free classification pass.
-	// The copy is O(len(seenMessageIDs)) but is bounded by the total
-	// number of ever-seen messages and runs once per 5-second poll —
-	// far cheaper than holding the write lock during the header scan.
-	seenCopy := make(map[string]struct{}, len(r.seenMessageIDs))
-	for id, gate := range r.seenMessageIDs {
-		if gate.handled {
-			seenCopy[id] = struct{}{}
-		}
-	}
 	// The lifecycle generation of every peer we may touch, captured BEFORE
 	// the header scan and the status read. Both happen outside the lock, and
 	// a contact removed while they run must not be recreated by the row this
@@ -4325,9 +4301,10 @@ func (r *DMRouter) repairUnreadFromHeaders(status NodeStatus) {
 	r.mu.Unlock()
 
 	// ---------------------------------------------------------------
-	// Phase 2 (lock-free): classify each header into new/seen using
-	// the snapshot. cache.HasMessage has its own internal lock.
-	// ---------------------------------------------------------------
+	// Phase 2: look up just the candidate headers under short read locks.
+	// Allocation is proportional to the current headers, independent of
+	// how much history has already been processed.
+	seenCopy := r.handledHeaders(status.DMHeaders)
 	// The action carries FACTS about the header — who wrote it, whether the
 	// database already calls it read, whether the cache holds it — and not
 	// the decisions that depend on which conversation is on screen. That
@@ -4348,12 +4325,12 @@ func (r *DMRouter) repairUnreadFromHeaders(status NodeStatus) {
 	var actions []headerAction
 
 	alreadyRead := map[domain.MessageRef]struct{}{}
-	if firstSync {
+	if checkRead {
 		alreadyRead = r.alreadyReadHeaderIDs(r.opContext(), status.DMHeaders, me, seenCopy)
 	}
 
-	for _, header := range status.DMHeaders {
-		if _, ok := seenCopy[headerMessageRef(header).Key()]; ok {
+	for i, header := range status.DMHeaders {
+		if seenCopy[i] {
 			continue
 		}
 		var peer domain.PeerIdentity
@@ -4404,7 +4381,7 @@ func (r *DMRouter) repairUnreadFromHeaders(status NodeStatus) {
 		incrementUnread := a.isIncoming && !onScreen && !a.readInDB
 		triggerReload := onScreen && !a.inCache
 		refreshSidebar := !a.peer.IsZero() && !onScreen
-		triggerBeep := a.isIncoming && !a.firstSyncBeep && !onScreen
+		triggerBeep := a.isIncoming && !a.readInDB && !a.firstSyncBeep && !onScreen
 		if r.peerGen[a.peer] != genBefore[a.peer] {
 			// The contact was removed while the scan ran. Creating the row
 			// would put a deleted conversation back on the sidebar, and
@@ -4461,6 +4438,7 @@ func (r *DMRouter) repairUnreadFromHeaders(status NodeStatus) {
 			peerMessageIDs[a.peer] = append(peerMessageIDs[a.peer], a.id)
 		}
 	}
+	r.scheduleSeenSweepLocked()
 	r.mu.Unlock()
 
 	for peer := range rebuild {
@@ -5425,7 +5403,7 @@ func (r *DMRouter) composeSnapshotLocked(gen uint64) RouterSnapshot {
 		Peers:          dm.Peers,
 		PeerOrder:      dm.PeerOrder,
 		ActiveMessages: dm.ActiveMessages,
-		CacheReady:     !r.activePeer.IsZero() && r.cache.MatchesPeer(r.activePeer),
+		CacheReady:     !r.reader.contentPending && !r.activePeer.IsZero() && r.cache.MatchesPeer(r.activePeer),
 		// Monitor-owned half, refreshed only on status notifies.
 		NodeStatus: r.cachedNS,
 	}
@@ -5550,7 +5528,7 @@ func (r *DMRouter) notify(eventType UIEventType) {
 		r.cachedDMPart = r.buildDMPartLocked()
 	}
 	snap := r.composeSnapshotLocked(gen)
-	r.snapCache.Store(&routerSnapshotCache{gen: gen, snap: snap})
+	r.snapCache.Store(&routerSnapshotCache{gen: gen, snap: snap, contentPending: r.reader.contentPending})
 	r.mu.Unlock()
 
 	r.emitUIEvent(eventType)
@@ -5618,7 +5596,7 @@ func (r *DMRouter) NotifyStatusDomainChanged(d NodeStatusDomain) {
 		r.refreshNodeStatusLocked()
 	}
 	snap := r.composeSnapshotLocked(gen)
-	r.snapCache.Store(&routerSnapshotCache{gen: gen, snap: snap})
+	r.snapCache.Store(&routerSnapshotCache{gen: gen, snap: snap, contentPending: r.reader.contentPending})
 	r.mu.Unlock()
 
 	r.emitUIEvent(UIEventStatusUpdated)
@@ -5670,7 +5648,12 @@ func (r *DMRouter) markMessageRefHandledLocked(ref domain.MessageRef) {
 	if ref.ID == "" {
 		return
 	}
-	r.seenMessageIDs[ref.Key()] = messageGate{ref: ref, handled: true, announced: true}
+	key := ref.Key()
+	if _, present := r.seenMessageIDs[key]; !present {
+		r.seenSinceSweep++
+	}
+	r.seenSerial++
+	r.seenMessageIDs[key] = messageGate{serial: r.seenSerial, ref: ref, handled: true, announced: true}
 }
 
 func (r *DMRouter) uniqueSeenKeyLocked(idOrKey string) (string, bool) {

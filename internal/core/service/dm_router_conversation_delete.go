@@ -862,6 +862,7 @@ func (r *DMRouter) wipeConversationLocally(ctx context.Context, peer domain.Peer
 	// the conversation is gone AND somebody is bound to ask the peer, or
 	// nothing happened and the user can click again — a half-applied wipe is
 	// the one outcome they cannot see.
+	defer r.beginSeenDeletion()()
 	wiped, err := store.DeleteConversationWithIntent(ctx, peer, scope, chatlog.DeleteIntent{
 		Kind:      chatlog.DeleteIntentConversation,
 		Peer:      peer,
@@ -1006,6 +1007,7 @@ func (r *DMRouter) evictWipedConversationFromUI(peer domain.PeerIdentity, remove
 			r.refreshActiveMessagesLocked()
 		}
 	}
+	r.seenInvalidations.Add(1)
 	// Drop the matching seenMessageIDs entries so a future
 	// re-delivery of one of these IDs (e.g. peer resends after we
 	// re-add a contact) is not silently ignored. seenMessageIDs is
@@ -1118,6 +1120,7 @@ func (r *DMRouter) suppressIfWipeTombstoned(event protocol.LocalChangeEvent) boo
 	// sender is this node — pausing that would leave the real recipient
 	// unguarded, which is the only one a frame could go to.
 	resumeReactions := r.client.HoldReactionSends(r.peerForMessage(event))
+	defer r.beginSeenDeletion()()
 	removed, err := store.DeleteByRef(r.opContext(), localMessageRef(event))
 	resumeReactions()
 	if err != nil {

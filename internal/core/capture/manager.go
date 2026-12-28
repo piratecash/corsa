@@ -3,6 +3,7 @@ package capture
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -18,6 +19,8 @@ import (
 // maxSessionsPerProcess is the global soft limit on concurrent capture
 // writer goroutines (plan §9).
 const maxSessionsPerProcess = 1024
+
+var errCaptureStopped = errors.New("capture stopped while opening writer")
 
 // ---------------------------------------------------------------------------
 // Capture rule — a standing instruction to capture future traffic
@@ -62,19 +65,10 @@ type ManagerOpts struct {
 	// If nil, the manager opens protected files within its storage budget.
 	Factory WriterFactory
 
-	// OnSessionEvicted, when non-nil, is called for every session the
-	// Manager tears down OUTSIDE an explicit Stop command: auto-start setup
-	// failures (mkdir/open/attach in OnNewConnection's deferred goroutine)
-	// and runtime writer failures (evictFailedSession). Stop*/StopAll
-	// callers learn about teardown from their own results and are NOT
-	// reported here. The snapshot carries the session's terminal
-	// diagnostics (Error from the writer, DroppedEvents); cause is the
-	// setup error for mkdir/open failures, where the session itself never
-	// recorded one, and nil otherwise. The node bridge uses this to publish
-	// TopicCaptureSessionStopped so status consumers never show a recording
-	// that silently died. May be invoked from writer/setup goroutines and
-	// must not block; duplicate notifications for a conn_id are possible
-	// (subscribers treat stopped as idempotent).
+	// OnSessionEvicted reports automatic teardown after writer cleanup,
+	// including disconnect, setup failure and shutdown. Explicit stops use
+	// their own result. The callback runs without manager or session locks
+	// on a worker that Close joins and must not block.
 	OnSessionEvicted func(snap SessionSnapshot, cause error)
 }
 
@@ -97,6 +91,12 @@ type Manager struct {
 
 	// sessions is keyed by ConnID — one capture session per live connection.
 	sessions map[domain.ConnID]*session
+
+	// The lifetime of an opening or draining writer can exceed its map
+	// membership. Reserve a worker slot under mu before releasing the
+	// registration lock, and return it only when the file is closed.
+	workers sync.WaitGroup
+	live    int
 
 	// rules is the set of standing capture instructions (by_ip, all).
 	// by_conn_id does not produce rules — it is a one-shot action.
@@ -146,21 +146,17 @@ func (m *Manager) notifyEvicted(s *session, cause error) {
 	}
 }
 
-// Close stops all active capture sessions and waits for writers to drain.
+// Close seals admission under the registration lock and joins all workers,
+// including sessions already removed by a disconnect or explicit stop.
 func (m *Manager) Close() {
-	m.cancel()
-
 	m.mu.Lock()
-	toStop := make([]*session, 0, len(m.sessions))
+	m.cancel()
+	clear(m.rules)
 	for _, s := range m.sessions {
 		s.initiateStop()
-		toStop = append(toStop, s)
 	}
 	m.mu.Unlock()
-
-	for _, s := range toStop {
-		s.waitDone()
-	}
+	m.workers.Wait()
 }
 
 // -----------------------------------------------------------------------
@@ -197,6 +193,11 @@ func (m *Manager) StartByIPs(ips []netip.Addr, format domain.CaptureFormat) Star
 		}
 
 		m.mu.Lock()
+		if m.ctx.Err() != nil {
+			m.mu.Unlock()
+			result.Errors = append(result.Errors, "capture manager closed")
+			return result
+		}
 		key := r.key()
 		if existing, ok := m.rules[key]; ok && existing.format != format {
 			m.mu.Unlock()
@@ -242,6 +243,11 @@ func (m *Manager) StartAll(format domain.CaptureFormat) StartResult {
 	}
 
 	m.mu.Lock()
+	if m.ctx.Err() != nil {
+		m.mu.Unlock()
+		result.Errors = append(result.Errors, "capture manager closed")
+		return result
+	}
 	key := r.key()
 	if existing, ok := m.rules[key]; ok && existing.format != format {
 		m.mu.Unlock()
@@ -274,6 +280,19 @@ func (m *Manager) StartAll(format domain.CaptureFormat) StartResult {
 // Stop commands (plan §5.3)
 // -----------------------------------------------------------------------
 
+// A pending stop releases the registration immediately, so an operator
+// can replace it while the old factory is blocked. Close joins the factory.
+// Active stops wait for the full writer result, including Sync and Close.
+func (result *StopResult) stop(s *session) {
+	s.initiateStop()
+	s.waitDone()
+	snap := s.snapshot()
+	result.Stopped = append(result.Stopped, snapshotToStartEntry(snap))
+	if snap.Error != "" {
+		result.Errors = append(result.Errors, fmt.Sprintf("conn_id=%d: %s", snap.ConnID, snap.Error))
+	}
+}
+
 // StopByConnIDs stops capture for the given conn_ids.
 func (m *Manager) StopByConnIDs(connIDs []domain.ConnID) StopResult {
 	var result StopResult
@@ -288,11 +307,7 @@ func (m *Manager) StopByConnIDs(connIDs []domain.ConnID) StopResult {
 		delete(m.sessions, id)
 		m.mu.Unlock()
 
-		s.initiateStop()
-		s.waitDone()
-
-		snap := s.snapshot()
-		result.Stopped = append(result.Stopped, snapshotToStartEntry(snap))
+		result.stop(s)
 	}
 	return result
 }
@@ -330,9 +345,7 @@ func (m *Manager) StopByIPs(ips []netip.Addr) StopResult {
 		}
 
 		for _, s := range toStop {
-			s.initiateStop()
-			s.waitDone()
-			result.Stopped = append(result.Stopped, snapshotToStartEntry(s.snapshot()))
+			result.stop(s)
 		}
 
 		if !ruleExists && len(toStop) == 0 {
@@ -365,9 +378,7 @@ func (m *Manager) StopAll() StopResult {
 	m.mu.Unlock()
 
 	for _, s := range toStop {
-		s.initiateStop()
-		s.waitDone()
-		result.Stopped = append(result.Stopped, snapshotToStartEntry(s.snapshot()))
+		result.stop(s)
 	}
 	return result
 }
@@ -378,15 +389,16 @@ func (m *Manager) StopAll() StopResult {
 
 // OnNewConnection is called from connection lifecycle hooks (inbound
 // registerInboundConn, outbound attachOutboundNetCore) to check if any
-// standing rule matches the new connection.
+// standing rule matches the new connection. Only return the reservation
+// made by this hook. A concurrent manual start publishes its own result.
 //
 // Must be lock-safe and short — called from paths that may hold the
 // service mutex. Heavy work (file creation, goroutine start) is deferred.
-func (m *Manager) OnNewConnection(info ConnInfo) {
+func (m *Manager) OnNewConnection(info ConnInfo) *StartEntry {
 	m.mu.Lock()
-	if len(m.rules) == 0 {
+	if m.ctx.Err() != nil || len(m.rules) == 0 {
 		m.mu.Unlock()
-		return
+		return nil
 	}
 
 	// Priority: by_ip > all (plan §5.2).
@@ -400,20 +412,20 @@ func (m *Manager) OnNewConnection(info ConnInfo) {
 
 	if matched == nil {
 		m.mu.Unlock()
-		return
+		return nil
 	}
 
 	if _, exists := m.sessions[info.ConnID]; exists {
 		m.mu.Unlock()
-		return
+		return nil
 	}
 
-	if len(m.sessions) >= maxSessionsPerProcess {
+	if m.live >= maxSessionsPerProcess {
 		m.mu.Unlock()
 		log.Warn().
 			Uint64("conn_id", uint64(info.ConnID)).
 			Msg("capture: session limit reached, cannot auto-start")
-		return
+		return nil
 	}
 
 	rCopy := *matched
@@ -435,51 +447,12 @@ func (m *Manager) OnNewConnection(info ConnInfo) {
 		filePath:  filePath,
 		startedAt: now,
 		writer:    nil, // pending — no file yet
-		onFailed:  m.evictFailedSession,
 	})
-	m.sessions[info.ConnID] = s
+	m.reserveLocked(s)
+	entry := snapshotToStartEntry(s.snapshot())
 	m.mu.Unlock()
-
-	// Phase 2: defer heavy I/O (mkdir + file create) to a goroutine.
-	// Once the writer is ready, attachWriter transitions to active and
-	// starts the writer goroutine which drains any buffered events.
-	// Eviction is published only when removeSessionIfOwner reports that WE
-	// removed OUR session. If it returns false the conn_id entry was already
-	// replaced (stop→start re-created the session while this goroutine was
-	// stuck in mkdir/open) or already removed (stop/conn-close, which report
-	// teardown themselves) — publishing Stopped then would mark the LIVE
-	// replacement session inactive, since status consumers key by ConnID.
-	go func() {
-		w, err := m.factory(filePath)
-		if err != nil {
-			log.Error().Err(err).Str("path", filePath).Msg("capture: open writer failed for auto-start")
-			removed := m.removeSessionIfOwner(info.ConnID, s)
-			s.initiateStop()
-			if removed {
-				m.notifyEvicted(s, err)
-			}
-			return
-		}
-
-		if !s.attachWriter(w, m.ctx.Done()) {
-			// Session was stopped before writer was ready (connection closed
-			// or explicit stop). Those paths report teardown themselves, but
-			// notify when we still owned the map entry — stopped is
-			// idempotent for subscribers and this closes any window where
-			// the started event already went out.
-			if m.removeSessionIfOwner(info.ConnID, s) {
-				m.notifyEvicted(s, nil)
-			}
-			return
-		}
-
-		log.Info().
-			Uint64("conn_id", uint64(info.ConnID)).
-			Str("remote_ip", info.RemoteIP.String()).
-			Str("scope", rCopy.scope.String()).
-			Str("file", filePath).
-			Msg("capture: auto-started by standing rule")
-	}()
+	go m.runSession(s, false)
+	return &entry
 }
 
 // OnConnectionClosed is called when a connection is torn down.
@@ -491,6 +464,7 @@ func (m *Manager) OnConnectionClosed(connID domain.ConnID) {
 		m.mu.Unlock()
 		return
 	}
+	s.disconnected = true
 	delete(m.sessions, connID)
 	m.mu.Unlock()
 
@@ -590,45 +564,84 @@ func (m *Manager) HasActiveCaptures() bool {
 	return n > 0
 }
 
-// removeSessionIfOwner atomically removes connID from m.sessions only if the
-// current map entry still points to the given session. This prevents a stale
-// async cleanup goroutine from wiping out a replacement session that was
-// installed after the original was stopped. Returns true when the entry was
-// removed by THIS call — callers must publish eviction only in that case, or
-// a stale Stopped event would mark the replacement session inactive (status
-// consumers key sessions by ConnID).
-func (m *Manager) removeSessionIfOwner(connID domain.ConnID, owner *session) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.sessions[connID] == owner {
-		delete(m.sessions, connID)
-		return true
-	}
-	return false
+func (m *Manager) reserveLocked(s *session) {
+	m.sessions[s.connID] = s
+	m.live++
+	m.workers.Add(1)
 }
 
-// evictFailedSession removes a session that has entered sessionFailed.
-// Called by the session's onFailed callback from the writer goroutine.
-func (m *Manager) evictFailedSession(connID domain.ConnID) {
-	evicted := false
-	m.mu.Lock()
-	s, ok := m.sessions[connID]
-	if ok {
-		s.mu.Lock()
-		failed := s.state == sessionFailed
-		s.mu.Unlock()
-		if failed {
-			delete(m.sessions, connID)
-			evicted = true
+// One worker owns the entire factory → writer → final report lifetime.
+// Manual starts wait for the open result. A standing rule never blocks a
+// connection hook on filesystem work.
+func (m *Manager) runSession(s *session, manual bool) {
+	defer m.workers.Done()
+	s.openErr = m.openWriter(s, manual)
+	if s.openErr != nil {
+		s.initiateStop()
+		m.finishSession(s, s.openErr, !manual)
+		close(s.opened)
+		return
+	}
+	close(s.opened)
+	if !manual {
+		log.Info().Uint64("conn_id", uint64(s.connID)).Str("scope", s.scope.String()).
+			Str("file", s.filePath).Msg("capture: auto-started by standing rule")
+	}
+	s.runWriter(m.ctx.Done())
+	m.finishSession(s, nil, true)
+}
+
+func (m *Manager) openWriter(s *session, manual bool) error {
+	if manual {
+		// The bulk snapshot may predate a disconnect. Never take the node
+		// registry lock under m.mu. Later disconnects see the reservation.
+		current, ok := m.resolver.ConnInfoByID(s.connID)
+		if !ok || current.RemoteIP != s.remoteIP || current.PeerDir != s.peerDir || current.ConnID != s.connID {
+			return fmt.Errorf("connection closed before capture started")
 		}
 	}
+	w, err := m.factory(s.filePath)
+	if err != nil {
+		log.Error().Err(err).Str("path", s.filePath).Msg("capture: open writer failed")
+		return err
+	}
+	m.mu.Lock()
+	current := m.sessions[s.connID]
+	attached := m.ctx.Err() == nil && current == s && s.attachWriter(w)
+	drain := current == s || (current == nil && s.disconnected)
 	m.mu.Unlock()
+	if !attached {
+		if drain {
+			s.drainPending(w)
+			return errCaptureStopped
+		}
+		// An explicit stop or replacement cancelled the pending capture.
+		if err := w.Close(); err != nil {
+			s.setError(fmt.Errorf("capture close: %w", err))
+			return err
+		}
+		return errCaptureStopped
+	}
+	return nil
+}
 
-	if evicted {
-		// The snapshot carries the writer's lastError and DroppedEvents —
-		// taken via notifyEvicted after removal, while the session struct
-		// is still alive. No separate cause: the session recorded its own.
-		m.notifyEvicted(s, nil)
+// An explicit stop reports its own outcome. A disconnect removes the map
+// entry immediately and delegates the final report here. Never evict or
+// report a replacement as stopped.
+func (m *Manager) finishSession(s *session, cause error, report bool) {
+	m.mu.Lock()
+	current := m.sessions[s.connID]
+	if current == s {
+		delete(m.sessions, s.connID)
+	}
+	m.live--
+	notify := (current == s && report) || (current == nil && s.disconnected)
+	m.mu.Unlock()
+	if notify {
+		if errors.Is(cause, errCaptureStopped) {
+			cause = nil
+		}
+		m.notifyEvicted(s, cause)
 	}
 }
 
@@ -679,34 +692,28 @@ func (m *Manager) startSessionForConn(
 	sessionDir string,
 ) (StartEntry, startStatus) {
 	m.mu.Lock()
-
-	if existing, ok := m.sessions[info.ConnID]; ok {
-		snap := existing.snapshot()
-		entry := snapshotToStartEntry(snap)
-		if snap.Format == format {
-			m.mu.Unlock()
-			return entry, startAlreadyActive
-		}
+	if m.ctx.Err() != nil {
 		m.mu.Unlock()
-		return entry, startConflict
+		return StartEntry{FilePath: "capture manager closed"}, startError
 	}
 
-	if len(m.sessions) >= maxSessionsPerProcess {
+	if existing, ok := m.sessions[info.ConnID]; ok {
+		m.mu.Unlock()
+		if existing.format != format {
+			return StartEntry{}, startConflict
+		}
+		return m.openResult(existing, startAlreadyActive)
+	}
+
+	if m.live >= maxSessionsPerProcess {
 		m.mu.Unlock()
 		return StartEntry{}, startLimitReached
 	}
-	m.mu.Unlock()
-
+	// Reserve before opening the file. Disconnect and explicit stop can
+	// now retire the exact owner while the factory is blocked.
 	now := m.clock()
 	fileName := buildFileName(now, info.RemoteIP, info.ConnID, info.PeerDir)
 	filePath := filepath.Join(sessionDir, fileName)
-
-	w, err := m.factory(filePath)
-	if err != nil {
-		log.Error().Err(err).Str("path", filePath).Msg("capture: open writer failed")
-		return StartEntry{FilePath: err.Error()}, startError
-	}
-
 	s := newSession(sessionOpts{
 		connID:    info.ConnID,
 		remoteIP:  info.RemoteIP,
@@ -715,40 +722,26 @@ func (m *Manager) startSessionForConn(
 		scope:     scope,
 		filePath:  filePath,
 		startedAt: now,
-		writer:    w,
-		onFailed:  m.evictFailedSession,
 	})
-
-	m.mu.Lock()
-	// Double-check after unlock gap: another goroutine may have
-	// created a session for the same connID or pushed past the limit.
-	if existing, ok := m.sessions[info.ConnID]; ok {
-		m.mu.Unlock()
-		_ = w.Close()
-		snap := existing.snapshot()
-		entry := snapshotToStartEntry(snap)
-		if snap.Format == format {
-			return entry, startAlreadyActive
-		}
-		return entry, startConflict
-	}
-	if len(m.sessions) >= maxSessionsPerProcess {
-		m.mu.Unlock()
-		_ = w.Close()
-		return StartEntry{}, startLimitReached
-	}
-	m.sessions[info.ConnID] = s
+	m.reserveLocked(s)
 	m.mu.Unlock()
+	go m.runSession(s, true)
+	return m.openResult(s, startCreated)
+}
 
-	go s.runWriter(m.ctx.Done())
-
-	return StartEntry{
-		ConnID:   info.ConnID,
-		RemoteIP: info.RemoteIP,
-		PeerDir:  info.PeerDir,
-		Format:   format,
-		FilePath: filePath,
-	}, startCreated
+// A reservation buffers traffic but is not a successful manual start. A
+// concurrent command must never publish AlreadyActive for a failed open.
+func (m *Manager) openResult(s *session, success startStatus) (StartEntry, startStatus) {
+	<-s.opened
+	if s.openErr != nil {
+		return StartEntry{FilePath: s.openErr.Error()}, startError
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sessions[s.connID] != s || m.ctx.Err() != nil {
+		return StartEntry{FilePath: errCaptureStopped.Error()}, startError
+	}
+	return snapshotToStartEntry(s.snapshot()), success
 }
 
 func (m *Manager) newSessionDir() string {
@@ -766,10 +759,12 @@ func buildFileName(ts time.Time, ip netip.Addr, connID domain.ConnID, dir domain
 
 func snapshotToStartEntry(snap SessionSnapshot) StartEntry {
 	return StartEntry{
-		ConnID:   snap.ConnID,
-		RemoteIP: snap.RemoteIP,
-		PeerDir:  snap.PeerDirection,
-		Format:   snap.Format,
-		FilePath: snap.FilePath,
+		ConnID:        snap.ConnID,
+		RemoteIP:      snap.RemoteIP,
+		PeerDir:       snap.PeerDirection,
+		Format:        snap.Format,
+		FilePath:      snap.FilePath,
+		Error:         snap.Error,
+		DroppedEvents: snap.DroppedEvents,
 	}
 }

@@ -1060,3 +1060,40 @@ func TestWhatAReportReadWhileTheOpenWaitsIsNotReadAgain(t *testing.T) {
 		t.Fatalf("receipts = %v, want o1 and o2 once each", c.recorder.sent())
 	}
 }
+
+func TestRetryFailedOpenWithWarmCache(t *testing.T) {
+	for _, unread := range []bool{false, true} {
+		t.Run(map[bool]string{false: "read", true: "unread"}[unread], func(t *testing.T) {
+			c := newStoredConversation(t)
+			c.store(t, "old", 0, chatlog.StatusSeen)
+			c.r.SelectPeer(c.peer)
+			waitForActive(t, c.r, 1)
+			c.r.DeselectPeer()
+			if unread {
+				c.store(t, "new", 1, chatlog.StatusDelivered)
+				c.markUnread("new")
+			}
+			// The failed fetch leaves the selection pending and the cache warm.
+			c.r.mu.Lock()
+			c.r.activePeer = c.peer
+			c.r.reader = openReaderFor(c.r.unreadSnapshotLocked(c.peer))
+			c.r.mu.Unlock()
+			c.r.SetReaderBackground(true)
+			c.r.SetReaderBackground(false)
+			c.r.notify(UIEventMessagesUpdated)
+			if c.r.Snapshot().CacheReady {
+				t.Fatal("stale cache reported a completed open")
+			}
+			c.r.SelectPeer(c.peer)
+			want := 1
+			if unread {
+				want++
+			}
+			waitForActive(t, c.r, want)
+			settle(t, c.r)
+			if !c.r.Snapshot().CacheReady {
+				t.Fatal("successful retry did not publish the conversation")
+			}
+		})
+	}
+}

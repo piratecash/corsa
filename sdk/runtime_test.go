@@ -10,6 +10,7 @@ import (
 	goruntime "runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -556,8 +557,17 @@ func TestCloseReportsTheSameOutcomeToEveryCaller(t *testing.T) {
 	if first == nil {
 		t.Fatal("Close() succeeded while an operation was stuck")
 	}
+	join := runtime.progress.operationsJoin.done
 	if second := runtime.Close(); second == nil || second.Error() != first.Error() {
 		t.Fatalf("second Close() = %v, want the recorded %v", second, first)
+	}
+	if join == nil || runtime.progress.operationsJoin.done != join {
+		t.Fatal("retry replaced the running operation join")
+	}
+	select {
+	case <-runtime.waitCh:
+		t.Fatal("Wait was released by an incomplete Close without Start")
+	default:
 	}
 	if _, err := os.Stat(cfg.Node.StateDBPath + "-wal"); err != nil {
 		t.Fatal("the database was released despite an unclean shutdown")
@@ -570,6 +580,14 @@ func TestCloseReportsTheSameOutcomeToEveryCaller(t *testing.T) {
 	}
 	if _, err := os.Stat(cfg.Node.StateDBPath + "-wal"); err == nil {
 		t.Fatal("the retried Close did not release the database")
+	}
+	select {
+	case <-runtime.waitCh:
+		if err := runtime.Wait(); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatal("successful retry did not release Wait without Start")
 	}
 	if again := runtime.Close(); again != nil {
 		t.Fatalf("Close() after success = %v, want nil", again)
@@ -1008,5 +1026,24 @@ func TestACommandIsCancelledWhenCloseBegins(t *testing.T) {
 		}
 	case <-time.After(45 * time.Second):
 		t.Fatal("Close() hung")
+	}
+}
+
+func TestShutdownJoinReusesSignalAfterTimeout(t *testing.T) {
+	var stage shutdownJoin
+	var calls atomic.Int32
+	release := make(chan struct{})
+	join := func() {
+		calls.Add(1)
+		<-release
+	}
+	for range 10 {
+		if stage.wait(join, 0) {
+			t.Fatal("a blocked join finished")
+		}
+	}
+	close(release)
+	if !stage.wait(join, 2*time.Second) || calls.Load() != 1 {
+		t.Fatalf("expected one successful join, got %d calls", calls.Load())
 	}
 }

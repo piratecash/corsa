@@ -41,5 +41,9 @@ func (r *Runtime) PublishGlobalMessage(ctx context.Context, body string) (Global
 type globalRPCPublisher struct{ runtime *Runtime }
 
 func (p globalRPCPublisher) PublishGlobalMessage(ctx context.Context, command domain.OutgoingGlobalMessage) (domain.GlobalPublication, error) {
+	if ctx.Value(commandLeaseKey{}) == p.runtime {
+		// Execute already owns the lease and merged the shutdown context.
+		return p.runtime.client.PublishGlobalMessage(ctx, command)
+	}
 	return p.runtime.publishGlobalMessage(ctx, command)
 }

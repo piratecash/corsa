@@ -183,6 +183,7 @@ var identityStateInventory = map[string]identityStateEntry{
 	"Service.peerVersions":            {identityNotApplicable, "address → version"},
 	"Service.pending":                 {identityNotApplicable, "address → queued frames"},
 	"Service.pendingKeys":             {identityNotApplicable, "dedup of queued frames by address and frame"},
+	"Service.pendingReserved":         {identityNotApplicable, "in-flight queue slots reserved by address and full frame key"},
 	"Service.pendingUIEvents":         {identityUnprovenClaim, "full message reference → local UI event debt; receipt updates preserve unsigned receipt parties, never session proof"},
 	"Service.reachableGroups":         {identityNotApplicable, "network groups computed at startup"},
 	"Service.setupFailures":           {identityNotApplicable, "dialled address → consecutive setup failures; never keyed by a claimed identity"},

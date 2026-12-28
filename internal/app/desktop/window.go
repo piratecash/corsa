@@ -1885,6 +1885,9 @@ func (w *Window) dropStateOfRemovedMessages() {
 				continue
 			}
 			w.thumbCache.forget(path)
+			if w.imageViewer != nil {
+				w.imageViewer.tiles.forget(path)
+			}
 			delete(w.msgImagePaths, id)
 		}
 		// The ⋯ rectangles are keyed by the BUTTON, not by the message, so

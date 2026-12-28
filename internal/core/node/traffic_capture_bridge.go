@@ -160,7 +160,7 @@ func (s *Service) notifyCaptureNewConn(connID domain.ConnID) {
 		return
 	}
 
-	s.captureManager.OnNewConnection(capture.ConnInfo{
+	entry := s.captureManager.OnNewConnection(capture.ConnInfo{
 		ConnID:   connID,
 		RemoteIP: remoteIP,
 		PeerDir:  peerDir,
@@ -172,47 +172,18 @@ func (s *Service) notifyCaptureNewConn(connID domain.ConnID) {
 	// never reach publishCaptureStarted, breaking the topics.go contract that
 	// every session start emits TopicCaptureSessionStarted — NodeStatusMonitor
 	// relies on it for CaptureSessions / the recording UI state.
-	// OnNewConnection registers the (pending) session synchronously, so a
-	// successful auto-start is observable here; if no rule matched there is
-	// no session and nothing is published.
-	s.publishAutoStartedCapture(connID)
+	// A manual start may already be opening a file for this connection.
+	// Only announce a reservation made by this hook.
+	if entry != nil && s.eventBus != nil {
+		s.publishOneCaptureStarted(*entry)
+	}
 }
 
-// publishAutoStartedCapture emits TopicCaptureSessionStarted for a session
-// that a standing rule auto-started for connID inside OnNewConnection.
-// No-op when no session exists (no rule matched) or no bus is wired.
-func (s *Service) publishAutoStartedCapture(connID domain.ConnID) {
-	if s.eventBus == nil || s.captureManager == nil {
-		return
-	}
-	snap, ok := s.captureManager.SessionSnapshotByID(connID)
-	if !ok {
-		return
-	}
-	s.publishOneCaptureStarted(capture.StartEntry{
-		ConnID:   snap.ConnID,
-		RemoteIP: snap.RemoteIP,
-		PeerDir:  snap.PeerDirection,
-		Format:   snap.Format,
-		FilePath: snap.FilePath,
-	})
-}
-
-// notifyCaptureConnClosed tells the capture manager that a connection is
-// being torn down, and publishes the paired Stopped event when a capture
-// session existed for it. Auto-started sessions (standing rules) have no
-// Stop* RPC call to publish their teardown, so without this the status
-// monitor would keep showing an active recording after the peer disconnects.
-// The existed-check races an explicit Stop* only in the duplicate direction
-// (both publish Stopped), which is idempotent for subscribers.
+// The manager reports the disconnect after draining the writer. Publishing
+// the pre-drain snapshot here would lose errors from the final sync or close.
 func (s *Service) notifyCaptureConnClosed(connID domain.ConnID) {
-	if s.captureManager == nil {
-		return
-	}
-	snap, hadSession := s.captureManager.SessionSnapshotByID(connID)
-	s.captureManager.OnConnectionClosed(connID)
-	if hadSession {
-		s.publishCaptureSessionEvicted(snap, nil)
+	if s.captureManager != nil {
+		s.captureManager.OnConnectionClosed(connID)
 	}
 }
 
@@ -232,6 +203,7 @@ func (s *Service) publishCaptureSessionEvicted(snap capture.SessionSnapshot, cau
 	}
 	s.eventBus.Publish(ebus.TopicCaptureSessionStopped, ebus.CaptureSessionStopped{
 		ConnID:        snap.ConnID,
+		FilePath:      snap.FilePath,
 		Error:         errMsg,
 		DroppedEvents: snap.DroppedEvents,
 	})
@@ -453,7 +425,7 @@ func (s *Service) publishCaptureStarted(result capture.StartResult) {
 
 func (s *Service) publishOneCaptureStarted(entry capture.StartEntry) {
 	snap, ok := s.captureManager.SessionSnapshotByID(entry.ConnID)
-	if !ok {
+	if !ok || !snap.Recording || snap.FilePath != entry.FilePath {
 		// Session raced away between the Start call and the snapshot lookup
 		// (writer failure, OnConnectionClosed). The paired Stopped publish
 		// will follow from whichever path evicted the session.
@@ -488,18 +460,17 @@ func (s *Service) resolveOverlayIdentityByConnID(id domain.ConnID) (domain.PeerA
 	return s.overlayIdentityByID(id)
 }
 
-// publishCaptureStopped emits TopicCaptureSessionStopped for every session
-// that was torn down by a Stop*/StopAll call. Error and DroppedEvents are
-// left zero — capture.StopResult does not surface terminal diagnostics today.
-// If they become observable we fill them here, not on the subscriber side,
-// so the monitor remains a pure applicator of remote state.
+// publishCaptureStopped forwards the final writer diagnostics from Stop*.
 func (s *Service) publishCaptureStopped(result capture.StopResult) {
 	if s.eventBus == nil {
 		return
 	}
 	for _, e := range result.Stopped {
 		s.eventBus.Publish(ebus.TopicCaptureSessionStopped, ebus.CaptureSessionStopped{
-			ConnID: e.ConnID,
+			ConnID:        e.ConnID,
+			FilePath:      e.FilePath,
+			Error:         e.Error,
+			DroppedEvents: e.DroppedEvents,
 		})
 	}
 }

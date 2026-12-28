@@ -170,7 +170,7 @@ func (s *Service) CancelOutgoingDelivery(messageID protocol.MessageID, recipient
 	// Shadow the id for a while: a backlog push that snapshotted the
 	// inbox a moment ago still holds this envelope and would hand it over
 	// after we have just told the caller it never went out.
-	s.noteDeliveryCancelledLocked(s.ownMessageIdentity(messageID, wireRecipient), time.Now().UTC())
+	s.noteDeliveryCancelledLocked(s.ownMessageIdentity(messageID, wireRecipient), s.deliveryNow())
 	// A single-message delete freezes the id before it classifies, for
 	// the same reason a wipe does. The withdrawal is what that freeze was
 	// waiting for.
@@ -274,12 +274,12 @@ func (s *Service) CancelOutgoingDeliveriesTo(recipient domain.PeerIdentity, scop
 	// ids. Foreign envelopes (transit traffic we merely forward) are left
 	// alone — a wipe of OUR conversation is not a licence to purge other
 	// people's messages that happen to be addressed to the same peer.
-	withdrawn := make(map[protocol.MessageID]struct{})
+	withdrawn := make(map[messageIdentity]struct{})
 	messages := s.topics["dm"]
 	filtered := messages[:0]
 	for _, envelope := range messages {
 		if envelope.Recipient == wireRecipient && envelope.Sender == s.identity.Address && inScope(envelope.ID) {
-			withdrawn[envelope.ID] = struct{}{}
+			withdrawn[messageIdentityOf(envelope)] = struct{}{}
 			continue
 		}
 		filtered = append(filtered, envelope)
@@ -294,7 +294,7 @@ func (s *Service) CancelOutgoingDeliveriesTo(recipient domain.PeerIdentity, scop
 	neverEmitted := make(map[protocol.MessageID]struct{})
 	for id, entry := range s.awaitingDelivered {
 		if entry.Envelope.Recipient == wireRecipient && entry.Envelope.Sender == s.identity.Address && inScope(id.MessageID) {
-			withdrawn[id.MessageID] = struct{}{}
+			withdrawn[id] = struct{}{}
 			if !entry.Emitted {
 				// Same claim the single-message withdrawal makes, and
 				// for the same reason: nobody has ever seen this
@@ -309,55 +309,42 @@ func (s *Service) CancelOutgoingDeliveriesTo(recipient domain.PeerIdentity, scop
 	// slot the wipe just freed belongs to the oldest of them.
 	s.promoteQueueHeadLocked(wireRecipient, time.Now().UTC())
 	for id := range s.outbound {
-		if s.outbound[id].Recipient == wireRecipient && inScope(id.MessageID) {
-			withdrawn[id.MessageID] = struct{}{}
+		if id.Sender == s.identity.Address && id.Recipient == wireRecipient && inScope(id.MessageID) {
+			withdrawn[id] = struct{}{}
 			delete(s.outbound, id)
 		}
 	}
 	// Same shadow as the single-message withdrawal: a backlog push that
 	// snapshotted this recipient's inbox a moment ago must not hand any
 	// of it over now.
-	cancelledAt := time.Now().UTC()
+	cancelledAt := s.deliveryNow()
+	s.pruneCancelledDeliveriesLocked(cancelledAt)
 	for id := range withdrawn {
-		s.noteDeliveryCancelledLocked(s.ownMessageIdentity(id, wireRecipient), cancelledAt)
-	}
-	// The withdrawal is what a freeze was waiting for: these ids are gone
-	// for good now, and the shadow above is what keeps a backlog push
-	// built a moment ago from handing any of them over.
-	//
-	// Released by SCOPE, not by what was withdrawn. The freeze was taken
-	// over the caller's whole scope, and most of a long thread has no
-	// delivery state at all — old messages, confirmed long ago — so
-	// releasing only what this pass found would leave a key per such
-	// message frozen for the life of the process, with nothing left that
-	// could ever release it.
-	if scope != nil {
-		s.clearFreezeLocked(s.ownMessageSet(scope, wireRecipient))
-	} else {
-		s.clearFreezeLocked(s.ownMessageSet(withdrawn, wireRecipient))
-	}
-	// The durable never-emitted claims go the same way, and by the same
-	// argument. markedNeverEmitted deliberately OUTLIVES a retry entry —
-	// that is what it is for — so releasing only what this pass found in
-	// awaitingDelivered would strand every id whose entry had already gone
-	// (its own TTL expired) and every one a concurrent refusal re-marked.
-	// Their rows are being destroyed with the mark on them, so this is
-	// memory only: there is no row left to write to.
-	if scope != nil {
-		s.clearClaimsLocked(s.ownMessageSet(scope, wireRecipient))
-	} else {
-		s.clearClaimsLocked(s.ownMessageSet(withdrawn, wireRecipient))
+		s.noteDeliveryCancelledLocked(id, cancelledAt)
 	}
 
-	// No relayRetry delete, for the reason CancelOutgoingDelivery gives:
-	// these ids are this node's own messages, which never own a `msg|`
-	// entry, so one under the same id is a live transit DM's. Its queued
-	// frames are spared the same way — the clear matches our authorship.
+	// Release freezes and durable claims for the caller's whole scope.
+	// Confirmed or expired messages may no longer own a retry entry.
+	released := withdrawn
+	if scope != nil {
+		released = s.ownMessageSet(scope, wireRecipient)
+	}
+	s.clearFreezeLocked(released)
+	s.clearClaimsLocked(released)
+
+	// Match the same full identities in both the ring and in-flight slots.
+	// A transit DM or a frame in another topic may share an unsigned ID.
 	var affected []ebus.PeerPendingDelta
-	for id := range withdrawn {
-		affected = mergePendingDeltas(affected, s.clearPendingMessageLocked(s.ownMessageIdentity(id, wireRecipient)))
+	if len(withdrawn) > 0 {
+		affected = s.clearPendingWhereLocked(func(frame protocol.Frame) bool {
+			envelope := frameEnvelope(frame)
+			if envelope.Topic != "dm" {
+				return false
+			}
+			_, ok := withdrawn[messageIdentityOf(envelope)]
+			return ok
+		})
 	}
-
 	aggregate := s.aggregateAfterPendingClearLocked(affected)
 
 	s.gossipMu.Unlock()

@@ -100,14 +100,25 @@ func (s *Service) accumulateInboundTraffic(mc *netcore.MeteredConn) {
 // connections). Reads peer-domain session / registry state — caller
 // MUST hold s.peerMu at least for read.
 func (s *Service) liveTrafficLocked() map[domain.PeerAddress]liveTraffic {
+	return s.collectLiveTrafficLocked(nil)
+}
+
+// When current is supplied, record all open connections in the same pass.
+// Membership does not imply attribution: an unmetered or unverified
+// connection still owns its row, but contributes no bytes. Caller holds peerMu.
+func (s *Service) collectLiveTrafficLocked(current map[domain.PeerAddress]struct{}) map[domain.PeerAddress]liveTraffic {
 	result := make(map[domain.PeerAddress]liveTraffic)
 
 	// outbound peer sessions
 	for addr, session := range s.sessions {
+		address := s.resolveHealthAddress(addr)
+		if current != nil {
+			current[addr] = struct{}{}
+			current[address] = struct{}{}
+		}
 		if session.metered == nil {
 			continue
 		}
-		address := s.resolveHealthAddress(addr)
 		lt := result[address]
 		lt.sent += session.metered.BytesWritten()
 		lt.received += session.metered.BytesRead()
@@ -120,18 +131,19 @@ func (s *Service) liveTrafficLocked() map[domain.PeerAddress]liveTraffic {
 	// Iterate the unified registry and filter to inbound direction because
 	// outbound NetCores now share s.conns; outbound traffic
 	// is already accumulated via s.sessions above.
-	s.forEachInboundConnLocked(func(info connInfo) bool {
-		metered := s.meteredForIDLocked(info.id)
-		if metered == nil {
+	s.forEachInboundConnIDLocked(func(id domain.ConnID, addr domain.PeerAddress, _ bool) bool {
+		if addr == "" {
 			return true
 		}
-		if !s.isConnTrafficTrustedByIDLocked(info.id) {
+		address := s.resolveHealthAddress(addr)
+		if current != nil {
+			current[addr] = struct{}{}
+			current[address] = struct{}{}
+		}
+		metered := s.meteredForIDLocked(id)
+		if metered == nil || !s.isConnTrafficTrustedByIDLocked(id) {
 			return true
 		}
-		if info.address == "" {
-			return true
-		}
-		address := s.resolveHealthAddress(info.address)
 		lt := result[address]
 		lt.sent += metered.BytesWritten()
 		lt.received += metered.BytesRead()
@@ -267,18 +279,20 @@ func (s *Service) trafficTotalsFrame() protocol.Frame {
 // emitTrafficDeltas publishes a single PeerTrafficBatch event containing
 // snapshots for all peers whose cumulative byte count (persisted + live)
 // changed since the last emission. Called from bootstrapLoop on every tick
-// (~2s). Uses a short RLock to snapshot health + live counters, then
-// compares and publishes outside the lock.
+// (~2s). Sample membership under peerMu → deliveryMu, then compare and
+// publish outside both locks.
 func (s *Service) emitTrafficDeltas() {
 	s.peerMu.RLock()
-	live := s.liveTrafficLocked()
+	capturedAt := time.Now()
+	current := make(map[domain.PeerAddress]struct{}, max(len(s.health), len(s.peers)))
+	live := s.collectLiveTrafficLocked(current)
 
-	type snap struct {
-		address domain.PeerAddress
-		sent    int64
-		recv    int64
+	// Replacing the complete sample retires addresses that disappeared,
+	// including on ticks on which no counter changed.
+	snaps := make(map[domain.PeerAddress][2]int64, len(s.health)+len(live))
+	for _, peer := range s.peers {
+		current[peer.Address] = struct{}{}
 	}
-	snaps := make([]snap, 0, len(s.health))
 	for _, h := range s.health {
 		sent := h.BytesSent
 		recv := h.BytesReceived
@@ -286,7 +300,8 @@ func (s *Service) emitTrafficDeltas() {
 			sent += lv.sent
 			recv += lv.received
 		}
-		snaps = append(snaps, snap{h.Address, sent, recv})
+		snaps[h.Address] = [2]int64{sent, recv}
+		current[h.Address] = struct{}{}
 	}
 
 	// Include live-only peers not yet in health (inbound before handshake).
@@ -294,31 +309,36 @@ func (s *Service) emitTrafficDeltas() {
 		if _, ok := s.health[addr]; ok {
 			continue
 		}
-		snaps = append(snaps, snap{addr, lv.sent, lv.received})
+		snaps[addr] = [2]int64{lv.sent, lv.received}
 	}
+	// A send moves a frame from pending into pendingReserved until it
+	// finishes. Both forms pin the row, including queue-only addresses.
+	s.deliveryMu.RLock()
+	for addr, queue := range s.pending {
+		if len(queue) != 0 {
+			current[addr] = struct{}{}
+		}
+	}
+	for key := range s.pendingReserved {
+		current[key.Address] = struct{}{}
+	}
+	s.deliveryMu.RUnlock()
 	s.peerMu.RUnlock()
 
 	// Compare with last emission and publish only changed peers.
 	s.trafficMu.Lock()
-	if s.lastTrafficSnap == nil {
-		s.lastTrafficSnap = make(map[domain.PeerAddress][2]int64, len(snaps))
-	}
 	var changed []ebus.PeerTrafficSnapshot
-	for _, sn := range snaps {
-		prev := s.lastTrafficSnap[sn.address]
-		if prev[0] == sn.sent && prev[1] == sn.recv {
+	for addr, counts := range snaps {
+		if s.lastTrafficSnap[addr] == counts {
 			continue
 		}
-		s.lastTrafficSnap[sn.address] = [2]int64{sn.sent, sn.recv}
-		changed = append(changed, ebus.PeerTrafficSnapshot{
-			Address:       sn.address,
-			BytesSent:     sn.sent,
-			BytesReceived: sn.recv,
-		})
+		changed = append(changed, ebus.PeerTrafficSnapshot{Address: addr, BytesSent: counts[0], BytesReceived: counts[1]})
 	}
+	s.lastTrafficSnap = snaps
 	s.trafficMu.Unlock()
-
-	if len(changed) > 0 {
-		s.eventBus.Publish(ebus.TopicPeerTrafficUpdated, ebus.PeerTrafficBatch{Peers: changed})
-	}
+	// Even a quiet tick can retire the last disconnected row. Repeating
+	// membership also repairs a missed batch when a subscriber was busy.
+	s.eventBus.Publish(ebus.TopicPeerTrafficUpdated, ebus.PeerTrafficBatch{
+		CapturedAt: capturedAt, Current: current, Peers: changed,
+	})
 }

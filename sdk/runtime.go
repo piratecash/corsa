@@ -47,7 +47,7 @@ type Runtime struct {
 
 	nodeService *corsanode.Service
 	database    *storage.Database
-	// Constructor-owned actual database closer; used only under lifecycle.
+	// Constructor-owned actual database closer; used only by Close.
 	// The private dependency has no public override.
 	databaseCloser runtimeDatabaseCloser
 	client         *service.DesktopClient
@@ -88,11 +88,11 @@ type Runtime struct {
 	// runtime that was never started — and exactly one of them may close it.
 	finished sync.Once
 
-	// lifecycle guards the whole start/stop state machine. Start and Close
-	// are public and may be called from different goroutines — including the
-	// runtime's own node goroutine, which calls Close when Run returns — so
-	// "started", "closed" and the cancel function they hand each other need
-	// one owner rather than a pair of unordered sync.Once.
+	// lifecycle serializes startup with admission and the transition to
+	// stopping. Close releases it before waiting for admitted operations.
+	// closeMu serializes all teardown attempts, including the node's own
+	// call to Close, and protects closed, closeErr and progress.
+	closeMu   sync.Mutex
 	lifecycle sync.Mutex
 	started   bool
 	// stopping is set by the first Close and never cleared: once a shutdown
@@ -161,6 +161,10 @@ type shutdownProgress struct {
 	router     bool
 	client     bool
 	background bool
+
+	operationsJoin shutdownJoin
+	backgroundJoin shutdownJoin
+	busJoin        shutdownJoin
 }
 
 // EnsureIdentityFile creates an identity file at path if one does not exist
@@ -207,7 +211,8 @@ func abandonRuntime(eventBus *ebus.Bus, database *storage.Database, cancels ...c
 	for _, cancel := range cancels {
 		cancel()
 	}
-	if !waitFunc(eventBus.Shutdown, busDrainTimeout) {
+	var bus shutdownJoin
+	if !bus.wait(eventBus.Shutdown, busDrainTimeout) {
 		log.Warn().Msg("sdk: event bus did not drain while abandoning a failed runtime")
 	}
 	if err := database.Close(); err != nil {
@@ -643,9 +648,9 @@ func (r *Runtime) finish(err error) {
 	})
 }
 
-// Wait blocks until the node runtime stops and the runtime has been closed.
-// The error it returns carries both the run's own failure and any failure of
-// that shutdown.
+// Wait reports the run's outcome, including any shutdown failure.
+// Without Start there is no run to report. Wait then stays blocked after
+// an incomplete Close until a later Close finishes the teardown.
 func (r *Runtime) Wait() error {
 	<-r.waitCh
 	return r.waitErr
@@ -677,23 +682,17 @@ func (r *Runtime) Run(ctx context.Context) error {
 //
 // Safe to call more than once and safe without Start.
 func (r *Runtime) Close() error {
-	// Held for the whole teardown: a Start racing it must not bring the
-	// router and node back up on half-released resources. Start never calls
-	// Close while holding it, so this cannot deadlock.
-	r.lifecycle.Lock()
-	defer r.lifecycle.Unlock()
-
+	r.closeMu.Lock()
+	defer r.closeMu.Unlock()
 	if r.closed {
 		return r.closeErr
 	}
-	r.stopping = true
 
-	// Long-lived streams end before anything waits on them: they hold an
-	// operation lease for as long as they run, and a caller who subscribed
-	// with a context they never cancel cannot release it themselves.
-	if r.cancelSubscriptions != nil {
-		r.cancelSubscriptions()
-	}
+	// Serialize with Start and the last operations.Add. Callers arriving
+	// during a drain can observe stopping immediately, including RPC
+	// handlers that the server shutdown itself is joining.
+	r.lifecycle.Lock()
+	r.stopping = true
 	cancelNode := r.cancelNode
 	nodeStarted := r.nodeStarted
 	// Whether anyone else will report the outcome. A Start that failed
@@ -701,6 +700,16 @@ func (r *Runtime) Close() error {
 	// would win the race with sync.Once and report success for a runtime
 	// that never started.
 	startAttempted := r.started
+	r.lifecycle.Unlock()
+
+	// Both SDK commands and RPC publications can be waiting on these
+	// contexts, so cancel them before either drain.
+	if r.cancelSubscriptions != nil {
+		r.cancelSubscriptions()
+	}
+	if r.cancelCommands != nil {
+		r.cancelCommands()
+	}
 
 	// clean tracks whether every stage joined. It starts at the RPC server:
 	// a handler still inside fasthttp calls straight into the command table,
@@ -735,14 +744,8 @@ func (r *Runtime) Close() error {
 			return r.rpcServer.ShutdownWithTimeout(rpcShutdownTimeout) == nil
 		})
 	}
-	// Told to stop BEFORE they are waited for: a command running under the
-	// runtime's context can otherwise take longer than this budget and turn a
-	// clean shutdown into an incomplete one.
-	if r.cancelCommands != nil {
-		r.cancelCommands()
-	}
 	stage(&r.progress.operations, "sdk-operations", operationDrainTimeout, func() bool {
-		return waitFunc(r.operations.Wait, operationDrainTimeout)
+		return r.progress.operationsJoin.wait(r.operations.Wait, operationDrainTimeout)
 	})
 
 	// 2. Router: refuse new sends, drain the in-flight ones, then stop the
@@ -777,7 +780,7 @@ func (r *Runtime) Close() error {
 	//    to subscribers that no longer existed.
 	if clean {
 		stage(&r.progress.background, "node-background", backgroundDrainTimeout, func() bool {
-			return waitFunc(r.nodeService.WaitBackground, backgroundDrainTimeout)
+			return r.progress.backgroundJoin.wait(r.nodeService.WaitBackground, backgroundDrainTimeout)
 		})
 	}
 
@@ -789,7 +792,7 @@ func (r *Runtime) Close() error {
 	// not undo that.
 	if clean && r.eventBus != nil {
 		stage(&r.progress.bus, "event-bus", busDrainTimeout, func() bool {
-			return waitFunc(r.eventBus.Shutdown, busDrainTimeout)
+			return r.progress.busJoin.wait(r.eventBus.Shutdown, busDrainTimeout)
 		})
 	}
 	if clean && r.router != nil {
@@ -816,7 +819,9 @@ func (r *Runtime) Close() error {
 		return r.closeErr
 	}
 
+	r.lifecycle.Lock()
 	r.latchFinalTransport()
+	r.lifecycle.Unlock()
 	r.closeErr = r.closeDatabase()
 	r.closed = true
 
@@ -850,11 +855,7 @@ func (r *Runtime) ExecuteContext(ctx context.Context, command string, args map[s
 	}
 	defer r.endOperation()
 
-	commandCtx, release := r.commandContext(ctx)
-	defer release()
-
-	resp := r.cmdTable.Execute(rpc.CommandRequest{Name: command, Args: args, Ctx: commandCtx})
-	return unwrapCommandResponse(resp)
+	return r.executeAdmitted(ctx, rpc.CommandRequest{Name: command, Args: args})
 }
 
 // ExecuteCommand parses and runs a console command string in-process, under
@@ -874,12 +875,18 @@ func (r *Runtime) ExecuteCommandContext(ctx context.Context, input string) (json
 	if err != nil {
 		return nil, err
 	}
+	return r.executeAdmitted(ctx, req)
+}
+
+// commandLeaseKey marks only synchronous in-process command dispatch. The
+// same command table also serves external requests, which have no SDK lease.
+type commandLeaseKey struct{}
+
+func (r *Runtime) executeAdmitted(ctx context.Context, req rpc.CommandRequest) (json.RawMessage, error) {
 	commandCtx, release := r.commandContext(ctx)
 	defer release()
-
-	req.Ctx = commandCtx
-	resp := r.cmdTable.Execute(req)
-	return unwrapCommandResponse(resp)
+	req.Ctx = context.WithValue(commandCtx, commandLeaseKey{}, r)
+	return unwrapCommandResponse(r.cmdTable.Execute(req))
 }
 
 // commandContext ends when EITHER the caller's context or the runtime's
@@ -927,14 +934,20 @@ func waitClosed(done <-chan struct{}, timeout time.Duration) bool {
 	}
 }
 
-// waitFunc runs a blocking join on its own goroutine and reports whether it
-// finished within timeout. The joins it wraps (ebus.Shutdown,
-// Service.WaitBackground) are unbounded by design; a library Close cannot be.
-func waitFunc(join func(), timeout time.Duration) bool {
-	done := make(chan struct{})
-	go func() {
-		join()
-		close(done)
-	}()
-	return waitClosed(done, timeout)
+// A timeout ends this caller's wait, while the join itself continues.
+// Close serializes access, so every retry can reuse the same signal.
+type shutdownJoin struct {
+	done chan struct{}
+}
+
+func (j *shutdownJoin) wait(join func(), timeout time.Duration) bool {
+	if j.done == nil {
+		done := make(chan struct{})
+		j.done = done
+		go func() {
+			join()
+			close(done)
+		}()
+	}
+	return waitClosed(j.done, timeout)
 }

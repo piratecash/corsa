@@ -179,6 +179,7 @@ func (r *DMRouter) eraseInboundConversation(ctx context.Context, store *chatlog.
 	// Refused before the transaction opens: a copy of one of these messages
 	// arriving while it runs must be turned away, not stored behind the wipe.
 	r.wipeTombstones.NoteRefs(scope.Refs, r.now())
+	defer r.beginSeenDeletion()()
 	wiped, err := store.DeleteConversationForPeerRequest(ctx, peer, scope, requestID)
 	if err != nil {
 		// No rows from this attempt were removed. Undo the preparation even

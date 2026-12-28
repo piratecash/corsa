@@ -1411,13 +1411,25 @@ func (m *Manager) commitChunkProgressLocked(
 	mapping.ChunkRetries = 0
 	// Commit the final offset and verifying state together. A restart
 	// after this write must recover the verifier, not request past EOF.
+	var err error
 	if mapping.NextOffset == mapping.FileSize {
 		mapping.State = receiverVerifying
+		err = m.saveMappingsLockedErr()
+	} else {
+		err = m.saveProgressLocked(progressOwner{fileID, "receiver"}, chunkProgress{
+			Bytes: mapping.BytesReceived, Offset: mapping.NextOffset, Epoch: epoch, At: mapping.LastChunkAt,
+		})
 	}
-	if err := m.saveMappingsLockedErr(); err != nil {
+	if err != nil {
+		log.Error().Err(err).Msg("file_transfer: persist chunk progress failed")
+		var syncErr *mappingSyncError
+		if mapping.State == receiverDownloading && errors.As(err, &syncErr) {
+			// The replacement is visible and the .part bytes were synced.
+			// Keep memory consistent but send no next request on failure.
+			return 0, chunkCommitPersistFailed
+		}
 		mapping.State, mapping.BytesReceived, mapping.NextOffset = receiverDownloading, prevBytes, offset
 		mapping.LastChunkAt, mapping.ChunkRetries, mapping.ServingEpoch = prevAt, prevRetries, prevEpoch
-		log.Error().Err(err).Msg("file_transfer: persist chunk progress failed")
 		return 0, chunkCommitPersistFailed
 	}
 	return mapping.NextOffset, chunkCommitOK
