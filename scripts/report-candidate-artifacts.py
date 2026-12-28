@@ -219,9 +219,16 @@ def report(platform, source_sha, *, release_archive=False):
                     raise ValueError("bundled Desktop has no owner execute permission")
                 plist = (bundle / "Contents/Info.plist").read_bytes()
                 plist_sha = hashlib.sha256(plist).hexdigest()
-                if plist_sha != digest(Path("packaging/macos/Info.plist")):
+                template = Path("packaging/macos/Info.plist")
+                if template.is_symlink() or not template.is_file():
+                    raise ValueError("invalid macOS bundle template")
+                version = ".".join(parts)
+                expected = template.read_bytes().replace(b"@CORSA_VERSION@", version.encode())
+                if plist != expected.replace(b"@CORSA_BUILD@", parts[2].encode()):
                     raise ValueError("unexpected macOS bundle Info.plist bytes")
                 info = plistlib.loads(plist)
+                if info.get("CFBundleShortVersionString") != version or info.get("CFBundleVersion") != parts[2]:
+                    raise ValueError("unexpected macOS bundle version")
                 schemes = [scheme for row in info.get("CFBundleURLTypes", []) for scheme in row.get("CFBundleURLSchemes", [])]
                 required = {"CFBundleIdentifier": "chat.corsa", "CFBundleExecutable": "Corsa",
                             "CFBundlePackageType": "APPL", "CFBundleIconFile": "app-icon.icns"}

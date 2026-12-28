@@ -61,6 +61,11 @@ PLIST
         exit 1
     }
     plutil -insert LSMinimumSystemVersion -string 15.0 "$app/Contents/Info.plist"
+    [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "$CORSA_VERSION" &&
+       "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" == "$CORSA_BUILD" ]] || {
+        echo "Unexpected macOS bundle version for $arch" >&2
+        exit 1
+    }
     sign "$app" chat.corsa "$rights"
     sign "$node" chat.corsa.node "$rights"
     printf 'Signed Corsa bundle and node:\n%s\n%s\n' "$app" "$node"

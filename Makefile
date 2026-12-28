@@ -56,12 +56,13 @@ ANDROID_TARGETSDK ?= 36
 ANDROID_ICON ?= assets/icons/png/app-icon-android-512.png
 ANDROID_ADAPTIVE_ICON_FOREGROUND ?= assets/icons/png/app-icon-android-foreground-512.png
 ANDROID_ADAPTIVE_ICON_BACKGROUND ?= \#000000
-# Android version derives from the canonical Corsa release version —
+# macOS and Android derive their versions from the canonical Corsa release —
 # config.ClientVersionMajor/Minor/Build in internal/core/config/config.go
 # (the single place bumped on a release). versionCode is computed as
 # MAJOR*1000000 + MINOR*1000 + BUILD (1.0.63 → 1000063), so it strictly
 # increases with every release and Android accepts each update.
 CORSA_VERSION := $(shell awk '/ClientVersionMajor =/{ma=$$3} /ClientVersionMinor =/{mi=$$3} /ClientVersionBuild =/{bu=$$3} END{printf "%d.%d.%d", ma, mi, bu}' internal/core/config/config.go)
+CORSA_BUILD := $(lastword $(subst ., ,$(CORSA_VERSION)))
 ANDROID_VERSION_CODE := $(shell awk '/ClientVersionMajor =/{ma=$$3} /ClientVersionMinor =/{mi=$$3} /ClientVersionBuild =/{bu=$$3} END{printf "%d", ma*1000000+mi*1000+bu}' internal/core/config/config.go)
 # Extra gogio flags appended to every android build.
 GOGIO_EXTRA_FLAGS ?=
@@ -237,21 +238,14 @@ build-node-windows-amd64: build-dirs
 build-node-windows-arm64: build-dirs
 	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) GOOS=windows GOARCH=arm64 $(GO) build -ldflags="$(GO_LDFLAGS)" -o $(DIST_DIR)/corsa-node-windows-arm64.exe ./cmd/corsa-node
 
-.PHONY: build-desktop-macos-arm64
-build-desktop-macos-arm64: build-dirs
-	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) CLANG_MODULE_CACHE_PATH=$(GOCACHE)/clang-module-cache CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 $(GO) build -ldflags="$(GO_DESKTOP_LDFLAGS)" -o $(DIST_DIR)/corsa-desktop-darwin-arm64 ./cmd/corsa-desktop
-	mkdir -p $(DIST_DIR)/$(APP_NAME)-darwin-arm64.app/Contents/MacOS $(DIST_DIR)/$(APP_NAME)-darwin-arm64.app/Contents/Resources
-	cp $(DIST_DIR)/corsa-desktop-darwin-arm64 $(DIST_DIR)/$(APP_NAME)-darwin-arm64.app/Contents/MacOS/$(APP_NAME)
-	cp packaging/macos/Info.plist $(DIST_DIR)/$(APP_NAME)-darwin-arm64.app/Contents/Info.plist
-	cp $(DESKTOP_ICON_ICNS) $(DIST_DIR)/$(APP_NAME)-darwin-arm64.app/Contents/Resources/app-icon.icns
-
-.PHONY: build-desktop-macos-amd64
-build-desktop-macos-amd64: build-dirs
-	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) CLANG_MODULE_CACHE_PATH=$(GOCACHE)/clang-module-cache CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 $(GO) build -ldflags="$(GO_DESKTOP_LDFLAGS)" -o $(DIST_DIR)/corsa-desktop-darwin-amd64 ./cmd/corsa-desktop
-	mkdir -p $(DIST_DIR)/$(APP_NAME)-darwin-amd64.app/Contents/MacOS $(DIST_DIR)/$(APP_NAME)-darwin-amd64.app/Contents/Resources
-	cp $(DIST_DIR)/corsa-desktop-darwin-amd64 $(DIST_DIR)/$(APP_NAME)-darwin-amd64.app/Contents/MacOS/$(APP_NAME)
-	cp packaging/macos/Info.plist $(DIST_DIR)/$(APP_NAME)-darwin-amd64.app/Contents/Info.plist
-	cp $(DESKTOP_ICON_ICNS) $(DIST_DIR)/$(APP_NAME)-darwin-amd64.app/Contents/Resources/app-icon.icns
+.PHONY: build-desktop-macos-arm64 build-desktop-macos-amd64
+build-desktop-macos-arm64 build-desktop-macos-amd64: build-desktop-macos-%: build-dirs
+	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) CLANG_MODULE_CACHE_PATH=$(GOCACHE)/clang-module-cache CGO_ENABLED=1 GOOS=darwin GOARCH=$* $(GO) build -ldflags="$(GO_DESKTOP_LDFLAGS)" -o $(DIST_DIR)/corsa-desktop-darwin-$* ./cmd/corsa-desktop
+	mkdir -p $(DIST_DIR)/$(APP_NAME)-darwin-$*.app/Contents/MacOS $(DIST_DIR)/$(APP_NAME)-darwin-$*.app/Contents/Resources
+	cp $(DIST_DIR)/corsa-desktop-darwin-$* $(DIST_DIR)/$(APP_NAME)-darwin-$*.app/Contents/MacOS/$(APP_NAME)
+	sed -e 's/@CORSA_VERSION@/$(CORSA_VERSION)/g' -e 's/@CORSA_BUILD@/$(CORSA_BUILD)/g' \
+		packaging/macos/Info.plist > $(DIST_DIR)/$(APP_NAME)-darwin-$*.app/Contents/Info.plist
+	cp $(DESKTOP_ICON_ICNS) $(DIST_DIR)/$(APP_NAME)-darwin-$*.app/Contents/Resources/app-icon.icns
 
 .PHONY: build-desktop-linux-amd64
 build-desktop-linux-amd64: build-dirs

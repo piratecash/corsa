@@ -22,6 +22,7 @@ REPORT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(REPORT)
 SHA = "a" * 40
 RUN_ID = "123"
+MACOS_TEMPLATE = Path(__file__).resolve().parents[1] / "packaging/macos/Info.plist"
 
 
 def header(system, arch):
@@ -81,12 +82,11 @@ def candidate_fixture(platform):
         executable = bundle / "MacOS/Corsa"
         executable.write_bytes(header(system, arch))
         executable.chmod(0o755)
-        info = plistlib.dumps({"CFBundleIdentifier": "chat.corsa", "CFBundleExecutable": "Corsa",
-                              "CFBundlePackageType": "APPL", "CFBundleIconFile": "app-icon.icns",
-                              "CFBundleURLTypes": [{"CFBundleURLSchemes": ["corsa"]}]})
+        template = MACOS_TEMPLATE.read_bytes()
+        info = template.replace(b"@CORSA_VERSION@", b"2.5.71").replace(b"@CORSA_BUILD@", b"71")
         (bundle / "Info.plist").write_bytes(info)
         Path("packaging/macos").mkdir(parents=True)
-        Path("packaging/macos/Info.plist").write_bytes(info)
+        Path("packaging/macos/Info.plist").write_bytes(template)
         (bundle / "Resources/app-icon.icns").write_bytes(b"icon")
         Path("assets/icons").mkdir(parents=True)
         Path("assets/icons/app-icon.icns").write_bytes(b"icon")
@@ -456,7 +456,8 @@ class CandidateReports(unittest.TestCase):
                 self.assertFalse(Path("dist/candidate").exists())
 
     def test_macos_bundle_corruption_refuses(self):
-        for case in ("exe-bytes", "plist-id", "plist-executable", "plist-scheme", "icon", "symlink"):
+        for case in ("exe-bytes", "plist-id", "plist-executable", "plist-scheme",
+                     "plist-version", "plist-build", "icon", "symlink"):
             with self.subTest(case=case), directory():
                 system, arch = candidate_fixture("darwin-arm64")
                 bundle = Path("dist/Corsa-darwin-arm64.app/Contents")
@@ -469,6 +470,10 @@ class CandidateReports(unittest.TestCase):
                         info["CFBundleIdentifier"] = "example.wrong"
                     elif case == "plist-executable":
                         info["CFBundleExecutable"] = "MissingExecutable"
+                    elif case == "plist-version":
+                        info["CFBundleShortVersionString"] = "2.5.70"
+                    elif case == "plist-build":
+                        info["CFBundleVersion"] = "70"
                     else:
                         info["CFBundleURLTypes"] = []
                     path.write_bytes(plistlib.dumps(info))
