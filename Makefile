@@ -213,6 +213,10 @@ enforce-netcore-boundary:
 build-macos-protected: build-dirs
 	bash packaging/macos/build-protected.sh
 
+.PHONY: release-sign-macos
+release-sign-macos: release-check build-dirs
+	bash packaging/macos/build-protected.sh --release
+
 .PHONY: build-node-macos-arm64
 build-node-macos-arm64: build-dirs
 	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) GOOS=darwin GOARCH=arm64 $(GO) build -ldflags="$(GO_LDFLAGS)" -o $(DIST_DIR)/corsa-node-darwin-arm64 ./cmd/corsa-node
@@ -270,7 +274,7 @@ build-desktop-windows-arm64: build-dirs
 check-android-minsdk:
 	@[ "$(ANDROID_MINSDK)" -ge 21 ] || { echo "ANDROID_MINSDK=$(ANDROID_MINSDK) is below 21: getNoBackupFilesDir (identity backup exclusion) requires API 21+"; exit 1; }
 
-# Check the build and its notes before publishing or signing Android packages.
+# Check the build and its notes before publication or local release signing.
 override RELEASE_TAG := $(value RELEASE_TAG)
 export RELEASE_TAG
 .PHONY: release-check

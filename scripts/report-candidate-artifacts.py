@@ -22,10 +22,9 @@ PLATFORMS = {
     "windows-arm64": ("windows", "arm64"),
 }
 
+# Exactly the groups published by release.yml. Signed macOS packages are built locally.
 RELEASE_ARTIFACTS = {
     "linux-amd64": "corsa-linux",
-    "darwin-arm64": "corsa-macos-arm64",
-    "darwin-amd64": "corsa-macos-amd64",
     "windows-amd64": "corsa-windows-amd64",
     "windows-arm64": "corsa-windows-arm64",
 }

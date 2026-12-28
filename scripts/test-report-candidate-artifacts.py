@@ -358,7 +358,24 @@ class CandidateReports(unittest.TestCase):
                             REPORT.collect_release(SHA)
                         self.assertFalse(Path("dist").exists())
 
-    def test_collect_release_consumes_all_five_packager_outputs(self):
+    def test_macos_is_excluded_from_ci_builds_and_publication(self):
+        self.assertEqual(REPORT.RELEASE_ARTIFACTS, {
+            "linux-amd64": "corsa-linux",
+            "windows-amd64": "corsa-windows-amd64",
+            "windows-arm64": "corsa-windows-arm64",
+        })
+        workflows = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+        for name in ("candidate-build.yml", "release.yml"):
+            workflow = (workflows / name).read_text(encoding="utf-8")
+            self.assertNotRegex(workflow, r"(?im)^[^#\n]*(?:macos|darwin|build-(?:node|desktop|cli)-all)")
+            for platform in REPORT.RELEASE_ARTIFACTS:
+                if name == "release.yml":
+                    suffix = REPORT.archive_extension(REPORT.PLATFORMS[platform][0])
+                    self.assertIn(f"dist/corsa-{platform}{suffix}", workflow)
+                else:
+                    self.assertIn(f"- platform: {platform}", workflow)
+
+    def test_collect_release_consumes_all_ci_packager_outputs(self):
         with directory() as publish_root:
             inbox = publish_root / "release-artifacts"
             expected = {}

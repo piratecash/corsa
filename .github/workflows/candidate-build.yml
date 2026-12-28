@@ -28,16 +28,6 @@ jobs:
             commands: |
               make build-node-linux-amd64
               make build-desktop-linux-amd64
-          - platform: darwin-arm64
-            runner: macos-latest
-            commands: |
-              make build-node-macos-arm64
-              make build-desktop-macos-arm64
-          - platform: darwin-amd64
-            runner: macos-15-intel
-            commands: |
-              make build-node-macos-amd64
-              make build-desktop-macos-amd64
           - platform: windows-amd64
             runner: windows-latest
             commands: |
