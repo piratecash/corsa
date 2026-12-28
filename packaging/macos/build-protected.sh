@@ -6,6 +6,21 @@ if [[ -n "${GITHUB_ACTIONS:-}" || "$(uname -s)" != Darwin ]]; then
     exit 2
 fi
 
+mode=${1:-}
+case "$mode" in
+    --notarize)
+        profile=${MACOS_NOTARY_PROFILE:-corsa-notary}
+        xcrun --find stapler >/dev/null
+        # Check credentials before any expensive builds or signing prompts.
+        if ! xcrun notarytool history --keychain-profile "$profile" --output-format json >/dev/null; then
+            echo "Check Apple connectivity and Keychain profile '$profile'. See docs/release.md for setup." >&2
+            exit 1
+        fi
+        ;;
+    --release|"") ;;
+    *) echo "Unexpected build mode: $mode" >&2; exit 2 ;;
+esac
+
 # Auto-select only an unambiguous Developer ID Application identity.
 if [[ -z "${MACOS_TEAM_ID:-}" && -z "${MACOS_SIGN_IDENTITY:-}" ]]; then
     identities=$(security find-identity -v -p codesigning |
@@ -71,13 +86,46 @@ PLIST
     printf 'Signed Corsa bundle and node:\n%s\n%s\n' "$app" "$node"
 }
 
-if [[ "${1:-}" == --release ]]; then
+notarize() {
+    local arch=$1 out=$2 id status
+    local zip="corsa-darwin-$arch.zip"
+    # Include only the two verified products, never the build directory.
+    (cd "$out" && env -u ZIPOPT /usr/bin/zip -qry "$zip" "Corsa-darwin-$arch.app" "corsa-node-darwin-$arch")
+    printf 'Submitting %s to Apple for notarization\n' "$out/$zip"
+    xcrun notarytool submit "$out/$zip" --keychain-profile "$profile" \
+        --no-wait --output-format json > "$out/submission.json"
+    id=$(plutil -extract id raw -expect string "$out/submission.json")
+    [[ -n "$id" ]] || { echo 'Missing Apple submission ID' >&2; exit 1; }
+    printf 'Waiting for Apple (%s, submission %s)\n' "$arch" "$id"
+    if ! xcrun notarytool wait "$id" --keychain-profile "$profile" --output-format json > "$out/result.json"; then
+        echo "Apple wait failed. Check submission $id with xcrun notarytool info." >&2
+        xcrun notarytool log "$id" "$out/notary-log.json" --keychain-profile "$profile" || true
+        exit 1
+    fi
+    status=$(plutil -extract status raw -expect string "$out/result.json")
+    printf 'Apple notarization for %s: %s\n' "$arch" "$status"
+    if ! xcrun notarytool log "$id" "$out/notary-log.json" --keychain-profile "$profile"; then
+        echo "Could not retrieve Apple's log for $id." >&2
+    fi
+    [[ "$status" == Accepted ]] || {
+        echo "Notarization not accepted. Inspect $out/result.json and Apple's log for $id." >&2
+        exit 1
+    }
+    xcrun stapler staple "$out/Corsa-darwin-$arch.app"
+}
+
+if [[ "$mode" == --release || "$mode" == --notarize ]]; then
     # Keep incomplete packages out of the final directory. Never include a
     # standalone unsigned Desktop, intermediate files or a Keychain export.
-    work=$(mktemp -d "$DIST_DIR/macos-$CORSA_VERSION.XXXXXXXX")
+    prefix=macos
+    if [[ "$mode" == --notarize ]]; then prefix=macos-notarized; fi
+    work=$(mktemp -d "$DIST_DIR/$prefix-$CORSA_VERSION.XXXXXXXX")
     mkdir "$work/packages"
     for arch in arm64 amd64; do
         build "$arch" "$work/$arch"
+        if [[ "$mode" == --notarize ]]; then
+            notarize "$arch" "$work/$arch"
+        fi
         archive="$work/packages/corsa-darwin-$arch.tar.bz2"
         COPYFILE_DISABLE=1 tar -cjf "$archive" -C "$work/$arch" "Corsa-darwin-$arch.app" "corsa-node-darwin-$arch"
         check="$work/$arch/unpacked"
@@ -85,10 +133,19 @@ if [[ "${1:-}" == --release ]]; then
         tar -xjf "$archive" -C "$check"
         verify "$check/Corsa-darwin-$arch.app" chat.corsa
         verify "$check/corsa-node-darwin-$arch" chat.corsa.node
+        if [[ "$mode" == --notarize ]]; then
+            xcrun stapler validate "$check/Corsa-darwin-$arch.app"
+            # A standalone Mach-O cannot carry a stapled ticket.
+            codesign --verify --check-notarization --verbose=2 "$check/corsa-node-darwin-$arch"
+        fi
     done
     (cd "$work/packages" && shasum -a 256 corsa-darwin-*.tar.bz2 > SHA256SUMS)
     mv "$work/packages" "$work/release"
-    printf 'Verified local packages (not notarized or published): %s/release\n' "$work"
+    if [[ "$mode" == --notarize ]]; then
+        printf 'Verified notarized packages (not published): %s/release\n' "$work"
+    else
+        printf 'Verified local packages (not notarized or published): %s/release\n' "$work"
+    fi
 else
     arch=${MACOS_ARCH:-$(go env GOARCH)}
     case "$arch" in arm64|amd64) ;; *) echo 'Expected arm64 or amd64' >&2; exit 2 ;; esac

@@ -218,6 +218,10 @@ build-macos-protected: build-dirs
 release-sign-macos: release-check build-dirs
 	bash packaging/macos/build-protected.sh --release
 
+.PHONY: release-notarize-macos
+release-notarize-macos: release-check build-dirs
+	bash packaging/macos/build-protected.sh --notarize
+
 .PHONY: build-node-macos-arm64
 build-node-macos-arm64: build-dirs
 	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) GOOS=darwin GOARCH=arm64 $(GO) build -ldflags="$(GO_LDFLAGS)" -o $(DIST_DIR)/corsa-node-darwin-arm64 ./cmd/corsa-node

@@ -19,7 +19,25 @@ GitHub Actions не собирает и не публикует macOS. На до
 
 Команда выбирает единственный действующий Developer ID Application из Связки ключей. При нескольких сертификатах задайте `MACOS_TEAM_ID` и `MACOS_SIGN_IDENTITY` (имя или отпечаток) локально. Закрытый ключ остаётся на Mac. Для каждой архитектуры подписываются Desktop и узел с [App Groups](design/macos-app-data-protection.md). Скрипт проверяет архитектуру и подписи, распаковывает оба архива и повторно проверяет подписи.
 
-В каталоге `dist/macos-<версия>.<суффикс>/release/` будут `corsa-darwin-arm64.tar.bz2`, `corsa-darwin-amd64.tar.bz2` и `SHA256SUMS`. Нотариализация и добавление файлов к GitHub Release выполняются отдельно. После любых изменений архивов пересчитайте контрольные суммы.
+Команда `release-sign-macos` сохраняет подписанные архивы без нотариализации в `dist/macos-<версия>.<суффикс>/release/`. Для распространения используйте команду ниже. Обе команды оставляют публикацию на GitHub отдельным шагом.
+
+#### Нотариализация через Apple
+
+Один раз создайте [пароль приложения](https://support.apple.com/ru-ru/102654) для своего Apple Account. Подставьте адрес и Team ID команды Developer ID. Пароль вводите только в интерактивном запросе `notarytool`. При ошибке 401 проверьте аккаунт и создайте новый пароль приложения.
+
+```sh
+xcrun notarytool store-credentials corsa-notary --apple-id "YOUR_APPLE_ID" --team-id "YOUR_TEAM_ID"
+```
+
+Для каждого выпуска из корня проекта выполните одну команду. Если профиль уже создан под другим именем, добавьте `MACOS_NOTARY_PROFILE=имя` к команде.
+
+```sh
+make release-notarize-macos
+```
+
+Команда проверяет профиль в Связке ключей, собирает и подписывает обе архитектуры. Для каждой архитектуры она отправляет в [службу Apple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) ZIP только с приложением и узлом и ждёт статуса `Accepted`. Билет прикрепляется к `.app`. После распаковки проверяются подписи и билет приложения. Для отдельного исполняемого файла узла проверка билета выполняется онлайн. При первом запуске узла может потребоваться интернет.
+
+После успешной проверки обеих архитектур в `dist/macos-notarized-<версия>.<суффикс>/release/` появятся `corsa-darwin-arm64.tar.bz2`, `corsa-darwin-amd64.tar.bz2` и `SHA256SUMS`. В соседних каталогах `arm64/` и `amd64/` сохраняются ID заявки в `submission.json`, ответ `result.json` и, если доступен, журнал `notary-log.json`. При обрыве связи проверьте статус командой `xcrun notarytool info ID --keychain-profile corsa-notary`. Повторный запуск Make создаёт новые заявки. Распространяйте только содержимое `release/`.
 
 ## English
 
@@ -40,4 +58,22 @@ GitHub Actions skips macOS builds and uploads. On a trusted Mac with Xcode and G
 
 The command selects the sole valid Developer ID Application identity in Keychain. If there are multiple identities, set `MACOS_TEAM_ID` and `MACOS_SIGN_IDENTITY` (name or fingerprint) locally. The private key stays on the Mac. The script checks the architecture, signs Desktop and the node with [App Groups](design/macos-app-data-protection.md), and verifies signatures before and after unpacking each archive.
 
-Find `corsa-darwin-arm64.tar.bz2`, `corsa-darwin-amd64.tar.bz2` and `SHA256SUMS` under `dist/macos-<version>.<suffix>/release/`. Notarization and attaching files to the GitHub release are separate steps. Recompute checksums if the archives change.
+`release-sign-macos` stores signed packages without notarization under `dist/macos-<version>.<suffix>/release/`. For distribution, use the command below. Both commands leave publishing to GitHub as a separate step.
+
+#### Apple notarization
+
+Once per Mac, create an [app-specific password](https://support.apple.com/en-us/102654) for your Apple Account. Substitute your account address and Developer ID team. Enter the password only at the interactive prompt. For HTTP 401, check the account and generate a fresh app-specific password.
+
+```sh
+xcrun notarytool store-credentials corsa-notary --apple-id "YOUR_APPLE_ID" --team-id "YOUR_TEAM_ID"
+```
+
+For each release, run the following command at the repository root. Append `MACOS_NOTARY_PROFILE=name` if you already use another Keychain profile.
+
+```sh
+make release-notarize-macos
+```
+
+This checks the Keychain profile, builds and signs each architecture, submits a ZIP containing only the app and node to [Apple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), waits for `Accepted` and staples the app ticket. It verifies both signatures and the stapled ticket after unpacking. The standalone node requires an online ticket check and may need internet access on first launch.
+
+Once both architectures pass, distribute only `corsa-darwin-arm64.tar.bz2`, `corsa-darwin-amd64.tar.bz2` and `SHA256SUMS` from `dist/macos-notarized-<version>.<suffix>/release/`. The adjacent `arm64/` and `amd64/` directories retain the submission ID in `submission.json`, the result in `result.json` and Apple's `notary-log.json` when available. If interrupted, check status using `xcrun notarytool info ID --keychain-profile corsa-notary`. Rerunning Make creates new submissions.
