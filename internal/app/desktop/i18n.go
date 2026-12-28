@@ -23,6 +23,12 @@ var supportedLanguages = []languageOption{
 
 var messages = map[string]map[string]string{
 	"en": {
+		"block.action":                        "Block user",
+		"block.undo":                          "Unblock",
+		"block.title":                         "Blocked users",
+		"block.empty":                         "No blocked users",
+		"block.status":                        "Blocked",
+		"block.error":                         "Could not save the block list. Try again.",
 		"status.contact_imported_k_confirmed": "Contact %s added. K provenance is confirmed.",
 
 		"status.contact_imported_k_pending":     "Contact %s added. K provenance is saved; classification is pending.",
@@ -414,6 +420,12 @@ var messages = map[string]map[string]string{
 		"viewer.delete_confirm":                          "Delete this image from this device? The message stays in the chat, and the file can be downloaded from the peer again.",
 	},
 	"ru": {
+		"block.action":                        "Заблокировать",
+		"block.undo":                          "Разблокировать",
+		"block.title":                         "Чёрный список",
+		"block.empty":                         "Нет заблокированных пользователей",
+		"block.status":                        "Заблокирован",
+		"block.error":                         "Не удалось сохранить чёрный список. Попробуйте ещё раз.",
 		"status.contact_imported_k_confirmed": "Контакт %s добавлен. Происхождение K подтверждено.",
 
 		"status.contact_imported_k_pending":     "Контакт %s добавлен. Происхождение K сохранено; классификация ещё не завершена.",
@@ -813,6 +825,12 @@ var messages = map[string]map[string]string{
 		"viewer.delete_confirm":                          "Удалить это изображение с этого устройства? Сообщение останется в чате, а файл можно будет снова скачать у собеседника.",
 	},
 	"es": {
+		"block.action":                        "Bloquear usuario",
+		"block.undo":                          "Desbloquear",
+		"block.title":                         "Usuarios bloqueados",
+		"block.empty":                         "No hay usuarios bloqueados",
+		"block.status":                        "Bloqueado",
+		"block.error":                         "No se pudo guardar la lista. Inténtalo de nuevo.",
 		"status.contact_imported_k_confirmed": "Contact %s added. K provenance is confirmed.",
 
 		"status.contact_imported_k_pending":     "Contact %s added. K provenance is saved; classification is pending.",
@@ -1204,6 +1222,12 @@ var messages = map[string]map[string]string{
 		"viewer.delete_confirm":                          "¿Eliminar esta imagen de este dispositivo? El mensaje permanece en el chat y el archivo se puede volver a descargar del par.",
 	},
 	"fr": {
+		"block.action":                        "Bloquer",
+		"block.undo":                          "Débloquer",
+		"block.title":                         "Utilisateurs bloqués",
+		"block.empty":                         "Aucun utilisateur bloqué",
+		"block.status":                        "Bloqué",
+		"block.error":                         "Impossible d’enregistrer la liste. Réessayez.",
 		"status.contact_imported_k_confirmed": "Contact %s added. K provenance is confirmed.",
 
 		"status.contact_imported_k_pending":     "Contact %s added. K provenance is saved; classification is pending.",
@@ -1595,6 +1619,12 @@ var messages = map[string]map[string]string{
 		"viewer.delete_confirm":                          "Supprimer cette image de cet appareil ? Le message reste dans la conversation et le fichier peut être téléchargé de nouveau depuis le pair.",
 	},
 	"ar": {
+		"block.action":                        "حظر المستخدم",
+		"block.undo":                          "إلغاء الحظر",
+		"block.title":                         "المستخدمون المحظورون",
+		"block.empty":                         "لا يوجد مستخدمون محظورون",
+		"block.status":                        "محظور",
+		"block.error":                         "تعذّر حفظ قائمة الحظر. حاول مرة أخرى.",
 		"status.contact_imported_k_confirmed": "Contact %s added. K provenance is confirmed.",
 
 		"status.contact_imported_k_pending":     "Contact %s added. K provenance is saved; classification is pending.",
@@ -2002,6 +2032,12 @@ var messages = map[string]map[string]string{
 		"viewer.delete_confirm":                          "حذف هذه الصورة من هذا الجهاز؟ ستبقى الرسالة في المحادثة، ويمكن تنزيل الملف من الطرف الآخر مرة أخرى.",
 	},
 	"zh": {
+		"block.action":                        "屏蔽用户",
+		"block.undo":                          "取消屏蔽",
+		"block.title":                         "已屏蔽的用户",
+		"block.empty":                         "没有已屏蔽的用户",
+		"block.status":                        "已屏蔽",
+		"block.error":                         "无法保存屏蔽列表。请重试。",
 		"status.contact_imported_k_confirmed": "Contact %s added. K provenance is confirmed.",
 
 		"status.contact_imported_k_pending":     "Contact %s added. K provenance is saved; classification is pending.",

@@ -9,6 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/piratecash/corsa/internal/core/blocklist"
 	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
@@ -122,7 +123,7 @@ func (s *Service) initFileTransfer() {
 		// inbox. Authenticity is checked by the router itself from the
 		// self-contained SrcPubKey field on the wire frame, so the
 		// node only needs to express the trust policy here.
-		IsAuthorizedForLocalDelivery: s.trust.isTrustedContact,
+		IsAuthorizedForLocalDelivery: s.acceptFileFrom,
 		OverlaySend:                  overlaySend,
 		SessionSend: func(dst domain.PeerIdentity, data []byte) bool {
 			return s.sendFileRawToPeer(dst, data)
@@ -245,9 +246,16 @@ func (s *Service) handleLocalFileCommand(frame protocol.FileCommandFrame) {
 	s.fileIngress.legacy.apply(manager, frame.SRC, payload)
 }
 
+func (s *Service) acceptFileFrom(peer domain.PeerIdentity) bool {
+	return s.trust != nil && !s.userBlocks.Contains(peer) && s.trust.isTrustedContact(peer)
+}
+
 // sendFileCommandToPeer encrypts and sends a file command payload to a peer.
 // Used by FileTransferManager to dispatch commands.
 func (s *Service) sendFileCommandToPeer(dst domain.PeerIdentity, payload domain.FileCommandPayload) error {
+	if s.userBlocks.Contains(dst) {
+		return blocklist.ErrBlocked
+	}
 	boxKey, ok := s.peerBoxKeyBase64(dst)
 	if !ok {
 		return errPeerBoxKeyNotFound

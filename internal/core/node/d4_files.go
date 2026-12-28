@@ -33,7 +33,7 @@ func (s *Service) fileOverlay(peer domain.PeerIdentity) net.Conn {
 }
 
 func (s *Service) fileContact(peer domain.PeerIdentity) bool {
-	if peer.IsZero() || s.trust == nil || s.isSelfIdentity(peer) {
+	if peer.IsZero() || s.trust == nil || s.isSelfIdentity(peer) || s.userBlocks.Contains(peer) {
 		return false
 	}
 	_, ok := s.trust.contactBoxKey(peer)

@@ -60,6 +60,11 @@ func settingsStatusColor() color.NRGBA {
 // does: a Clickable whose clicks nobody drains keeps them queued, and the
 // language rows would then fire on whatever frame next asked.
 func (c *consoleModal) handleSettingsActions(gtx layout.Context) {
+	for peer, btn := range c.unblockButtons {
+		if btn.Clicked(gtx) && c.parent.setUserBlocked(peer, false) {
+			delete(c.unblockButtons, peer)
+		}
+	}
 	for c.identityPinRemovalButton.Clicked(gtx) {
 		c.openIdentityPinDialog()
 	}
@@ -144,7 +149,7 @@ func (c *consoleModal) layoutSettingsSections(gtx layout.Context) layout.Dimensi
 	}
 	sections = append(sections, gap, layout.Rigid(c.layoutReleaseCheckSection), gap, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		return c.layoutSettingsAction(gtx, &c.privacyButton, c.parent.t("settings.privacy"))
-	}), gap, layout.Rigid(c.layoutIdentityPinSettings))
+	}), gap, layout.Rigid(c.layoutBlockedUsers), gap, layout.Rigid(c.layoutIdentityPinSettings))
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, sections...)
 }
 

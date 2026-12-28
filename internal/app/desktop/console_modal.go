@@ -198,6 +198,7 @@ type consoleModal struct {
 	updateCheckToggle widget.Clickable
 	updateCheckNow    widget.Clickable
 	privacyButton     widget.Clickable
+	unblockButtons    map[domain.PeerIdentity]*widget.Clickable
 	// The language lookup on the Settings tab: the button that opens it,
 	// whether it is open, the scroll position of its card, and the backdrop's
 	// pointer target. languageButtonSize is what the last frame measured for

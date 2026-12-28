@@ -117,6 +117,8 @@ type Window struct {
 	fingerprintIcon          *widget.Icon
 	personIcon               *widget.Icon
 	personOutlineIcon        *widget.Icon
+	blockIcon                *widget.Icon
+	unlockIcon               *widget.Icon
 	chevronIcon              *widget.Icon
 	chevronDownIcon          *widget.Icon
 	copyIcon                 *widget.Icon
@@ -243,6 +245,10 @@ type Window struct {
 	contextMenuPeer         domain.PeerIdentity // fingerprint of the peer whose context menu is open
 	contextMenuPos          image.Point
 	ctxMenuCopy             widget.Clickable
+	ctxMenuBlock            widget.Clickable
+	chatUnblock             widget.Clickable
+	chatUnblockPeer         domain.PeerIdentity
+	blockSaveFailed         bool
 	ctxMenuDelete           widget.Clickable
 	ctxMenuDeleteConfirm    widget.Clickable
 	ctxMenuDeleteCancel     widget.Clickable
@@ -674,6 +680,8 @@ type windowIcons struct {
 	fingerprint     *widget.Icon
 	person          *widget.Icon
 	personOutline   *widget.Icon
+	block           *widget.Icon
+	unlock          *widget.Icon
 	chevron         *widget.Icon
 	chevronDown     *widget.Icon
 	copy            *widget.Icon
@@ -706,6 +714,8 @@ func loadWindowIcons() (windowIcons, error) {
 		{name: "fingerprint", data: icons.ActionFingerprint, dst: &loaded.fingerprint},
 		{name: "person", data: icons.SocialPerson, dst: &loaded.person},
 		{name: "person-outline", data: icons.SocialPersonOutline, dst: &loaded.personOutline},
+		{name: "block", data: icons.ContentBlock, dst: &loaded.block},
+		{name: "unlock", data: icons.ActionLockOpen, dst: &loaded.unlock},
 		{name: "chevron-right", data: icons.NavigationChevronRight, dst: &loaded.chevron},
 		{name: "chevron-down", data: icons.NavigationExpandMore, dst: &loaded.chevronDown},
 		{name: "copy", data: icons.ContentContentCopy, dst: &loaded.copy},
@@ -813,6 +823,8 @@ func NewWindow(client *service.DesktopClient, router *service.DMRouter, eventBus
 		fingerprintIcon:          loadedIcons.fingerprint,
 		personIcon:               loadedIcons.person,
 		personOutlineIcon:        loadedIcons.personOutline,
+		blockIcon:                loadedIcons.block,
+		unlockIcon:               loadedIcons.unlock,
 		chevronIcon:              loadedIcons.chevron,
 		chevronDownIcon:          loadedIcons.chevronDown,
 		copyIcon:                 loadedIcons.copy,
@@ -1243,35 +1255,32 @@ func (w *Window) layout(gtx layout.Context) layout.Dimensions {
 	//
 	// The composer is the fallback for a trigger that is no longer drawn — the
 	// "⋯" of a message deleted under its own menu, of a peer the menu just
-	// removed, of a row scrolled out of the list. It is the one focus target
-	// laid out on every frame of this window: layoutMain is the base of the
-	// stack rather than one of several screens, and the composer card inside it
-	// is a Rigid with no condition on it. Handing focus to a widget that is not
-	// in the frame is the same as handing it to nothing, which is the state
-	// restoreOnClose exists to avoid.
+	// removed, of a row scrolled out of the list. In a blocked chat only
+	// the unblock button is drawn in the composer's place.
+	composerTarget := w.composerFocusTarget()
 	if w.contextMenuPeer.IsZero() {
 		w.ctxMenuList.Position = layout.Position{}
 		w.lastCtxMenuMode = 0
-		w.peerMenuFocus.restoreOnClose(gtx, &w.messageEditor)
+		w.peerMenuFocus.restoreOnClose(gtx, composerTarget)
 	}
 	if w.msgContextMsg == nil {
 		w.msgCtxMenuList.Position = layout.Position{}
-		w.msgMenuFocus.restoreOnClose(gtx, &w.messageEditor)
+		w.msgMenuFocus.restoreOnClose(gtx, composerTarget)
 	}
 	if !w.identityPanelVisible {
-		w.identityPanelFocus.restoreOnClose(gtx, &w.messageEditor)
+		w.identityPanelFocus.restoreOnClose(gtx, composerTarget)
 	}
 	if !w.consoleModalVisible() && w.consoleModal != nil {
 		// The console hands the keyboard back to the button that opened it.
 		// The composer is the fallback for the same reason the menus use it:
 		// it is the one focus target every frame of this window draws.
-		w.consoleModal.focusRing.restoreOnClose(gtx, &w.messageEditor)
+		w.consoleModal.focusRing.restoreOnClose(gtx, composerTarget)
 	}
 	if !w.imageViewerVisible() && w.imageViewer != nil {
 		// The viewer has no trigger to hand the keyboard back to — the
 		// thumbnail that opened it belongs to a row that may be gone — so the
 		// composer takes it, which is where focus was before the viewer.
-		w.imageViewer.focusRing.restoreOnClose(gtx, &w.messageEditor)
+		w.imageViewer.focusRing.restoreOnClose(gtx, composerTarget)
 	}
 	// Deep links are drained HERE, and not in handleActions with the rest
 	// of the input: handleActions returns early while the image viewer or
@@ -1460,7 +1469,7 @@ func (w *Window) layout(gtx layout.Context) layout.Dimensions {
 	focusComposer, raiseKeyboard := consumeComposerFocus(w.focusComposerPending, w.composerKeyboardPending, w.contextMenuOpen())
 	w.focusComposerPending = false
 	w.composerKeyboardPending = false
-	if focusComposer && !w.identityPanelVisible {
+	if focusComposer && !w.identityPanelVisible && !w.client.UserBlocks().Contains(w.snap.ActivePeer) {
 		w.touchKbd.noteExplicitEditorFocus()
 		gtx.Execute(key.FocusCmd{Tag: &w.messageEditor})
 		if raiseKeyboard {
@@ -2338,6 +2347,22 @@ func (w *Window) handleActions(gtx layout.Context) {
 		w.router.DeselectPeer()
 	}
 
+	// Only register input for controls that are visible in this chat.
+	if w.client.UserBlocks().Contains(w.snap.ActivePeer) {
+		w.handleChatUnblock(gtx)
+	} else {
+		w.handleComposerActions(gtx)
+	}
+	w.handleContactLinkPaste()
+
+	w.handleContextMenuActions(gtx)
+	w.handleMsgContextMenuActions(gtx)
+	w.handlePQActions(gtx)
+	// Reply set/cancel clicks are handled by handleReplyContextClicks earlier in
+	// the frame (before handlePendingActions), not here.
+}
+
+func (w *Window) handleComposerActions(gtx layout.Context) {
 	w.handleEmojiActions(gtx)
 
 	for w.sendButton.Clicked(gtx) {
@@ -2375,17 +2400,19 @@ func (w *Window) handleActions(gtx layout.Context) {
 	}
 
 	w.handleMessageSubmitShortcut(gtx)
-	w.handleContactLinkPaste()
-
-	w.handleContextMenuActions(gtx)
-	w.handleMsgContextMenuActions(gtx)
-	w.handlePQActions(gtx)
-	// Reply set/cancel clicks are handled by handleReplyContextClicks earlier in
-	// the frame (before handlePendingActions), not here.
 }
 
 func (w *Window) handleContextMenuActions(gtx layout.Context) {
 	if w.contextMenuPeer.IsZero() {
+		return
+	}
+
+	if w.ctxMenuBlock.Clicked(gtx) && w.peerMenuBlockTag() != nil {
+		peer := w.contextMenuPeer
+		if w.setUserBlocked(peer, !w.client.UserBlocks().Contains(peer)) {
+			w.closeEmojiSurfaces(gtx)
+			w.closePeerMenu()
+		}
 		return
 	}
 
@@ -2606,6 +2633,10 @@ func (w *Window) triggerSend(gtx layout.Context) {
 	to := domain.PeerIdentityFromWire(strings.TrimSpace(w.snap.ActivePeer.String()))
 	if to.IsZero() {
 		to = domain.PeerIdentityFromWire(strings.TrimSpace(w.recipientEditor.Text()))
+	}
+
+	if w.client.UserBlocks().Contains(to) {
+		return
 	}
 
 	// Synchronous composer barrier while a wipe is
@@ -3746,6 +3777,7 @@ func (w *Window) layoutIdentitySearchEditor(gtx layout.Context) layout.Dimension
 // The header and the list open the same menu, but return focus to the
 // originating button. Opening it from the header never selects a peer.
 func (w *Window) openPeerMenu(peer domain.PeerIdentity, pos image.Point, source *widget.Clickable) {
+	w.blockSaveFailed = false
 	w.contextMenuPeer = peer
 	w.contextMenuPos = pos
 	w.showDeleteConfirm = false
@@ -3761,7 +3793,7 @@ func (w *Window) layoutRecipientButton(gtx layout.Context, status service.NodeSt
 	// On a compact sidebar the full localized label (for example,
 	// "3 дня назад") must yield to the contact name. Screen readers still get
 	// the complete last-online text from the row description below.
-	showLastOnlineLabel := shouldShowContactLastOnlineLabel(gtx, contactRow)
+	showLastOnlineLabel := shouldShowContactLastOnlineLabel(gtx, contactRow) && !w.client.UserBlocks().Contains(fingerprint)
 
 	return layout.Inset{Bottom: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		fpStr := fingerprint.String()
@@ -4025,6 +4057,10 @@ func (w *Window) layoutChatHistory(gtx layout.Context) layout.Dimensions {
 }
 
 func (w *Window) layoutComposerCard(gtx layout.Context) layout.Dimensions {
+	if w.client.UserBlocks().Contains(w.snap.ActivePeer) {
+		return w.layoutBlockedComposer(gtx)
+	}
+	w.chatUnblockPeer = domain.PeerIdentity{}
 	recipient := w.snap.ActivePeer
 	status := w.snap.NodeStatus
 	sendStatus := w.snap.SendStatus
@@ -6132,6 +6168,12 @@ func (w *Window) layoutContactPresenceAvatar(gtx layout.Context, status service.
 
 func (w *Window) layoutPresenceAvatar(gtx layout.Context, status service.NodeStatus, fingerprint domain.PeerIdentity, avatarSize, avatarIconSize unit.Dp) layout.Dimensions {
 	style := contactPresenceAvatarStyle(contactPresence(status, fingerprint))
+	blocked := w.client.UserBlocks().Contains(fingerprint)
+	if blocked {
+		style = presenceAvatarStyle{shape: avatarShapeFilled,
+			edge: color.NRGBA{R: 45, G: 56, B: 71, A: 255},
+			icon: color.NRGBA{R: 142, G: 155, B: 173, A: 255}}
+	}
 	icon := w.personIcon
 	if style.outlineIcon {
 		icon = w.personOutlineIcon
@@ -6143,7 +6185,7 @@ func (w *Window) layoutPresenceAvatar(gtx layout.Context, status service.NodeSta
 	bounds := image.Pt(side, side)
 	// Explicit centering prevents the smaller foreground icon from inheriting
 	// Stack's north-west zero-value alignment inside the avatar circle.
-	return layout.Stack{Alignment: layout.Center}.Layout(gtx,
+	dims := layout.Stack{Alignment: layout.Center}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 			return layoutPresenceDisc(gtx, bounds, style)
 		}),
@@ -6154,6 +6196,10 @@ func (w *Window) layoutPresenceAvatar(gtx layout.Context, status service.NodeSta
 			return ui.Icon(gtx, icon, avatarIconSize, style.icon)
 		}),
 	)
+	if blocked {
+		w.drawBlockedBadge(gtx, avatarSize)
+	}
+	return dims
 }
 
 // The contact avatar and chat header use the same presence evidence
@@ -6438,6 +6484,9 @@ func calendarDayDistance(later, earlier time.Time) int {
 }
 
 func (w *Window) contactPresenceDescription(now time.Time, status service.NodeStatus, fingerprint domain.PeerIdentity, includeLastOnline bool) string {
+	if w.client.UserBlocks().Contains(fingerprint) {
+		return w.t("block.status")
+	}
 	presence := contactPresence(status, fingerprint)
 	// Every state a sighted user can tell apart must be speakable, or the
 	// distinction the source exists to draw is sighted-only.
@@ -7591,6 +7640,7 @@ func (w *Window) layoutContextMenuItems(gtx layout.Context) layout.Dimensions {
 		// rule (peerMenuMarkTag, peerMenuReleaseTag).
 		sc.row(w.peerMenuMarkTag(), w.peerMenuMarkItem),
 		sc.row(w.peerMenuReleaseTag(), w.peerMenuReleaseItem),
+		sc.row(w.peerMenuBlockTag(), w.peerMenuBlockItem),
 		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
 		sc.row(&w.ctxMenuDelete, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuItem(gtx, &w.ctxMenuDelete, w.t("context.delete_identity"),
@@ -7792,6 +7842,10 @@ func (w *Window) layoutAliasEditorMenu(gtx layout.Context) layout.Dimensions {
 }
 
 func (w *Window) contextMenuItem(gtx layout.Context, btn *widget.Clickable, label string, fg color.NRGBA) layout.Dimensions {
+	return w.contextMenuItemWithIcon(gtx, btn, label, fg, nil)
+}
+
+func (w *Window) contextMenuItemWithIcon(gtx layout.Context, btn *widget.Clickable, label string, fg color.NRGBA, icon *widget.Icon) layout.Dimensions {
 	hoverBg := color.NRGBA{R: 42, G: 52, B: 68, A: 255}
 
 	return material.Clickable(gtx, btn, func(gtx layout.Context) layout.Dimensions {
@@ -7804,7 +7858,13 @@ func (w *Window) contextMenuItem(gtx layout.Context, btn *widget.Clickable, labe
 		}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			lbl := material.Body2(w.theme, label)
 			lbl.Color = fg
-			return inkAlignedLabel(gtx, lbl)
+			if icon == nil {
+				return inkAlignedLabel(gtx, lbl)
+			}
+			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(8)}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return inkAlignedLabel(gtx, lbl) }),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return ui.Icon(gtx, icon, 18, fg) }),
+			)
 		})
 	})
 }
@@ -8217,7 +8277,7 @@ func (w *Window) conversationDeleteOutcomeCaption(outcome ebus.ConversationDelet
 // same-frame send completion reads it — otherwise the completion could clear
 // text the user is re-targeting to a different reply.
 func (w *Window) handleReplyContextClicks(gtx layout.Context) {
-	if w.msgContextMsg != nil && w.msgCtxReply.Clicked(gtx) {
+	if w.msgContextMsg != nil && w.msgCtxReply.Clicked(gtx) && w.replyTag() != nil {
 		msgCopy := *w.msgContextMsg
 		w.setReplyContext(&msgCopy)
 		w.msgContextMsg = nil
@@ -8404,7 +8464,7 @@ func (w *Window) layoutMsgContextMenuOverlay(gtx layout.Context) layout.Dimensio
 		w.closeReactionPicker()
 	}
 	w.reactionRow.quick = w.quickReactionsFor(gtx, windowW)
-	w.reactionRow.shown = w.reactionRowFits(gtx, availH)
+	w.reactionRow.shown = !w.client.UserBlocks().Contains(w.snap.ActivePeer) && w.reactionRowFits(gtx, availH)
 
 	// Focus contract, as for the identity menu above. Escape always closes the
 	// whole overlay except while the emoji panel is up, where it steps back to
@@ -8596,7 +8656,10 @@ func (w *Window) layoutMsgContextMenuItems(gtx layout.Context) layout.Dimensions
 		sc.row(nil, func(gtx layout.Context) layout.Dimensions {
 			return w.contextMenuSeparator(gtx)
 		}),
-		sc.row(&w.msgCtxReply, func(gtx layout.Context) layout.Dimensions {
+		sc.row(w.replyTag(), func(gtx layout.Context) layout.Dimensions {
+			if w.replyTag() == nil {
+				return layout.Dimensions{}
+			}
 			return w.contextMenuItem(gtx, &w.msgCtxReply, w.t("context.reply"),
 				contextMenuItemColor())
 		}),

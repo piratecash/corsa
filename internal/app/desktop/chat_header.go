@@ -83,6 +83,9 @@ func (w *Window) layoutChatHeader(gtx layout.Context, compact bool) layout.Dimen
 							label := material.Caption(w.theme, presence)
 							label.MaxLines = 1
 							label.Color = ui.MessageStatusColor()
+							if w.client.UserBlocks().Contains(peer) {
+								label.Color = blockedTint
+							}
 							return label.Layout(gtx)
 						}))
 				}), layout.Rigid(w.layoutChatIdentity))

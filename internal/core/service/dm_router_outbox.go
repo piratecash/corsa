@@ -92,6 +92,10 @@ func (r *DMRouter) pendingRecipients(ctx context.Context) ([]domain.PeerIdentity
 // replaced. The resolution it may wait for runs outside that slot, as a
 // send's does.
 func (r *DMRouter) drainPendingTo(ctx context.Context, request outboxDrainRequest) outboxDrainResult {
+	if r.client.UserBlocks().Contains(request.peer) {
+		// SetUserBlocked rings the queue again when the block is lifted.
+		return outboxDrained
+	}
 	store := r.client.chatlog.Store()
 	if store == nil {
 		return outboxInterrupted

@@ -368,17 +368,6 @@ func TestLayoutWiresTheRestoreFallbackAndItsCancellation(t *testing.T) {
 		t.Fatal("no (*Window).layout in window.go — this guard can no longer see the code it protects")
 	}
 
-	// addressOfAField reports whether an expression is &w.something — the shape
-	// of a real focus target, and not of nil or of a placeholder value.
-	addressOfAField := func(x ast.Expr) bool {
-		ue, ok := x.(*ast.UnaryExpr)
-		if !ok || ue.Op != token.AND {
-			return false
-		}
-		_, ok = ue.X.(*ast.SelectorExpr)
-		return ok
-	}
-
 	// method reports the method name of a w.<field>.<method>(...) call.
 	method := func(ce *ast.CallExpr, name string) bool {
 		se, ok := ce.Fun.(*ast.SelectorExpr)
@@ -386,7 +375,14 @@ func TestLayoutWiresTheRestoreFallbackAndItsCancellation(t *testing.T) {
 	}
 
 	restores := 0
+	// TestBlockedChatControls verifies the two widget addresses returned
+	// by composerFocusTarget. Every overlay must use that selection.
+	var fallback string
 	ast.Inspect(layoutFn.Body, func(n ast.Node) bool {
+		if a, ok := n.(*ast.AssignStmt); ok && a.Tok == token.DEFINE && len(a.Lhs) == 1 &&
+			len(a.Rhs) == 1 && types.ExprString(a.Rhs[0]) == "w.composerFocusTarget()" {
+			fallback = types.ExprString(a.Lhs[0])
+		}
 		ce, ok := n.(*ast.CallExpr)
 		if !ok || !method(ce, "restoreOnClose") {
 			return true
@@ -397,11 +393,8 @@ func TestLayoutWiresTheRestoreFallbackAndItsCancellation(t *testing.T) {
 				"trigger has left the frame lands focus on nothing", len(ce.Args))
 			return true
 		}
-		if !addressOfAField(ce.Args[1]) {
-			t.Errorf("restoreOnClose's fallback argument is %s, not the address of a widget on this "+
-				"window: a fallback the call does not actually supply compiles and reads as wired up, "+
-				"while a close whose trigger has left the frame still lands focus on nothing",
-				types.ExprString(ce.Args[1]))
+		if fallback == "" || types.ExprString(ce.Args[1]) != fallback {
+			t.Errorf("restoreOnClose must use the visible composer control, got %s", types.ExprString(ce.Args[1]))
 		}
 		return true
 	})

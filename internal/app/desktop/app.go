@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/piratecash/corsa/internal/core/appdata"
+	"github.com/piratecash/corsa/internal/core/blocklist"
 	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/debugserver"
 	"github.com/piratecash/corsa/internal/core/domain"
@@ -149,6 +150,10 @@ func RunWithStartup(stage func(string)) error {
 	if err != nil {
 		return err
 	}
+	blocks, err := blocklist.Open(cfg.Node.IdentityPath, domain.PeerIdentityFromWire(id.Address))
+	if err != nil {
+		return fmt.Errorf("load blocked users: %w", err)
+	}
 	if prefs.Language != "" {
 		cfg.App.Language = prefs.Language
 	}
@@ -188,6 +193,7 @@ func RunWithStartup(stage func(string)) error {
 	if err != nil {
 		return fmt.Errorf("create desktop node: %w", err)
 	}
+	nodeService.RegisterUserBlocks(blocks)
 	// A node that must not start (an unsafe or lost pin store, an unusable
 	// connection budget) stops the app here, before any listener — pprof
 	// included — and before the window: corsa-desktop shows the error, which names the path and

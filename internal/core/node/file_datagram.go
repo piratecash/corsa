@@ -48,7 +48,7 @@ var (
 // Refuse strangers before replay reservation and before opening the payload.
 func (s *Service) authorizeFileDatagram(_ context.Context, delivery datagram.DeliveryContext, _ []byte) datagram.AuthorizationDecision {
 	src, ok := delivery.Header().SignedSrc()
-	if !ok || s.trust == nil || !s.trust.isTrustedContact(src) {
+	if !ok || !s.acceptFileFrom(src) {
 		s.fileIngress.untrusted.Add(1)
 		return datagram.Reject(errFileDatagramSource)
 	}

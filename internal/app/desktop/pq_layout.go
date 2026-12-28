@@ -33,6 +33,9 @@ func (w *Window) pqDialogOpen() bool { return w.pq.dialog.kind.Present() }
 
 // msgMenuPQAction is the protection item of message's menu, if any.
 func (w *Window) msgMenuPQAction(message service.DirectMessage) domain.Optional[pqMessageAction] {
+	if w.client.UserBlocks().Contains(w.snap.ActivePeer) {
+		return domain.None[pqMessageAction]()
+	}
 	me := w.snap.MyAddress
 	return messagePQAction(message, me, w.contactProtectionView(conversationPeer(message, me)))
 }

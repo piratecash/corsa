@@ -341,6 +341,9 @@ func (s *Service) QueueReactionFacts(peer domain.PeerIdentity, facts []domain.Re
 //
 // Runs on the caller's goroutine, so the caller puts it on the background pool.
 func (s *Service) reofferReactions(ctx context.Context, peer domain.PeerIdentity) {
+	if s.UserBlocks().Contains(peer) {
+		return
+	}
 	if s == nil || s.dmControl == nil || peer.IsZero() {
 		return
 	}
@@ -671,6 +674,9 @@ type dmControlKey struct {
 
 // sendOne seals and sends one frame.
 func (d *dmControlSender) sendOne(ctx context.Context, peer domain.PeerIdentity, frame dmControlFrame) sendVerdict {
+	if d.svc.userBlocks.Contains(peer) {
+		return sendThisFrameOnly
+	}
 	plain := frame.plain
 	layer := d.svc.datagramLayer()
 	if layer == nil {

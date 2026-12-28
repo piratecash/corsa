@@ -368,12 +368,19 @@ func (w *Window) peerMenuItems() []event.Tag {
 		return []event.Tag{&w.aliasEditor, &w.ctxMenuAliasSave, &w.ctxMenuAliasCancel}
 	}
 	items := []event.Tag{&w.ctxMenuAlias, &w.ctxMenuCopy}
-	for _, tag := range []event.Tag{w.peerMenuMarkTag(), w.peerMenuReleaseTag()} {
+	for _, tag := range []event.Tag{w.peerMenuMarkTag(), w.peerMenuReleaseTag(), w.peerMenuBlockTag()} {
 		if tag != nil {
 			items = append(items, tag)
 		}
 	}
 	return append(items, &w.ctxMenuDelete, &w.ctxMenuClearChat)
+}
+
+func (w *Window) replyTag() event.Tag {
+	if w.client.UserBlocks().Contains(w.snap.ActivePeer) {
+		return nil
+	}
+	return &w.msgCtxReply
 }
 
 // msgMenuItems mirrors peerMenuItems for the message context menu, and for the
@@ -412,7 +419,10 @@ func (w *Window) msgMenuItems() []event.Tag {
 	if w.reactionRow.shown {
 		items = w.reactionRow.row.Tags(w.reactionRow.quick)
 	}
-	items = append(items, &w.msgCtxReply, &w.msgCtxCopy)
+	if tag := w.replyTag(); tag != nil {
+		items = append(items, tag)
+	}
+	items = append(items, &w.msgCtxCopy)
 	if tag := w.msgMenuPQTag(); tag != nil {
 		items = append(items, tag)
 	}

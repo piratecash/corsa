@@ -14,6 +14,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/piratecash/corsa/internal/core/blocklist"
 	"github.com/piratecash/corsa/internal/core/chatlog"
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/ebus"
@@ -945,6 +946,9 @@ func (r *DMRouter) selectPeerCore(peerAddress domain.PeerIdentity, userClicked b
 // goroutine starts, and waits for it — outside the barrier too — before it
 // waits for the contact or seals (dm_router_send_order.go).
 func (r *DMRouter) SendMessageAsync(to domain.PeerIdentity, msg domain.OutgoingDM) error {
+	if r.client.UserBlocks().Contains(to) {
+		return blocklist.ErrBlocked
+	}
 	to = normalizePeer(to)
 
 	if !r.convDeleteRetry.acquireSendIfNoPending(to) {
@@ -1053,6 +1057,9 @@ var errSendEchoWithoutOutcome = errors.New("service: the send's echo carries no 
 // in the conversation is the caller's error (ErrReplyToNotFound), not
 // degraded as for the composer.
 func (r *DMRouter) SendMessage(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (QueuedMessage, error) {
+	if r.client.UserBlocks().Contains(to) {
+		return QueuedMessage{}, blocklist.ErrBlocked
+	}
 	to = normalizePeer(to)
 	if !r.convDeleteRetry.acquireSendIfNoPending(to) {
 		return QueuedMessage{}, ErrConversationDeleteInflight
@@ -1198,6 +1205,9 @@ func (r *DMRouter) SendFileAnnounceFromComposerDone(to domain.PeerIdentity, msg 
 // the removal generation to guard against (captured by the caller before its
 // own slow work); when nil the current generation is captured here.
 func (r *DMRouter) sendFileAnnounceWithBaseline(to domain.PeerIdentity, msg domain.OutgoingDM, meta domain.FileAnnouncePayload, onAsyncFailure, onAsyncSuccess func(), baseline *uint64) error {
+	if r.client.UserBlocks().Contains(to) {
+		return blocklist.ErrBlocked
+	}
 	if r.fileBridge == nil {
 		return fmt.Errorf("file transfer not available")
 	}

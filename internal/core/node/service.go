@@ -24,6 +24,7 @@ import (
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/ebus"
 
+	"github.com/piratecash/corsa/internal/core/blocklist"
 	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/connauth"
 	"github.com/piratecash/corsa/internal/core/connbudget"
@@ -905,7 +906,8 @@ type Service struct {
 	persistedMeta   map[domain.PeerAddress]*peerEntry         // stable metadata from peers.json, keyed by address
 	observedAddrs   map[domain.PeerIdentity]string            // peer identity (fingerprint) → observed IP they reported for us
 	reachableGroups map[domain.NetGroup]struct{}              // network groups this node can reach (computed at startup)
-	messageStore    MessageStore                              // optional: persistence handler registered by desktop layer
+	userBlocks      *blocklist.List
+	messageStore    MessageStore // optional: persistence handler registered by desktop layer
 	// conversationControl is where accepted dm_control commands land. Same
 	// shape and same lifecycle as messageStore: registered by the desktop
 	// layer before Run, absent on a relay-only node.
@@ -3034,6 +3036,17 @@ func NewServiceWithNetwork(cfg config.Node, id *identity.Identity, network netco
 		panic("node.NewServiceWithNetwork: network is nil (use NewService for the default bridge)")
 	}
 	return newService(cfg, id, nil, network)
+}
+
+// RegisterUserBlocks attaches the local policy before Run, just like the message store.
+// It is never consulted for transit traffic or peer routing.
+func (s *Service) RegisterUserBlocks(list *blocklist.List) { s.userBlocks = list }
+
+func (s *Service) UserBlocks() *blocklist.List {
+	if s == nil {
+		return nil
+	}
+	return s.userBlocks
 }
 
 // RegisterMessageStore sets the optional handler for message persistence.
@@ -7305,6 +7318,9 @@ func (s *Service) storeMessageFrame(ctx context.Context, frame protocol.Frame) p
 	}
 	msg.origin = messageOriginLocalSend
 
+	if protocol.IsDMTopic(msg.Topic) && s.userBlocks.Contains(domain.PeerIdentityFromWire(msg.Recipient)) {
+		return protocol.Frame{Type: "error", Code: protocol.ErrCodeInvalidSendMessage}
+	}
 	if frame.Type == "send_message" && strings.HasPrefix(msg.Body, directmsg.V2EnvelopePrefix) {
 		return s.storeLocalDirectDMV2(ctx, msg)
 	}
@@ -7498,6 +7514,11 @@ func (s *Service) storeIncomingMessageWithR2a(ctx context.Context, msg incomingM
 	// redistributed via fetch_contacts — see Service.selfBoxKey); those
 	// that cached it from a direct handshake land here and are dropped.
 	if s.dropsInboundDM(msg) {
+		// Ignore blocked authors before contact discovery, deduplication,
+		// persistence or any end-to-end acknowledgment.
+		if !s.cfg.DisableDirectMessages || s.userBlocks.Contains(domain.PeerIdentityFromWire(msg.Sender)) {
+			return false, 0, ""
+		}
 		if carrier := s.openSignedReceiptControl(msg); carrier != nil {
 			if validateTimestamp && s.validateMessageTiming(msg) != nil {
 				return false, 0, protocol.ErrCodeMessageTimestampOutOfRange
@@ -8497,8 +8518,7 @@ func (s *Service) owesDeliveryReceipt(msg incomingMessage) bool {
 }
 
 // dropsInboundDM reports whether msg must be rejected because this node
-// opted out of receiving direct messages (cfg.DisableDirectMessages, the
-// headless relay-only default). The gate covers exactly the DM-class
+// opted out of all direct messages or blocked the sender. The gate covers DM-class
 // messages whose FINAL RECIPIENT is this node and whose author is someone
 // else:
 //
@@ -8514,13 +8534,10 @@ func (s *Service) owesDeliveryReceipt(msg incomingMessage) bool {
 // other parties, and this node's own outgoing messages echoed back
 // (sender == self).
 func (s *Service) dropsInboundDM(msg incomingMessage) bool {
-	if !s.cfg.DisableDirectMessages {
+	if !protocol.IsDMTopic(msg.Topic) || s.identity == nil || msg.Recipient != s.identity.Address || msg.Sender == s.identity.Address {
 		return false
 	}
-	if !protocol.IsDMTopic(msg.Topic) {
-		return false
-	}
-	return msg.Recipient == s.identity.Address && msg.Sender != s.identity.Address
+	return s.cfg.DisableDirectMessages || s.userBlocks.Contains(domain.PeerIdentityFromWire(msg.Sender))
 }
 
 // recordDirectArrivalPresence persists "this identity was online just now"

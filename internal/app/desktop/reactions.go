@@ -382,6 +382,9 @@ func (w *Window) applyReaction(emoji string) {
 // which are a frame old, so two quick taps read from them would both decide
 // "set".
 func (w *Window) toggleReactionOn(messageID domain.MessageRef, emoji string) {
+	if w.client.UserBlocks().Contains(w.snap.ActivePeer) {
+		return
+	}
 	peer := w.snap.ActivePeer
 	router := w.reactions()
 	if router == nil || peer.IsZero() || messageID.ID == "" || emoji == "" {

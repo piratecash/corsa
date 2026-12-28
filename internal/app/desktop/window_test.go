@@ -137,6 +137,8 @@ func newIdentityLayoutTestWindow(t *testing.T) *Window {
 		fingerprintIcon:          icons.fingerprint,
 		personIcon:               icons.person,
 		personOutlineIcon:        icons.personOutline,
+		blockIcon:                icons.block,
+		unlockIcon:               icons.unlock,
 		peerLastOnlineByIdentity: make(map[domain.PeerIdentity]time.Time),
 		chevronIcon:              icons.chevron,
 		chevronDownIcon:          icons.chevronDown,

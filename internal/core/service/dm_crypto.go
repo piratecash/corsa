@@ -10,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/piratecash/corsa/internal/core/blocklist"
 	"github.com/piratecash/corsa/internal/core/chatlog"
 	"github.com/piratecash/corsa/internal/core/directmsg"
 	"github.com/piratecash/corsa/internal/core/domain"
@@ -357,6 +358,9 @@ func (d *DMCrypto) ownNoteOfRow(entry chatlog.Entry) domain.OwnMessageNote {
 // prepareOwnDM checks msg and fixes everything the seal is bound to: the
 // recipient's box key, the message's ID and the moment it was composed at.
 func (d *DMCrypto) prepareOwnDM(ctx context.Context, to domain.PeerIdentity, msg domain.OutgoingDM) (ownOutgoingDM, error) {
+	if d.rpc != nil && d.rpc.LocalNode().UserBlocks().Contains(to) {
+		return ownOutgoingDM{}, blocklist.ErrBlocked
+	}
 	to = normalizedRecipient(to)
 	msg.Body = strings.TrimSpace(msg.Body)
 	msg.ReplyTo = domain.MessageID(strings.TrimSpace(string(msg.ReplyTo)))
@@ -1186,6 +1190,9 @@ func (d *DMCrypto) FetchSinglePreview(ctx context.Context, peerAddress domain.Pe
 // sent by counterparty. Silently skips messages that are already at seen
 // status or originated from the local identity.
 func (d *DMCrypto) MarkConversationSeen(ctx context.Context, counterparty domain.PeerIdentity, messages []DirectMessage) error {
+	if d.rpc != nil && d.rpc.LocalNode().UserBlocks().Contains(counterparty) {
+		return nil
+	}
 	counterparty = domain.PeerIdentityFromWire(strings.TrimSpace(counterparty.String()))
 	if counterparty.IsZero() {
 		return nil

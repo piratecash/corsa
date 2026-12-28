@@ -7,6 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/piratecash/corsa/internal/core/blocklist"
 	"github.com/piratecash/corsa/internal/core/chatlog"
 	"github.com/piratecash/corsa/internal/core/domain"
 )
@@ -433,6 +434,9 @@ func (r *DMRouter) ToggleReactionRef(ctx context.Context, ref domain.MessageRef,
 }
 
 func (r *DMRouter) toggleReaction(ctx context.Context, peer domain.PeerIdentity, messageID domain.MessageID, emoji string, now time.Time, expected *domain.MessageRef) (domain.ReactionFact, error) {
+	if r.client.UserBlocks().Contains(peer) {
+		return domain.ReactionFact{}, blocklist.ErrBlocked
+	}
 	store := r.reactions()
 	if store == nil {
 		return domain.ReactionFact{}, ErrNoReactionStore

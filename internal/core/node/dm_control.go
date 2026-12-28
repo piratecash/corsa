@@ -193,6 +193,9 @@ func (h *dmControlHandler) dispatch(
 	sender domain.PeerIdentity,
 	command dmcontrol.Payload,
 ) datagram.HandlerResult {
+	if h.svc.userBlocks.Contains(sender) {
+		return datagram.RejectDelivery(errors.New("dm_control: sender not admitted"))
+	}
 	// ACKs and duplicates may arrive after the last row has gone. The
 	// router checks the signed peer against the pending intent, prior
 	// deletion or own message before taking any action.

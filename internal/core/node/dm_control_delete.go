@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/piratecash/corsa/internal/core/blocklist"
 	"github.com/piratecash/corsa/internal/core/datagram"
 	"github.com/piratecash/corsa/internal/core/dmcontrol"
 	"github.com/piratecash/corsa/internal/core/domain"
@@ -35,6 +36,9 @@ func (s *Service) TryDecryptFailedDatagram(ctx context.Context, peer domain.Peer
 // The selection key distinguishes command families locally. They all
 // travel in an identical, padded dm_control frame.
 func (s *Service) tryControlDatagram(ctx context.Context, peer domain.PeerIdentity, selection domain.DType, cmd domain.DMCommand, payload, boxKey string) (bool, error) {
+	if s.userBlocks.Contains(peer) {
+		return false, blocklist.ErrBlocked
+	}
 	command := domain.DMControlCommand(cmd)
 	if !s.preferDatagram(peer, selection) || s.dmControl.refuses(peer, command) {
 		return false, nil

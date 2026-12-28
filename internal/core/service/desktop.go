@@ -8,6 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/piratecash/corsa/internal/core/blocklist"
 	"github.com/piratecash/corsa/internal/core/chatlog"
 	"github.com/piratecash/corsa/internal/core/config"
 	"github.com/piratecash/corsa/internal/core/contactlink"
@@ -795,6 +796,25 @@ func (c *DesktopClient) Version() string { return c.info.Version() }
 
 // ListenAddress returns the configured local listener address.
 func (c *DesktopClient) ListenAddress() string { return c.info.ListenAddress() }
+
+func (c *DesktopClient) UserBlocks() *blocklist.List {
+	if c == nil {
+		return nil
+	}
+	return c.localNode.UserBlocks()
+}
+
+// SetUserBlocked resumes any held messages when the user explicitly unblocks
+// this peer. There is no need to poll a blocked peer's queue in the meantime.
+func (c *DesktopClient) SetUserBlocked(peer domain.PeerIdentity, blocked bool) error {
+	if err := c.UserBlocks().Set(peer, blocked); err != nil {
+		return err
+	}
+	if !blocked {
+		c.pendingQueues.ring(peer)
+	}
+	return nil
+}
 
 // Address returns the local node identity.
 func (c *DesktopClient) Address() domain.PeerIdentity { return c.info.Address() }

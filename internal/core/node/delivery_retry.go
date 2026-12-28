@@ -655,6 +655,11 @@ type emissionOutcome struct {
 	Superseded map[messageIdentity]struct{}
 }
 
+// Keep queued messages, but withhold them while their recipient is blocked.
+func (s *Service) blockedOutgoing(id messageIdentity) bool {
+	return s.userBlocks != nil && s.identity != nil && id.Sender == s.identity.Address && s.userBlocks.Contains(domain.PeerIdentityFromWire(id.Recipient))
+}
+
 // claimEmissionLocked is the first half of noteOwnEnvelopesEmitted: it
 // takes the delivery domain once, reports the ids a withdrawal has
 // shadowed, and separates the ids that still carry a durable never-emitted
@@ -675,7 +680,7 @@ func (s *Service) claimEmissionLocked(ids []messageIdentity, now time.Time, send
 	// now, only harder to see. See deliveryNow.
 	claimedAt := s.deliveryNow()
 	for _, id := range ids {
-		if s.deliveryCancelledLocked(id, claimedAt) {
+		if s.blockedOutgoing(id) || s.deliveryCancelledLocked(id, claimedAt) {
 			claim.Withheld = withhold(claim.Withheld, id)
 			continue
 		}
@@ -746,7 +751,7 @@ func (s *Service) confirmEmission(claim emissionOutcome, stranded map[messageIde
 			claim.Withheld = withhold(claim.Withheld, id)
 			continue
 		}
-		if s.deliveryCancelledLocked(id, claimedAt) {
+		if s.blockedOutgoing(id) || s.deliveryCancelledLocked(id, claimedAt) {
 			claim.Withheld = withhold(claim.Withheld, id)
 			continue
 		}
