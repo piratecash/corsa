@@ -77,6 +77,9 @@ func (c *consoleModal) handleSettingsActions(gtx layout.Context) {
 	for c.updateCheckToggle.Clicked(gtx) {
 		c.parent.setReleaseCheckEnabled(!c.parent.releaseCheckEnabled())
 	}
+	for c.privacyButton.Clicked(gtx) {
+		openBrowser(privacyPolicyURL(c.parent.language))
+	}
 	for c.updateCheckNow.Clicked(gtx) {
 		c.parent.releaseCheckNow()
 	}
@@ -124,13 +127,24 @@ func (c *consoleModal) layoutSettingsColumn(gtx layout.Context) layout.Dimension
 	)
 }
 
+func privacyPolicyURL(language string) string {
+	switch language {
+	case "ru", "es", "fr":
+	default:
+		language = "en"
+	}
+	return "https://corsa.chat/privacy/p2p/" + language + ".html"
+}
+
 func (c *consoleModal) layoutSettingsSections(gtx layout.Context) layout.Dimensions {
 	gap := layout.Rigid(layout.Spacer{Height: unit.Dp(settingsSectionGapDp)}.Layout)
 	sections := []layout.FlexChild{layout.Rigid(c.layoutLanguageSection)}
 	if c.parent.backgroundNetwork != nil {
 		sections = append(sections, gap, layout.Rigid(c.layoutBackgroundNetwork))
 	}
-	sections = append(sections, gap, layout.Rigid(c.layoutReleaseCheckSection), gap, layout.Rigid(c.layoutIdentityPinSettings))
+	sections = append(sections, gap, layout.Rigid(c.layoutReleaseCheckSection), gap, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return c.layoutSettingsAction(gtx, &c.privacyButton, c.parent.t("settings.privacy"))
+	}), gap, layout.Rigid(c.layoutIdentityPinSettings))
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, sections...)
 }
 

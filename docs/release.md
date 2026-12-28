@@ -13,6 +13,10 @@
 
 Сборки веток служат для проверки. Подписанные Android APK и AAB собираются отдельно через `make build-android-release` и `make build-android-aab`.
 
+### Локальная сборка для iPhone
+
+На Mac выполните `make export-ios IOS_BUILD_NUMBER=2`. Для следующей загрузки увеличьте номер сборки. [Инструкция для iOS](../packaging/ios/README.md) описывает подпись, проверку и локальный экспорт IPA. Загрузка в App Store Connect выполняется отдельно.
+
 ### Локальный выпуск macOS
 
 GitHub Actions не собирает и не публикует macOS. На доверенном Mac с Xcode и Go из чистого рабочего дерева того же коммита, что и тег, выполните `make release-sign-macos RELEASE_TAG=vX.Y.Z`. Без параметра команда сверяет версию из кода с заметками. Указание тега проверяет номер версии, но не переключает Git на этот коммит.
@@ -51,6 +55,10 @@ Pushing a `vX.Y.Z` tag to GitHub authorizes publication of that version.
 [Release](../.github/workflows/release.yml) checks the tag and notes, runs lint and tests including SQLite with CGO, and uses `-short` for `overlaysim` to check the reference graph while skipping long measurements. It then builds three archives for Linux amd64 and Windows amd64/arm64. It verifies the archive set against the tagged commit before publishing the GitHub release.
 
 Branch builds are for validation only. Build signed Android packages separately with `make build-android-release` and `make build-android-aab`.
+
+### Local iPhone builds
+
+Run `make export-ios IOS_BUILD_NUMBER=2` on a Mac. Increment the build number for the next upload. The [iOS guide](../packaging/ios/README.md) covers signing, testing and local IPA export. Upload to App Store Connect separately.
 
 ### Local macOS releases
 

@@ -265,3 +265,51 @@ func TestAuditStopsAtALinkLoop(t *testing.T) {
 	}
 	assertNoPath(t, err, dir)
 }
+
+func TestIOSContainerAlias(t *testing.T) {
+	for root, want := range map[string]string{
+		"/var/mobile/Containers/Data/Application/one":         "/private/var/mobile/Containers/Data/Application/one",
+		"/private/var/mobile/Containers/Data/Application/one": "/var/mobile/Containers/Data/Application/one",
+		"/var-backup/user": "",
+		"/private/various": "",
+		"/Users/test":      "",
+	} {
+		if got := iosContainerAlias(root); got != want {
+			t.Errorf("alias for %q = %q, want %q", root, got, want)
+		}
+	}
+}
+
+func TestContainerRouteChecksPrivateTree(t *testing.T) {
+	chain := makeChain(t, "container", "profile")
+	chmodForTest(t, chain[0], 0o775)
+	root, dir := chain[1], chain[2]
+	check := func() *UnsafeLocationError {
+		t.Helper()
+		r, err := resolveRouteFrom(root, dir)
+		if err != nil || len(r.steps) != 2 || r.steps[0].path != root || r.deepest != dir {
+			t.Fatalf("container traversal: %+v, %v", r, err)
+		}
+		entries, err := r.entries()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return judgeChain(entries, euid())
+	}
+	if bad := check(); bad != nil {
+		t.Fatal(bad)
+	}
+	chmodForTest(t, dir, 0o777)
+	if bad := check(); bad == nil || bad.Violation != ViolationWritableByOthers {
+		t.Fatalf("unprotected profile: %v", bad)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(chain[0], link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{root + "-other", root + "/../escape", link} {
+		if _, err := resolveRouteFrom(root, path); !errors.Is(err, ErrUnsafeLocation) {
+			t.Fatalf("accepted %q: %v", path, err)
+		}
+	}
+}

@@ -411,3 +411,30 @@ build-cli-all: build-cli-macos-arm64 build-cli-macos-amd64 build-cli-linux-amd64
 
 .PHONY: build-all
 build-all: build-node-all build-desktop-all build-cli-all
+
+# iPhone. The Xcode target also builds the Go library when run from the IDE.
+IOS_TEAM_ID ?= TDSX52VT4K
+IOS_BUNDLE_ID ?= chat.corsa
+IOS_BUILD_NUMBER ?= 2
+IOS_DIR = $(abspath $(DIST_DIR)/ios)
+IOS_XCODE = xcodebuild -project packaging/ios/Corsa.xcodeproj -scheme Corsa \
+	-derivedDataPath "$(IOS_DIR)/DerivedData" PRODUCT_BUNDLE_IDENTIFIER=$(IOS_BUNDLE_ID) \
+	DEVELOPMENT_TEAM=$(IOS_TEAM_ID) MARKETING_VERSION=$(CORSA_VERSION) CURRENT_PROJECT_VERSION=$(IOS_BUILD_NUMBER)
+
+.PHONY: build-ios build-ios-simulator build-ios-release
+build-ios: build-dirs
+	$(IOS_XCODE) -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+
+build-ios-simulator: build-dirs
+	$(IOS_XCODE) -configuration Debug -destination 'generic/platform=iOS Simulator' build
+
+build-ios-release: build-dirs release-check
+	$(IOS_XCODE) -configuration Release -destination 'generic/platform=iOS' -allowProvisioningUpdates \
+		-archivePath "$(IOS_DIR)/Corsa-$(CORSA_VERSION)-$(IOS_BUILD_NUMBER).xcarchive" archive
+
+.PHONY: export-ios
+export-ios: build-ios-release
+	xcodebuild -exportArchive -allowProvisioningUpdates \
+		-archivePath "$(IOS_DIR)/Corsa-$(CORSA_VERSION)-$(IOS_BUILD_NUMBER).xcarchive" \
+		-exportOptionsPlist packaging/ios/ExportOptions.plist \
+		-exportPath "$(IOS_DIR)/export-$(CORSA_VERSION)-$(IOS_BUILD_NUMBER)"

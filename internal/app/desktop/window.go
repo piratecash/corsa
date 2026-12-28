@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -5289,7 +5288,7 @@ func (w *Window) layoutFileActionButtons(gtx layout.Context, msg service.DirectM
 
 	revealPath := filePath
 	for revealBtn.Clicked(gtx) {
-		if runtime.GOOS == "android" {
+		if isMobile {
 			// The reveal slot doubles as the SAF export button on
 			// Android — see the layout branch below.
 			w.exportReceivedFile(revealPath, exportName)
@@ -5311,7 +5310,7 @@ func (w *Window) layoutFileActionButtons(gtx layout.Context, msg service.DirectM
 		return style.Layout
 	}
 	var actions []layout.Widget
-	if runtime.GOOS == "android" {
+	if isMobile {
 		actions = []layout.Widget{action(revealBtn, "file.export")}
 	} else {
 		actions = []layout.Widget{action(revealBtn, "file.show_in_folder"), action(openBtn, "file.open_file")}

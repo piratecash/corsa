@@ -123,13 +123,56 @@ func auditLocation(abs string) error {
 // every component and following links, and stops at the first component that
 // does not exist yet.
 func resolveRoute(dir string) (route, error) {
-	rootInfo, err := os.Lstat("/")
+	if runtime.GOOS == "ios" {
+		// iOS owns the ancestors above the app's data container. They may
+		// be inaccessible on device or group-writable on a simulator.
+		home, err := os.UserHomeDir()
+		if err != nil || !filepath.IsAbs(home) || filepath.Clean(home) == "/" {
+			return route{}, fmt.Errorf("%w: invalid iOS data container", ErrUnsafeLocation)
+		}
+		root := filepath.Clean(home)
+		// Foundation and HOME can use different spellings of the same
+		// container. Verify the alias before accepting it as the root.
+		if !onPath(root, dir) {
+			alias := iosContainerAlias(root)
+			if alias != "" && onPath(alias, dir) {
+				a, firstErr := os.Lstat(root)
+				b, secondErr := os.Lstat(alias)
+				if firstErr == nil && secondErr == nil && os.SameFile(a, b) {
+					root = alias
+				}
+			}
+		}
+		return resolveRouteFrom(root, dir)
+	}
+	return resolveRouteFrom("/", dir)
+}
+
+func iosContainerAlias(root string) string {
+	switch {
+	case strings.HasPrefix(root, "/var/"):
+		return "/private" + root
+	case strings.HasPrefix(root, "/private/var/"):
+		return strings.TrimPrefix(root, "/private")
+	default:
+		return ""
+	}
+}
+
+func resolveRouteFrom(root, dir string) (route, error) {
+	if root != "/" && (filepath.Clean(dir) != dir || !onPath(root, dir)) {
+		return route{}, fmt.Errorf("%w: outside data container", ErrUnsafeLocation)
+	}
+	rootInfo, err := os.Lstat(root)
 	if err != nil {
 		return route{}, fmt.Errorf("secretfile: audit the root directory: %w", stripPath(err))
 	}
-	resolved := route{steps: []routeStep{{path: "/", info: rootInfo}}}
-	current, currentInfo := "/", rootInfo
-	pending := splitPath(dir)
+	if !rootInfo.IsDir() {
+		return route{}, ErrNotADirectory
+	}
+	resolved := route{steps: []routeStep{{path: root, info: rootInfo}}}
+	current, currentInfo := root, rootInfo
+	pending := splitPath(strings.TrimPrefix(dir, root))
 	hops := 0
 	for len(pending) > 0 {
 		name := pending[0]
@@ -152,6 +195,9 @@ func resolveRoute(dir string) (route, error) {
 		}
 		resolved.steps = append(resolved.steps, routeStep{path: next, info: info, parentShared: sharedSticky(currentInfo)})
 		if info.Mode()&fs.ModeSymlink != 0 {
+			if root != "/" {
+				return route{}, &UnsafeLocationError{Component: LocationComponent{Kind: ComponentLinkRoute}, Violation: ViolationSymlink}
+			}
 			hops++
 			if hops > maxLinkHops {
 				return route{}, errLinkLoop

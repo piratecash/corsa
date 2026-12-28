@@ -11,7 +11,7 @@ import (
 // start before it opens any listener of its own: a node that refuses to start
 // over its pin store must never be reachable, not even by pprof.
 
-// firstCallPositions is where in Run each selector call first appears, keyed
+// firstCallPositions is where in the function each selector call first appears, keyed
 // "receiver.Method".
 func firstCallPositions(t *testing.T, file, function string) map[string]token.Pos {
 	t.Helper()
@@ -50,15 +50,16 @@ func firstCallPositions(t *testing.T, file, function string) map[string]token.Po
 
 func TestDesktopChecksTheNodeRefusalBeforeAnyListener(t *testing.T) {
 	t.Parallel()
-	calls := firstCallPositions(t, "app.go", "Run")
+	// Both Run and the iOS host use this same startup path.
+	calls := firstCallPositions(t, "app.go", "RunWithStartup")
 	refusal, found := calls["nodeService.StartupRefusal"]
 	if !found {
-		t.Fatal("Run never asks nodeService.StartupRefusal")
+		t.Fatal("RunWithStartup never asks nodeService.StartupRefusal")
 	}
 	for _, listener := range []string{"debugserver.Start", "rpcServer.StartAsync", "runtime.Start"} {
 		at, found := calls[listener]
 		if !found {
-			t.Fatalf("Run no longer calls %s; update this guard", listener)
+			t.Fatalf("RunWithStartup no longer calls %s; update this guard", listener)
 		}
 		if at < refusal {
 			t.Fatalf("%s is called before nodeService.StartupRefusal", listener)

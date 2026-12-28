@@ -92,8 +92,8 @@ func TestSettingsTabDrawsTheLanguageLookupAndTheConsentBox(t *testing.T) {
 	// Closed, the language choice is ONE button — not six rows. That is the
 	// whole point of a lookup: six full-width options stretched across the tab
 	// is what it replaced.
-	if len(buttons) != 2 {
-		t.Fatalf("the closed tab laid out %d buttons, want the language lookup and advanced pin action", len(buttons))
+	if len(buttons) != 3 {
+		t.Fatalf("the closed tab laid out %d buttons, want the language lookup, privacy and advanced pin actions", len(buttons))
 	}
 	if boxes := settingsCheckboxCount(router); boxes != 1 {
 		t.Fatalf("the tab laid out %d checkboxes, want exactly the consent box", boxes)
@@ -117,7 +117,7 @@ func TestTheLanguageLookupOpensAndClosesOnAPick(t *testing.T) {
 		t.Fatal("clicking the lookup did not open it")
 	}
 	// The lookup itself plus one row per language.
-	if want := 2 + len(supportedLanguages); len(buttons) != want {
+	if want := 3 + len(supportedLanguages); len(buttons) != want {
 		t.Fatalf("the open lookup laid out %d buttons, want %d", len(buttons), want)
 	}
 
@@ -149,7 +149,7 @@ func TestTheLanguageLookupOpensAndClosesOnAPick(t *testing.T) {
 	if w.consoleModal.languageMenuOpen {
 		t.Fatal("picking a language left the lookup open")
 	}
-	if len(buttons) != 2 {
+	if len(buttons) != 3 {
 		t.Fatalf("%d buttons after the pick, want the closed lookup and advanced pin action", len(buttons))
 	}
 }
@@ -517,5 +517,13 @@ func TestBackgroundNetworkSetting(t *testing.T) {
 	w.selectLanguage("ru")
 	if !reflect.DeepEqual(calls, []bool{true, false, true, true}) {
 		t.Fatalf("service calls on resume, disable, enable and language change = %v", calls)
+	}
+}
+
+func TestPrivacyPolicyURL(t *testing.T) {
+	for lang, page := range map[string]string{"en": "en", "ru": "ru", "fr": "fr", "es": "es", "ar": "en", "zh": "en", "../": "en"} {
+		if got := privacyPolicyURL(lang); got != "https://corsa.chat/privacy/p2p/"+page+".html" {
+			t.Errorf("language %q opens %q", lang, got)
+		}
 	}
 }

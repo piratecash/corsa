@@ -6,7 +6,6 @@ import (
 	"image"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -934,7 +933,7 @@ func (w *Window) saveToDownloads(path, displayName string) {
 	if path == "" {
 		return
 	}
-	if runtime.GOOS == "android" {
+	if isMobile {
 		w.exportReceivedFile(path, displayName)
 		return
 	}

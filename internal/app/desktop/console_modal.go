@@ -197,6 +197,7 @@ type consoleModal struct {
 	// (which owns the preference and the checker), not here.
 	updateCheckToggle widget.Clickable
 	updateCheckNow    widget.Clickable
+	privacyButton     widget.Clickable
 	// The language lookup on the Settings tab: the button that opens it,
 	// whether it is open, the scroll position of its card, and the backdrop's
 	// pointer target. languageButtonSize is what the last frame measured for
@@ -833,15 +834,18 @@ func (c *consoleModal) handleEscape(gtx layout.Context) {
 // the compact breakpoint the tail folds behind a "More" button, and a setting
 // nobody suspects exists is a setting behind a button nobody presses.
 func consoleTabOrder() []consoleTab {
-	return []consoleTab{
+	tabs := []consoleTab{
 		consoleTabSettings,
 		consoleTabConsole,
 		consoleTabPeers,
 		consoleTabTraffic,
 		consoleTabFile,
 		consoleTabInfo,
-		consoleTabDonate,
 	}
+	if runtime.GOOS != "ios" {
+		tabs = append(tabs, consoleTabDonate)
+	}
+	return tabs
 }
 
 var consoleTabLabelKeys = map[consoleTab]string{

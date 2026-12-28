@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"sync"
 	"time"
 
@@ -22,9 +23,11 @@ import (
 	"github.com/piratecash/corsa/internal/core/storage/migrations"
 )
 
+const isMobile = runtime.GOOS == "android" || runtime.GOOS == "ios"
+
 type desktopNodeFactory func(config.Node, *identity.Identity, *ebus.Bus) (*node.Service, error)
 
-// Select the role before opening any files. Android shares Run but is
+// Select the role before opening any files. Mobile shares Run but is
 // always a light client and must never advertise an overlay relay.
 func desktopNodeFromEnvironment(kind config.NodeType, mobile bool) (desktopNodeFactory, error) {
 	if mobile {
@@ -37,6 +40,13 @@ func desktopNodeFromEnvironment(kind config.NodeType, mobile bool) (desktopNodeF
 }
 
 func Run() error {
+	return RunWithStartup(func(string) {})
+}
+
+// RunWithStartup reports the current startup stage synchronously. An embedded
+// host can defer creating its Gio view until the window is ready to run.
+func RunWithStartup(stage func(string)) error {
+	stage("config")
 	cfg := config.Default()
 
 	// Configuration is checked FIRST, before anything is opened, started or
@@ -52,16 +62,16 @@ func Run() error {
 	}
 	// Mobile runs as a light client, always: config.Default falls back
 	// to NodeTypeFull (there is no practical way to set CORSA_NODE_TYPE
-	// on Android), which would advertise the "relay" service and open
+	// on phones), which would advertise the "relay" service and open
 	// the inbound listener — transit traffic burns battery/data, and the
 	// advertised port is unreachable behind mobile NAT anyway. Client
 	// mode drops "relay" from ServiceList and disables the listener via
 	// EffectiveListenerEnabled.
-	if isAndroid {
+	if isMobile {
 		cfg.Node.Type = config.NodeTypeClient
 	}
 
-	newNode, err := desktopNodeFromEnvironment(cfg.Node.Type, isAndroid)
+	newNode, err := desktopNodeFromEnvironment(cfg.Node.Type, isMobile)
 	if err != nil {
 		return err
 	}
@@ -106,6 +116,7 @@ func Run() error {
 	if deepLinkSocket != nil {
 		shutdown.closeLinks = deepLinkSocket.Close
 	}
+	stage("profile")
 	lock, err := appdata.LockProfile(cfg.Node.IdentityPath)
 	if err != nil {
 		return err
@@ -125,6 +136,7 @@ func Run() error {
 	cleanupOrphanedConsoleOverflow(consoleOverflowRoot(), time.Now())
 	cleanupOrphanedConsoleOverflow(legacyConsoleOverflowRoot(), time.Now())
 
+	stage("identity")
 	id, err := identity.LoadOrCreate(cfg.Node.IdentityPath)
 	if err != nil {
 		return err
@@ -132,6 +144,7 @@ func Run() error {
 
 	log.Info().Str("address", id.Address).Str("path", cfg.Node.IdentityPath).Msg("desktop identity loaded")
 
+	stage("settings")
 	prefs, err := LoadPreferences(preferencePathForIdentity(cfg.Node.IdentityPath))
 	if err != nil {
 		return err
@@ -147,6 +160,7 @@ func Run() error {
 	// unreadable, foreign or unmigratable file must stop the process here,
 	// while nothing has started writing, rather than surface later as
 	// messages that silently fail to persist.
+	stage("database")
 	database, err := storage.Open(ctx, storage.Config{
 		ExplicitPath:  cfg.Node.StateDBPath,
 		DataDir:       cfg.Node.EffectiveDataDir(),
@@ -169,6 +183,7 @@ func Run() error {
 	}
 	shutdown.closeDB = database.Close
 
+	stage("node")
 	nodeService, err := newNode(cfg.Node, id, eventBus)
 	if err != nil {
 		return fmt.Errorf("create desktop node: %w", err)
@@ -253,7 +268,7 @@ func Run() error {
 	shutdown.drainSends = router.DrainSends
 	shutdown.stopLoops = router.StopLoops
 	shutdown.drainRouter = router.ShutdownDrain
-	if isAndroid {
+	if isMobile {
 		// Phone layout: come up on the contact list. Without this the
 		// router's startup would open the first conversation (and clear
 		// its unread badge) before the user has seen the list — the UI's
@@ -302,13 +317,13 @@ func Run() error {
 	// is not created — prevents port conflicts when running multiple
 	// instances and avoids exposing an unauthenticated control plane.
 	//
-	// Android never starts it, credentials or not: there is no practical
+	// Mobile never starts it, credentials or not: there is no practical
 	// way to hand env credentials to an Android app process, no CLI to
 	// serve, and an extra listening socket in a mobile app is pure attack
 	// surface.
 	// Shut down external commands before closing the router gates.
-	if isAndroid {
-		log.Info().Msg("rpc server disabled on android")
+	if isMobile {
+		log.Info().Msg("rpc server disabled on mobile")
 	} else if cfg.RPC.AuthEnabled() {
 		rpcServer, err := rpc.NewServer(cfg.RPC, cmdTable, nodeService)
 		if err != nil {
@@ -327,6 +342,7 @@ func Run() error {
 	}
 
 	// Desktop UI gets CommandTable directly — no HTTP round-trip needed.
+	stage("interface")
 	window, err := NewWindow(client, router, eventBus, cmdTable, runtime, prefs)
 	if err != nil {
 		return fmt.Errorf("initialize desktop window: %w", err)
@@ -349,6 +365,7 @@ func Run() error {
 	// resources alive after app.Main returns; on desktop it changes nothing,
 	// because app.Main does not return at all.
 	uiOwnsShutdown = true
+	stage("ready")
 	return window.Run()
 }
 

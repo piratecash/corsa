@@ -36,6 +36,23 @@ func openDir(t *testing.T, path string) *Dir {
 	return dir
 }
 
+func TestWriteNewPreservesExistingSecret(t *testing.T) {
+	dir := t.TempDir()
+	d := openDir(t, dir)
+	if err := d.WriteNew("identity", []byte("first")); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.WriteNew("identity", []byte("second")); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("second WriteNew: got %v, want ErrExist", err)
+	}
+	if got, err := d.ReadFile("identity"); err != nil || string(got) != "first" {
+		t.Fatalf("original identity changed: %q, %v", got, err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Fatalf("unexpected directory contents: %v, %v", files, err)
+	}
+}
+
 // TestWriteReplacesWiderModeTarget: os.WriteFile applies its mode only when
 // it CREATES the file, so writing over an existing wide-open target leaves the
 // secret readable. The rename here hands the target the temp's own restricted

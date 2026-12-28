@@ -3,7 +3,6 @@ package desktop
 import (
 	"image"
 	"image/color"
-	"runtime"
 	"strconv"
 
 	"gioui.org/f32"
@@ -632,7 +631,7 @@ func (v *imageViewer) layoutUndisplayable(gtx layout.Context) layout.Dimensions 
 				// ships no FileProvider — see open_android.go), so the link
 				// there would be exactly the dead control this whole feature
 				// replaced. The save button in the row below still works.
-				if runtime.GOOS == "android" {
+				if isMobile {
 					return layout.Dimensions{}
 				}
 				return layout.Inset{Top: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
