@@ -1,12 +1,46 @@
 package service
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/piratecash/corsa/internal/core/domain"
 	"github.com/piratecash/corsa/internal/core/domain/domaintest"
 )
+
+func TestCacheRemovalReleasesVacatedMessages(t *testing.T) {
+	c := NewConversationCache()
+	peer, me := domaintest.ID("peer"), domaintest.ID("me")
+	var messages []DirectMessage
+	for _, id := range []string{"a", "b", "c", "d"} {
+		messages = append(messages, DirectMessage{ID: id, Sender: peer, Recipient: me, Body: "body-" + id})
+	}
+	c.Load(peer, messages, 0)
+	check := func(want ...string) {
+		t.Helper()
+		if got := idsInCache(c); !sameIDs(got, want...) || len(c.index) != len(want) {
+			t.Fatalf("remaining messages %v, index size %d, want %v", got, len(c.index), want)
+		}
+		for i, m := range c.messages {
+			if pos, ok := c.index[directMessageRef(m).Key()]; !ok || pos != i {
+				t.Fatalf("incorrect index for %q", m.ID)
+			}
+		}
+		for _, m := range c.messages[len(c.messages):cap(c.messages)] {
+			if !reflect.ValueOf(m).IsZero() {
+				t.Fatal("vacated cache slot retains a message")
+			}
+		}
+	}
+	c.RemoveMessage("d")
+	check("a", "b", "c")
+	c.RemoveMessageRef(directMessageRef(messages[1]))
+	check("a", "c")
+	c.RemoveMessage("a")
+	c.RemoveMessage("c")
+	check()
+}
 
 func TestCacheLoadAndMessages(t *testing.T) {
 	cache := NewConversationCache()

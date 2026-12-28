@@ -290,7 +290,7 @@ func TestUnsubscribeReleasesHandlersOnSharedBus(t *testing.T) {
 			}
 		}
 		for _, sub := range subs[len(subs):cap(subs)] {
-			if sub != (subscriber{}) {
+			if sub != nil {
 				t.Fatal("vacated subscription slot still holds references")
 			}
 		}
@@ -316,43 +316,129 @@ func TestNilBusUnsubscribeSafe(t *testing.T) {
 func TestInboxDropOnFull(t *testing.T) {
 	t.Parallel()
 	b := New()
-	defer b.Shutdown()
 
-	// Block the handler so the inbox fills up.
+	// Block the first call so exactly defaultInboxSize slots remain.
+	entered := make(chan struct{})
 	gate := make(chan struct{})
 	var received atomic.Int32
 
 	b.Subscribe("flood", func() {
-		received.Add(1)
-		<-gate
+		if received.Add(1) == 1 {
+			close(entered)
+			<-gate
+		}
 	})
 
-	// First event enters the handler and blocks on gate.
 	b.Publish("flood")
-	// Wait for handler to pick up the first event.
-	time.Sleep(50 * time.Millisecond)
-
-	// Fill the inbox (defaultInboxSize = 64).
+	<-entered
 	for i := 0; i < defaultInboxSize; i++ {
-		b.Publish("flood")
+		if delivered, dropped := b.PublishReporting("flood"); delivered != 1 || dropped != 0 {
+			t.Errorf("slot %d: delivered=%d dropped=%d", i, delivered, dropped)
+		}
 	}
-
-	// This one should be dropped — inbox is full and handler is blocked.
-	b.Publish("flood")
-
-	// Unblock all.
+	if delivered, dropped := b.PublishReporting("flood"); delivered != 0 || dropped != 1 {
+		t.Errorf("full inbox: delivered=%d dropped=%d", delivered, dropped)
+	}
 	close(gate)
-
-	// Wait for drainer to process buffered events.
-	time.Sleep(200 * time.Millisecond)
-
-	// We expect 1 (in handler) + 64 (buffered) = 65, not 66.
-	got := received.Load()
-	if got > int32(defaultInboxSize+1) {
-		t.Fatalf("expected at most %d events, got %d (drop-on-full failed)", defaultInboxSize+1, got)
+	b.Shutdown()
+	if got := received.Load(); got != defaultInboxSize+1 {
+		t.Fatalf("processed %d events, want %d", got, defaultInboxSize+1)
 	}
-	if got < int32(defaultInboxSize+1) {
-		t.Fatalf("expected at least %d events, got %d", defaultInboxSize+1, got)
+}
+
+// The first handler runs after the topic snapshot and before either of the
+// other subscribers has been offered the event. No scheduler timing needed.
+func TestPublishReportingRetiredSnapshot(t *testing.T) {
+	for _, mode := range []string{"single", "batch", "shutdown"} {
+		t.Run(mode, func(t *testing.T) {
+			b := New()
+			var first, second, third SubscriptionID
+			var calls atomic.Int32
+			first = b.Subscribe("test", func() {
+				calls.Add(1)
+				switch mode {
+				case "single":
+					b.Unsubscribe(first)
+					b.Unsubscribe(second)
+					b.Unsubscribe(third)
+				case "batch":
+					b.UnsubscribeAll([]SubscriptionID{first, second, third, second})
+				case "shutdown":
+					b.Shutdown()
+				}
+			}, WithSync())
+			second = b.Subscribe("test", func() { calls.Add(1) })
+			third = b.Subscribe("test", func() { calls.Add(1) }, WithSync())
+			delivered, dropped := b.PublishReporting("test")
+			if next, lost := b.PublishReporting("test"); next != 0 || lost != 0 {
+				t.Errorf("empty topic: delivered=%d dropped=%d", next, lost)
+			}
+			b.Shutdown()
+			if delivered != 1 || dropped != 2 || calls.Load() != 1 {
+				t.Fatalf("delivered=%d dropped=%d processed=%d", delivered, dropped, calls.Load())
+			}
+		})
+	}
+}
+
+func TestAsyncSelfUnsubscribeDrainsAcceptedEvents(t *testing.T) {
+	b := New()
+	entered, release, removed := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var id SubscriptionID
+	var calls []int
+	id = b.Subscribe("test", func(n int) {
+		calls = append(calls, n)
+		if n == 1 {
+			close(entered)
+			<-release
+			b.Unsubscribe(id)
+			close(removed)
+		}
+	})
+	b.Publish("test", 1)
+	<-entered
+	delivered, dropped := b.PublishReporting("test", 2)
+	close(release)
+	<-removed
+	b.Publish("test", 3)
+	b.Shutdown()
+	if delivered != 1 || dropped != 0 || len(calls) != 2 || calls[0] != 1 || calls[1] != 2 {
+		t.Fatalf("delivered=%d dropped=%d calls=%v", delivered, dropped, calls)
+	}
+}
+
+func TestConcurrentPublishReportingMatchesDrain(t *testing.T) {
+	for range 16 {
+		b := New()
+		var processed, acceptedCount atomic.Int64
+		handler := func() { processed.Add(1) }
+		first := b.Subscribe("test", handler)
+		second := b.Subscribe("test", handler)
+		b.Subscribe("test", handler)
+		publish := func() {
+			delivered, _ := b.PublishReporting("test")
+			acceptedCount.Add(int64(delivered))
+		}
+		publish()
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for range 6 {
+			wg.Go(func() {
+				<-start
+				for range 8 {
+					publish()
+				}
+			})
+		}
+		wg.Go(func() { <-start; b.Unsubscribe(first) })
+		wg.Go(func() { <-start; b.UnsubscribeAll([]SubscriptionID{first, second}) })
+		wg.Go(func() { <-start; b.Shutdown() })
+		wg.Go(func() { <-start; b.Shutdown() })
+		close(start)
+		wg.Wait()
+		if processed.Load() != acceptedCount.Load() {
+			t.Fatalf("processed %d events, accepted %d", processed.Load(), acceptedCount.Load())
+		}
 	}
 }
 

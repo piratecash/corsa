@@ -861,16 +861,10 @@ func (s *Store) ReadLastEntryPerPeer(ctx context.Context) (map[string]Entry, err
 	return result, rows.Err()
 }
 
-// Returns the number of deleted rows.
-//
-// It goes through deleteMessageTx per id rather than deleting the rows in one
-// statement, and that is the point rather than an inefficiency: a message is
-// never only its row. Its journals, its resend intents and its REACTIONS are the
-// same message seen from other tables, there is no cascading foreign key to take
-// them, and a bulk DELETE would leave a reaction whose message no longer exists
-// — which the UI still draws and the re-offer still sends, forever, since both
-// read reactions without joining the messages. The ids are read and deleted in
-// ONE transaction so an expiry cannot half-happen.
+// DeleteExpired removes expired messages and returns the number of deleted
+// message rows. IDs can repeat across conversations. Keep each full reference
+// through deletion so the same transaction removes only its own journals,
+// resend intents and reactions.
 func (s *Store) DeleteExpired(ctx context.Context) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -879,21 +873,21 @@ func (s *Store) DeleteExpired(ctx context.Context) (int64, error) {
 	defer func() { _ = tx.Rollback() }()
 
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id FROM messages
+		SELECT topic, id, sender, recipient FROM messages
 		WHERE flag = 'auto-delete-ttl'
 		  AND ttl_seconds > 0
 		  AND datetime(created_at) < datetime('now', '-' || ttl_seconds || ' seconds')`)
 	if err != nil {
 		return 0, fmt.Errorf("chatlog: find expired: %w", err)
 	}
-	var expired []domain.MessageID
+	var expired []domain.MessageRef
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var ref domain.MessageRef
+		if err := rows.Scan(&ref.Topic, &ref.ID, &ref.Sender, &ref.Recipient); err != nil {
 			_ = rows.Close()
-			return 0, fmt.Errorf("chatlog: scan expired id: %w", err)
+			return 0, fmt.Errorf("chatlog: scan expired reference: %w", err)
 		}
-		expired = append(expired, domain.MessageID(id))
+		expired = append(expired, ref)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
@@ -902,8 +896,8 @@ func (s *Store) DeleteExpired(ctx context.Context) (int64, error) {
 	_ = rows.Close()
 
 	var n int64
-	for _, id := range expired {
-		gone, err := deleteMessageTx(ctx, tx, id, s.identityAddr)
+	for _, ref := range expired {
+		gone, err := deleteMessageRefTx(ctx, tx, ref, s.identityAddr)
 		if err != nil {
 			return 0, fmt.Errorf("chatlog: delete expired: %w", err)
 		}

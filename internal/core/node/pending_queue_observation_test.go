@@ -3,6 +3,7 @@ package node
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +13,37 @@ import (
 	"github.com/piratecash/corsa/internal/core/netcore"
 	"github.com/piratecash/corsa/internal/core/protocol"
 )
+
+func TestDropPendingForRecipientReleasesVacatedFrames(t *testing.T) {
+	s, _ := newS6PendingObservedService(t)
+	const addr domain.PeerAddress = "10.81.0.5:64646"
+	for _, id := range []string{"drop1", "keep", "drop2", "drop3"} {
+		frame := s6PendingFrame(s, id)
+		if id == "keep" {
+			frame.Recipient = idPeerB.String()
+		}
+		if !s.queuePeerFrame(addr, frame) {
+			t.Fatal("enqueue refused")
+		}
+	}
+	s.dropPendingForRecipient(idTargetX.String())
+	requireS6Pending(t, s, 1)
+	checkPendingKeys(t, s, 1)
+	frames := s.pending[addr]
+	if len(frames) != 1 || frames[0].Frame.ID != "keep" {
+		t.Fatal("expected only the other recipient's frame")
+	}
+	for _, f := range frames[len(frames):cap(frames)] {
+		if !reflect.ValueOf(f).IsZero() {
+			t.Fatal("vacated pending slot retains a frame")
+		}
+	}
+	s.dropPendingForRecipient(idPeerB.String())
+	if _, ok := s.pending[addr]; ok {
+		t.Fatal("retained empty queue")
+	}
+	requireS6Pending(t, s, 0)
+}
 
 type s6PendingDurationClock struct {
 	mu  sync.Mutex

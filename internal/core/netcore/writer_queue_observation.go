@@ -1,6 +1,7 @@
 package netcore
 
 import (
+	"container/list"
 	"crypto/rand"
 	"sync"
 	"time"
@@ -25,6 +26,7 @@ type WriterQueueSnapshot struct {
 type writerQueueObservation struct {
 	mu      sync.Mutex
 	changed chan struct{}
+	waiters list.List // FIFO of *writerWaiter
 	state   WriterQueueSnapshot
 }
 
@@ -36,8 +38,7 @@ func newWriterQueueObservation() *writerQueueObservation {
 	return o
 }
 
-// Every observed send and receive is nonblocking under mu. Waiters wait
-// outside mu on a shared notification created only when a wait is needed.
+// The writer waits here for data. Blocked senders have individual results.
 func (o *writerQueueObservation) waitLocked() <-chan struct{} {
 	if o.changed == nil {
 		o.changed = make(chan struct{})
@@ -63,53 +64,96 @@ func (o *writerQueueObservation) invalidateLocked(reason string) {
 	}
 }
 
-func (pc *NetCore) offerObservedWriterItem(item sendItem, wait bool) (SendStatus, <-chan struct{}) {
+func (pc *NetCore) offerObservedWriterItem(item sendItem) SendStatus {
 	o := pc.writerQueueObservation
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	return pc.offerObservedWriterItemLocked(item)
+}
+
+func (pc *NetCore) offerObservedWriterItemLocked(item sendItem) SendStatus {
+	o := pc.writerQueueObservation
 	if status := pc.gateStatus(); status != SendOK {
-		return status, nil
+		return status
 	}
 	select {
 	case <-pc.writerDone:
-		return pc.teardownStatus(), nil
+		return pc.teardownStatus()
 	default:
 	}
 	select {
 	case pc.sendCh <- item:
 		o.recordLocked(&o.state.Enqueued)
-		return SendOK, nil
+		return SendOK
 	default:
-		if wait {
-			return SendBufferFull, o.waitLocked()
-		}
-		return SendBufferFull, nil
+		return SendBufferFull
+	}
+}
+
+type writerWaiter struct {
+	item     sendItem
+	cancel   <-chan struct{}
+	deadline <-chan time.Time
+	done     chan struct{}
+	result   SendStatus // protected by mu until done closes
+}
+
+func (pc *NetCore) tryWaiterLocked(w *writerWaiter) SendStatus {
+	select {
+	case <-w.cancel:
+		return SendCtxCancelled
+	case <-w.deadline:
+		return SendTimeout
+	default:
+		return pc.offerObservedWriterItemLocked(w.item)
 	}
 }
 
 func (pc *NetCore) waitObservedWriterOffer(item sendItem, cancel <-chan struct{}, deadline <-chan time.Time) SendStatus {
-	for {
-		select {
-		case <-pc.writerDone:
-			return pc.teardownStatus()
-		case <-cancel:
-			return SendCtxCancelled
-		case <-deadline:
-			return SendTimeout
-		default:
-		}
-		status, changed := pc.offerObservedWriterItem(item, true)
-		if changed == nil {
-			return status
-		}
-		select {
-		case <-pc.writerDone:
-			return pc.teardownStatus()
-		case <-cancel:
-			return SendCtxCancelled
-		case <-deadline:
-			return SendTimeout
-		case <-changed:
+	o := pc.writerQueueObservation
+	o.mu.Lock()
+	w := &writerWaiter{item: item, cancel: cancel, deadline: deadline}
+	if st := pc.tryWaiterLocked(w); st != SendBufferFull {
+		o.mu.Unlock()
+		return st
+	}
+	w.done = make(chan struct{})
+	entry := o.waiters.PushBack(w)
+	o.mu.Unlock()
+
+	var stopped SendStatus
+	select {
+	case <-w.done:
+		return w.result
+	case <-pc.writerDone:
+		stopped = pc.teardownStatus()
+	case <-cancel:
+		stopped = SendCtxCancelled
+	case <-deadline:
+		stopped = SendTimeout
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	// Admission may already have won the race. Never report a queued
+	// item as withdrawn or release its loadstand registration twice.
+	if w.result != SendStatusInvalid {
+		return w.result
+	}
+	o.waiters.Remove(entry)
+	return stopped
+}
+
+// Transfer the freed slot before releasing mu, as a buffered channel does.
+// A second dequeue can then free room for a later nonblocking offer even
+// when the original sender has not yet resumed. Never refill during drain.
+func (pc *NetCore) refillObservedSlotLocked() {
+	o := pc.writerQueueObservation
+	for o.waiters.Len() != 0 {
+		w := o.waiters.Remove(o.waiters.Front()).(*writerWaiter)
+		w.result = pc.tryWaiterLocked(w)
+		close(w.done)
+		if w.result == SendOK {
+			return
 		}
 	}
 }
@@ -124,6 +168,7 @@ func (pc *NetCore) takeObservedWriterItem(drain bool) (sendItem, bool, <-chan st
 			o.recordLocked(&o.state.Drained)
 		} else {
 			o.recordLocked(&o.state.Taken)
+			pc.refillObservedSlotLocked()
 		}
 		return item, true, nil
 	default:

@@ -512,7 +512,13 @@ func (pc *NetCore) writeItem(item sendItem) bool {
 		return true
 	}
 
-	_ = pc.rawConn.SetWriteDeadline(item.ticket.writeDeadlineAt(now, pc.writeDeadline))
+	if err := pc.rawConn.SetWriteDeadline(item.ticket.writeDeadlineAt(now, pc.writeDeadline)); err != nil {
+		// The write cannot be bounded. Retire this offer before any write
+		// or capture callback and let writerLoop fail the remaining queue.
+		pc.discardLoadstandQueue(item)
+		_ = pc.rawConn.Close()
+		return false
+	}
 	if pc.loadstandSessionID != nil {
 		if sink, ok := pc.loadCaptureSink().(loadstandWriteStartSink); ok {
 			sink.OnLoadstandWriteStart(item.data)
@@ -733,7 +739,7 @@ func (pc *NetCore) queueFrameAt(item sendItem, first time.Duration) SendStatus {
 	}
 
 	if pc.writerQueueObservation != nil {
-		if status, _ := pc.offerObservedWriterItem(item, false); status != SendOK {
+		if status := pc.offerObservedWriterItem(item); status != SendOK {
 			return status
 		}
 	} else {
@@ -1115,13 +1121,23 @@ func (pc *NetCore) SendLoadstandRawSyncBlocking(data []byte, first time.Duration
 	// queueFrameBlocking so that both halves of the operation share one
 	// budget; on the already-dead connection it costs one timer that is
 	// stopped on the way out.
-	deadline := time.NewTimer(syncFlushTimeout)
-	defer deadline.Stop()
-
-	if st := pc.queueFrameBlocking(sendItem{data: data, ack: ack}, nil, deadline.C, first); st != SendOK {
+	var deadline <-chan time.Time
+	var timer *time.Timer
+	if pc.writerQueueObservation != nil {
+		// The observed writer can admit the waiting item while the sender
+		// wakes up. Both need to see expiry, including during awaitFlush.
+		expired := make(chan time.Time)
+		timer = time.AfterFunc(syncFlushTimeout, func() { close(expired) })
+		deadline = expired
+	} else {
+		timer = time.NewTimer(syncFlushTimeout)
+		deadline = timer.C
+	}
+	defer timer.Stop()
+	if st := pc.queueFrameBlocking(sendItem{data: data, ack: ack}, nil, deadline, first); st != SendOK {
 		return st
 	}
-	return pc.awaitFlush(ack, nil, deadline.C)
+	return pc.awaitFlush(ack, nil, deadline)
 }
 
 // SendRawBlockingCtx enqueues pre-serialized bytes like SendRaw, except that

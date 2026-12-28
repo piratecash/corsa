@@ -854,6 +854,53 @@ func TestDeleteExpired(t *testing.T) {
 	}
 }
 
+func TestDeleteExpiredUsesFullReferenceAcrossConversations(t *testing.T) {
+	ctx := t.Context()
+	self := domaintest.ID("self")
+	s := newTestStore(t, self)
+	now := time.Now().UTC()
+	created := now.Add(-time.Hour).Format(time.RFC3339Nano)
+	a, b := domaintest.ID("first"), domaintest.ID("second")
+	expired := domain.MessageRef{Topic: "dm", ID: "shared", Sender: self.String(), Recipient: a.String()}
+	live := domain.MessageRef{Topic: "dm", ID: "shared", Sender: self.String(), Recipient: b.String()}
+	other := domain.MessageRef{Topic: "dm", ID: "independent", Sender: b.String(), Recipient: self.String()}
+	for _, ref := range []domain.MessageRef{expired, live, other} {
+		ttl := 60
+		if ref == live {
+			ttl = 86400
+		}
+		if inserted, err := s.AppendReportNew(ctx, ref.Topic, self, Entry{
+			ID: ref.ID, Sender: ref.Sender, Recipient: ref.Recipient,
+			Body: "message", CreatedAt: created, Flag: FlagAutoDeleteTTL, TTLSeconds: ttl,
+		}); err != nil || !inserted {
+			t.Fatalf("append %+v: inserted=%v err=%v", ref, inserted, err)
+		}
+	}
+	for _, ref := range []domain.MessageRef{expired, live} {
+		fact := reactionFact(ref.ID, "👍", domain.PeerIdentityFromWire(ref.Recipient), domain.ReactionSet, 1)
+		if ok, err := s.ApplyReactionFactRef(ctx, ref, fact, now); err != nil || !ok {
+			t.Fatalf("reaction on %+v: stored=%v err=%v", ref, ok, err)
+		}
+	}
+
+	if n, err := s.DeleteExpired(ctx); err != nil || n != 2 {
+		t.Fatalf("expiry removed %d rows, want 2: %v", n, err)
+	}
+	for _, ref := range []domain.MessageRef{expired, live, other} {
+		if _, found, err := s.EntryByRef(ctx, ref); err != nil || found != (ref == live) {
+			t.Fatalf("after expiry %+v: found=%v err=%v", ref, found, err)
+		}
+	}
+	for ref, want := range map[domain.MessageRef]int{expired: 0, live: 1} {
+		if facts, err := s.ReactionFactsForRef(ctx, ref); err != nil || len(facts) != want {
+			t.Fatalf("after expiry %+v: %d reactions, want %d: %v", ref, len(facts), want, err)
+		}
+	}
+	if n, err := s.DeleteExpired(ctx); err != nil || n != 0 {
+		t.Fatalf("repeated expiry removed %d rows, want 0: %v", n, err)
+	}
+}
+
 func TestDeleteByID(t *testing.T) {
 	selfAddr := "aabbccdd11223344aabbccdd11223344aabbccdd"
 	s := storeFor(t, selfAddr)

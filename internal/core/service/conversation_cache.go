@@ -1,6 +1,7 @@
 package service
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/piratecash/corsa/internal/core/chatlog"
@@ -447,7 +448,7 @@ func (c *ConversationCache) RemoveMessageRef(ref domain.MessageRef) bool {
 
 func (c *ConversationCache) removeIndexLocked(idx int) bool {
 	key := directMessageRef(c.messages[idx]).Key()
-	c.messages = append(c.messages[:idx], c.messages[idx+1:]...)
+	c.messages = slices.Delete(c.messages, idx, idx+1)
 	delete(c.index, key)
 	// Compact the index — every entry whose stored offset was beyond
 	// the removed slot must shift down by one.

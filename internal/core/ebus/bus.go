@@ -12,10 +12,9 @@
 //     through constructors (dependency injection).
 //
 // Concurrency safety:
-//   - Publish and Unsubscribe may run concurrently from different goroutines.
-//     The inbox channel is never closed by Unsubscribe — instead a separate
-//     quit channel signals the drainer to stop. This avoids a "send on closed
-//     channel" panic when a Publish snapshot races with Unsubscribe.
+//   - Each subscription serializes admission with removal. A publisher
+//     holding an old snapshot cannot send to a retired inbox.
+//   - Handlers run outside both locks and can unsubscribe themselves.
 //
 // Usage:
 //
@@ -47,7 +46,7 @@ type SubscriptionID uint64
 // instances with New().
 type Bus struct {
 	mu     sync.RWMutex
-	subs   map[string][]subscriber
+	subs   map[string][]*subscriber
 	wg     sync.WaitGroup
 	nextID uint64
 	closed bool // guarded by mu, terminal after Shutdown
@@ -56,23 +55,54 @@ type Bus struct {
 type subscriber struct {
 	id    SubscriptionID
 	fn    reflect.Value
-	async bool
-	// inbox receives events for async subscribers. It is NEVER closed —
-	// closing would race with concurrent Publish calls that hold a stale
-	// subscriber snapshot. The channel is left open and becomes eligible
-	// for GC once both the drainer goroutine (quit) and all publisher
-	// references (snapshot copies) are gone.
-	inbox chan []reflect.Value
-	// quit signals the drainer goroutine to stop. Closed by Unsubscribe
-	// or Shutdown. Closing quit is safe even while Publish writes to inbox
-	// because they are independent channels.
-	quit chan struct{}
+	inbox chan []reflect.Value // immutable, nil for synchronous handlers
+
+	mu      sync.Mutex
+	retired bool
+}
+
+type admission uint8
+
+const (
+	accepted admission = iota
+	inboxFull
+	retired
+)
+
+// Snapshots share this subscriber. Hold its lock only for admission, never
+// across logging or a callback (which may itself publish or unsubscribe).
+func (s *subscriber) admit(args []reflect.Value) admission {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.retired {
+		return retired
+	}
+	if s.inbox == nil {
+		return accepted
+	}
+	select {
+	case s.inbox <- args:
+		return accepted
+	default:
+		return inboxFull
+	}
+}
+
+// Called once under Bus.mu when removing the subscription. Any send that
+// won admission has completed before close, so the worker can drain to EOF.
+func (s *subscriber) retire() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.retired = true
+	if s.inbox != nil {
+		close(s.inbox)
+	}
 }
 
 // New creates a ready-to-use Bus.
 func New() *Bus {
 	return &Bus{
-		subs: make(map[string][]subscriber),
+		subs: make(map[string][]*subscriber),
 	}
 }
 
@@ -108,15 +138,10 @@ func (b *Bus) Subscribe(topic string, handler interface{}, opts ...SubOption) Su
 	}
 	b.nextID++
 	id := SubscriptionID(b.nextID)
-	s := subscriber{
-		id:    id,
-		fn:    fn,
-		async: !opt.sync,
-	}
+	s := &subscriber{id: id, fn: fn}
 
-	if s.async {
+	if !opt.sync {
 		s.inbox = make(chan []reflect.Value, defaultInboxSize)
-		s.quit = make(chan struct{})
 		b.wg.Add(1)
 		go b.drainLoop(topic, s)
 	}
@@ -126,43 +151,16 @@ func (b *Bus) Subscribe(topic string, handler interface{}, opts ...SubOption) Su
 	return id
 }
 
-// drainLoop is the dedicated goroutine for an async subscriber. It
-// processes events from the inbox until quit is closed, then drains any
-// remaining buffered events before exiting. This two-phase approach
-// guarantees that events already accepted into the inbox at the time of
-// Shutdown/Unsubscribe are delivered — satisfying the contract that
-// Shutdown waits for in-flight work to complete.
-//
-// Without the drain phase, Go's select would non-deterministically pick
-// <-s.quit over <-s.inbox when both are ready, silently discarding an
-// event that Publish already confirmed into the buffer.
-func (b *Bus) drainLoop(topic string, s subscriber) {
+func (b *Bus) drainLoop(topic string, s *subscriber) {
 	defer b.wg.Done()
-
-	// Phase 1: normal operation — process events until quit is signalled.
-	for {
-		select {
-		case args := <-s.inbox:
-			b.safeCall(topic, s.fn, args)
-		case <-s.quit:
-			// Phase 2: drain remaining buffered events so nothing
-			// accepted by Publish is silently lost.
-			for {
-				select {
-				case args := <-s.inbox:
-					b.safeCall(topic, s.fn, args)
-				default:
-					return
-				}
-			}
-		}
+	for args := range s.inbox {
+		b.safeCall(topic, s.fn, args)
 	}
 }
 
 // Unsubscribe removes the handler identified by the given SubscriptionID.
-// For async handlers the quit channel is closed, causing the drainer
-// goroutine to exit. The inbox channel is intentionally left open to avoid
-// racing with concurrent Publish calls.
+// Already admitted calls may finish after removal. Unsubscribe never waits
+// for handlers, so a handler may safely remove itself.
 // Safe to call with an ID that was already removed or zero — it is a no-op.
 func (b *Bus) Unsubscribe(id SubscriptionID) {
 	if b == nil || id == 0 {
@@ -181,9 +179,7 @@ func (b *Bus) Unsubscribe(id SubscriptionID) {
 					// Delete also clears the handler and channels in the vacated slot.
 					b.subs[topic] = slices.Delete(subs, i, i+1)
 				}
-				if s.quit != nil {
-					close(s.quit)
-				}
+				s.retire()
 				return
 			}
 		}
@@ -212,9 +208,7 @@ func (b *Bus) UnsubscribeAll(ids []SubscriptionID) {
 		filtered := subs[:0]
 		for _, s := range subs {
 			if _, ok := remove[s.id]; ok {
-				if s.quit != nil {
-					close(s.quit)
-				}
+				s.retire()
 			} else {
 				filtered = append(filtered, s)
 			}
@@ -234,7 +228,6 @@ func (b *Bus) UnsubscribeAll(ids []SubscriptionID) {
 // Async subscribers receive the event via their bounded inbox channel.
 // If the inbox is full the event is dropped and a warning is logged —
 // this prevents slow consumers from causing unbounded goroutine growth.
-// The inbox channel is never closed, so this send cannot panic.
 //
 // Sync handlers run inline before Publish returns.
 //
@@ -245,7 +238,8 @@ func (b *Bus) Publish(topic string, args ...interface{}) {
 
 // PublishReporting is Publish with the outcome returned instead of only
 // logged: delivered counts the subscribers that took the event, dropped
-// counts the async ones whose inbox was full.
+// counts full inboxes and subscriptions removed after the snapshot but
+// before admission. A publisher relying on delivery can retry either loss.
 //
 // Almost every publisher is right to ignore this — the bus is for
 // notifications, and a dropped notification is a subscriber that will
@@ -261,8 +255,7 @@ func (b *Bus) PublishReporting(topic string, args ...interface{}) (delivered, dr
 		return 0, 0
 	}
 	b.mu.RLock()
-	handlers := make([]subscriber, len(b.subs[topic]))
-	copy(handlers, b.subs[topic])
+	handlers := slices.Clone(b.subs[topic])
 	b.mu.RUnlock()
 
 	if len(handlers) == 0 {
@@ -275,20 +268,20 @@ func (b *Bus) PublishReporting(topic string, args ...interface{}) (delivered, dr
 	}
 
 	for _, s := range handlers {
-		if s.async {
-			select {
-			case s.inbox <- callArgs:
-				delivered++
-			default:
-				dropped++
-				log.Warn().
-					Str("topic", topic).
-					Uint64("sub_id", uint64(s.id)).
-					Msg("ebus: subscriber inbox full, event dropped")
+		switch s.admit(callArgs) {
+		case accepted:
+			if s.inbox == nil {
+				b.safeCall(topic, s.fn, callArgs)
 			}
-		} else {
-			b.safeCall(topic, s.fn, callArgs)
 			delivered++
+		case retired:
+			dropped++
+		case inboxFull:
+			dropped++
+			log.Warn().
+				Str("topic", topic).
+				Uint64("sub_id", uint64(s.id)).
+				Msg("ebus: subscriber inbox full, event dropped")
 		}
 	}
 	return delivered, dropped
@@ -297,6 +290,9 @@ func (b *Bus) PublishReporting(topic string, args ...interface{}) (delivered, dr
 // Shutdown signals all async subscriber drainers to stop and blocks until
 // they finish processing all buffered events. Every event that Publish
 // successfully placed into an inbox will be delivered before Shutdown returns.
+// Sync calls already admitted finish on their publisher's goroutine.
+// An async handler must use Unsubscribe to stop itself, since Shutdown
+// waits for that handler to return.
 func (b *Bus) Shutdown() {
 	if b == nil {
 		return
@@ -306,9 +302,7 @@ func (b *Bus) Shutdown() {
 	b.closed = true
 	for topic, subs := range b.subs {
 		for _, s := range subs {
-			if s.quit != nil {
-				close(s.quit)
-			}
+			s.retire()
 		}
 		delete(b.subs, topic)
 	}

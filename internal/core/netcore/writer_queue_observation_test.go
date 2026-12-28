@@ -99,12 +99,12 @@ func TestWriterQueueObservationBlockingCancelAndWake(t *testing.T) {
 	defer timeout.Stop()
 	go func() { result <- core.queueFrameBlocking(item, nil, timeout.C, 0) }()
 	// The writer is inside Write and the queue is full. Only the blocked
-	// producer can install a wait notification in this interval.
+	// producer can register as a waiter in this interval.
 	observation := core.writerQueueObservation
 	limit := time.Now().Add(time.Second)
 	for {
 		observation.mu.Lock()
-		waiting := observation.changed != nil
+		waiting := observation.waiters.Len() == 1
 		observation.mu.Unlock()
 		if waiting {
 			break
