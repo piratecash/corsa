@@ -265,6 +265,46 @@ func TestUnsubscribeZeroAndDoubleRemove(t *testing.T) {
 	b.Unsubscribe(id)
 }
 
+// A bus shared with other components can outlive a stopped service. Its
+// subscriber arrays must release the service's closures even on busy topics.
+func TestUnsubscribeReleasesHandlersOnSharedBus(t *testing.T) {
+	t.Parallel()
+	b := New()
+	defer b.Shutdown()
+
+	keep := b.Subscribe("shared", func() {}, WithSync())
+	first := b.Subscribe("shared", func() {})
+	second := b.Subscribe("shared", func() {})
+	third := b.Subscribe("shared", func() {})
+	only := b.Subscribe("private", func() {})
+
+	check := func(want ...SubscriptionID) {
+		t.Helper()
+		subs := b.subs["shared"]
+		if len(subs) != len(want) {
+			t.Fatalf("got %d handlers, want %d", len(subs), len(want))
+		}
+		for i, id := range want {
+			if subs[i].id != id {
+				t.Fatalf("handler %d: got %d, want %d", i, subs[i].id, id)
+			}
+		}
+		for _, sub := range subs[len(subs):cap(subs)] {
+			if sub != (subscriber{}) {
+				t.Fatal("vacated subscription slot still holds references")
+			}
+		}
+	}
+	b.Unsubscribe(third)
+	check(keep, first, second)
+	b.UnsubscribeAll([]SubscriptionID{first, second, only})
+	check(keep)
+	b.Unsubscribe(keep)
+	if len(b.subs) != 0 {
+		t.Fatal("topics without subscribers were retained")
+	}
+}
+
 func TestNilBusUnsubscribeSafe(t *testing.T) {
 	t.Parallel()
 	var b *Bus

@@ -398,8 +398,8 @@ func TestViewerStepResetsZoomAndPan(t *testing.T) {
 }
 
 func TestViewerStepIsInertUnderTheConfirmation(t *testing.T) {
-	viewer := newViewerForTest(viewerItem{messageID: fixtureMessageRef("a")}, viewerItem{messageID: fixtureMessageRef("b")})
-	viewer.confirmDelete = true
+	viewer := newViewerForTest(viewerItem{messageID: fixtureMessageRef("a"), path: "/a"}, viewerItem{messageID: fixtureMessageRef("b")})
+	viewer.requestDelete()
 	viewer.step(1)
 	if viewer.index != 0 {
 		t.Fatalf("index = %d, want 0: the confirmation freezes the strip", viewer.index)
@@ -692,7 +692,7 @@ func TestViewerConfirmDeletesOnlyOnce(t *testing.T) {
 		viewerItem{messageID: fixtureMessageRef("c"), path: "/c"},
 	)
 	viewer.parent.imageViewer = viewer
-	viewer.confirmDelete = true
+	viewer.requestDelete()
 
 	// The real handler, on a Window with no router: deleteLocalFileCopy
 	// stops at that and the rest of the answer — the strip, the caches, the
@@ -708,9 +708,11 @@ func TestViewerConfirmDeletesOnlyOnce(t *testing.T) {
 		if handle {
 			viewer.handleActions(gtx)
 		}
-		viewer.deleteYesBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Dimensions{Size: gtx.Constraints.Max}
-		})
+		if question := viewer.confirmDelete; question != nil {
+			question.yes.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Dimensions{Size: gtx.Constraints.Max}
+			})
+		}
 		router.Frame(ops)
 	}
 
@@ -727,16 +729,101 @@ func TestViewerConfirmDeletesOnlyOnce(t *testing.T) {
 	if len(viewer.items) != 2 || viewer.items[0].messageID.ID != "b" {
 		t.Fatalf("items = %+v, want b and c: a double click deleted more than one image", viewer.items)
 	}
-	if viewer.confirmDelete {
+	if viewer.confirmDelete != nil {
 		t.Fatal("the confirmation is still up after it was answered")
 	}
 
 	// And nothing is left in the queue for the next time the question is
 	// asked: a click kept there deletes without asking.
-	viewer.confirmDelete = true
+	viewer.requestDelete()
 	frame(true)
 	if len(viewer.items) != 2 {
 		t.Fatalf("items = %+v: a click left over from the previous question deleted another image", viewer.items)
+	}
+}
+
+func TestViewerDeleteAfterGalleryRefresh(t *testing.T) {
+	a := viewerItem{messageID: fixtureMessageRef("a"), peer: peerFromByte(1), path: "/a", contentID: "original"}
+	b := viewerItem{messageID: fixtureMessageRef("b"), peer: a.peer, path: "/b"}
+	for _, tc := range []struct {
+		name   string
+		change func(*viewerItem)
+	}{
+		{"next image", func(item *viewerItem) { *item = b }},
+		{"same id different sender", func(item *viewerItem) { item.messageID.Sender = "another" }},
+		{"different conversation", func(item *viewerItem) { item.peer = peerFromByte(2) }},
+		{"different path", func(item *viewerItem) { item.path = "/replacement" }},
+		{"different content", func(item *viewerItem) { item.contentID = "replacement" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			replacement := a
+			tc.change(&replacement)
+			v := newViewerForTest(a, b)
+			v.parent.imageViewer = v
+			v.standalone = false
+			v.requestDelete()
+			v.confirmDelete.yes.Click()
+			v.items = []viewerItem{replacement}
+			v.restoreSelection(a, true)
+			if v.confirmDelete != nil {
+				t.Fatal("the old question survived a change of target")
+			}
+			gtx := layout.Context{Source: new(input.Router).Source(), Ops: new(op.Ops)}
+			v.handleActions(gtx)
+			v.requestDelete()
+			v.handleActions(gtx)
+			if v.confirmDelete == nil || len(v.items) != 1 || v.items[0] != replacement {
+				t.Fatal("the queued answer reached the replacement image")
+			}
+
+			// The final action checks the target independently of the rebuild.
+			v.items[0] = a
+			v.confirmDeleteCurrent()
+			if v.confirmDelete != nil || len(v.items) != 1 {
+				t.Fatal("the answer removed a different local copy")
+			}
+		})
+	}
+
+	t.Run("same target moved", func(t *testing.T) {
+		v := newViewerForTest(a, b)
+		v.standalone = false
+		v.requestDelete()
+		v.items = []viewerItem{b, a}
+		v.restoreSelection(a, true)
+		v.confirmDeleteCurrent()
+		if len(v.items) != 1 || v.items[0] != b {
+			t.Fatalf("want only b after confirming a, got %+v", v.items)
+		}
+	})
+}
+
+func TestViewerDeleteEmptyGalleryAndStandalone(t *testing.T) {
+	now := time.Unix(1000, 0)
+	item := viewerItem{messageID: fixtureMessageRef("a"), peer: peerFromByte(1), path: "/a"}
+	v := newViewerForTest(item)
+	w := v.parent
+	w.imageViewer = v
+	v.standalone = false
+	v.requestDelete()
+	v.confirmDelete.yes.Click()
+	w.snap.DMGeneration++
+	v.syncItems(now)
+	if v.visible || v.confirmDelete != nil {
+		t.Fatal("empty gallery should close the viewer and discard the answer")
+	}
+
+	w.openImageViewer(item, now)
+	v.requestDelete()
+	w.snap.ActivePeer = peerFromByte(2)
+	v.syncItems(now)
+	v.handleActions(layout.Context{Source: new(input.Router).Source(), Ops: new(op.Ops)})
+	if !v.standalone || !v.confirmDelete.matches(item) {
+		t.Fatal("a console file should keep its own question when the active chat changes")
+	}
+	v.confirmDeleteCurrent()
+	if v.visible || len(v.items) != 0 {
+		t.Fatal("confirming the console file should close the standalone viewer")
 	}
 }
 
@@ -760,11 +847,11 @@ func TestViewerDeleteIsRefusedForOutgoingImages(t *testing.T) {
 	}
 
 	viewer.requestDelete()
-	if viewer.confirmDelete {
+	if viewer.confirmDelete != nil {
 		t.Fatal("the confirmation opened for an image that cannot be deleted")
 	}
 	// Even reached directly, the answer changes nothing.
-	viewer.confirmDelete = true
+	viewer.confirmDelete = &viewerDeleteConfirmation{target: viewer.items[0]}
 	viewer.confirmDeleteCurrent()
 	if len(viewer.items) != 2 {
 		t.Fatalf("items = %+v: an outgoing image was dropped from the strip", viewer.items)
@@ -899,7 +986,9 @@ func TestViewerFrameLaysOutEveryState(t *testing.T) {
 					messageID: fixtureMessageRef("b"), path: "/does/not/exist/b.png", name: "b.png", size: 99,
 				})
 				viewer.thumbBtns = make([]widget.Clickable, len(viewer.items))
-				viewer.confirmDelete = confirm
+				if confirm {
+					viewer.requestDelete()
+				}
 
 				router := new(input.Router)
 				ops := new(op.Ops)

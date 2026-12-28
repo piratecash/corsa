@@ -36,10 +36,8 @@ import (
 // viewerItem is one image the viewer can show: the file on disk, plus what
 // the header, the carousel and the delete path need to name it.
 //
-// It carries the MESSAGE, not just the path, because deleting an image is
-// deleting the message that brought it — the same action as the message
-// menu's Delete — and that needs both the conversation peer and the message
-// id.
+// The message reference identifies the incoming transfer whose local copy
+// can be removed. The message itself stays in the conversation.
 type viewerItem struct {
 	messageID domain.MessageRef
 	peer      domain.PeerIdentity
@@ -65,6 +63,19 @@ type viewerItem struct {
 // picture's identity.
 func (i viewerItem) source() imageSource {
 	return imageSource{Path: i.path, ContentID: i.contentID}
+}
+
+// Each question owns fresh Gio event tags. Discarding it also retires any
+// queued answers and gestures still in progress, even across close/reopen.
+type viewerDeleteConfirmation struct {
+	target  viewerItem
+	yes, no widget.Clickable
+}
+
+func (c *viewerDeleteConfirmation) matches(item viewerItem) bool {
+	return c != nil && c.target.messageID == item.messageID &&
+		c.target.peer == item.peer && c.target.source() == item.source() &&
+		c.target.mine == item.mine
 }
 
 // viewerZoomSteps are the stops the desktop zoom buttons and Ctrl+wheel walk.
@@ -121,7 +132,7 @@ type imageViewer struct {
 	// confirmDelete is the confirmation over the picture. While it is up the
 	// viewer does not step, zoom or scroll — a destructive question must not
 	// be answered for a different image than the one it was asked about.
-	confirmDelete bool
+	confirmDelete *viewerDeleteConfirmation
 
 	closeBtn    widget.Clickable
 	prevBtn     widget.Clickable
@@ -137,8 +148,6 @@ type imageViewer struct {
 	// other, and only one of the two layouts is ever on screen.
 	carouselPrevBtn widget.Clickable
 	carouselNextBtn widget.Clickable
-	deleteYesBtn    widget.Clickable
-	deleteNoBtn     widget.Clickable
 	// externalBtn is the fallback state's "Open" link, the one place the
 	// external application is still reachable from.
 	externalBtn widget.Clickable
@@ -226,7 +235,7 @@ func (w *Window) imageViewerVisible() bool {
 func (w *Window) openImageViewer(item viewerItem, now time.Time) {
 	viewer := w.viewer()
 	viewer.visible = true
-	viewer.confirmDelete = false
+	viewer.confirmDelete = nil
 	viewer.focusPending = true
 	// No trigger: the thumbnail that opened the viewer belongs to a message
 	// row or a console file row, either of which can be gone by the time the
@@ -265,7 +274,7 @@ func (w *Window) closeImageViewer() {
 	}
 	viewer := w.imageViewer
 	viewer.visible = false
-	viewer.confirmDelete = false
+	viewer.confirmDelete = nil
 	viewer.items = nil
 	viewer.index = 0
 	viewer.standalone = false
@@ -291,8 +300,8 @@ func (w *Window) escapeImageViewer() {
 	if !w.imageViewerVisible() {
 		return
 	}
-	if w.imageViewer.confirmDelete {
-		w.imageViewer.confirmDelete = false
+	if w.imageViewer.confirmDelete != nil {
+		w.imageViewer.confirmDelete = nil
 		w.invalidate()
 		return
 	}
@@ -307,6 +316,15 @@ func (v *imageViewer) current() (viewerItem, bool) {
 	return v.items[v.index], true
 }
 
+// setIndex also checks the item when a rebuild kept the same index.
+// The file at that position can have changed under an open question.
+func (v *imageViewer) setIndex(index int) {
+	v.index = index
+	if !v.confirmDelete.matches(v.items[index]) {
+		v.confirmDelete = nil
+	}
+}
+
 // show moves to index: the zoom goes back to fitted, the pan with it, the
 // strip scrolls to the new thumbnail and the decode cache is re-aimed at the
 // new neighbourhood.
@@ -314,7 +332,7 @@ func (v *imageViewer) show(index int) {
 	if index < 0 || index >= len(v.items) {
 		return
 	}
-	v.index = index
+	v.setIndex(index)
 	v.zoom = viewerMinZoom()
 	v.offset = image.Point{}
 	v.gestures.reset()
@@ -351,7 +369,7 @@ func (v *imageViewer) retainAndPreload() {
 // and an arrow that jumps from the last image to the first loses the user's
 // place in a strip they are reading left to right.
 func (v *imageViewer) step(delta int) {
-	if v.confirmDelete {
+	if v.confirmDelete != nil {
 		return
 	}
 	next := stepViewerIndex(v.index, delta, len(v.items))
@@ -365,7 +383,7 @@ func (v *imageViewer) step(delta int) {
 // what dims the arrow at the ends of the list rather than removing it: a
 // control that disappears moves everything beside it.
 func (v *imageViewer) canStep(delta int) bool {
-	return !v.confirmDelete && stepViewerIndex(v.index, delta, len(v.items)) != v.index
+	return v.confirmDelete == nil && stepViewerIndex(v.index, delta, len(v.items)) != v.index
 }
 
 // syncItems refreshes the item list from the open conversation when the
@@ -397,6 +415,12 @@ func (v *imageViewer) syncItems(now time.Time) {
 	}
 	previous, had := v.current()
 	v.rebuildItems(now)
+	v.restoreSelection(previous, had)
+}
+
+// restoreSelection reconciles both the selection and any pending answer
+// before the frame reads input from the previous gallery.
+func (v *imageViewer) restoreSelection(previous viewerItem, had bool) {
 	if len(v.items) == 0 {
 		v.parent.closeImageViewer()
 		return
@@ -406,7 +430,7 @@ func (v *imageViewer) syncItems(now time.Time) {
 		next = viewerIndexAfterRebuild(previous.messageID, v.items, v.index)
 	}
 	if had && v.items[next].messageID == previous.messageID {
-		v.index = next
+		v.setIndex(next)
 		v.retainAndPreload()
 		return
 	}
@@ -780,7 +804,7 @@ func (v *imageViewer) requestDelete() {
 	if !ok || !v.canDelete(item) {
 		return
 	}
-	v.confirmDelete = true
+	v.confirmDelete = &viewerDeleteConfirmation{target: item}
 	v.parent.invalidate()
 }
 
@@ -809,12 +833,13 @@ func (v *imageViewer) canDelete(item viewerItem) bool {
 // that is not there. A delete that fails says so on the status line, and the
 // image comes back the next time the list is built.
 func (v *imageViewer) confirmDeleteCurrent() {
+	question := v.confirmDelete
+	v.confirmDelete = nil
 	item, ok := v.current()
-	v.confirmDelete = false
-	if !ok || !v.canDelete(item) {
+	if !ok || !question.matches(item) || !v.canDelete(item) {
 		return
 	}
-	v.parent.deleteLocalFileCopy(item)
+	v.parent.deleteLocalFileCopy(question.target)
 	v.dropCurrentItem()
 	v.parent.invalidate()
 }

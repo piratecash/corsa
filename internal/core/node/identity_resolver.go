@@ -465,22 +465,28 @@ func (r *identityResolver) run(ctx context.Context) {
 	r.ownerContext = ctx
 	r.mu.Unlock()
 	r.reseedFromIntents()
-	r.svc.eventBus.Subscribe(ebus.TopicRouteTableChanged, func(ebus.RouteTableChange) {
+	// Other components can outlive this loop on the same bus. Release only
+	// the subscriptions that keep this resolver and its service reachable.
+	bus := r.svc.eventBus
+	routes := bus.Subscribe(ebus.TopicRouteTableChanged, func(ebus.RouteTableChange) {
 		select {
 		case r.wake <- struct{}{}:
 		default:
 		}
 	})
+	defer bus.Unsubscribe(routes)
 	// An external import (corsa: link, epidemic promotion into the trust
 	// store) flips the usable axis mid-resolution: keys arrived through a
 	// provisional source, sending unblocks, the operation keeps digging for
 	// the authoritative record.
-	r.svc.eventBus.Subscribe(ebus.TopicContactAdded, func(contact ebus.ContactAddedEvent) {
+	contacts := bus.Subscribe(ebus.TopicContactAdded, func(contact ebus.ContactAddedEvent) {
 		r.noteProvisionalImport(contact.Address)
 	})
-	r.svc.eventBus.Subscribe(ebus.TopicIdentityAdded, func(identity domain.PeerIdentity) {
+	defer bus.Unsubscribe(contacts)
+	identities := bus.Subscribe(ebus.TopicIdentityAdded, func(identity domain.PeerIdentity) {
 		r.noteProvisionalImport(identity)
 	})
+	defer bus.Unsubscribe(identities)
 
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()

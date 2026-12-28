@@ -28,6 +28,7 @@ package ebus
 
 import (
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -168,7 +169,12 @@ func (b *Bus) Unsubscribe(id SubscriptionID) {
 	for topic, subs := range b.subs {
 		for i, s := range subs {
 			if s.id == id {
-				b.subs[topic] = append(subs[:i], subs[i+1:]...)
+				if len(subs) == 1 {
+					delete(b.subs, topic)
+				} else {
+					// Delete also clears the handler and channels in the vacated slot.
+					b.subs[topic] = slices.Delete(subs, i, i+1)
+				}
 				if s.quit != nil {
 					close(s.quit)
 				}
@@ -207,7 +213,12 @@ func (b *Bus) UnsubscribeAll(ids []SubscriptionID) {
 				filtered = append(filtered, s)
 			}
 		}
-		b.subs[topic] = filtered
+		if len(filtered) == 0 {
+			delete(b.subs, topic)
+		} else {
+			clear(subs[len(filtered):])
+			b.subs[topic] = filtered
+		}
 	}
 }
 

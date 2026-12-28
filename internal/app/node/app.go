@@ -23,6 +23,7 @@ type App struct {
 	registeredProvenV2Observation   *node.RegisteredProvenV2Observation
 	cfg                             config.Config
 	service                         *node.Service
+	eventBus                        *ebus.Bus
 	pendingObservation              *node.PendingObservation
 	terminalObservation             *node.TerminalObservation
 	guardObservation                *node.GuardObservation
@@ -253,7 +254,7 @@ func newHeadlessApp(options node.ObservationOptions, observationOnly bool) (*App
 		return nil, err
 	}
 	return &App{
-		cfg: cfg, service: service, xorLookup: !observationOnly,
+		cfg: cfg, service: service, eventBus: bus, xorLookup: !observationOnly,
 		advertisedConnectionObservation: readouts.AdvertisedConnections,
 		rawPinMembershipObservation:     readouts.RawPinMembership,
 		registeredProvenV2Observation:   readouts.RegisteredProvenV2,
@@ -271,6 +272,10 @@ func (a *App) Run(ctx context.Context) error {
 	// Arm before startup/RPC early returns; errors remain on observer status.
 	defer func() { _ = a.CloseHandshakeFileObservation() }()
 	defer func() { _ = a.CloseConnectionTotalFileObservation() }()
+	// App owns this bus. Stop the listeners and metrics first, then join
+	// the service's remaining publishers before draining their subscribers.
+	defer a.eventBus.Shutdown()
+	defer a.service.WaitBackground()
 	log.Info().
 		Str("version", config.CorsaVersion).
 		Str("listen", a.service.ListenAddress()).
@@ -282,6 +287,9 @@ func (a *App) Run(ctx context.Context) error {
 	// path and the fix for the operator reading this process's output.
 	if err := a.service.StartupRefusal(); err != nil {
 		return fmt.Errorf("node refuses to start: %w", err)
+	}
+	if err := a.cfg.RPC.ValidateAuth(); err != nil {
+		return fmt.Errorf("rpc config invalid: %w", err)
 	}
 
 	// Opt-in pprof profiling server (CORSA_PPROF_ADDR). Off by default;
@@ -306,7 +314,8 @@ func (a *App) Run(ctx context.Context) error {
 	// metrics.Collector.Seed docstring for full rationale).
 	metricsCollector := metrics.NewCollector(a.service)
 	metricsCollector.Seed()
-	go metricsCollector.Run(ctx)
+	stopMetrics := startMetrics(ctx, metricsCollector.Run)
+	defer stopMetrics()
 
 	// Build command table — node-only mode: no chatlog, no dm_router.
 	// Pass nil for chatlog and dmRouter — those commands are registered as unavailable (503).
@@ -314,11 +323,6 @@ func (a *App) Run(ctx context.Context) error {
 	rpc.RegisterAllCommands(cmdTable, a.service, nil, nil, metricsCollector)
 	if a.xorLookup {
 		registerFindNode(cmdTable, a.service)
-	}
-
-	// Fail-fast on partial RPC auth (only username or only password set).
-	if err := a.cfg.RPC.ValidateAuth(); err != nil {
-		log.Fatal().Err(err).Msg("rpc config invalid")
 	}
 
 	// Start HTTP RPC server for external access (corsa-cli).
@@ -329,7 +333,7 @@ func (a *App) Run(ctx context.Context) error {
 	if a.cfg.RPC.AuthEnabled() {
 		rpcServer, err := rpc.NewServer(a.cfg.RPC, cmdTable, a.service)
 		if err != nil {
-			log.Fatal().Err(err).Msg("rpc server config invalid")
+			return fmt.Errorf("rpc server config invalid: %w", err)
 		}
 
 		if err := rpcServer.StartAsync(); err != nil {
@@ -346,4 +350,19 @@ func (a *App) Run(ctx context.Context) error {
 
 	a.service.PrimeBootstrapPeers()
 	return a.service.Run(ctx)
+}
+
+// Service.Run may fail while its caller's context is still live. The
+// collector must release its reference to the service on that path too.
+func startMetrics(parent context.Context, run func(context.Context)) func() {
+	ctx, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		run(ctx)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }

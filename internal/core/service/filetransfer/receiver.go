@@ -60,6 +60,9 @@ var validReceiverStates = map[receiverState]struct{}{
 // stale-offset path if the second goroutine were scheduled late.
 var postValidatePreWriteMuHook func()
 
+// Test barrier between observing a pending cancellation and taking its stripe.
+var beforeCancelRetryHook func()
+
 // ---------------------------------------------------------------------------
 // Receiver file mapping
 // ---------------------------------------------------------------------------
@@ -82,6 +85,11 @@ type receiverFileMapping struct {
 	ChunkSize       uint32
 	LastChunkAt     time.Time
 	downloadStarted time.Time // local monotonic timing only, never persisted
+
+	// An available mapping can still owe removal of the previous run's
+	// partial. The flag is persisted with the reset and belongs to this
+	// mapping only. A replacement registration never inherits it.
+	cancelPending bool
 
 	// Retry state for chunk_request resends (stall recovery).
 	ChunkRetries int
@@ -266,9 +274,24 @@ func (m *Manager) StartDownloadRef(fileID domain.MessageRef) error {
 		return fmt.Errorf("no receiver mapping for %s", fileID.ID)
 	}
 
-	if mapping.State != receiverAvailable && mapping.State != receiverWaitingRoute {
+	if state := mapping.State; state != receiverAvailable && state != receiverWaitingRoute {
 		m.mu.Unlock()
-		return fmt.Errorf("cannot start download in state %s", mapping.State)
+		return fmt.Errorf("cannot start download in state %s", state)
+	}
+
+	// Retire the previous run's removal before reusing its path, even
+	// when the new run will first park in waiting_route.
+	if mapping.cancelPending {
+		path, gen := mapping.PartialPath, mapping.Generation
+		m.mu.Unlock()
+		if err := m.finishCancellation(fileID, path, gen); err != nil {
+			return err
+		}
+		m.mu.Lock()
+		if m.receiverMaps[fileID] != mapping || mapping.Generation != gen || mapping.State != receiverAvailable {
+			m.mu.Unlock()
+			return fmt.Errorf("receiver transfer changed before restart")
+		}
 	}
 
 	// An offline first start can resume through the sweep without ever
@@ -619,9 +642,6 @@ func (m *Manager) HandleFileDownloadedAck(
 	return CommandAccepted
 }
 
-// CancelDownload aborts an active download and resets the receiver mapping
-// to available state. The partial file is deleted from disk. The user can
-// re-initiate the download later by clicking the download button again.
 // resetReceiverToAvailableLocked puts a mapping back to "the file has been
 // announced and nothing of it is here", which is the one state a fresh
 // download may start from.
@@ -631,6 +651,11 @@ func (m *Manager) HandleFileDownloadedAck(
 // eight fields; a copy that forgot one left the next download resuming from
 // an offset whose bytes were gone. Caller holds m.mu.
 func (m *Manager) resetReceiverToAvailableLocked(mapping *receiverFileMapping) {
+	m.nextGeneration++
+	mapping.resetToAvailable(m.nextGeneration)
+}
+
+func (mapping *receiverFileMapping) resetToAvailable(generation uint64) {
 	mapping.State = receiverAvailable
 	mapping.downloadStarted = time.Time{}
 	mapping.BytesReceived = 0
@@ -647,66 +672,117 @@ func (m *Manager) resetReceiverToAvailableLocked(mapping *receiverFileMapping) {
 	mapping.ServingEpoch = 0
 	// A new generation retires every in-flight write and timer that still
 	// names the old one.
-	m.nextGeneration++
-	mapping.Generation = m.nextGeneration
+	mapping.Generation = generation
 	mapping.CompletedPath = ""
 }
 
+// CancelDownloadRef persists the reset and the obligation to erase the
+// old partial together. A failed unlink can be retried by cancelling again,
+// starting a fresh download, or the normal maintenance pass.
 func (m *Manager) CancelDownloadRef(fileID domain.MessageRef) error {
-	// The stripe FIRST, before the state is published. Resetting to available
-	// is what lets a new download start, and the .part of that new download
-	// lives at the same path as the one this cancel is about to remove — so
-	// holding the id across both is what keeps the removal from taking the new
-	// attempt's file.
 	m.mu.Lock()
-	owned, exists := m.receiverMaps[fileID]
-	if !exists {
+	owned := m.receiverMaps[fileID]
+	if owned == nil {
 		m.mu.Unlock()
 		return fmt.Errorf("no receiver mapping for %s", fileID.ID)
 	}
-	partialPath, generation := owned.PartialPath, owned.Generation
+	path, generation := owned.PartialPath, owned.Generation
+	state, retry := owned.State, owned.cancelPending
 	m.mu.Unlock()
-	release := m.lockPartialPath(partialPath)
+	if state == receiverAvailable {
+		if !retry {
+			return fmt.Errorf("cannot cancel download in state %s", state)
+		}
+		if hook := beforeCancelRetryHook; hook != nil {
+			hook()
+		}
+		// A retry queued behind a restart may only finish the old
+		// cancellation, never initiate a new one.
+		return m.finishCancellation(fileID, path, generation)
+	}
+
+	release := m.lockPartialPath(path)
 	defer release()
 	m.mu.Lock()
-	current, exists := m.receiverMaps[fileID]
-	if !exists || current.Generation != generation || current.PartialPath != partialPath {
+	mapping := m.receiverMaps[fileID]
+	if mapping != owned || mapping.Generation != generation || mapping.PartialPath != path {
 		m.mu.Unlock()
 		return fmt.Errorf("receiver transfer changed before cancellation")
 	}
-	mapping, ok := m.receiverMaps[fileID]
-	if !ok {
-		m.mu.Unlock()
-		return fmt.Errorf("no receiver mapping for %s", fileID.ID)
-	}
-
-	// Only cancel in-progress or paused downloads. Completed, failed, and
-	// waitingAck are terminal-like: in waitingAck the receiver has already
-	// sent file_downloaded and the sender may have transitioned to
-	// senderCompleted (releasing the transmit file). Resetting to available
-	// would advertise a re-download that the protocol cannot fulfill.
 	switch mapping.State {
 	case receiverDownloading, receiverVerifying, receiverWaitingRoute:
-		// Allowed — proceed with cancellation.
+		// Stage a distinct mapping without copying the live writer mutex.
+		// No observer sees it until the file replacement succeeds.
+		staged := entryToReceiverMapping(receiverMappingToEntry(mapping))
+		m.resetReceiverToAvailableLocked(staged)
+		staged.cancelPending = true
+		m.receiverMaps[fileID] = staged
+		err := m.saveMappingsLockedErr()
+		m.receiverMaps[fileID] = mapping
+		var syncErr *mappingSyncError
+		if err == nil || errors.As(err, &syncErr) {
+			mapping.resetToAvailable(staged.Generation)
+			mapping.cancelPending = true
+			// A rename followed by a failed directory sync is visible
+			// but not durable. Require a successful save before unlink.
+			m.cleanupsDirty = err != nil
+		}
+		if err != nil {
+			m.mu.Unlock()
+			return fmt.Errorf("record download cancellation: %w", err)
+		}
+		generation = mapping.Generation
 	default:
+		state := mapping.State
 		m.mu.Unlock()
-		return fmt.Errorf("cannot cancel download in state %s", mapping.State)
+		return fmt.Errorf("cannot cancel download in state %s", state)
 	}
+	m.mu.Unlock()
+	return m.finishCancellationUnderStripe(fileID, path, generation)
+}
 
-	m.resetReceiverToAvailableLocked(mapping)
-	m.saveMappingsLocked()
+func (m *Manager) finishCancellation(ref domain.MessageRef, path string, generation uint64) error {
+	release := m.lockPartialPath(path)
+	defer release()
+	return m.finishCancellationUnderStripe(ref, path, generation)
+}
+
+// Registration is serialized by the namespace lock. A deleted mapping
+// hands the same path to the message's durable cleanup, so a stale retry
+// need never infer ownership from a reused path or an available state.
+func (m *Manager) finishCancellationUnderStripe(ref domain.MessageRef, path string, generation uint64) error {
+	m.downloadNamespaceMu.Lock()
+	defer m.downloadNamespaceMu.Unlock()
+	m.mu.Lock()
+	rm := m.receiverMaps[ref]
+	if rm == nil || rm.Generation != generation || rm.PartialPath != path || rm.State != receiverAvailable || !rm.cancelPending {
+		m.mu.Unlock()
+		return nil
+	}
+	if m.cleanupsDirty {
+		if err := m.saveMappingsLockedErr(); err != nil {
+			m.mu.Unlock()
+			return fmt.Errorf("persist download cancellation before cleanup: %w", err)
+		}
+	}
 	m.mu.Unlock()
 
-	// Clean up partial file outside the lock (I/O operation), under this file
-	// id's .part stripe: the same file is written by chunk handlers, renamed by
-	// a verifier and erased by a deleted message's cleanup, and all four take
-	// this lock.
-	if err := os.Remove(partialPath); err != nil && !os.IsNotExist(err) {
-		log.Warn().Err(err).Str("path", partialPath).
-			Msg("file_transfer: remove partial file on cancel failed")
+	if err := m.eraseInDownloadDir(path); err != nil {
+		return fmt.Errorf("remove cancelled download partial: %w", err)
 	}
 
-	log.Info().Str("file_id", logID(fileID.ID)).Msg("file_transfer: download cancelled")
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.receiverMaps[ref] == rm {
+		rm.cancelPending = false
+		if err := m.saveMappingsLockedErr(); err != nil {
+			// A stale on-disk obligation must not outlive reuse of the
+			// path. Retry even if the unlink itself already succeeded.
+			rm.cancelPending = true
+			m.cleanupsDirty = true
+			return fmt.Errorf("finish download cancellation: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -1997,6 +2073,7 @@ type receiverTickActionKind int
 
 const (
 	actionRetryChunk          receiverTickActionKind = iota // re-send chunk_request
+	actionCleanupCancelled                                  // retry a cancelled partial
 	actionCleanupFailed                                     // delete partial file after max retries
 	actionRetryFileDownloaded                               // re-send file_downloaded
 	actionResume                                            // resume downloading from waitingRoute
@@ -2072,6 +2149,14 @@ func (m *Manager) refreshReceiverRoutes(peer domain.PeerIdentity, retryBefore ti
 			}
 		}
 		switch rm.State {
+
+		case receiverAvailable:
+			if rm.cancelPending {
+				actions = append(actions, receiverTickAction{
+					kind:   actionCleanupCancelled,
+					fileID: id, partialPath: rm.PartialPath, generation: rm.Generation,
+				})
+			}
 
 		// --- Active download: stall detection ---
 		case receiverDownloading:
@@ -2244,6 +2329,11 @@ func (m *Manager) executeReceiverAction(a receiverTickAction) {
 	switch a.kind {
 	case actionRetryChunk:
 		m.guardedChunkRetry(a)
+
+	case actionCleanupCancelled:
+		if err := m.finishCancellation(a.fileID, a.partialPath, a.generation); err != nil {
+			log.Warn().Err(err).Str("file_id", logID(a.fileID.ID)).Msg("file_transfer: cancelled partial cleanup pending")
+		}
 
 	case actionCleanupFailed:
 		log.Warn().Str("file_id", logID(a.fileID.ID)).Msg("file_transfer: download failed after max chunk retries")

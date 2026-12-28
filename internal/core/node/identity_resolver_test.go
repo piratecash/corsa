@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"path/filepath"
@@ -22,6 +23,34 @@ func newTestResolver(t *testing.T) (*identityResolver, *Service) {
 	store := loadIdentityIntentStore(filepath.Join(t.TempDir(), "intents.json"))
 	resolver := newIdentityResolver(svc, store, testRecordStoreNetwork)
 	return resolver, svc
+}
+
+func TestResolverReleasesOnlyItsOwnSubscriptions(t *testing.T) {
+	t.Parallel()
+	resolver, svc := newTestResolver(t)
+	bus := ebus.New()
+	t.Cleanup(bus.Shutdown)
+	svc.eventBus = bus
+	bus.Subscribe(ebus.TopicRouteTableChanged, func(ebus.RouteTableChange) {}, ebus.WithSync())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	resolver.run(ctx)
+
+	for _, tc := range []struct {
+		topic string
+		event any
+		want  int
+	}{
+		{ebus.TopicRouteTableChanged, ebus.RouteTableChange{}, 1},
+		{ebus.TopicContactAdded, ebus.ContactAddedEvent{}, 0},
+		{ebus.TopicIdentityAdded, domaintest.ID("b"), 0},
+	} {
+		delivered, dropped := bus.PublishReporting(tc.topic, tc.event)
+		if delivered != tc.want || dropped != 0 {
+			t.Errorf("%s after resolver exit: delivered=%d dropped=%d, want %d and 0", tc.topic, delivered, dropped, tc.want)
+		}
+	}
 }
 
 // TestResolverInteractiveSchedule pins the phase-1 offsets 0/1/4/12/32s and

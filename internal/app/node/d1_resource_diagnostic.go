@@ -33,7 +33,7 @@ func NewD1FindNodeResourceDiagnostic() (*App, *D1FindNodeResourceReadout, error)
 		bus.Shutdown()
 		return nil, nil, err
 	}
-	a := &App{cfg: cfg, service: service}
+	a := &App{cfg: cfg, service: service, eventBus: bus}
 	return a, &D1FindNodeResourceReadout{app: a, service: service, core: core}, nil
 }
 

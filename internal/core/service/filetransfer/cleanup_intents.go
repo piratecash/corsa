@@ -237,21 +237,18 @@ func (m *Manager) noteCleanupLocked(intent pendingCleanup) {
 // attemptCleanup runs one attempt at an intent, if no other attempt is running
 // for it. The bool says whether it ran; when it is false the caller has nothing
 // to settle, because whoever holds the attempt will settle it.
-func (m *Manager) attemptCleanup(intent pendingCleanup) (pendingCleanup, bool, bool) {
+func (m *Manager) attemptCleanup(ref domain.MessageRef) (pendingCleanup, bool, bool) {
 	m.mu.Lock()
-	claimed := m.claimCleanupLocked(intent.Ref)
-	if claimed {
-		if current, ok := m.pendingCleanups[intent.Ref]; ok {
-			// The generation of what is owed NOW, which may already include
-			// paths this caller's own intent did not name. Cloned, because from
-			// here it is read with the mutex released.
-			intent = current.clone()
-		}
-	}
-	m.mu.Unlock()
-	if !claimed {
+	// Another caller may have extended the intent and failed to persist
+	// its revision, or already retired it. Claim only the current durable
+	// snapshot. The maintenance pass retries any outstanding write first.
+	current := m.pendingCleanups[ref]
+	if current == nil || m.cleanupsDirty || !m.claimCleanupLocked(ref) {
+		m.mu.Unlock()
 		return pendingCleanup{}, false, false
 	}
+	intent := current.clone()
+	m.mu.Unlock()
 	remaining, done := m.runCleanupIntent(intent)
 	return remaining, done, true
 }

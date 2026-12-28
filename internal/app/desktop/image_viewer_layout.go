@@ -159,7 +159,7 @@ func (v *imageViewer) layout(gtx layout.Context) layout.Dimensions {
 			// Everything under an open confirmation is inert: it is still
 			// drawn, because the question is about the picture behind it, but
 			// it can neither be clicked nor reached with Tab.
-			if v.confirmDelete {
+			if v.confirmDelete != nil {
 				gtx = gtx.Disabled()
 			}
 			if compact {
@@ -168,7 +168,7 @@ func (v *imageViewer) layout(gtx layout.Context) layout.Dimensions {
 			return v.layoutWide(gtx)
 		}),
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-			if !v.confirmDelete {
+			if v.confirmDelete == nil {
 				return layout.Dimensions{}
 			}
 			return v.layoutDeleteConfirm(gtx)
@@ -196,21 +196,13 @@ func (v *imageViewer) claimFocus(gtx layout.Context) {
 // whole surface while it is up: nothing else may act on an image the user
 // has been asked a destructive question about.
 func (v *imageViewer) handleActions(gtx layout.Context) {
-	if v.confirmDelete {
-		// ONE answer per question, and the rest of the queue thrown away.
-		// A double click delivers two clicks to the same frame: the first
-		// deletes and moves the viewer to the next image, and the second
-		// would delete THAT one — a picture nobody was asked about. Left in
-		// the queue instead, it would fire the moment the confirmation is
-		// opened again.
-		if v.deleteYesBtn.Clicked(gtx) {
-			drainClicks(gtx, &v.deleteYesBtn, &v.deleteNoBtn)
+	if question := v.confirmDelete; question != nil {
+		// Consume one answer. The other events belong to these widgets
+		// alone and can never reach a later question.
+		if question.yes.Clicked(gtx) {
 			v.confirmDeleteCurrent()
-			return
-		}
-		if v.deleteNoBtn.Clicked(gtx) {
-			drainClicks(gtx, &v.deleteYesBtn, &v.deleteNoBtn)
-			v.confirmDelete = false
+		} else if question.no.Clicked(gtx) {
+			v.confirmDelete = nil
 			v.parent.invalidate()
 		}
 		return
@@ -837,8 +829,9 @@ func (v *imageViewer) layoutDeleteConfirm(gtx layout.Context) layout.Dimensions 
 			break
 		}
 		if _, ok := ev.(pointer.Event); ok {
-			v.confirmDelete = false
+			v.confirmDelete = nil
 			v.parent.invalidate()
+			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}
 	}
 
@@ -904,12 +897,12 @@ func (v *imageViewer) layoutDeleteConfirmRows(gtx layout.Context, item viewerIte
 			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return v.parent.contextMenuItem(gtx, &v.deleteYesBtn, v.parent.t("context.delete_yes"),
+			return v.parent.contextMenuItem(gtx, &v.confirmDelete.yes, v.parent.t("context.delete_yes"),
 				color.NRGBA{R: 230, G: 90, B: 90, A: 255})
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return v.parent.contextMenuItem(gtx, &v.deleteNoBtn, v.parent.t("context.delete_no"),
+			return v.parent.contextMenuItem(gtx, &v.confirmDelete.no, v.parent.t("context.delete_no"),
 				color.NRGBA{R: 245, G: 247, B: 250, A: 255})
 		}),
 	)

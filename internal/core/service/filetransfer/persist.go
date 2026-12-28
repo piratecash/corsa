@@ -53,6 +53,7 @@ type persistedTransferEntry struct {
 	PreServeState string    `json:"pre_serve_state,omitempty"`
 
 	// Receiver-specific.
+	CancelPending    bool          `json:"cancel_pending,omitempty"`
 	BytesReceived    uint64        `json:"bytes_received,omitempty"`
 	NextOffset       uint64        `json:"next_offset,omitempty"`
 	ChunkSize        uint32        `json:"chunk_size,omitempty"`
@@ -152,6 +153,7 @@ func receiverMappingToEntry(m *receiverFileMapping) persistedTransferEntry {
 	return persistedTransferEntry{
 		Ref:              &m.Ref,
 		PartialPath:      m.PartialPath,
+		CancelPending:    m.cancelPending,
 		FileID:           m.FileID,
 		FileHash:         m.FileHash,
 		FileName:         m.FileName,
@@ -207,6 +209,7 @@ func entryToReceiverMapping(e persistedTransferEntry) *receiverFileMapping {
 	rm := &receiverFileMapping{
 		Ref:               *e.Ref,
 		PartialPath:       e.PartialPath,
+		cancelPending:     e.CancelPending && receiverState(e.State) == receiverAvailable,
 		FileID:            e.FileID,
 		FileHash:          e.FileHash,
 		FileName:          e.FileName,
@@ -253,6 +256,7 @@ func (m *Manager) saveMappingsLockedErr() error {
 		return m.startupErr
 	}
 	if m.mappingsPath == "" {
+		m.cleanupsDirty = false
 		return nil
 	}
 
@@ -309,7 +313,12 @@ func (m *Manager) saveMappingsLockedErr() error {
 		Cleanups:  cleanups,
 	}
 
-	return atomicWriteJSON(m.mappingsPath, pf)
+	if err := atomicWriteJSON(m.mappingsPath, pf); err != nil {
+		return err
+	}
+	// Every save includes the entire set of cleanup revisions.
+	m.cleanupsDirty = false
+	return nil
 }
 
 // loadMappings restores persisted sender and receiver mappings from disk.
@@ -393,6 +402,9 @@ func (m *Manager) loadMappings() (activeHashes map[string]int) {
 		m.pendingCleanups[*entry.Ref] = restored
 	}
 	if len(pf.Cleanups) > 0 {
+		// The previous process might have stopped between rename and
+		// directory sync. Confirm the restored revision before unlinking.
+		m.cleanupsDirty = true
 		log.Info().Int("pending", len(pf.Cleanups)).
 			Msg("file_transfer: restored unfinished attachment erasures")
 	}
@@ -571,6 +583,11 @@ func (m *Manager) loadMappings() (activeHashes map[string]int) {
 			m.nextGeneration++
 			rm.Generation = m.nextGeneration
 			m.receiverMaps[rm.Ref] = rm
+			// A previous process may have observed a directory-sync failure
+			// after rename. Confirm durability once before any pending unlink.
+			if rm.cancelPending {
+				m.cleanupsDirty = true
+			}
 
 		default:
 			log.Warn().Str("role", entry.Role).Str("file_id", logID(string(entry.FileID))).
@@ -699,6 +716,12 @@ func (m *Manager) reconcileVerifyingOnStartup() bool {
 // Atomic JSON write
 // ---------------------------------------------------------------------------
 
+// A failed directory sync leaves the new file visible. Callers must
+// never roll memory back to an older mapping in that case.
+type mappingSyncError struct{ error }
+
+func (e *mappingSyncError) Unwrap() error { return e.error }
+
 // atomicWriteJSON marshals v to indented JSON and writes it durably: into a
 // temporary file in the same directory, flushed to the platter, then renamed
 // over the target, and the directory flushed after the rename.
@@ -739,8 +762,8 @@ func atomicWriteJSON(path string, v interface{}) error {
 	// The rename itself is a directory operation, and an unflushed directory
 	// can lose it while keeping both files — the old content back under the
 	// old name.
-	if err := syncDir(dir); err != nil {
-		return err
+	if err := syncMappingsDir(dir); err != nil {
+		return &mappingSyncError{err}
 	}
 	return nil
 }
@@ -779,6 +802,7 @@ func writeFileSynced(path string, data []byte) error {
 // ordering has to be able to make the flush fail — no portable filesystem
 // operation does it on demand.
 var syncDirectory = syncDir
+var syncMappingsDir = syncDir
 
 func syncDir(dir string) error {
 	handle, err := os.Open(dir)

@@ -1426,7 +1426,7 @@ func (m *Manager) RemoveSenderMappingRef(fileID domain.MessageRef) bool {
 	}
 
 	if releaseHash != "" {
-		if remaining, done, ran := m.attemptCleanup(intent); ran {
+		if remaining, done, ran := m.attemptCleanup(intent.Ref); ran {
 			m.mu.Lock()
 			m.settleCleanupLocked(remaining, done)
 			m.flushCleanupsLocked()
@@ -1508,64 +1508,14 @@ func (m *Manager) DeleteLocalCopyRef(fileID domain.MessageRef) error {
 	}
 	partialPath, generation := owned.PartialPath, owned.Generation
 	m.mu.Unlock()
-	release := m.lockPartialPath(partialPath)
-	defer release()
-	m.mu.Lock()
-	current, ok := m.receiverMaps[fileID]
-	if !ok || current.Generation != generation || current.PartialPath != partialPath {
-		m.mu.Unlock()
-		return ErrNoLocalCopy
+	// The combined intent can also contain this very .part path. Run it
+	// only after the state transition has released the stripe.
+	if err := m.recordLocalCopyDeletion(fileID, partialPath, generation); err != nil {
+		return err
 	}
-
-	intent := pendingCleanup{Ref: fileID, NotedAt: time.Now()}
-
-	if mapping, ok := m.receiverMaps[fileID]; ok {
-		// Exactly the two states in which a verified file is on disk — the
-		// same pair ReceiverFilePath answers for.
-		if mapping.State == receiverCompleted || mapping.State == receiverWaitingAck {
-			// Name AND hash go in beside the path: the path can be empty for
-			// a mapping persisted before the field existed, and those two are
-			// what finds the file then.
-			intent.Downloads = []pendingDownload{{
-				Path: m.backfillCompletedPath(mapping),
-				Name: mapping.FileName,
-				Hash: mapping.FileHash,
-			}}
-			// From waitingAck this also abandons the file_downloaded the
-			// receiver still owes the sender: both that send and the ack that
-			// answers it are guarded on the state, so they become no-ops. The
-			// sender reclaims its stalled serving slot on its own tick and
-			// keeps the blob, which is what the re-download needs.
-			m.resetReceiverToAvailableLocked(mapping)
-		}
-	}
-
-	if _, ok := m.senderMaps[fileID]; ok && intent.empty() {
-		// Nothing was found on the receiving side, so what this file id
-		// names here is our own transmit blob. See ErrOutgoingCopy.
-		m.mu.Unlock()
-		return ErrOutgoingCopy
-	}
-
-	if intent.empty() {
-		m.mu.Unlock()
-		return ErrNoLocalCopy
-	}
-
-	m.noteCleanupLocked(intent)
-	if err := m.saveMappingsLockedErr(); err != nil {
-		// Nothing may be erased before the record of the erasure is durable:
-		// a crash here must not leave a file nobody remembers deleting.
-		m.cleanupsDirty = true
-		m.mu.Unlock()
-		log.Error().Err(err).Str("file_id", logID(fileID.ID)).
-			Msg("file_transfer: could not record the erasure of a deleted local copy; deferring it to the maintenance tick")
-		return fmt.Errorf("record local-copy deletion: %w", err)
-	}
-	m.mu.Unlock()
 
 	erased := false
-	if remaining, done, ran := m.attemptCleanup(intent); ran {
+	if remaining, done, ran := m.attemptCleanup(fileID); ran {
 		erased = done
 		m.mu.Lock()
 		m.settleCleanupLocked(remaining, done)
@@ -1575,9 +1525,45 @@ func (m *Manager) DeleteLocalCopyRef(fileID domain.MessageRef) error {
 
 	deletionLog().Info().
 		Str("file_id", logID(fileID.ID)).
-		Bool("download_removed", len(intent.Downloads) > 0).
+		Bool("download_removed", true).
 		Bool("erased", erased).
 		Msg("file_transfer: local copy deleted, mapping kept")
+	return nil
+}
+
+func (m *Manager) recordLocalCopyDeletion(fileID domain.MessageRef, partialPath string, generation uint64) error {
+	release := m.lockPartialPath(partialPath)
+	defer release()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mapping, ok := m.receiverMaps[fileID]
+	if !ok || mapping.Generation != generation || mapping.PartialPath != partialPath {
+		return ErrNoLocalCopy
+	}
+	if _, sender := m.senderMaps[fileID]; sender {
+		return domain.ErrAmbiguousMessage
+	}
+	if mapping.State != receiverCompleted && mapping.State != receiverWaitingAck {
+		return ErrNoLocalCopy
+	}
+
+	// Older mappings may only have a name and hash. Record both before
+	// resetting the path and retiring any outstanding acknowledgement.
+	m.noteCleanupLocked(pendingCleanup{
+		Ref: fileID, NotedAt: time.Now(),
+		Downloads: []pendingDownload{{
+			Path: m.backfillCompletedPath(mapping),
+			Name: mapping.FileName,
+			Hash: mapping.FileHash,
+		}},
+	})
+	m.resetReceiverToAvailableLocked(mapping)
+	if err := m.saveMappingsLockedErr(); err != nil {
+		m.cleanupsDirty = true
+		log.Error().Err(err).Str("file_id", logID(fileID.ID)).
+			Msg("file_transfer: could not record the erasure of a deleted local copy; deferring it to the maintenance tick")
+		return fmt.Errorf("record local-copy deletion: %w", err)
+	}
 	return nil
 }
 
@@ -1682,7 +1668,7 @@ func (m *Manager) CleanupTransferByMessageRef(fileID domain.MessageRef) {
 	m.mu.Unlock()
 
 	erased := false
-	if remaining, done, ran := m.attemptCleanup(intent); ran {
+	if remaining, done, ran := m.attemptCleanup(intent.Ref); ran {
 		erased = done
 		m.mu.Lock()
 		m.settleCleanupLocked(remaining, done)
@@ -1804,7 +1790,7 @@ func (m *Manager) CleanupPeerTransfers(peer domain.PeerIdentity) {
 	settled := make([]pendingCleanup, 0, len(intents))
 	outcomes := make([]bool, 0, len(intents))
 	for _, intent := range intents {
-		remaining, done, ran := m.attemptCleanup(intent)
+		remaining, done, ran := m.attemptCleanup(intent.Ref)
 		if !ran {
 			continue
 		}

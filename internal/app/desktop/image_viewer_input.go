@@ -10,7 +10,6 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/unit"
-	"gioui.org/widget"
 )
 
 // image_viewer_input.go is everything the viewer reads: the keys that step
@@ -370,19 +369,6 @@ func absFloat(v float32) float32 {
 	return v
 }
 
-// drainClicks throws away every click still queued on these widgets.
-//
-// A Clickable hands out its clicks one at a time, so a control that acts on
-// the first one and then stops being drawn keeps the rest — and delivers
-// them, out of context, the next time it appears. For a confirmation that is
-// a destructive action nobody asked for.
-func drainClicks(gtx layout.Context, buttons ...*widget.Clickable) {
-	for _, button := range buttons {
-		for button.Clicked(gtx) {
-		}
-	}
-}
-
 // apply performs one recognised gesture on the viewer.
 func (v *imageViewer) apply(gesture viewerGesture) {
 	switch gesture.Kind {
@@ -437,7 +423,7 @@ func (v *imageViewer) readImageGestures(gtx layout.Context) {
 		if !ok {
 			continue
 		}
-		if v.confirmDelete {
+		if v.confirmDelete != nil {
 			// The question is about one image; nothing on the picture under
 			// it may move while it is up.
 			continue
