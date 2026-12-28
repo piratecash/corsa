@@ -1,0 +1,11 @@
+The following fonts are distributed under the SIL Open Font License,
+Version 1.1. The full license is included in OFL.txt.
+
+Noto Color Emoji
+Copyright 2022 Google Inc.
+
+Noto Sans Arabic
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
+
+Noto Sans CJK SC
+© 2014-2021 Adobe (http://www.adobe.com/).

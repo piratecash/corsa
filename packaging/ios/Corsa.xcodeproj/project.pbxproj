@@ -32,7 +32,7 @@
 		AA0000000000000000000004 = {isa = XCConfigurationList; buildConfigurations = (EE0000000000000000000003, EE0000000000000000000004); defaultConfigurationName = Release;};
 		AA0000000000000000000005 = {
 			isa = PBXGroup;
-			children = (BB0000000000000000000002, BB0000000000000000000003, BB0000000000000000000004, BB0000000000000000000005, BB0000000000000000000006, BB0000000000000000000007, AA0000000000000000000006);
+			children = (BB0000000000000000000002, BB0000000000000000000003, BB0000000000000000000004, BB0000000000000000000005, BB0000000000000000000006, BB0000000000000000000007, BB0000000000000000000008, BB0000000000000000000009, AA0000000000000000000006);
 			sourceTree = "<group>";
 		};
 		AA0000000000000000000006 = {isa = PBXGroup; children = (BB0000000000000000000001); name = Products; sourceTree = "<group>";};
@@ -43,9 +43,13 @@
 		BB0000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>";};
 		BB0000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Corsa.xcconfig; sourceTree = "<group>";};
 		BB0000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "build-go.sh"; sourceTree = "<group>";};
+		BB0000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text; path = FontCredits.txt; sourceTree = "<group>";};
+		BB0000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text; name = OFL.txt; path = "../../internal/app/desktop/assets/fonts/OFL.txt"; sourceTree = SOURCE_ROOT;};
 		CC0000000000000000000001 = {isa = PBXBuildFile; fileRef = BB0000000000000000000002;};
 		CC0000000000000000000002 = {isa = PBXBuildFile; fileRef = BB0000000000000000000003;};
 		CC0000000000000000000003 = {isa = PBXBuildFile; fileRef = BB0000000000000000000004;};
+		CC0000000000000000000004 = {isa = PBXBuildFile; fileRef = BB0000000000000000000008;};
+		CC0000000000000000000005 = {isa = PBXBuildFile; fileRef = BB0000000000000000000009;};
 		DD0000000000000000000001 = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -59,7 +63,7 @@
 			shellScript = "/bin/sh \"$SRCROOT/build-go.sh\"";
 		};
 		DD0000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (CC0000000000000000000001); runOnlyForDeploymentPostprocessing = 0;};
-		DD0000000000000000000003 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (CC0000000000000000000002, CC0000000000000000000003); runOnlyForDeploymentPostprocessing = 0;};
+		DD0000000000000000000003 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (CC0000000000000000000002, CC0000000000000000000003, CC0000000000000000000004, CC0000000000000000000005); runOnlyForDeploymentPostprocessing = 0;};
 		EE0000000000000000000001 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; GCC_OPTIMIZATION_LEVEL = 0;}; name = Debug;};
 		EE0000000000000000000002 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";}; name = Release;};
 		EE0000000000000000000003 = {isa = XCBuildConfiguration; baseConfigurationReference = BB0000000000000000000006; buildSettings = {}; name = Debug;};
