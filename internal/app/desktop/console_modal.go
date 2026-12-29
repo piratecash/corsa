@@ -574,10 +574,7 @@ func (c *consoleModal) shutdown() {
 // closeOverlaysForModal dismisses whatever else is open before a modal takes
 // over the window. Mirrors the block in openIdentityPanel.
 func (w *Window) closeOverlaysForModal(gtx layout.Context) {
-	w.contextMenuPeer = domain.PeerIdentity{}
-	w.showDeleteConfirm = false
-	w.showClearChatConfirm = false
-	w.showAliasEditor = false
+	w.closePeerMenu()
 	w.msgContextMsg = nil
 	// The emoji picker is non-modal and would otherwise stay open, and live,
 	// under a modal that covers it. Through its own close, not by clearing the

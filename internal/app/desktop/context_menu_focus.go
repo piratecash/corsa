@@ -367,8 +367,9 @@ func (w *Window) peerMenuItems() []event.Tag {
 		// the click handler for "Set alias" already focuses it directly.
 		return []event.Tag{&w.aliasEditor, &w.ctxMenuAliasSave, &w.ctxMenuAliasCancel}
 	}
-	items := []event.Tag{&w.ctxMenuAlias, &w.ctxMenuCopy}
-	for _, tag := range []event.Tag{w.peerMenuMarkTag(), w.peerMenuReleaseTag(), w.peerMenuBlockTag()} {
+	items := make([]event.Tag, 0, 8)
+	for _, tag := range []event.Tag{w.peerMenuReportTag(), &w.ctxMenuAlias, &w.ctxMenuCopy,
+		w.peerMenuMarkTag(), w.peerMenuReleaseTag(), w.peerMenuBlockTag()} {
 		if tag != nil {
 			items = append(items, tag)
 		}
@@ -437,6 +438,12 @@ func (w *Window) msgMenuItems() []event.Tag {
 // back rather than closing outright is what that sub-view's own Cancel item
 // does, and is what a user who opened a confirmation by accident expects.
 func (w *Window) escapePeerMenu() {
+	if w.reportConfirm != nil {
+		w.reportConfirm = nil
+		w.peerMenuFocus.reopen()
+		w.invalidate()
+		return
+	}
 	backOut := func() {
 		// The item list is mode 0 and starts at the top, same as a fresh open.
 		// Doing it here rather than leaving it to the mode check in the overlay

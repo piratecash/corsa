@@ -98,6 +98,10 @@ type Window struct {
 	compactBackBtn           widget.Clickable
 	chatIdentityButton       widget.Clickable
 	chatProtectionButton     widget.Clickable
+	peerMenuWaitUntil        time.Time
+	keyboardDismissUntil     time.Time
+	iosKeyboard              int
+	returningToList          bool
 	chatPointerReturn        *widget.Clickable
 	chatIdentityPeer         domain.PeerIdentity
 	sendButton               widget.Clickable
@@ -246,6 +250,8 @@ type Window struct {
 	contextMenuPos          image.Point
 	ctxMenuCopy             widget.Clickable
 	ctxMenuBlock            widget.Clickable
+	ctxMenuReport           widget.Clickable
+	reportConfirm           *reportConfirmation
 	chatUnblock             widget.Clickable
 	chatUnblockPeer         domain.PeerIdentity
 	blockSaveFailed         bool
@@ -1219,7 +1225,7 @@ func (w *Window) loop(window *app.Window) error {
 			// which the platform's launch URI can be read (Android).
 			w.readLaunchDeepLinkOnce(e)
 		case app.FrameEvent:
-			gtx := newWindowContext(&w.ops, e)
+			gtx := newWindowContext(&w.ops, w.applyKeyboardInset(e, iosKeyboardState()))
 			// Gio leaves Context.Locale zero and documents that it does so
 			// (layout.Context), and a zero Locale reads as left-to-right. The
 			// language on screen is this application's own choice rather than
@@ -1258,6 +1264,11 @@ func (w *Window) layout(gtx layout.Context) layout.Dimensions {
 	// removed, of a row scrolled out of the list. In a blocked chat only
 	// the unblock button is drawn in the composer's place.
 	composerTarget := w.composerFocusTarget()
+	if w.paneCompact && w.snap.ActivePeer.IsZero() {
+		// The contact list has no composer. Never raise a keyboard on
+		// return from an identity panel whose trigger has disappeared.
+		composerTarget = &w.myIdentityButton
+	}
 	if w.contextMenuPeer.IsZero() {
 		w.ctxMenuList.Position = layout.Position{}
 		w.lastCtxMenuMode = 0
@@ -1539,7 +1550,7 @@ func (w *Window) layoutWindowSurfaces(gtx layout.Context, inset layout.Inset) la
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 			gtx = w.disableUnderConsoleModal(gtx)
-			if w.identityPanelVisible || w.pqDialogOpen() {
+			if w.identityPanelVisible || w.pqDialogOpen() || w.reportConfirm != nil {
 				gtx = gtx.Disabled()
 			}
 			return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -2284,7 +2295,14 @@ func (w *Window) applyPendingAttach(msg pendingAttachMsg) {
 
 func (w *Window) handleActions(gtx layout.Context) {
 	identityWasOpen := w.identityPanelVisible
+	report := w.reportConfirm
 	w.handleBackNavigation(gtx)
+	if report != nil {
+		if w.reportConfirm == report {
+			w.handleReportConfirmation(gtx, openBrowser)
+		}
+		return
+	}
 
 	// The image viewer covers everything, the console included, so nothing
 	// below it may be read for clicks — reading a widget is what puts it in
@@ -2344,7 +2362,7 @@ func (w *Window) handleActions(gtx layout.Context) {
 	// contact list. The button is not laid out in the two-pane mode, so
 	// this never fires there.
 	for w.compactBackBtn.Clicked(gtx) {
-		w.router.DeselectPeer()
+		w.backToContactList(gtx)
 	}
 
 	// Only register input for controls that are visible in this chat.
@@ -2404,6 +2422,14 @@ func (w *Window) handleComposerActions(gtx layout.Context) {
 
 func (w *Window) handleContextMenuActions(gtx layout.Context) {
 	if w.contextMenuPeer.IsZero() {
+		return
+	}
+
+	if w.ctxMenuReport.Clicked(gtx) && w.peerMenuReportTag() != nil {
+		w.closeEmojiSurfaces(gtx)
+		w.reportConfirm = &reportConfirmation{peer: w.contextMenuPeer, list: layout.List{Axis: layout.Vertical}}
+		w.reportConfirm.focus.open(&w.ctxMenuReport)
+		w.invalidate()
 		return
 	}
 
@@ -3176,7 +3202,7 @@ func (w *Window) handleBackNavigation(gtx layout.Context) {
 			w.closeEmojiPicker(gtx)
 			w.dropEmojiToggleClicks(gtx)
 		case dismissCompactChat:
-			w.router.DeselectPeer()
+			w.backToContactList(gtx)
 		}
 	}
 }
@@ -3777,6 +3803,7 @@ func (w *Window) layoutIdentitySearchEditor(gtx layout.Context) layout.Dimension
 // The header and the list open the same menu, but return focus to the
 // originating button. Opening it from the header never selects a peer.
 func (w *Window) openPeerMenu(peer domain.PeerIdentity, pos image.Point, source *widget.Clickable) {
+	w.reportConfirm = nil
 	w.blockSaveFailed = false
 	w.contextMenuPeer = peer
 	w.contextMenuPos = pos
@@ -3803,7 +3830,7 @@ func (w *Window) layoutRecipientButton(gtx layout.Context, status service.NodeSt
 		// tracker (lastCursorPos) because card-local coordinates don't
 		// account for scroll offset and nested layout transforms.
 		openMenu := func(pos image.Point) {
-			w.openPeerMenu(fingerprint, pos, w.recipientMenuButton(fingerprint))
+			w.openPeerMenuFrom(gtx, fingerprint, pos, w.recipientMenuButton(fingerprint))
 			// Two panes: auto-select this identity so the chat appears beside
 			// the list the menu was opened from.
 			//
@@ -3860,15 +3887,8 @@ func (w *Window) layoutRecipientButton(gtx layout.Context, status service.NodeSt
 			openMenu(rc.pressCursor)
 		}
 
-		// The "⋯" button is laid out INSIDE the row's own Clickable, and Gio
-		// hands the press to both, so one tap on it produces a menu click AND a
-		// row click on the same frame. It is answered here, above the row's
-		// click, so that the row can tell a tap that asked for the menu from a
-		// tap that asked for the conversation: below, the row's handler would
-		// have run first, seen no menu, and navigated — which is what put phone
-		// users in a chat they had not opened. The button lays itself out
-		// further down; its rectangle (menuAnchorForClick) comes from the
-		// PREVIOUS frame either way.
+		// Desktop nests the dots in the row, so Gio can deliver both clicks.
+		// On phones the two targets are siblings with disjoint hit areas.
 		menuBtn := w.recipientMenuButton(fingerprint)
 		for menuBtn.Clicked(gtx) {
 			openMenu(w.menuAnchorForClick(menuBtn, gtx))
@@ -3912,7 +3932,7 @@ func (w *Window) layoutRecipientButton(gtx layout.Context, status service.NodeSt
 			bg = color.NRGBA{R: 34, G: 46, B: 62, A: 255}
 		}
 
-		return w.kit().Chip(gtx, btn, bg, 9, func(gtx layout.Context) layout.Dimensions {
+		return w.contactRowButtons(gtx, btn, menuBtn, bg, func(gtx layout.Context) layout.Dimensions {
 			// Register right-click tag inside the Clickable's clip area.
 			// Clickable only handles ButtonPrimary, so ButtonSecondary
 			// events propagate to our tag without conflict.
@@ -3965,14 +3985,13 @@ func (w *Window) layoutRecipientButton(gtx layout.Context, status service.NodeSt
 											return w.layoutContactLastOnline(gtx, status, fingerprint)
 										})
 									}),
-									layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										// "⋯" — always-available touch path to the
-										// contact menu (long-press is limited by
-										// Gio's pointer-grab threshold). Its clicks
-										// are answered above the row's own, where
-										// the ordering matters.
-										return w.menuDotsButton(gtx, menuBtn, color.NRGBA{R: 160, G: 175, B: 195, A: 255}, w.t("context.menu_button_contact"))
+										if isMobile {
+											return layout.Dimensions{}
+										}
+										return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+											return w.menuDotsButton(gtx, menuBtn, color.NRGBA{R: 160, G: 175, B: 195, A: 255}, w.t("context.menu_button_contact"))
+										})
 									}),
 								)
 							}),
@@ -7199,6 +7218,12 @@ func (w *Window) languageButton(code string) *widget.Clickable {
 }
 
 func (w *Window) layoutIdentityPanelOverlay(gtx layout.Context) layout.Dimensions {
+	if isMobile && w.waitingForKeyboardHide(gtx) {
+		if w.identityPanelFocus.drive(gtx, nil, menuNavKeys{Tab: true}) {
+			w.closeIdentityPanel()
+		}
+		return layout.Dimensions{}
+	}
 	if w.identityPanelFocus.drive(gtx, w.identityPanelItems(), menuNavKeys{Tab: true}) {
 		w.closeIdentityPanel()
 		return layout.Dimensions{}
@@ -7422,6 +7447,14 @@ func (w *Window) menuOverlayRoom(gtx layout.Context) (int, bool) {
 // layoutContextMenuOverlay renders the right-click context menu for a recipient identity.
 // It shows "Copy identity" and "Delete identity" options. Delete requires a confirmation step.
 func (w *Window) layoutContextMenuOverlay(gtx layout.Context) layout.Dimensions {
+	if w.reportConfirm != nil {
+		// Keep the menu visible, but route all input to the confirmation.
+		available := w.menuAvailableHeight(gtx)
+		if available >= gtx.Dp(menuMinUsableDp) {
+			w.drawPeerMenu(gtx.Disabled(), available, isMobile && w.peerMenuFocus.trigger == &w.chatProtectionButton)
+		}
+		return w.layoutReportConfirmation(gtx)
+	}
 	// Dismiss context menu on click outside.
 	// We draw a full-screen transparent clickable area behind the menu.
 	dismissArea := clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops)
@@ -7474,13 +7507,14 @@ func (w *Window) layoutContextMenuOverlay(gtx layout.Context) layout.Dimensions 
 		w.lastCtxMenuMode = mode
 	}
 
-	menuWidth := gtx.Dp(unit.Dp(220))
-	windowW := gtx.Constraints.Max.X
 	availH, room := w.menuOverlayRoom(gtx)
+	headerMenu := isMobile && w.peerMenuFocus.trigger == &w.chatProtectionButton
+	if isMobile && w.waitForPeerMenu(gtx) {
+		room = false
+	}
 	if !room {
-		// Too little clear height to draw even one row. The menu stays OPEN
-		// (this is a deferred draw, not a dismissal) and menuOverlayRoom has
-		// asked for the keyboard; the dismiss area above is already live.
+		// Keep the dismiss area active while waiting for the initial PQ
+		// view or for enough room above the keyboard.
 		//
 		// Escape must keep working here, or a keyboard user is stuck with a menu
 		// they cannot see and cannot dismiss. Drive with no items: the keys are
@@ -7508,6 +7542,15 @@ func (w *Window) layoutContextMenuOverlay(gtx layout.Context) layout.Dimensions 
 		// returned to, this frame, so the menu does not blink.
 	}
 
+	return w.drawPeerMenu(gtx, availH, headerMenu)
+}
+
+func (w *Window) drawPeerMenu(gtx layout.Context, availH int, headerMenu bool) layout.Dimensions {
+	windowW := gtx.Constraints.Max.X
+	menuWidth := min(windowW, gtx.Dp(220))
+	if isMobile {
+		menuWidth = msgOverlayWidth(gtx, gtx.Dp(316), windowW)
+	}
 	// Measure the menu, bounded to the usable height above the keyboard. The
 	// card wraps its rows in a scrolling List, so when the content is taller
 	// than availH it clamps to availH and scrolls (Delete / Clear chat, or an
@@ -7517,7 +7560,11 @@ func (w *Window) layoutContextMenuOverlay(gtx layout.Context) layout.Dimensions 
 	measureGTX.Constraints.Min.X = menuWidth
 	measureGTX.Constraints.Max.X = menuWidth
 	measureGTX.Constraints.Min.Y = 0
-	measureGTX.Constraints.Max.Y = availH
+	top := 0
+	if headerMenu {
+		top = mobileHeaderMenuTop(gtx, availH)
+	}
+	measureGTX.Constraints.Max.Y = availH - top
 	macro := op.Record(measureGTX.Ops)
 	dims := w.contextMenuCard(measureGTX)
 	menuCall := macro.Stop()
@@ -7534,6 +7581,12 @@ func (w *Window) layoutContextMenuOverlay(gtx layout.Context) layout.Dimensions 
 	}
 
 	x, y := placeMenu(w.contextMenuPos.X, w.contextMenuPos.Y, menuWidth, dims.Size.Y, windowW, availH)
+	if isMobile {
+		x, y = placeMsgOverlay(gtx, w.contextMenuPos, dims.Size, windowW, availH)
+		if headerMenu {
+			x, y = max(0, windowW-menuWidth-gtx.Dp(msgOverlayEdgeDp)), top
+		}
+	}
 
 	stack := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
 	menuCall.Add(gtx.Ops)
@@ -7546,6 +7599,9 @@ func (w *Window) contextMenuCard(gtx layout.Context) layout.Dimensions {
 	borderColor := color.NRGBA{R: 72, G: 85, B: 106, A: 255}
 	bgColor := color.NRGBA{R: 28, G: 34, B: 44, A: 255}
 	rr := gtx.Dp(unit.Dp(8))
+	if isMobile {
+		rr = gtx.Dp(21)
+	}
 	borderWidth := gtx.Dp(unit.Dp(1))
 
 	// Measure content to know the total size. The rows go through a vertical
@@ -7612,49 +7668,49 @@ func (w *Window) layoutContextMenuItems(gtx layout.Context) layout.Dimensions {
 		aliasLabel = w.t("context.edit_alias")
 	}
 
-	// The clear-chat row's focus target, and whether it has one at all, follow
-	// exactly the rule the row itself applies below — and the one peerMenuItems
-	// applies, which is what makes the measured spans line up with the tags
-	// focus actually visits.
-	clearTag := event.Tag(&w.ctxMenuClearChat)
+	block := w.peerMenuBlockTag()
+	beforeBlock := func(gtx layout.Context) layout.Dimensions {
+		if !isMobile || block == nil {
+			return layout.Dimensions{}
+		}
+		return w.contextMenuSeparator(gtx)
+	}
+	beforeDelete := layout.Spacer{Height: 2}.Layout
+	deleteTint := color.NRGBA{R: 230, G: 90, B: 90, A: 255}
+	if isMobile {
+		beforeDelete = w.contextMenuSeparator
+		deleteTint = color.NRGBA{R: 255, G: 112, B: 110, A: 255}
+	}
 
 	sc := &w.ctxMenuScroll
 	return sc.flex(gtx,
-		sc.row(nil, func(gtx layout.Context) layout.Dimensions {
-			return w.contextMenuHeader(gtx)
-		}),
-		sc.row(nil, w.peerMenuProtectionLines),
-		sc.row(nil, func(gtx layout.Context) layout.Dimensions {
-			return w.contextMenuSeparator(gtx)
-		}),
+		sc.row(w.peerMenuReportTag(), w.peerMenuHeader),
+		sc.row(nil, w.contextMenuSeparator),
 		sc.row(&w.ctxMenuAlias, func(gtx layout.Context) layout.Dimensions {
-			return w.contextMenuItem(gtx, &w.ctxMenuAlias, aliasLabel,
-				contextMenuItemColor())
+			return w.peerAction(gtx, &w.ctxMenuAlias, aliasLabel, contextMenuItemColor(), menuPencil)
 		}),
 		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
 		sc.row(&w.ctxMenuCopy, func(gtx layout.Context) layout.Dimensions {
-			return w.contextMenuItem(gtx, &w.ctxMenuCopy, w.t("context.copy_identity"),
-				contextMenuItemColor())
+			return w.peerAction(gtx, &w.ctxMenuCopy, w.t("context.copy_identity"), contextMenuItemColor(), menuCopy)
 		}),
 		// The protection items, each drawn and listed for focus under one
 		// rule (peerMenuMarkTag, peerMenuReleaseTag).
 		sc.row(w.peerMenuMarkTag(), w.peerMenuMarkItem),
 		sc.row(w.peerMenuReleaseTag(), w.peerMenuReleaseItem),
-		sc.row(w.peerMenuBlockTag(), w.peerMenuBlockItem),
-		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
+		sc.row(nil, beforeBlock),
+		sc.row(block, w.peerMenuBlockItem),
+		sc.row(nil, beforeDelete),
 		sc.row(&w.ctxMenuDelete, func(gtx layout.Context) layout.Dimensions {
-			return w.contextMenuItem(gtx, &w.ctxMenuDelete, w.t("context.delete_identity"),
-				color.NRGBA{R: 230, G: 90, B: 90, A: 255})
+			return w.peerAction(gtx, &w.ctxMenuDelete, w.t("context.delete_identity"), deleteTint, menuRemovePerson)
 		}),
 		sc.row(nil, layout.Spacer{Height: unit.Dp(2)}.Layout),
-		sc.row(clearTag, func(gtx layout.Context) layout.Dimensions {
+		sc.row(&w.ctxMenuClearChat, func(gtx layout.Context) layout.Dimensions {
 			// "Delete chat for both sides" (bulk wipe both sides), never
 			// dimmed: the local thread goes at once and the peer's
 			// half is scheduled until they acknowledge it, so an
 			// offline peer delays the request rather than blocking
 			// the user from erasing their own history.
-			return w.contextMenuItem(gtx, &w.ctxMenuClearChat, w.t("context.clear_chat_both"),
-				color.NRGBA{R: 230, G: 90, B: 90, A: 255})
+			return w.peerAction(gtx, &w.ctxMenuClearChat, w.t("context.clear_chat_both"), deleteTint, menuTrash)
 		}),
 	)
 }
@@ -7663,6 +7719,12 @@ func (w *Window) contextMenuHeader(gtx layout.Context) layout.Dimensions {
 	return w.contextMenuHeaderFrame(gtx, func(gtx layout.Context) layout.Dimensions {
 		label := material.Caption(w.theme, w.peerDisplayName(w.contextMenuPeer))
 		label.Color = contextMenuHeaderColor()
+		if isMobile {
+			label.TextSize = 17
+			label.Font.Weight = font.SemiBold
+			label.Color = contextMenuItemColor()
+			label.MaxLines = 2
+		}
 		return label.Layout(gtx)
 	})
 }
@@ -7845,27 +7907,14 @@ func (w *Window) contextMenuItem(gtx layout.Context, btn *widget.Clickable, labe
 	return w.contextMenuItemWithIcon(gtx, btn, label, fg, nil)
 }
 
-func (w *Window) contextMenuItemWithIcon(gtx layout.Context, btn *widget.Clickable, label string, fg color.NRGBA, icon *widget.Icon) layout.Dimensions {
+func (w *Window) contextMenuItemWithIcon(gtx layout.Context, btn *widget.Clickable, label string, fg color.NRGBA, icon layout.Widget) layout.Dimensions {
 	hoverBg := color.NRGBA{R: 42, G: 52, B: 68, A: 255}
 
 	return material.Clickable(gtx, btn, func(gtx layout.Context) layout.Dimensions {
 		if btn.Hovered() {
 			ui.Fill(gtx, hoverBg)
 		}
-		return layout.Inset{
-			Top: unit.Dp(8), Bottom: unit.Dp(8),
-			Left: unit.Dp(12), Right: unit.Dp(12),
-		}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			lbl := material.Body2(w.theme, label)
-			lbl.Color = fg
-			if icon == nil {
-				return inkAlignedLabel(gtx, lbl)
-			}
-			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(8)}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return inkAlignedLabel(gtx, lbl) }),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return ui.Icon(gtx, icon, 18, fg) }),
-			)
-		})
+		return w.menuRowContent(gtx, label, fg, icon)
 	})
 }
 
@@ -7891,14 +7940,7 @@ func (w *Window) contextMenuItemWithIcon(gtx layout.Context, btn *widget.Clickab
 // and disabled.
 func (w *Window) contextMenuItemDisabled(gtx layout.Context, label string) layout.Dimensions {
 	fg := color.NRGBA{R: 130, G: 130, B: 130, A: 255}
-	return layout.Inset{
-		Top: unit.Dp(8), Bottom: unit.Dp(8),
-		Left: unit.Dp(12), Right: unit.Dp(12),
-	}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		lbl := material.Body2(w.theme, label)
-		lbl.Color = fg
-		return inkAlignedLabel(gtx, lbl)
-	})
+	return w.menuRowContent(gtx, label, fg, nil)
 }
 
 // languageOptionRows builds the language choices. The em dash between code and

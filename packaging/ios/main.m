@@ -1,7 +1,57 @@
 #import <UIKit/UIKit.h>
+#include <stdatomic.h>
 
 // Public view controller from gioui.org/app/framework_ios.h in libCorsa.a.
 @interface GioViewController : UIViewController
+@end
+
+// Keep Gio's Metal surface at the window size. Resizing the drawable inside
+// UIKit's keyboard animation stretches the old frame across the new bounds.
+// Gio reads a single snapshot per frame: points covered, -1 hiding, 0 hidden.
+static atomic_int keyboardState;
+int corsaKeyboardState(void) {
+    return atomic_load(&keyboardState);
+}
+
+@interface CorsaViewController : GioViewController
+@end
+
+@implementation CorsaViewController
+- (void)loadView {
+    [super loadView];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    // Replace only Gio's keyboard resizing. Keep its lifecycle observers.
+    for (NSNotificationName name in @[UIKeyboardWillShowNotification,
+                                      UIKeyboardWillChangeFrameNotification,
+                                      UIKeyboardWillHideNotification]) {
+        [center removeObserver:self name:name object:nil];
+        [center addObserver:self selector:@selector(corsaKeyboardChanged:) name:name object:nil];
+    }
+    [center addObserver:self selector:@selector(corsaKeyboardChanged:) name:UIKeyboardDidHideNotification object:nil];
+    [center addObserver:self selector:@selector(corsaKeyboardChanged:) name:UIApplicationDidEnterBackgroundNotification object:nil];
+}
+
+- (void)corsaKeyboardChanged:(NSNotification *)note {
+    UIView *view = self.view;
+    if (!view.window) return;
+    int next = 0;
+    if ([note.name isEqualToString:UIKeyboardWillHideNotification]) {
+        next = -1;
+    } else if ([note.name isEqualToString:UIKeyboardWillShowNotification] ||
+               [note.name isEqualToString:UIKeyboardWillChangeFrameNotification]) {
+        CGRect end = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+        CGRect local = [view convertRect:end fromCoordinateSpace:view.window.windowScene.screen.coordinateSpace];
+        CGRect overlap = CGRectIntersection(view.bounds, local);
+        if (!CGRectIsEmpty(overlap) && CGRectGetMaxY(overlap) >= CGRectGetMaxY(view.bounds)) {
+            next = (int)ceil(CGRectGetHeight(overlap));
+        } else if (corsaKeyboardState() != 0) {
+            next = -1;
+        }
+    }
+    if (atomic_exchange(&keyboardState, next) != next) {
+        [view setNeedsLayout];
+    }
+}
 @end
 
 @interface CorsaDelegate : UIResponder <UIApplicationDelegate>
@@ -52,7 +102,7 @@ void corsaStartupFinished(const char *failure) {
 
 - (void)showStartupResult {
     if (startupFinished && !startupFailure) {
-        self.window.rootViewController = [[GioViewController alloc] init];
+        self.window.rootViewController = [[CorsaViewController alloc] init];
         for (NSURL *url in self.pendingLinks) {
             gio_onOpenURI((__bridge CFTypeRef)url.absoluteString);
         }

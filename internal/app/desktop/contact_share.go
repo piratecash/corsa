@@ -10,7 +10,6 @@ import (
 
 	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
-	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
@@ -36,9 +35,7 @@ func (w *Window) handleIdentityPanelOpen(gtx layout.Context) {
 		}
 		w.noteChatHeaderActivation(gtx, &w.chatIdentityButton)
 		w.showIdentityPanel(&w.chatIdentityButton, peer, link, qr)
-		w.touchKbd.cancelPendingShow()
-		gtx.Execute(key.FocusCmd{})
-		gtx.Execute(key.SoftKeyboardCmd{Show: false})
+		w.dismissEditorKeyboard(gtx)
 		return
 	}
 
@@ -54,6 +51,9 @@ func (w *Window) handleIdentityPanelOpen(gtx layout.Context) {
 			continue
 		}
 		w.openIdentityPanel(link, qrImage)
+		if isMobile {
+			w.dismissEditorKeyboard(gtx)
+		}
 	}
 }
 
@@ -88,10 +88,7 @@ func (w *Window) showIdentityPanel(trigger event.Tag, peer domain.PeerIdentity, 
 	w.identityPanelList.Position = layout.Position{}
 	w.identityPanelVisible = true
 	w.identityPanelFocus.open(trigger)
-	w.contextMenuPeer = domain.PeerIdentity{}
-	w.showDeleteConfirm = false
-	w.showClearChatConfirm = false
-	w.showAliasEditor = false
+	w.closePeerMenu()
 	w.msgContextMsg = nil
 	w.peerMenuFocus.abandonRestore()
 	w.msgMenuFocus.abandonRestore()

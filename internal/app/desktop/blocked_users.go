@@ -70,13 +70,22 @@ func (w *Window) peerMenuBlockItem(gtx layout.Context) layout.Dimensions {
 	if w.peerMenuBlockTag() == nil {
 		return layout.Dimensions{}
 	}
+	blocked := w.client.UserBlocks().Contains(w.contextMenuPeer)
 	label, fg, icon := w.t("block.action"), blockedTint, w.blockIcon
-	if w.client.UserBlocks().Contains(w.contextMenuPeer) {
+	if blocked {
 		label, fg, icon = w.t("block.undo"), contextMenuItemColor(), w.unlockIcon
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return w.contextMenuItemWithIcon(gtx, &w.ctxMenuBlock, label, fg, icon)
+			if isMobile {
+				if blocked {
+					return w.peerAction(gtx, &w.ctxMenuBlock, label, menuGreen, menuUnlock)
+				}
+				return w.peerAction(gtx, &w.ctxMenuBlock, label, color.NRGBA{255, 181, 100, 255}, menuHand)
+			}
+			return w.contextMenuItemWithIcon(gtx, &w.ctxMenuBlock, label, fg, func(gtx layout.Context) layout.Dimensions {
+				return ui.Icon(gtx, icon, 18, fg)
+			})
 		}),
 		layout.Rigid(w.blockErrorNotice))
 }

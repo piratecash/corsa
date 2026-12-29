@@ -46,7 +46,7 @@ func (w *Window) layoutChatHeader(gtx layout.Context, compact bool) layout.Dimen
 	// Never carry an activation across a change of active peer.
 	if w.chatProtectionButton.Clicked(gtx) && w.chatIdentityPeer == peer {
 		w.noteChatHeaderActivation(gtx, &w.chatProtectionButton)
-		w.openPeerMenu(peer, w.menuAnchorForClick(&w.chatProtectionButton, gtx), &w.chatProtectionButton)
+		w.openPeerMenuFrom(gtx, peer, w.menuAnchorForClick(&w.chatProtectionButton, gtx), &w.chatProtectionButton)
 	}
 	w.chatIdentityPeer = peer
 	name := w.peerDisplayName(peer)

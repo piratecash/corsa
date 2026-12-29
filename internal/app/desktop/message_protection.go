@@ -267,6 +267,9 @@ func (w *Window) protectionAlgorithmLabel(line algorithmLine) material.LabelStyl
 // msgOverlayWidth cuts it down on a window that cannot hold it.
 func (w *Window) msgMenuWantWidthPx(gtx layout.Context) int {
 	want := gtx.Dp(unit.Dp(msgMenuWidthDp))
+	if isMobile {
+		want = gtx.Dp(284)
+	}
 	if w.msgContextMsg == nil {
 		return want
 	}

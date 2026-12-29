@@ -4,6 +4,7 @@ package desktop
 #cgo CFLAGS: -x objective-c -fobjc-arc
 #import <UIKit/UIKit.h>
 #include <stdlib.h>
+extern int corsaKeyboardState(void);
 
 static void openLink(const char *raw) {
     NSURL *url = [NSURL URLWithString:[NSString stringWithUTF8String:raw]];
@@ -21,6 +22,10 @@ import "unsafe"
 const isAndroid = false
 
 var platformBackgroundNetwork func(enabled bool, channel, status string)
+
+func init() {
+	iosKeyboardState = func() int { return int(C.corsaKeyboardState()) }
+}
 
 func openBrowser(url string) {
 	raw := C.CString(url)

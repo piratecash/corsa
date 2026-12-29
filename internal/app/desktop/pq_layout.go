@@ -107,6 +107,7 @@ func (w *Window) handlePeerMenuPQActions(gtx layout.Context) {
 
 // closePeerMenu closes the contact menu and every sub-view of it.
 func (w *Window) closePeerMenu() {
+	w.reportConfirm = nil
 	w.contextMenuPeer = domain.PeerIdentity{}
 	w.showDeleteConfirm = false
 	w.showClearChatConfirm = false
@@ -245,11 +246,20 @@ func (w *Window) peerMenuProtectionLines(gtx layout.Context) layout.Dimensions {
 	for _, line := range lines {
 		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			label := material.Caption(w.theme, w.t(line.key, line.args...))
+			if isMobile {
+				label.TextSize = 14
+			}
 			label.Color = contextMenuItemColor()
-			if line.hint {
+			verified := isMobile && line.key == "pq.release.key_verified"
+			if line.hint || verified {
 				label.Color = contextMenuHeaderColor()
 			}
 			return layout.Inset{Top: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				if verified {
+					return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(5)}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return menuVerified.layout(gtx, 15, menuGreen) }),
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return inkAlignedLabel(gtx, label) }))
+				}
 				return inkAlignedLabel(gtx, label)
 			})
 		}))
@@ -284,7 +294,7 @@ func (w *Window) peerMenuMarkItem(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{}
 	}
 	return layout.Inset{Top: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return w.contextMenuItem(gtx, &w.pq.markItem, w.t(pqMarkItems[change]), contextMenuItemColor())
+		return w.peerAction(gtx, &w.pq.markItem, w.t(pqMarkItems[change]), contextMenuItemColor(), menuLock)
 	})
 }
 
@@ -294,7 +304,7 @@ func (w *Window) peerMenuReleaseItem(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{}
 	}
 	return layout.Inset{Top: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return w.contextMenuItem(gtx, &w.pq.releaseItem, w.t("context.pq_release"), contextMenuItemColor())
+		return w.peerAction(gtx, &w.pq.releaseItem, w.t("context.pq_release"), contextMenuItemColor(), menuUnlock)
 	})
 }
 
