@@ -62,7 +62,9 @@ ANDROID_ADAPTIVE_ICON_BACKGROUND ?= \#000000
 # MAJOR*1000000 + MINOR*1000 + BUILD (1.0.63 → 1000063), so it strictly
 # increases with every release and Android accepts each update.
 CORSA_VERSION := $(shell awk '/ClientVersionMajor =/{ma=$$3} /ClientVersionMinor =/{mi=$$3} /ClientVersionBuild =/{bu=$$3} END{printf "%d.%d.%d", ma, mi, bu}' internal/core/config/config.go)
-CORSA_BUILD := $(lastword $(subst ., ,$(CORSA_VERSION)))
+# Keep bundle metadata out of the load stand's CORSA_* environment.
+build-desktop-macos-arm64 build-desktop-macos-amd64 build-macos-protected \
+release-sign-macos release-notarize-macos: export CORSA_BUILD := $(lastword $(subst ., ,$(CORSA_VERSION)))
 ANDROID_VERSION_CODE := $(shell awk '/ClientVersionMajor =/{ma=$$3} /ClientVersionMinor =/{mi=$$3} /ClientVersionBuild =/{bu=$$3} END{printf "%d", ma*1000000+mi*1000+bu}' internal/core/config/config.go)
 # Extra gogio flags appended to every android build.
 GOGIO_EXTRA_FLAGS ?=
