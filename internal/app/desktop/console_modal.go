@@ -1655,6 +1655,20 @@ func (c *consoleModal) submitConsoleCommand() {
 	if command == "" {
 		return
 	}
+	if c.parent.needsPlayTerms() {
+		req, err := rpc.ParseConsoleInput(command)
+		if err == nil {
+			switch req.Name {
+			case "sendDm", "sendFileAnnounce", "publishglobal", "publishNotice":
+				c.parent.promptPlayTerms(func(layout.Context) {
+					if c.visible.Load() && strings.TrimSpace(c.consoleEditor.Text()) == command {
+						c.submitConsoleCommand()
+					}
+				})
+				return
+			}
+		}
+	}
 
 	c.appendCommandHistory(command)
 	c.resetHistoryNavigation()

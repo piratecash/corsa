@@ -23,6 +23,11 @@ var supportedLanguages = []languageOption{
 
 var messages = map[string]map[string]string{
 	"en": {
+		"terms.title":                         "Chat rules",
+		"terms.body":                          "Private messages in Corsa are protected by end-to-end encryption (E2EE). The developers can’t access the contents of your messages or monitor your conversations.\n\nYou are responsible for the messages and files you send.\n\nSpam, threats, harassment, hate speech and sharing illegal material are prohibited. Don’t share other people’s personal data without their consent.",
+		"terms.accept":                        "I accept the chat rules",
+		"terms.send":                          "Send",
+		"terms.error":                         "Couldn’t save your choice. Please try again.",
 		"report.action":                       "Report user",
 		"report.title":                        "Report this user?",
 		"report.body":                         "A form with the contact’s ID will open on corsa.chat. Your chat history won’t be attached.",
@@ -424,6 +429,11 @@ var messages = map[string]map[string]string{
 		"viewer.delete_confirm":                          "Delete this image from this device? The message stays in the chat, and the file can be downloaded from the peer again.",
 	},
 	"ru": {
+		"terms.title":                         "Правила общения",
+		"terms.body":                          "Личная переписка в Corsa защищена сквозным шифрованием (E2EE). Разработчики не имеют доступа к содержимому сообщений и не могут контролировать вашу переписку.\n\nКаждый пользователь самостоятельно несёт ответственность за отправляемые сообщения и файлы.\n\nЗапрещены спам, угрозы, травля, разжигание ненависти, распространение незаконных материалов и чужих персональных данных без согласия.",
+		"terms.accept":                        "Я принимаю правила общения",
+		"terms.send":                          "Отправить",
+		"terms.error":                         "Не удалось сохранить согласие. Попробуйте ещё раз.",
 		"report.action":                       "Пожаловаться",
 		"report.title":                        "Пожаловаться на пользователя?",
 		"report.body":                         "На corsa.chat откроется форма с ID контакта. История чата не прикрепляется.",
@@ -833,6 +843,11 @@ var messages = map[string]map[string]string{
 		"viewer.delete_confirm":                          "Удалить это изображение с этого устройства? Сообщение останется в чате, а файл можно будет снова скачать у собеседника.",
 	},
 	"es": {
+		"terms.title":                         "Normas del chat",
+		"terms.body":                          "Los mensajes privados en Corsa están protegidos con cifrado de extremo a extremo (E2EE). Los desarrolladores no pueden acceder al contenido de los mensajes ni supervisar tus conversaciones.\n\nEres responsable de los mensajes y archivos que envías.\n\nSe prohíben el spam, las amenazas, el acoso, la incitación al odio y la difusión de material ilegal o de datos personales de otras personas sin su consentimiento.",
+		"terms.accept":                        "Acepto las normas del chat",
+		"terms.send":                          "Enviar",
+		"terms.error":                         "No se pudo guardar tu consentimiento. Inténtalo de nuevo.",
 		"report.action":                       "Denunciar usuario",
 		"report.title":                        "¿Denunciar a este usuario?",
 		"report.body":                         "Se abrirá un formulario en corsa.chat con el ID del contacto. No se adjuntará el historial del chat.",
@@ -1234,6 +1249,11 @@ var messages = map[string]map[string]string{
 		"viewer.delete_confirm":                          "¿Eliminar esta imagen de este dispositivo? El mensaje permanece en el chat y el archivo se puede volver a descargar del par.",
 	},
 	"fr": {
+		"terms.title":                         "Règles du chat",
+		"terms.body":                          "Les conversations privées sur Corsa sont chiffrées de bout en bout (E2EE). Les développeurs ne peuvent ni accéder au contenu des messages ni surveiller vos échanges.\n\nVous êtes responsable des messages et des fichiers que vous envoyez.\n\nLe spam, les menaces, le harcèlement, l’incitation à la haine et la diffusion de contenus illégaux sont interdits. Ne partagez pas les données personnelles d’autrui sans consentement.",
+		"terms.accept":                        "J’accepte les règles du chat",
+		"terms.send":                          "Envoyer",
+		"terms.error":                         "Impossible d’enregistrer votre accord. Réessayez.",
 		"report.action":                       "Signaler cet utilisateur",
 		"report.title":                        "Signaler cet utilisateur ?",
 		"report.body":                         "Un formulaire avec l’ID du contact s’ouvrira sur corsa.chat. L’historique de la conversation ne sera pas joint.",
@@ -1635,6 +1655,11 @@ var messages = map[string]map[string]string{
 		"viewer.delete_confirm":                          "Supprimer cette image de cet appareil ? Le message reste dans la conversation et le fichier peut être téléchargé de nouveau depuis le pair.",
 	},
 	"ar": {
+		"terms.title":                         "قواعد المحادثة",
+		"terms.body":                          "يحمي التشفير من طرف إلى طرف (E2EE) محادثاتك الخاصة في Corsa. لا يستطيع المطوّرون الاطّلاع على محتوى رسائلك أو مراقبة محادثاتك.\n\nيتحمّل كل مستخدم مسؤولية الرسائل والملفات التي يرسلها.\n\nتُحظر الرسائل المزعجة والتهديدات والتنمّر والتحريض على الكراهية ونشر مواد غير قانونية أو مشاركة بيانات الآخرين الشخصية دون موافقتهم.",
+		"terms.accept":                        "أوافق على قواعد المحادثة",
+		"terms.send":                          "إرسال",
+		"terms.error":                         "تعذّر حفظ موافقتك. حاول مرة أخرى.",
 		"report.action":                       "الإبلاغ عن المستخدم",
 		"report.title":                        "هل تريد الإبلاغ عن هذا المستخدم؟",
 		"report.body":                         "سيُفتح نموذج على corsa.chat يتضمّن معرّف جهة الاتصال. لن يُرفق سجل المحادثة.",
@@ -2052,6 +2077,11 @@ var messages = map[string]map[string]string{
 		"viewer.delete_confirm":                          "حذف هذه الصورة من هذا الجهاز؟ ستبقى الرسالة في المحادثة، ويمكن تنزيل الملف من الطرف الآخر مرة أخرى.",
 	},
 	"zh": {
+		"terms.title":                         "聊天规则",
+		"terms.body":                          "Corsa 的私人聊天采用端到端加密（E2EE）。开发者无法读取消息内容，也无法监控你的私人聊天。\n\n每位用户都应对自己发送的消息和文件负责。\n\n禁止发送垃圾信息、威胁或骚扰他人、煽动仇恨、传播非法材料或未经他人同意分享其个人信息。",
+		"terms.accept":                        "我接受聊天规则",
+		"terms.send":                          "发送",
+		"terms.error":                         "无法保存你的同意记录，请重试。",
 		"report.action":                       "举报用户",
 		"report.title":                        "举报此用户？",
 		"report.body":                         "将在 corsa.chat 上打开已填入联系人 ID 的表单。不会附加聊天记录。",

@@ -315,10 +315,16 @@ android-extra-jars: build-dirs
 	done
 	@echo "staged Android JNI jars in $(ANDROID_EXTRA_JARS_DIR)"
 
+# Test the Google Play chat rules alongside the regular app, with a separate
+# Android profile and a debug signature. Never reuse the store AAR here.
+build-android-google: override ANDROID_APPID = chat.corsa.app.test
+build-android-google: override GOGIO_EXTRA_FLAGS += -tags corsaplay
+build-android-google: ANDROID_GIO_ARCHIVE = $(abspath $(DIST_DIR)/corsa-android-test.aar)
+
 # Incremental APK packaging can leave large gaps when libgio.so changes.
 # Clean the Gradle app outputs before each APK, keeping the AAR and Go caches.
-.PHONY: build-android
-build-android: build-dirs check-android-minsdk android-extra-jars
+.PHONY: build-android build-android-google
+build-android build-android-google: build-dirs check-android-minsdk android-extra-jars
 	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(GOGIO) -target android -buildmode archive -minsdk $(ANDROID_MINSDK) -targetsdk $(ANDROID_TARGETSDK) -appid $(ANDROID_APPID) $(GOGIO_EXTRA_FLAGS) -o $(ANDROID_GIO_ARCHIVE) ./cmd/corsa-android
 	cd $(ANDROID_GRADLE_DIR) && env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(ANDROID_GRADLE) :app:clean :app:assembleDebug $(ANDROID_GRADLE_ARGS)
 	cp $(ANDROID_GRADLE_DIR)/app/build/outputs/apk/debug/app-debug.apk $(DIST_DIR)/corsa-android.apk
@@ -355,13 +361,16 @@ build-android-release: release-check build-dirs check-android-minsdk check-andro
 	@"$(ANDROID_BUILD_TOOLS_DIR)apksigner" verify "$(DIST_DIR)/corsa-android-release.apk" && echo "release apk signature verified"
 
 # build-android-aab produces a release-signed Android App Bundle for
-# store upload. Gradle builds the unsigned bundle and jarsigner signs it
+# Google Play. The local build-android-google APK uses the same chat rules.
+# Gradle builds the unsigned bundle and jarsigner signs it
 # with the release key, password via environment
 # (-storepass:env). jarsigner needs the key alias — ANDROID_KEY_ALIAS.
 .PHONY: build-android-aab
+# Keep the Play code out of the default AAR consumed by direct Gradle builds.
+build-android-aab: ANDROID_GIO_ARCHIVE = $(abspath $(DIST_DIR)/corsa-android-play.aar)
 build-android-aab: release-check build-dirs check-android-minsdk check-android-keystore android-extra-jars
 	@[ -n "$$ANDROID_KEY_ALIAS" ] || { echo "ANDROID_KEY_ALIAS is not set (jarsigner needs the key alias for AAB signing)"; exit 1; }
-	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(GOGIO) -target android -buildmode archive -minsdk $(ANDROID_MINSDK) -targetsdk $(ANDROID_TARGETSDK) -appid $(ANDROID_APPID) $(GOGIO_EXTRA_FLAGS) -o $(ANDROID_GIO_ARCHIVE) ./cmd/corsa-android
+	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(GOGIO) -target android -buildmode archive -minsdk $(ANDROID_MINSDK) -targetsdk $(ANDROID_TARGETSDK) -appid $(ANDROID_APPID) $(GOGIO_EXTRA_FLAGS) -tags corsaplay -o $(ANDROID_GIO_ARCHIVE) ./cmd/corsa-android
 	cd $(ANDROID_GRADLE_DIR) && env -u ANDROID_KEYSTORE_PASS -u ANDROID_KEYSTORE_PASS_FILE $(ANDROID_GRADLE) :app:bundleRelease $(ANDROID_GRADLE_ARGS)
 	cp $(ANDROID_GRADLE_DIR)/app/build/outputs/bundle/release/app-release.aab $(DIST_DIR)/corsa-android.aab
 	@echo "signing AAB with $(ANDROID_KEYSTORE) (jarsigner, password via env)"

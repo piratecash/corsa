@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,6 +66,8 @@ type Window struct {
 	cmdTable       *rpc.CommandTable
 	runtime        *NodeRuntime
 	prefs          *Preferences
+	googlePlay     bool
+	playTerms      *playTermsDialog
 	theme          *material.Theme
 	ops            op.Ops
 
@@ -798,6 +801,7 @@ func NewWindow(client *service.DesktopClient, router *service.DMRouter, eventBus
 		cmdTable:                 cmdTable,
 		runtime:                  runtime,
 		prefs:                    prefs,
+		googlePlay:               googlePlayBuild,
 		backgroundNetwork:        platformBackgroundNetwork,
 		theme:                    theme,
 		language:                 language,
@@ -1431,7 +1435,7 @@ func (w *Window) layout(gtx layout.Context) layout.Dimensions {
 
 	// Not while the console covers it: the reply row's Cancel is a background
 	// widget, and reading its clicks would put it in the focus traversal.
-	if !w.consoleModalVisible() && !w.identityPanelVisible {
+	if !w.consoleModalVisible() && !w.identityPanelVisible && w.playTerms == nil {
 		w.handleReplyContextClicks(gtx)
 	}
 	w.handlePendingActions()
@@ -1480,7 +1484,7 @@ func (w *Window) layout(gtx layout.Context) layout.Dimensions {
 	focusComposer, raiseKeyboard := consumeComposerFocus(w.focusComposerPending, w.composerKeyboardPending, w.contextMenuOpen())
 	w.focusComposerPending = false
 	w.composerKeyboardPending = false
-	if focusComposer && !w.identityPanelVisible && !w.client.UserBlocks().Contains(w.snap.ActivePeer) {
+	if focusComposer && w.playTerms == nil && !w.identityPanelVisible && !w.client.UserBlocks().Contains(w.snap.ActivePeer) {
 		w.touchKbd.noteExplicitEditorFocus()
 		gtx.Execute(key.FocusCmd{Tag: &w.messageEditor})
 		if raiseKeyboard {
@@ -1512,8 +1516,12 @@ func (w *Window) layout(gtx layout.Context) layout.Dimensions {
 	// and is laid out with input disabled while it is up.
 	dims := layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
+			if w.playTerms != nil {
+				gtx = gtx.Disabled()
+			}
 			return w.layoutWindowSurfaces(w.disableUnderImageViewer(gtx), inset)
 		}),
+		layout.Stacked(w.layoutPlayTerms),
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 			if !w.imageViewerVisible() {
 				return layout.Dimensions{}
@@ -2148,6 +2156,14 @@ func (w *Window) retryFailedSends(peer domain.PeerIdentity) {
 	if len(retrying) == 0 {
 		return
 	}
+	if w.needsPlayTerms() {
+		w.promptPlayTerms(func(layout.Context) {
+			if shown, _ := w.shownFailedPrefix(peer); w.snap.ActivePeer == peer && slices.Equal(shown, retrying) {
+				w.retryFailedSends(peer)
+			}
+		})
+		return
+	}
 	// Retry is the user pressing send again: the end is shown at the press,
 	// as for the composer (triggerSend), not when the send RPC answers.
 	w.showConversationEnd()
@@ -2294,6 +2310,13 @@ func (w *Window) applyPendingAttach(msg pendingAttachMsg) {
 }
 
 func (w *Window) handleActions(gtx layout.Context) {
+	if d := w.playTerms; d != nil {
+		w.handleBackNavigation(gtx)
+		if w.playTerms == d {
+			w.handlePlayTerms(gtx, d)
+		}
+		return
+	}
 	identityWasOpen := w.identityPanelVisible
 	report := w.reportConfirm
 	w.handleBackNavigation(gtx)
@@ -2677,7 +2700,25 @@ func (w *Window) triggerSend(gtx layout.Context) {
 		return
 	}
 
-	// File attachment takes priority: if a file is attached, send file_announce DM.
+	body := strings.TrimSpace(w.messageEditor.Text())
+	if w.attachedFile == "" {
+		if body == "" {
+			return
+		}
+		// Importing a contact link does not send anything.
+		if contactlink.IsContactLink(body) {
+			if w.importContactLink(body) {
+				w.messageEditor.SetText("")
+			}
+			return
+		}
+	}
+	if w.needsPlayTerms() {
+		if !to.IsZero() {
+			w.promptComposerTerms()
+		}
+		return
+	}
 	if w.attachedFile != "" {
 		// At the press, as for text below.
 		w.showConversationEnd()
@@ -2685,18 +2726,6 @@ func (w *Window) triggerSend(gtx layout.Context) {
 		return
 	}
 
-	body := strings.TrimSpace(w.messageEditor.Text())
-	if body == "" {
-		return
-	}
-	// A corsa: link in the composer is a contact hand-over, not a message:
-	// import it (§4.8) instead of sending the keys as chat text.
-	if contactlink.IsContactLink(body) {
-		if w.importContactLink(body) {
-			w.messageEditor.SetText("")
-		}
-		return
-	}
 	outgoing := domain.OutgoingDM{Body: body, FromComposer: true, ComposerEpoch: w.peerForgetEpoch[to]}
 	if w.replyToMsg != nil {
 		outgoing.ReplyTo = domain.MessageID(w.replyToMsg.ID)
@@ -3123,6 +3152,7 @@ type navigationDismissTarget uint8
 const (
 	dismissNothing navigationDismissTarget = iota
 	dismissImageViewer
+	dismissPlayTerms
 	dismissConsoleModal
 	dismissIdentityPanel
 	dismissMessageMenu
@@ -3138,6 +3168,8 @@ func (w *Window) topNavigationDismissTarget(gtx layout.Context) navigationDismis
 	switch {
 	case w.imageViewerVisible():
 		return dismissImageViewer
+	case w.playTerms != nil:
+		return dismissPlayTerms
 	case w.consoleModalVisible():
 		return dismissConsoleModal
 	case w.identityPanelVisible:
@@ -3190,6 +3222,9 @@ func (w *Window) handleBackNavigation(gtx layout.Context) {
 		switch w.topNavigationDismissTarget(gtx) {
 		case dismissImageViewer:
 			w.escapeImageViewer()
+		case dismissPlayTerms:
+			w.dismissPlayTerms()
+			return
 		case dismissConsoleModal:
 			w.escapeConsoleModal(gtx)
 		case dismissIdentityPanel:

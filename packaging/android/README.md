@@ -19,6 +19,23 @@ Gradle properties. Update the official packager with
 are pinned independently by `gradle/wrapper/gradle-wrapper.properties` and the
 root `build.gradle`.
 
+## Google Play chat rules
+
+Run `make build-android-google` to test the rules locally. Like `make build-android`,
+it writes `dist/corsa-android.apk` and displays **Corsa** on the device.
+Each build replaces the previous APK at that path. The test build uses its
+own package (`chat.corsa.app.test`) and profile so it can run alongside the
+regular app. The target does not upload anything.
+
+Both this test APK and the signed bundle from `make build-android-aab` use the
+Go build tag `corsaplay`. They use separate AAR files. The ordinary APK targets
+omit the tag, which has no effect outside Android.
+
+The first attempt to send a message or attachment opens the chat rules.
+The user must check the box and tap Send. Cancel and Android Back keep the
+draft. The accepted rules version is stored in the local profile preferences.
+Change `playTermsVersion` when a revision needs fresh consent.
+
 ## JNI classes gogio does not package
 
 `gogio -buildmode archive` compiles the Java of `gioui.org/app` alone. It

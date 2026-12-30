@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gioui.org/layout"
 	"gioui.org/widget"
 
 	"github.com/rs/zerolog/log"
@@ -320,6 +321,14 @@ func (w *Window) openSendWithoutLayerDialog(action pqMessageAction, message serv
 
 // confirmSendWithoutLayer carries out the confirmed dialog.
 func (w *Window) confirmSendWithoutLayer(dialog sendWithoutLayerDialog) {
+	if w.needsPlayTerms() {
+		w.promptPlayTerms(func(layout.Context) {
+			if w.snap.ActivePeer == dialog.peer {
+				w.confirmSendWithoutLayer(dialog)
+			}
+		})
+		return
+	}
 	success := w.t("status.pq.sent_without")
 	if dialog.action == pqResendWithoutLayer {
 		resender := w.pqResender()
