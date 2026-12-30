@@ -4,6 +4,7 @@ import (
 	"image"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 
@@ -95,8 +96,12 @@ func TestSettingsTabDrawsTheLanguageLookupAndTheConsentBox(t *testing.T) {
 	if len(buttons) != 3 {
 		t.Fatalf("the closed tab laid out %d buttons, want the language lookup, privacy and advanced pin actions", len(buttons))
 	}
-	if boxes := settingsCheckboxCount(router); boxes != 1 {
-		t.Fatalf("the tab laid out %d checkboxes, want exactly the consent box", boxes)
+	want := 0
+	if githubReleaseChecks {
+		want = 1
+	}
+	if boxes := settingsCheckboxCount(router); boxes != want {
+		t.Fatalf("settings has %d checkboxes, want %d", boxes, want)
 	}
 }
 
@@ -109,10 +114,10 @@ func TestTheLanguageLookupOpensAndClosesOnAPick(t *testing.T) {
 
 	const size = 390
 	router := new(input.Router)
-	buttons := settingsTabFrame(t, w, router, image.Pt(size, 900))
-	press(router, centreOf(buttons[0]))
+	closed := settingsTabFrame(t, w, router, image.Pt(size, 900))
+	press(router, centreOf(closed[0]))
 
-	buttons = settingsTabFrame(t, w, router, image.Pt(size, 900))
+	buttons := settingsTabFrame(t, w, router, image.Pt(size, 900))
 	if !w.consoleModal.languageMenuOpen {
 		t.Fatal("clicking the lookup did not open it")
 	}
@@ -121,12 +126,24 @@ func TestTheLanguageLookupOpensAndClosesOnAPick(t *testing.T) {
 		t.Fatalf("the open lookup laid out %d buttons, want %d", len(buttons), want)
 	}
 
+	// Underlying settings (including Privacy on store builds) can share
+	// the rows' Y positions. Only the newly added buttons belong to the menu.
+	var rows []image.Rectangle
+	for _, button := range buttons {
+		if !slices.Contains(closed, button) {
+			rows = append(rows, button)
+		}
+	}
+	if len(rows) != len(supportedLanguages) {
+		t.Fatalf("language menu has %d rows, want %d", len(rows), len(supportedLanguages))
+	}
+
 	// The rows hang UNDER the button and HUG it. Both halves matter: a card
 	// that floats away from its button stops looking like it belongs to it,
 	// and that is exactly what a mis-reconstructed anchor produces — the
 	// failure the old header menu had with a hard-coded offset.
 	lookup := buttons[0]
-	first := buttons[1]
+	first := rows[0]
 	if first.Min.Y < lookup.Max.Y {
 		t.Fatalf("the first row starts at y=%d, above the lookup's bottom edge at %d", first.Min.Y, lookup.Max.Y)
 	}
@@ -140,7 +157,7 @@ func TestTheLanguageLookupOpensAndClosesOnAPick(t *testing.T) {
 	}
 
 	// Second row: RU, in supportedLanguages order.
-	press(router, centreOf(buttons[2]))
+	press(router, centreOf(rows[1]))
 	buttons = settingsTabFrame(t, w, router, image.Pt(size, 900))
 
 	if w.language != "ru" {
@@ -320,8 +337,32 @@ func TestConsentBoxReflectsThePreference(t *testing.T) {
 	}
 
 	w.prefs.CheckGitHubReleases = true
-	if !w.releaseCheckEnabled() {
-		t.Fatal("the box does not follow the preference")
+	if w.releaseCheckEnabled() != githubReleaseChecks {
+		t.Fatal("saved GitHub preference applied on the wrong build")
+	}
+}
+
+func TestStoreSettingsIgnoreExistingGitHubConsent(t *testing.T) {
+	if githubReleaseChecks {
+		t.Skip("store builds only")
+	}
+	w := newConsoleModalTestWindow(t)
+	w.prefs = &Preferences{path: filepath.Join(t.TempDir(), "prefs.json"), CheckGitHubReleases: true}
+	openConsoleForTest(w)
+	w.consoleModal.selectTab(consoleTabSettings)
+	w.consoleModal.updateCheckToggle.Click()
+	w.consoleModal.updateCheckNow.Click()
+	var router input.Router
+	settingsTabFrame(t, w, &router, image.Pt(390, 900))
+	for _, node := range router.AppendSemantics(nil) {
+		switch node.Desc.Label {
+		case w.t("settings.updates"), w.t("settings.check_github"), w.t("settings.check_github_note"), w.t("settings.check_now"):
+			t.Fatalf("unexpected store setting %q", node.Desc.Label)
+		}
+	}
+	w.setReleaseCheckEnabled(false)
+	if w.releaseCheckEnabled() || !w.prefs.CheckGitHubReleases {
+		t.Fatal("store build used or rewrote the existing GitHub preference")
 	}
 }
 
@@ -329,6 +370,9 @@ func TestConsentBoxReflectsThePreference(t *testing.T) {
 // Window.handleActions, so this is also what proves the Settings controls are
 // drained from the console's own handler rather than the window's.
 func TestClickingTheConsentBoxRecordsConsent(t *testing.T) {
+	if !githubReleaseChecks {
+		t.Skip("no GitHub consent box on store builds")
+	}
 	var router input.Router
 	w := newConsoleModalTestWindow(t)
 	w.prefs = &Preferences{path: filepath.Join(t.TempDir(), "prefs.json")}
@@ -401,9 +445,12 @@ func TestTheCheckNowButtonAppearsOnlyWithConsent(t *testing.T) {
 	w.prefs.CheckGitHubReleases = true
 	withConsent := countButtons()
 
-	if withConsent != withoutConsent+1 {
-		t.Fatalf("consent changed the button count from %d to %d, want exactly one more (Check now)",
-			withoutConsent, withConsent)
+	want := withoutConsent
+	if githubReleaseChecks {
+		want++
+	}
+	if withConsent != want {
+		t.Fatalf("settings buttons with consent = %d, want %d", withConsent, want)
 	}
 
 	// And with no checker at all — an unparsable running version, see

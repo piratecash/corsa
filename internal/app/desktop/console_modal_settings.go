@@ -79,13 +79,13 @@ func (c *consoleModal) handleSettingsActions(gtx layout.Context) {
 	for c.backgroundNetworkToggle.Clicked(gtx) {
 		c.parent.toggleBackgroundNetwork()
 	}
-	for c.updateCheckToggle.Clicked(gtx) {
+	for githubReleaseChecks && c.updateCheckToggle.Clicked(gtx) {
 		c.parent.setReleaseCheckEnabled(!c.parent.releaseCheckEnabled())
 	}
 	for c.privacyButton.Clicked(gtx) {
 		openBrowser(privacyPolicyURL(c.parent.language))
 	}
-	for c.updateCheckNow.Clicked(gtx) {
+	for githubReleaseChecks && c.updateCheckNow.Clicked(gtx) {
 		c.parent.releaseCheckNow()
 	}
 }
@@ -147,7 +147,10 @@ func (c *consoleModal) layoutSettingsSections(gtx layout.Context) layout.Dimensi
 	if c.parent.backgroundNetwork != nil {
 		sections = append(sections, gap, layout.Rigid(c.layoutBackgroundNetwork))
 	}
-	sections = append(sections, gap, layout.Rigid(c.layoutReleaseCheckSection), gap, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+	if githubReleaseChecks {
+		sections = append(sections, gap, layout.Rigid(c.layoutReleaseCheckSection))
+	}
+	sections = append(sections, gap, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		return c.layoutSettingsAction(gtx, &c.privacyButton, c.parent.t("settings.privacy"))
 	}), gap, layout.Rigid(c.layoutBlockedUsers), gap, layout.Rigid(c.layoutIdentityPinSettings))
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, sections...)

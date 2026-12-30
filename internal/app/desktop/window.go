@@ -180,8 +180,8 @@ type Window struct {
 	// control at all.
 	languageOptions map[string]*widget.Clickable
 	// releaseChecker asks GitHub which release is the newest, when the user
-	// has consented (Preferences.CheckGitHubReleases). Nil in tests that build
-	// a Window by literal, so every path through it is nil-guarded.
+	// has consented (Preferences.CheckGitHubReleases). Nil on Google Play
+	// and iOS, and in tests that build a Window by literal.
 	releaseChecker *updatecheck.Checker
 	shutdown       func()
 	shutdownOnce   sync.Once
@@ -870,7 +870,7 @@ func NewWindow(client *service.DesktopClient, router *service.DMRouter, eventBus
 	// so a second signal while one is pending would ask for nothing new.
 	w.deepLinkWake = make(chan struct{}, 1)
 
-	// The release checker is built whether or not the preference is on — a
+	// Where supported, the checker is built even with the preference off — a
 	// disabled one sends nothing — so the Settings tab always has a state to
 	// report. Enable restores the stored consent WITHOUT asking for a check:
 	// the first one waits out the start delay, which is what keeps the request
@@ -2381,9 +2381,7 @@ func (w *Window) handleActions(gtx layout.Context) {
 
 	w.handleEmojiEscapeNavigation(gtx)
 
-	for w.updateButton.Clicked(gtx) {
-		openBrowser(releasesPageURL)
-	}
+	w.handleUpdateButton(gtx, openBrowser)
 
 	// Compact (single-pane) layout only: return from an open chat to the
 	// contact list. The button is not laid out in the two-pane mode, so
@@ -7215,17 +7213,10 @@ func (w *Window) layoutUpdateBadge(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-// updateAvailable is the badge's question, answered by EITHER source.
-//
-// The two are independent and neither subsumes the other. The peer signal
-// needs several peers running a newer build before it concludes anything, so
-// it says nothing to the first user to fall behind and nothing at all to a
-// node with no peers; the release check answers immediately but only for a
-// user who consented to it. An OR is therefore the whole of the policy — there
-// is no ranking to make between them, and adding the release check does not
-// weaken the peer signal in any case.
+// Play uses only the peer signal. Other builds with an update destination
+// can also learn about a new version from the optional GitHub check.
 func (w *Window) updateAvailable() bool {
-	return w.nodeUpdateAvailable() || w.releaseUpdateAvailable()
+	return updatePageURL() != "" && (w.nodeUpdateAvailable() || w.releaseUpdateAvailable())
 }
 
 // nodeUpdateAvailable returns the node-computed update_available signal.
@@ -7241,7 +7232,7 @@ func (w *Window) nodeUpdateAvailable() bool {
 // releaseUpdateAvailable returns the GitHub release check's signal: false
 // unless the user consented AND a completed check found a newer release.
 func (w *Window) releaseUpdateAvailable() bool {
-	return w.releaseChecker != nil && w.releaseChecker.UpdateAvailable()
+	return githubReleaseChecks && w.releaseChecker != nil && w.releaseChecker.UpdateAvailable()
 }
 
 // openBrowser, openFile and revealFileInDir are platform-selected:

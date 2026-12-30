@@ -363,7 +363,9 @@ func RunWithStartup(stage func(string)) error {
 	// which is the default — see internal/core/updatecheck. It is started
 	// here, alongside the other ctx-bound workers, and only here: a headless
 	// node (cmd/corsa-node) has no user to consent and never gets one.
-	shutdown.workers.Go(func() { window.RunReleaseChecker(ctx) })
+	if githubReleaseChecks && window.releaseChecker != nil {
+		shutdown.workers.Go(func() { window.RunReleaseChecker(ctx) })
+	}
 
 	shutdown.drainUI = window.drainUIOps
 	window.SetShutdown(shutdown.run)

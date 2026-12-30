@@ -2,7 +2,9 @@ package desktop
 
 import (
 	"context"
+	"runtime"
 
+	"gioui.org/layout"
 	"github.com/rs/zerolog/log"
 
 	"github.com/piratecash/corsa/internal/core/config"
@@ -18,10 +20,28 @@ import (
 // nothing under cmd/corsa-node reaches this package — the peer-based version
 // policy remains its only update signal, exactly as before.
 
-// releasesPageURL is where the update badge sends the user. The tag listing the
-// check reads is a different endpoint (updatecheck.DefaultTagsURL); this one is
-// for a human.
-const releasesPageURL = "https://github.com/piratecash/corsa/releases"
+// Store builds ignore consent saved by a previous non-store installation.
+const githubReleaseChecks = !googlePlayBuild && runtime.GOOS != "ios"
+
+func updatePageURL() string {
+	switch {
+	case googlePlayBuild:
+		// The test APK has its own package, but only the production package
+		// has a Play listing. No request is made until the user taps the badge.
+		return "https://play.google.com/store/apps/details?id=chat.corsa.app"
+	case githubReleaseChecks:
+		return "https://github.com/piratecash/corsa/releases"
+	default:
+		return "" // iOS updates are managed by the App Store.
+	}
+}
+
+func (w *Window) handleUpdateButton(gtx layout.Context, open func(string)) {
+	url := updatePageURL()
+	for url != "" && w.updateButton.Clicked(gtx) {
+		open(url)
+	}
+}
 
 // newReleaseChecker builds the checker, already carrying the running version to
 // compare against. onResult is asked for a frame after each completed check.
@@ -30,11 +50,14 @@ const releasesPageURL = "https://github.com/piratecash/corsa/releases"
 // only thing it needs: handing a component the whole window is how a component
 // ends up reaching state nobody expected it to.
 //
-// The checker is constructed whether or not the preference is on: a checker
+// Where supported, the checker is built even with the preference off: a checker
 // that exists but is disabled sends nothing (see updatecheck.Checker), and
 // building it lazily on the first tick would leave the Settings tab with no
 // state to report.
 func newReleaseChecker(onResult func()) *updatecheck.Checker {
+	if !githubReleaseChecks {
+		return nil
+	}
 	local, err := domain.ParseReleaseVersion(config.CorsaVersion)
 	if err != nil {
 		// The running version is a compile-time constant, and
@@ -70,7 +93,7 @@ func (w *Window) RunReleaseChecker(ctx context.Context) {
 // for it: the checkbox reads this rather than keeping a copy that could drift
 // from what the checker is actually doing.
 func (w *Window) releaseCheckEnabled() bool {
-	return w.prefs != nil && w.prefs.CheckGitHubReleases
+	return githubReleaseChecks && w.prefs != nil && w.prefs.CheckGitHubReleases
 }
 
 // setReleaseCheckEnabled records the consent and applies it.
@@ -88,6 +111,9 @@ func (w *Window) releaseCheckEnabled() bool {
 //     the write that failed, not something to compound by leaving the checker
 //     running now.
 func (w *Window) setReleaseCheckEnabled(enabled bool) {
+	if !githubReleaseChecks {
+		return
+	}
 	defer w.invalidate()
 
 	if w.prefs != nil {

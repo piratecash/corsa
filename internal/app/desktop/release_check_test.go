@@ -7,6 +7,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -76,10 +77,40 @@ func attachReleaseChecker(t *testing.T, w *Window, published domain.ReleaseVersi
 	}
 }
 
-// The badge answers to EITHER source. Neither subsumes the other: the peer
-// signal needs several peers on a newer build before it concludes anything and
-// says nothing at all to a node with no peers, while the release check answers
-// at once but only for a user who opted in.
+// Capture the user's click locally. No platform browser or store is launched.
+func TestUpdateButtonDestination(t *testing.T) {
+	w := newIdentityLayoutTestWindow(t)
+	want := "https://github.com/piratecash/corsa/releases"
+	switch {
+	case googlePlayBuild:
+		want = "https://play.google.com/store/apps/details?id=chat.corsa.app"
+	case runtime.GOOS == "ios":
+		want = ""
+	}
+	var opened []string
+	click := func() {
+		w.handleUpdateButton(layout.Context{Ops: new(op.Ops)}, func(url string) {
+			opened = append(opened, url)
+		})
+	}
+	w.snap.NodeStatus.AggregateStatus = &service.AggregateStatus{UpdateAvailable: true}
+	click()
+	if len(opened) != 0 {
+		t.Fatal("an update signal opened a URL without a click")
+	}
+	w.updateButton.Click()
+	click()
+	if want == "" {
+		if len(opened) != 0 {
+			t.Fatalf("iOS opened %v", opened)
+		}
+		return
+	}
+	if len(opened) != 1 || opened[0] != want {
+		t.Fatalf("update opened %v, want %q", opened, want)
+	}
+}
+
 func TestUpdateBadgeReadsBothSources(t *testing.T) {
 	t.Run("neither source", func(t *testing.T) {
 		w := newIdentityLayoutTestWindow(t)
@@ -91,8 +122,8 @@ func TestUpdateBadgeReadsBothSources(t *testing.T) {
 	t.Run("peers only", func(t *testing.T) {
 		w := newIdentityLayoutTestWindow(t)
 		w.snap.NodeStatus.AggregateStatus = &service.AggregateStatus{UpdateAvailable: true}
-		if !w.updateAvailable() {
-			t.Fatal("the peer signal did not light the badge")
+		if w.updateAvailable() != (runtime.GOOS != "ios") {
+			t.Fatal("wrong platform behavior for a peer update")
 		}
 	})
 
@@ -102,8 +133,8 @@ func TestUpdateBadgeReadsBothSources(t *testing.T) {
 		if w.nodeUpdateAvailable() {
 			t.Fatal("the peer signal is set; this case is meant to isolate the release check")
 		}
-		if !w.updateAvailable() {
-			t.Fatal("the release check did not light the badge")
+		if w.updateAvailable() != githubReleaseChecks {
+			t.Fatal("wrong platform behavior for a GitHub update")
 		}
 	})
 
@@ -142,6 +173,12 @@ func TestUpdateBadgeOnlyReservesSpaceWhenVisible(t *testing.T) {
 	w.snap.NodeStatus.AggregateStatus = &service.AggregateStatus{UpdateAvailable: true}
 	dims := w.layoutUpdateBadge(gtx)
 	router.Frame(gtx.Ops)
+	if runtime.GOOS == "ios" {
+		if dims.Size != (image.Point{}) {
+			t.Fatal("iOS reserved space for the update button")
+		}
+		return
+	}
 	for _, node := range router.AppendSemantics(nil) {
 		if node.Desc.Label == w.t("header.update") {
 			if bounds := node.Desc.Bounds; bounds.Max.X != gtx.Constraints.Max.X ||
@@ -157,6 +194,9 @@ func TestUpdateBadgeOnlyReservesSpaceWhenVisible(t *testing.T) {
 // Consent is persisted before it is acted on, so a process that dies in
 // between comes back with the setting the user last saw.
 func TestTogglingTheReleaseCheckPersistsConsent(t *testing.T) {
+	if !githubReleaseChecks {
+		t.Skip("no GitHub preference on store builds")
+	}
 	path := filepath.Join(t.TempDir(), "identity.json.desktop.json")
 	w := newIdentityLayoutTestWindow(t)
 	w.prefs = &Preferences{path: path}
@@ -201,6 +241,9 @@ func TestTogglingTheReleaseCheckPersistsConsent(t *testing.T) {
 // and refusing to act on it because a disk write failed would be the worst of
 // both.
 func TestAFailedWriteDoesNotGrantConsent(t *testing.T) {
+	if !githubReleaseChecks {
+		t.Skip("no GitHub preference on store builds")
+	}
 	// A directory where the preferences file should be: Save cannot write it.
 	dir := t.TempDir()
 	path := filepath.Join(dir, "prefs.json")
@@ -244,8 +287,8 @@ func TestTheRunningVersionIsComparable(t *testing.T) {
 	if _, err := domain.ParseReleaseVersion(config.CorsaVersion); err != nil {
 		t.Fatalf("config.CorsaVersion %q does not parse as a release version: %v", config.CorsaVersion, err)
 	}
-	if newReleaseChecker(func() {}) == nil {
-		t.Fatal("newReleaseChecker gave up on the running version")
+	if got, want := newReleaseChecker(func() {}) != nil, !googlePlayBuild && runtime.GOOS != "ios"; got != want {
+		t.Fatalf("GitHub checker created = %v, want %v", got, want)
 	}
 }
 

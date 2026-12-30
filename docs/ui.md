@@ -1090,9 +1090,8 @@ second press on the strip.
 
 #### Settings tab
 
-The Settings tab holds the choices that belong to this installation rather than
-to a peer or a message: the interface language and the opt-in GitHub release
-check.
+The Settings tab includes the interface language and, on desktop and
+ordinary Android builds, the optional GitHub release check.
 
 It LEADS the strip, which is presentation order and deliberately not the order
 the tab constants are declared in — the constants are identity, and the zero
@@ -1130,13 +1129,15 @@ sat past the bottom edge, where scrolling inside the card could not reach them.
 A menu that does not fit has to move, not grow — the floor is a decision about
 which side to use, never a size to force.
 
-**Release check.** The messenger is anonymous: every other byte the process
-sends goes over the p2p transport. `internal/core/updatecheck` is the one place
-that opens a direct connection to a third party, and doing so shows that party
-the node operator's IP address. So it is off by default, the checkbox says what
-the request costs, and the preference (`Preferences.CheckGitHubReleases`) is the
-single source of truth for the state — the box is a view of it rather than a
-second copy that could drift from what the checker is doing.
+**Release check.** Google Play builds and iOS omit the GitHub checker and its
+settings. They ignore any previously saved consent. The Play test APK and
+release bundle show the update button when peers signal a newer version.
+Tapping it opens the Google Play listing for `chat.corsa.app`. iOS hides the
+button.
+
+On desktop and ordinary Android builds, `internal/core/updatecheck` contacts
+GitHub directly, which reveals the node operator's IP address. The setting
+is off by default. The checkbox reflects `Preferences.CheckGitHubReleases`.
 
 The checker reads the repository's tag list and takes the MAXIMUM release
 version rather than the first entry: the endpoint documents no ordering for
@@ -1173,7 +1174,7 @@ just came up", which is the sort of timing fact the rest of the program avoids
 publishing. Consent given by ticking the box is also a request, so that one
 does not wait.
 
-The header badge reads BOTH update signals and is lit by either. Neither
+On these builds, either signal can light the header badge. Neither
 subsumes the other: the peer-based version policy needs several peers on a
 newer build before it concludes anything and says nothing at all to a node with
 no peers, while the release check answers at once but only for a user who opted
@@ -2994,8 +2995,8 @@ Escape и системный Back выходят по одному слою за
 
 #### Вкладка «Настройки»
 
-На вкладке «Настройки» лежат выборы, которые принадлежат этой установке, а не
-пиру или сообщению: язык интерфейса и опциональная проверка релизов на GitHub.
+На вкладке «Настройки» можно выбрать язык интерфейса. В настольной версии
+и обычных сборках Android там же можно включить проверку релизов на GitHub.
 
 Она ПЕРВАЯ на полосе — это порядок показа, и он намеренно не совпадает с
 порядком объявления констант: константы это идентичность, и нулевым значением
@@ -3034,14 +3035,16 @@ Escape и системный Back выходят по одному слою за
 влезает, должно переехать, а не вырасти — минимум это решение о том, какую
 сторону взять, а не размер, который надо выставить.
 
-**Проверка релизов.** Мессенджер анонимный: каждый байт, который процесс
-отправляет наружу, идёт по p2p-транспорту. `internal/core/updatecheck` —
-единственное место, открывающее прямое соединение с третьей стороной, и это
-показывает ей IP-адрес оператора узла. Поэтому по умолчанию она выключена,
-чекбокс прямо говорит, чего стоит запрос, а настройка
-(`Preferences.CheckGitHubReleases`) — единственный источник истины о состоянии:
-флажок её отображает, а не хранит вторую копию, способную разъехаться с тем, что
-делает чекер.
+**Проверка релизов.** В сборках Google Play и iOS нет проверки GitHub и её
+настроек. Эти сборки игнорируют ранее сохранённое согласие. В тестовом APK
+Google Play и релизном AAB кнопка обновления появляется по сигналу от пиров.
+При нажатии открывается страница `chat.corsa.app` в Google Play. На iOS
+кнопка скрыта.
+
+В настольной версии и обычных сборках Android `internal/core/updatecheck`
+обращается к GitHub напрямую, поэтому GitHub видит IP-адрес оператора узла.
+Проверка по умолчанию выключена. Флажок отображает значение
+`Preferences.CheckGitHubReleases`.
 
 Чекер читает список тегов репозитория и берёт МАКСИМАЛЬНУЮ версию, а не первую
 запись: порядок тегов эндпоинт не документирует, так что «самый новый сверху»
@@ -3077,7 +3080,7 @@ URL следующей страницы приходит ИЗ ОТВЕТА, по
 именно такие временные факты остальная программа старается не публиковать.
 Согласие, данное щелчком по флажку, само является запросом, поэтому оно не ждёт.
 
-Бейдж в шапке читает ОБА сигнала обновления и загорается от любого. Ни один не
+В этих сборках кнопка обновления появляется по любому из двух сигналов. Ни один не
 поглощает другой: пиринговая version policy требует нескольких пиров на более
 новой сборке, прежде чем что-то заключить, и вообще молчит на узле без пиров, а
 проверка релизов отвечает сразу, но только тому, кто её включил. УПАВШАЯ
