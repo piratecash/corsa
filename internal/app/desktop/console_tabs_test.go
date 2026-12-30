@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"image"
+	"runtime"
 	"testing"
 
 	"gioui.org/f32"
@@ -68,7 +69,10 @@ func TestConsoleTabStripFoldsTheTailOnCompact(t *testing.T) {
 		}
 	}
 
-	wantMenu := []consoleTab{consoleTabFile, consoleTabInfo, consoleTabDonate}
+	wantMenu := []consoleTab{consoleTabFile, consoleTabInfo}
+	if runtime.GOOS != "ios" && !googlePlayBuild {
+		wantMenu = append(wantMenu, consoleTabDonate)
+	}
 	if len(strip.Menu) != len(wantMenu) {
 		t.Fatalf("compact menu = %v, want %v", strip.Menu, wantMenu)
 	}
@@ -90,7 +94,7 @@ func TestConsoleTabStripNamesTheMoreButtonAfterTheActiveTab(t *testing.T) {
 		want      consoleTab
 	}{
 		{name: "active tab is on the strip", active: consoleTabPeers},
-		{name: "active tab is folded away", active: consoleTabDonate, hasActive: true, want: consoleTabDonate},
+		{name: "active tab is folded away", active: consoleTabInfo, hasActive: true, want: consoleTabInfo},
 	}
 
 	for _, tt := range tests {
@@ -112,13 +116,25 @@ func TestConsoleTabMenuClosesWhenAFoldedTabIsPicked(t *testing.T) {
 	console := w.consoleModal
 	console.tabMenuOpen = true
 
-	console.selectTab(consoleTabDonate)
+	console.selectTab(consoleTabInfo)
 
-	if console.currentTab() != consoleTabDonate {
-		t.Fatalf("selected tab = %v, want donate", console.currentTab())
+	if console.currentTab() != consoleTabInfo {
+		t.Fatalf("selected tab = %v, want info", console.currentTab())
 	}
 	if console.tabMenuOpen {
 		t.Fatal("the More menu stayed open after a tab was picked from it")
+	}
+}
+
+func TestPlayConsoleHidesDonations(t *testing.T) {
+	c := newConsoleModalTestWindow(t).consoleModal
+	c.selectTab(consoleTabDonate)
+	if googlePlayBuild {
+		if c.currentTab() == consoleTabDonate || len(c.donateEntries) > 0 || c.donateLink.Text() != "" {
+			t.Fatal("Play build retained donation controls")
+		}
+	} else if runtime.GOOS != "ios" && (c.currentTab() != consoleTabDonate || len(c.donateEntries) == 0) {
+		t.Fatal("regular build lost its donation tab")
 	}
 }
 

@@ -628,13 +628,17 @@ const (
 // keyboard down 400ms later. The reaction panel's search field was missed
 // exactly that way, and on a Windows tablet the keyboard closed mid-word.
 func (w *Window) editorTags() []event.Tag {
-	return []event.Tag{
+	tags := []event.Tag{
 		&w.messageEditor,
 		&w.identitySearchEditor,
 		&w.aliasEditor,
 		&w.emojiPicker.panel.Search,
 		&w.reactionRow.panel.Search,
 	}
+	if d := w.reportConfirm; d != nil && d.form != nil {
+		tags = append(tags, &d.form.reason, &d.form.email)
+	}
+	return tags
 }
 
 // anyEditorFocused reports whether the caret is in any of them this frame.
@@ -1435,7 +1439,7 @@ func (w *Window) layout(gtx layout.Context) layout.Dimensions {
 
 	// Not while the console covers it: the reply row's Cancel is a background
 	// widget, and reading its clicks would put it in the focus traversal.
-	if !w.consoleModalVisible() && !w.identityPanelVisible && w.playTerms == nil {
+	if !w.consoleModalVisible() && !w.identityPanelVisible && w.playTerms == nil && (!googlePlayBuild || w.reportConfirm == nil) {
 		w.handleReplyContextClicks(gtx)
 	}
 	w.handlePendingActions()
@@ -2452,6 +2456,11 @@ func (w *Window) handleContextMenuActions(gtx layout.Context) {
 		w.closeEmojiSurfaces(gtx)
 		w.reportConfirm = &reportConfirmation{peer: w.contextMenuPeer, list: layout.List{Axis: layout.Vertical}}
 		w.reportConfirm.focus.open(&w.ctxMenuReport)
+		if googlePlayBuild {
+			w.reportConfirm.form = w.newReportForm()
+			w.touchKbd.noteExplicitEditorFocus()
+			w.handleReportForm(gtx, w.reportConfirm)
+		}
 		w.invalidate()
 		return
 	}
@@ -3838,7 +3847,7 @@ func (w *Window) layoutIdentitySearchEditor(gtx layout.Context) layout.Dimension
 // The header and the list open the same menu, but return focus to the
 // originating button. Opening it from the header never selects a peer.
 func (w *Window) openPeerMenu(peer domain.PeerIdentity, pos image.Point, source *widget.Clickable) {
-	w.reportConfirm = nil
+	w.clearReport()
 	w.blockSaveFailed = false
 	w.contextMenuPeer = peer
 	w.contextMenuPos = pos

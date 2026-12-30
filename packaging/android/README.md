@@ -36,6 +36,16 @@ The user must check the box and tap Send. Cancel and Android Back keep the
 draft. The accepted rules version is stored in the local profile preferences.
 Change `playTermsVersion` when a revision needs fresh consent.
 
+These two builds also hide the Donate tab and let users report a contact
+inside the app. Tap the flag in the contact menu to focus the description
+field. Next requires at least three non-space characters, even with a
+screenshot attached. Tap Next to fetch a verification image from
+`corsa.chat`. Only Send submits the contact ID, the report and any optional
+email or screenshot. The app never adds chat history automatically.
+The verification screen offers to block the contact locally after support
+confirms receipt. The checkbox starts selected and can be cleared before Send.
+Other Android builds keep the Donate tab and the browser-based report form.
+
 ## JNI classes gogio does not package
 
 `gogio -buildmode archive` compiles the Java of `gioui.org/app` alone. It

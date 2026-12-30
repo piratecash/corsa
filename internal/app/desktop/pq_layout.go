@@ -107,7 +107,7 @@ func (w *Window) handlePeerMenuPQActions(gtx layout.Context) {
 
 // closePeerMenu closes the contact menu and every sub-view of it.
 func (w *Window) closePeerMenu() {
-	w.reportConfirm = nil
+	w.clearReport()
 	w.contextMenuPeer = domain.PeerIdentity{}
 	w.showDeleteConfirm = false
 	w.showClearChatConfirm = false

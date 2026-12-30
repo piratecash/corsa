@@ -69,15 +69,33 @@ func (w *Window) reportButton(gtx layout.Context) layout.Dimensions {
 // over from a previous prompt must never open the form for another contact.
 type reportConfirmation struct {
 	peer           domain.PeerIdentity
+	form           *reportForm
 	open, cancel   widget.Clickable
 	backdrop, card int
 	list           layout.List
 	focus          menuFocusState
 }
 
+func (w *Window) clearReport() {
+	if d := w.reportConfirm; d != nil && d.form != nil {
+		d.form.stop()
+	}
+	w.reportConfirm = nil
+}
+
 func (w *Window) handleReportConfirmation(gtx layout.Context, openURL func(string)) {
 	d := w.reportConfirm
-	if d.peer != w.contextMenuPeer || w.peerMenuReportTag() == nil || d.cancel.Clicked(gtx) {
+	if d.peer != w.contextMenuPeer || w.peerMenuReportTag() == nil {
+		w.clearReport()
+		w.peerMenuFocus.reopen()
+		w.invalidate()
+		return
+	}
+	if googlePlayBuild && d.form != nil {
+		w.handleReportForm(gtx, d)
+		return
+	}
+	if d.cancel.Clicked(gtx) {
 		w.escapePeerMenu()
 		return
 	}
@@ -90,6 +108,9 @@ func (w *Window) handleReportConfirmation(gtx layout.Context, openURL func(strin
 
 func (w *Window) layoutReportConfirmation(gtx layout.Context) layout.Dimensions {
 	d := w.reportConfirm
+	if googlePlayBuild && d.form != nil {
+		return w.layoutReportForm(gtx, d)
+	}
 	if d.focus.drive(gtx, []event.Tag{&d.cancel, &d.open}, menuNavKeys{Arrows: true, Tab: true}) {
 		w.escapePeerMenu()
 		return layout.Dimensions{}

@@ -378,11 +378,13 @@ func newConsoleModal(parent *Window) *consoleModal {
 		peerSelectables:     make(map[peerCardKey]*peerCardSelectables),
 		suggestButtons:      make(map[string]*widget.Clickable),
 		selectedSuggest:     -1,
-		donateEntries:       newConsoleDonateEntries(),
 		overflow:            newConsoleOverflowStore(consoleOverflowRoot()),
 	}
 	console.consoleEditor.SingleLine = true
-	console.donateLink.SetText(consoleDonateURL)
+	if !googlePlayBuild {
+		console.donateEntries = newConsoleDonateEntries()
+		console.donateLink.SetText(consoleDonateURL)
+	}
 	console.consoleEntries = []consoleEntry{
 		newConsoleEntry(consoleEntry{
 			Command:   "help",
@@ -723,7 +725,7 @@ func (c *consoleModal) handleActions(gtx layout.Context) {
 	c.handleTabActions(gtx)
 	c.handleSettingsActions(gtx)
 
-	for c.donateLinkButton.Clicked(gtx) {
+	for !googlePlayBuild && c.donateLinkButton.Clicked(gtx) {
 		go func() {
 			_ = openExternalURL(consoleDonateURL)
 		}()
@@ -840,7 +842,7 @@ func consoleTabOrder() []consoleTab {
 		consoleTabFile,
 		consoleTabInfo,
 	}
-	if runtime.GOOS != "ios" {
+	if runtime.GOOS != "ios" && !googlePlayBuild {
 		tabs = append(tabs, consoleTabDonate)
 	}
 	return tabs
@@ -1022,6 +1024,9 @@ func consoleTabStripFor(visible int, active consoleTab) consoleTabStrip {
 // selectTab switches tabs and puts the More menu away — a tab picked from the
 // menu is the menu's job done.
 func (c *consoleModal) selectTab(tab consoleTab) {
+	if googlePlayBuild && tab == consoleTabDonate {
+		return
+	}
 	previous := c.currentTab()
 	if c.identityPinOpen() {
 		c.closeIdentityPinDialog()
@@ -1280,6 +1285,9 @@ func (c *consoleModal) layoutActiveTab(gtx layout.Context) layout.Dimensions {
 	case consoleTabSettings:
 		return c.layoutSettingsTab(gtx)
 	case consoleTabDonate:
+		if googlePlayBuild {
+			return layout.Dimensions{}
+		}
 		return c.layoutDonateTab(gtx)
 	default:
 		return c.layoutConsoleTab(gtx)

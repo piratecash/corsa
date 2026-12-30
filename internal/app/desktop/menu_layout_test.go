@@ -209,6 +209,20 @@ func TestMobileReportConfirmation(t *testing.T) {
 		}
 		w.layoutContextMenuOverlay(gtx)
 		rt.Frame(gtx.Ops)
+		if googlePlayBuild {
+			if w.reportConfirm.form == nil {
+				t.Fatal("missing in-app report form")
+			}
+			if !rt.Source().Focused(&w.reportConfirm.form.reason) {
+				t.Fatal("opening report did not focus the description")
+			}
+			w.reportConfirm.cancel.Click()
+			w.handleReportConfirmation(gtx, browse)
+			if w.reportConfirm != nil || len(opened) != 0 {
+				t.Fatal("cancel should leave the form without opening a browser")
+			}
+			return
+		}
 		label := w.t("pq.cancel")
 		if confirm {
 			label = w.t("report.open")

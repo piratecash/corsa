@@ -439,7 +439,18 @@ func (w *Window) msgMenuItems() []event.Tag {
 // does, and is what a user who opened a confirmation by accident expects.
 func (w *Window) escapePeerMenu() {
 	if w.reportConfirm != nil {
-		w.reportConfirm = nil
+		if f := w.reportConfirm.form; f != nil && f.verifying {
+			f.edit()
+			w.reportConfirm.list.Position = layout.Position{}
+			w.invalidate()
+			return
+		}
+		if f := w.reportConfirm.form; f != nil && f.sent {
+			w.closePeerMenu()
+			w.invalidate()
+			return
+		}
+		w.clearReport()
 		w.peerMenuFocus.reopen()
 		w.invalidate()
 		return
