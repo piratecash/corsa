@@ -88,6 +88,12 @@ Window (Gio event loop)
       └── Footer (flexible shielded network status, chart-icon console toolbar button on the same desktop row down to 360dp, on every platform)
 ```
 
+**Editing a draft.** In the message field, use `Ctrl+A` to select all,
+`Ctrl+C` to copy, `Ctrl+X` to cut and `Ctrl+V` to paste. These shortcuts also
+work with Cmd on macOS and with the Russian keyboard layout (`Ф`, `С`, `Ч`, `М`).
+`Shift+Enter` inserts a line break. Switching chats or sending a message
+resets undo history. Each chat keeps its own unsent draft.
+
 **Pasting a file on desktop.** Copy one nonempty local file in your file manager,
 click the message field and press `Cmd+V` on macOS or `Ctrl+V` on Windows and Linux.
 The file replaces any existing attachment in that draft. Your text stays
@@ -2005,6 +2011,13 @@ Window (Gio event loop)
       ├── Строка статуса (обратная связь по отправке/удалению/синхронизации)
       └── Нижняя строка (гибкий статус защищённой сети со щитом, toolbar-кнопка консоли с иконкой графика в той же desktop-строке до 360dp, на всех платформах)
 ```
+
+**Редактирование черновика.** В поле сообщения `Ctrl+A` выделяет весь текст,
+`Ctrl+C` копирует выделение, `Ctrl+X` вырезает его, а `Ctrl+V` вставляет
+содержимое буфера. В русской раскладке работают те же клавиши (`Ф`, `С`, `Ч`, `М`).
+На macOS можно использовать и Cmd. `Shift+Enter` добавляет новую строку.
+При переходе в другой чат или отправке сообщения история правок сбрасывается.
+У каждого чата сохраняется свой неотправленный черновик.
 
 **Вставка файла на компьютере.** Скопируйте один непустой локальный файл
 в файловом менеджере, щёлкните в поле сообщения и нажмите `Cmd+V` на macOS

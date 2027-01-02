@@ -85,6 +85,7 @@ type Window struct {
 	// node behind it.
 	searchIdentities     func(query string, listed ...domain.PeerIdentity) ([]domain.PeerIdentity, error)
 	messageEditor        widget.Editor
+	composerKeyFilters   []event.Filter
 	focusComposerPending bool
 	// composerKeyboardPending rides alongside focusComposerPending but is
 	// set ONLY when a touch-driven action wants the on-screen keyboard up
@@ -1662,6 +1663,16 @@ type composerDraft struct {
 	attachedFile string
 }
 
+// SetText records the replaced text in Gio's undo history. Start each draft
+// with a fresh history so Undo cannot bring back another chat's text or a
+// sent message. The editor's address remains the same Gio focus tag.
+func (w *Window) resetComposerText(text string) {
+	w.messageEditor = widget.Editor{}
+	if text != "" {
+		w.messageEditor.Insert(text)
+	}
+}
+
 // swapComposerDraftOnPeerChange saves the current composer (text + selected
 // file) under the conversation being left and restores whatever was stashed
 // for the newly opened conversation. A draft is only kept when something was
@@ -1689,9 +1700,7 @@ func (w *Window) swapComposerDraftOnPeerChange() {
 
 	// Restore (or clear) for the conversation we are entering.
 	d := w.drafts[peer]
-	w.messageEditor.SetText(d.text)
-	end := w.messageEditor.Len()
-	w.messageEditor.SetCaret(end, end)
+	w.resetComposerText(d.text)
 	w.attachedFile = d.attachedFile
 	// No attachGen bump here: async attachment deliveries (user picks and
 	// failed-send restores) are routed by their target conversation in
@@ -1765,7 +1774,7 @@ func (w *Window) forgetPeerComposerState(peer domain.PeerIdentity, wasActive boo
 	}
 	w.peerForgetEpoch[peer]++
 	if wasActive {
-		w.messageEditor.SetText("")
+		w.resetComposerText("")
 		releaseStagedAttachment(w.attachedFile)
 		w.attachedFile = ""
 		w.clearReplyQuiet()
@@ -2649,24 +2658,26 @@ func (w *Window) handleContextMenuActions(gtx layout.Context) {
 	}
 }
 
-// Read send and paste together so their order is preserved even if both
-// presses arrive in one frame. The filters deliberately omit key.ModShift:
-// this handler runs before the editor's Update in the frame, and in
-// Gio's router the first matching filter consumes a key event. With
-// ModShift optional here, Shift+Enter was matched, consumed, and then
-// discarded — the editor never saw the key, so no newline was inserted.
-// Leaving Shift out of the filter lets Shift+Enter fall through to the
-// editor's own Enter filter, which inserts "\n" (Submit is false).
+// Handle selection, clipboard and send together, in key order. Gio can
+// report letters in the active layout (Ф/С/Ч/М on a Russian keyboard).
+// Match exact modifiers so Shift+Enter still inserts a newline in Gio.
 func (w *Window) handleComposerShortcuts(gtx layout.Context, readFile func() (string, error)) {
+	editor := &w.messageEditor
+	if w.composerKeyFilters == nil {
+		w.composerKeyFilters = []event.Filter{
+			key.Filter{Focus: editor, Name: key.NameEnter},
+			key.Filter{Focus: editor, Name: key.NameReturn},
+		}
+		for _, name := range []key.Name{"A", "Ф", "C", "С", "X", "Ч", "V", "М"} {
+			w.composerKeyFilters = append(w.composerKeyFilters, key.Filter{Focus: editor, Name: name, Required: key.ModShortcut})
+			if key.ModShortcut != key.ModCtrl {
+				w.composerKeyFilters = append(w.composerKeyFilters, key.Filter{Focus: editor, Name: name, Required: key.ModCtrl})
+			}
+		}
+	}
 	canSubmit := true
 	for {
-		ev, ok := gtx.Event(
-			key.Filter{Focus: &w.messageEditor, Name: key.NameEnter},
-			key.Filter{Focus: &w.messageEditor, Name: key.NameReturn},
-			key.Filter{Focus: &w.messageEditor, Name: "V", Required: key.ModShortcut},
-			// Gio on macOS reports the active keyboard layout (Russian М).
-			key.Filter{Focus: &w.messageEditor, Name: "М", Required: key.ModShortcut},
-		)
+		ev, ok := gtx.Event(w.composerKeyFilters...)
 		if !ok {
 			break
 		}
@@ -2675,6 +2686,15 @@ func (w *Window) handleComposerShortcuts(gtx layout.Context, readFile func() (st
 			continue
 		}
 		switch ke.Name {
+		case "A", "Ф":
+			editor.SetCaret(editor.Len(), 0)
+		case "C", "С", "X", "Ч":
+			if text := editor.SelectedText(); text != "" {
+				gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})
+				if ke.Name == "X" || ke.Name == "Ч" {
+					editor.Delete(1)
+				}
+			}
 		case "V", "М":
 			// A rejected paste leaves the old attachment in place. Text
 			// arrives in a later frame. Drain Enter without sending stale
@@ -2682,7 +2702,7 @@ func (w *Window) handleComposerShortcuts(gtx layout.Context, readFile func() (st
 			if !w.pasteIntoComposer(gtx, readFile) {
 				canSubmit = false
 			}
-		default:
+		case key.NameEnter, key.NameReturn:
 			if canSubmit {
 				w.triggerSend(gtx)
 			}
@@ -2731,7 +2751,7 @@ func (w *Window) triggerSend(gtx layout.Context) {
 		// Importing a contact link does not send anything.
 		if contactlink.IsContactLink(body) {
 			if w.importContactLink(body) {
-				w.messageEditor.SetText("")
+				w.resetComposerText("")
 			}
 			return
 		}
@@ -2781,7 +2801,7 @@ func (w *Window) triggerSend(gtx layout.Context) {
 	// via PendingActions.ComposerRestore, and handlePendingActions records it
 	// as a retriable failedSend (surfaced in the "not sent" banner) rather than
 	// re-filling the composer, which may have moved on to another conversation.
-	w.messageEditor.SetText("")
+	w.resetComposerText("")
 	w.clearReplyQuiet()
 }
 
@@ -3035,7 +3055,7 @@ func (w *Window) triggerFileSend(to domain.PeerIdentity) {
 	// Clear the composer synchronously (UI goroutine). On failure the file is
 	// NOT put back into the composer — it becomes a retriable failedSend entry.
 	w.attachedFile = ""
-	w.messageEditor.SetText("")
+	w.resetComposerText("")
 	w.clearReplyQuiet()
 	w.sendFileCore(to, srcPath, caption, replyTo)
 }
@@ -4409,6 +4429,7 @@ const composerEditorLineHeight = unit.Sp(21)
 func composerEditorStyle(theme *material.Theme, editor *widget.Editor, hint string) material.EditorStyle {
 	style := material.Editor(theme, editor, hint)
 	style.Color = color.NRGBA{R: 244, G: 247, B: 252, A: 255}
+	style.SelectionColor = color.NRGBA{R: 44, G: 104, B: 174, A: 255}
 	style.HintColor = color.NRGBA{R: 117, G: 130, B: 148, A: 255}
 	style.TextSize = unit.Sp(15)
 	style.LineHeight = composerEditorLineHeight
