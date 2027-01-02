@@ -2442,7 +2442,7 @@ func (w *Window) handleComposerActions(gtx layout.Context) {
 		}
 	}
 
-	w.handleMessageSubmitShortcut(gtx)
+	w.handleComposerShortcuts(gtx, w.platformClipboardFile)
 }
 
 func (w *Window) handleContextMenuActions(gtx layout.Context) {
@@ -2649,28 +2649,44 @@ func (w *Window) handleContextMenuActions(gtx layout.Context) {
 	}
 }
 
-// handleMessageSubmitShortcut sends the message on a bare Enter/Return
-// press. The filters deliberately do NOT declare Optional key.ModShift:
+// Read send and paste together so their order is preserved even if both
+// presses arrive in one frame. The filters deliberately omit key.ModShift:
 // this handler runs before the editor's Update in the frame, and in
 // Gio's router the first matching filter consumes a key event. With
 // ModShift optional here, Shift+Enter was matched, consumed, and then
 // discarded — the editor never saw the key, so no newline was inserted.
 // Leaving Shift out of the filter lets Shift+Enter fall through to the
 // editor's own Enter filter, which inserts "\n" (Submit is false).
-func (w *Window) handleMessageSubmitShortcut(gtx layout.Context) {
+func (w *Window) handleComposerShortcuts(gtx layout.Context, readFile func() (string, error)) {
+	canSubmit := true
 	for {
 		ev, ok := gtx.Event(
 			key.Filter{Focus: &w.messageEditor, Name: key.NameEnter},
 			key.Filter{Focus: &w.messageEditor, Name: key.NameReturn},
+			key.Filter{Focus: &w.messageEditor, Name: "V", Required: key.ModShortcut},
+			// Gio on macOS reports the active keyboard layout (Russian М).
+			key.Filter{Focus: &w.messageEditor, Name: "М", Required: key.ModShortcut},
 		)
 		if !ok {
 			break
 		}
 		ke, ok := ev.(key.Event)
-		if !ok || ke.State != key.Press {
+		if !ok || ke.State != key.Press || w.contextMenuOpen() {
 			continue
 		}
-		w.triggerSend(gtx)
+		switch ke.Name {
+		case "V", "М":
+			// A rejected paste leaves the old attachment in place. Text
+			// arrives in a later frame. Drain Enter without sending stale
+			// content in either case.
+			if !w.pasteIntoComposer(gtx, readFile) {
+				canSubmit = false
+			}
+		default:
+			if canSubmit {
+				w.triggerSend(gtx)
+			}
+		}
 	}
 }
 

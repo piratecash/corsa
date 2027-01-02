@@ -88,6 +88,13 @@ Window (Gio event loop)
       └── Footer (flexible shielded network status, chart-icon console toolbar button on the same desktop row down to 360dp, on every platform)
 ```
 
+**Pasting a file on desktop.** Copy one nonempty local file in your file manager,
+click the message field and press `Cmd+V` on macOS or `Ctrl+V` on Windows and Linux.
+The file replaces any existing attachment in that draft. Your text stays
+as the caption. Review the file name and press Send or Enter to send it.
+A path copied as plain text stays text. On Linux, file paste requires
+`wl-paste` (Wayland) or `xclip` (X11). You can always use the paperclip.
+
 The emoji picker is non-modal. Opening it and selecting an emoji keep keyboard
 focus in the message editor; `Escape` and system `Back` close the picker before
 chat or Activity navigation. On touch input, opening the picker hides the soft
@@ -1998,6 +2005,15 @@ Window (Gio event loop)
       ├── Строка статуса (обратная связь по отправке/удалению/синхронизации)
       └── Нижняя строка (гибкий статус защищённой сети со щитом, toolbar-кнопка консоли с иконкой графика в той же desktop-строке до 360dp, на всех платформах)
 ```
+
+**Вставка файла на компьютере.** Скопируйте один непустой локальный файл
+в файловом менеджере, щёлкните в поле сообщения и нажмите `Cmd+V` на macOS
+или `Ctrl+V` на Windows и Linux. Файл заменит текущее вложение в черновике.
+Набранный текст сохранится как подпись. Проверьте имя файла и нажмите кнопку
+отправки или Enter.
+Путь, скопированный как обычный текст, останется текстом. В Linux для вставки
+файла нужен `wl-paste` (Wayland) или `xclip` (X11). Также можно воспользоваться
+скрепкой.
 
 Пикер эмодзи немодальный. При открытии и выборе эмодзи фокус
 остаётся в редакторе сообщения; `Escape` и системный `Back`
